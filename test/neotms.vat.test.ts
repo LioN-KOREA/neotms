@@ -61,3 +61,11 @@ describe("job VAT column wiring", () => {
     expect(form).not.toContain("원화 환산 합계 = 매출");
   });
 });
+
+describe("VAT setter keystrokes (2026-11-30 browser check)", () => {
+  test("an amount that cannot be met puts the discount back to what it was before typing", () => {
+    const form = readFileSync(join(__dirname, "..", "frontend/src/features/jobs/JobFormModal.tsx"), "utf8");
+    expect(form).toContain("if (form[key] !== base) set(key, base)");
+    expect(form).toContain("onFocus={() => setInclBase(null)}");
+  });
+});

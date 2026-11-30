@@ -260,6 +260,11 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
   /** '부가세 포함금액 세팅' 입력란 (팀장님 2026-11-30). 저장하지 않는다 — 할인·세액을 맞추는 도구. */
   const [inclInput, setInclInput] = useState('')
   /**
+   * 세팅 칸에 치기 시작할 때의 할인(언어)·합계(비언어). 한 자씩 칠 때마다 맞추므로, 끝 금액이 맞지 않으면
+   * (언어별 합산보다 크거나 비우면) 중간 값으로 맞춘 할인이 남지 않게 이 값으로 되돌린다 (2026-11-30 시험에서 발견).
+   */
+  const [inclBase, setInclBase] = useState<string | null>(null)
+  /**
    * 영세율 원화 작업 — 외화였다가 [원화로 환산] 한 작업. 통화는 KRW 지만 해외 건이라 세액이 없다.
    * 저장할 때 세액을 0 으로 남겨 두므로(외화는 null), 다시 열면 '원화 + 세액 0 + 금액 있음' 으로 알아본다.
    */
@@ -604,15 +609,17 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
   /** 부가세 포함금액을 넣으면 할인(언어 업무) 또는 합계(비언어)를 맞춘다. */
   const applyInclusive = (text: string) => {
     setInclInput(text)
+    const key = linguistic ? 'jobPriceDis' : 'jobPriceSum'
+    const base = inclBase ?? form[key]
+    if (inclBase === null) setInclBase(base)
     const c = toCents(text)
-    if (c === null || c <= 0n) return
-    const { supply } = splitInclusive(c)
-    if (linguistic) {
-      if (subtotalCents === null || supply > subtotalCents) return
-      set('jobPriceDis', centsText(subtotalCents - supply))
-    } else {
-      set('jobPriceSum', centsText(supply))
+    const supply = c !== null && c > 0n ? splitInclusive(c).supply : null
+    if (supply === null || (linguistic && (subtotalCents === null || supply > subtotalCents))) {
+      // 맞출 수 없는 금액 — 치기 시작하기 전 값으로.
+      if (form[key] !== base) set(key, base)
+      return
     }
+    set(key, centsText(linguistic ? subtotalCents! - supply : supply))
   }
 
   const onSubmit = async () => {
@@ -1144,6 +1151,7 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
                     value={inclInput}
                     placeholder="부가세 포함 금액"
                     onValueChange={applyInclusive}
+                    onFocus={() => setInclBase(null)}
                     disabled={pending}
                   />
                   <span className={inclTooBig ? ui.hintWarn : ui.hint}>
