@@ -129,6 +129,13 @@
 .cellInput { width: 100%; height: 100%; border: none; outline: none; padding: 0 5px; font: inherit; font-size: calc(13px * var(--pm-zoom, 1)); }
 /* 덧붙임 칸 입력: 원래 글자(회색 고정) + 덧붙일 글 (팀장님 2026-11-30) */
 /* 칸이 좁아도 원래 글자가 다 보이게 입력란은 칸 밖으로 넓어진다 (2026-11-30 브라우저 점검: 좁은 칸에서 '제' 만 보였다). */
+/* 추가한 열 머리글: 이름을 눌러 바꾸기 (팀장님 2026-11-30) */
+.headerRename { cursor: text; border-bottom: 1px dashed transparent; }
+.headerRename:hover { border-bottom-color: #6b7280; }
+.headerInput {
+  width: 100%; min-width: 0; height: 80%; border: 1px solid #1a73e8; border-radius: 3px; padding: 0 4px;
+  font: inherit; font-size: calc(12px * var(--pm-zoom, 1)); text-align: center; background: #fff;
+}
 .appendEdit {
   display: flex; align-items: center; min-width: 100%; width: max-content; height: 100%; background: #fff;
   box-shadow: 0 0 0 2px #1a73e8, 0 2px 6px rgba(0, 0, 0, 0.18); position: relative; z-index: 1;

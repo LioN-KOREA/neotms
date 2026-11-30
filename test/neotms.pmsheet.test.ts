@@ -339,7 +339,7 @@ describe("free rows get the same 진행 상태 cell (2026-11-30)", () => {
     const s = sheet();
     expect(s).toContain("onQuickPick: (x: number, y: number) => setStateMenu({ jobId: entry.id, x, y }),");
     expect(s).toContain("onPrev: () => cycleFreeState(entry.pos, -1),");
-    expect(s).toContain("const st = stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs)");
+    expect(s).toContain("const st = mergeStyle(stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs), own, c.style)");
   });
 
   test("picking or stepping writes through writeFree (which records undo), skipping 별도 관리", () => {
@@ -348,5 +348,67 @@ describe("free rows get the same 진행 상태 cell (2026-11-30)", () => {
     expect(s).toContain("if (freeState(pos) !== name) writeFree([{ pos, colKey: 'pmState', text: name }])");
     expect(s).toContain("!d.name.startsWith('별도 관리')");
     expect(s).toContain("if (isFreeRowId(cellAt.rowId)) return cellAt.colKey !== 'pmState'");
+  });
+});
+
+import { liveFreeRows, setFreeStyle, applySlots } from "../frontend/src/features/pmsheet/freeRows";
+describe("sheet: free-row styles, custom column header, rename, band, shift-click anchor (2026-11-30)", () => {
+  const sheet = () => readFileSync(path.join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+  const cells = () => readFileSync(path.join(__dirname, "../frontend/src/features/pmsheet/sheetCells.tsx"), "utf8");
+
+  test("an empty row can hold a fill colour; it then counts as a used row and moves with the slots", () => {
+    const rows = setFreeStyle([], 3, "remark", { bg: "#FFFF00" });
+    expect(rows).toEqual([{ pos: 3, values: {}, styles: { remark: { bg: "#FFFF00" } } }]);
+    expect(liveFreeRows(rows).map((r) => r.pos)).toEqual([3]);
+    expect(applySlots(["f:-1", "f:3"], rows).freeRows).toEqual([{ pos: 1, values: {}, styles: { remark: { bg: "#FFFF00" } } }]);
+    expect(setFreeStyle(rows, 3, "remark", { bg: null } as never)).toEqual([]);
+  });
+
+  test("painting covers free cells and is undoable through the free-row snapshot", () => {
+    const s = sheet();
+    expect(s).toContain("if (selection.free.length > 0) await writeFreeRows(paintFree(freeRows, selection.free, patch, perCell))");
+    expect(s).toContain("if (snap.free) await latest.current?.writeFreeRows(snap.free)");
+  });
+
+  test("custom column headers are #D0D0D0 and renamable by clicking, with undo", () => {
+    const s = sheet();
+    expect(s).toContain("const CUSTOM_HEADER_BG = '#D0D0D0'");
+    expect(s).toContain("background: isCustomKey(c.key) ? CUSTOM_HEADER_BG : HEADER_BG");
+    expect(s).toContain("label: '열 이름 바꾸기',");
+    expect(cells()).toContain("cell.onRename ? <HeaderName text={cell.text} onRename={cell.onRename} />");
+  });
+
+  test("user rows get a #747474 band on the right edge", () => {
+    expect(sheet()).toContain("const FREE_BAND = { color: '#747474', width: '5px', style: 'solid' }");
+    expect(sheet()).toContain("if (ci === columns.length - 1 && freeLive.has(entry.pos)) {");
+  });
+
+  test("header cells take focus so Shift+click extends from the clicked column", () => {
+    expect(cells()).toMatch(/getClassName = \(\) => 'rg-header-cell'[\s\S]{0,400}isFocusable = \(\) => true/);
+    expect(sheet()).toContain("if (jobId === HEADER || jobId === LETTERS) {");
+  });
+});
+
+import { setFreeNote } from "../frontend/src/features/pmsheet/freeRows";
+describe("sheet: every cell setting works on empty rows (2026-11-30)", () => {
+  const sheet = () => readFileSync(path.join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+  test("empty-row cells take the column's own formatting (centre etc.)", () => {
+    expect(sheet()).toContain("const st = mergeStyle(stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs), own, c.style)");
+  });
+  test("whole-column picks use the column style, not one paint per empty row", () => {
+    expect(sheet()).toContain("const freeIds = wholeColRange && !range.columns.some((c) => String(c.columnId) === RH) ? [] :");
+  });
+  test("borders find range edges across empty rows; toggles read the empty cell's own style", () => {
+    expect(sheet()).toContain(".filter((id) => rowById.has(id) || isFreeRowId(id))");
+    expect(sheet()).toContain("const own = ownStyleOf(t.jobId, t.colKey)");
+    expect(sheet()).toContain("const focusStyle: PmStyle = cellAt && isFreeRowId(cellAt.rowId)");
+  });
+  test("memos on empty rows, kept with styles and undoable", () => {
+    const withStyle = setFreeStyle([], 2, "remark", { bold: true });
+    const noted = setFreeNote(withStyle, 2, "remark", "확인 필요");
+    expect(noted).toEqual([{ pos: 2, values: {}, styles: { remark: { bold: true } }, notes: { remark: "확인 필요" } }]);
+    expect(setFreeStyle(noted, 2, "remark", {})).toEqual([{ pos: 2, values: {}, notes: { remark: "확인 필요" } }]);
+    expect(setFreeNote(setFreeNote([], 4, "a", "x"), 4, "a", "")).toEqual([]);
+    expect(sheet()).toContain("undo: async () => latest.current?.writeFreeRows(before),");
   });
 });

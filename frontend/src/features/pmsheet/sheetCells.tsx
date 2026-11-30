@@ -24,6 +24,7 @@ import {
 import { FunnelIcon } from './menuIcons'
 import { PersonEditor } from './PersonEditor'
 import css from './PmSheet.module.css'
+import { HeaderName } from './HeaderName'
 
 export interface SheetCell extends Cell {
   type: 'sheet'
@@ -402,6 +403,8 @@ export interface SheetHeaderCell extends Cell {
   filtered?: boolean
   /** ⚙ 단추 (진행 상태 열). */
   onSettings?: () => void
+  /** 추가한 열: 이름을 누르면 그 자리에서 바꾼다 (팀장님 2026-11-30). */
+  onRename?: (label: string) => void
   /** 정렬·필터 메뉴 (우클릭, 또는 걸려 있다는 표시를 눌렀을 때). */
   onMenu?: (x: number, y: number) => void
   inner?: CSSProperties
@@ -413,7 +416,11 @@ export class SheetHeaderTemplate implements CellTemplate<SheetHeaderCell> {
     return { ...uncertain, type: 'sheetHeader', text, value: Number.NaN } as Compatible<SheetHeaderCell>
   }
   getClassName = () => 'rg-header-cell'
-  isFocusable = () => false
+  /**
+   * 머리글도 포커스를 받는다 (팀장님 2026-11-30): ReactGrid 는 Shift+클릭 열 선택의 시작점을 '포커스가 있는 칸의 열'
+   * 로 잡는데, 머리글이 포커스를 못 받으면 B 열을 눌러도 시작점이 예전 칸(C 등)에 남아 B→D 가 C~D 만 골라졌다.
+   */
+  isFocusable = () => true
   render(cell: Compatible<SheetHeaderCell>) {
     return (
       <div
@@ -427,7 +434,7 @@ export class SheetHeaderTemplate implements CellTemplate<SheetHeaderCell> {
           cell.onMenu?.(e.clientX, e.clientY)
         }}
       >
-        <span className={css.headerText}>{cell.text}</span>
+        {cell.onRename ? <HeaderName text={cell.text} onRename={cell.onRename} /> : <span className={css.headerText}>{cell.text}</span>}
         {cell.onSettings ? (
           <button
             type="button"

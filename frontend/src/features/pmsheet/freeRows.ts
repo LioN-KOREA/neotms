@@ -10,7 +10,7 @@
  *
  * 이 파일은 화면 코드를 가져오지 않는다 — 서버 테스트가 그대로 시험한다.
  */
-import type { PmFreeRow } from '../../apis/pmsheet.types'
+import type { PmFreeRow, PmStyle } from '../../apis/pmsheet.types'
 
 /** 맨 아래에 늘 보이는 빈 줄 수. */
 export const BLANK_TAIL = 30
@@ -19,9 +19,62 @@ export const freeRowId = (pos: number) => `f:${String(pos)}`
 export const isFreeRowId = (id: string) => id.startsWith('f:')
 export const freePosOf = (id: string) => Number(id.slice(2))
 
-/** 값이 하나라도 적힌 빈 줄만. */
+/** 꾸밈이 하나라도 있는지 (빈 객체·값 없는 키는 없는 것으로). */
+const hasStyle = (styles: PmFreeRow['styles']): boolean =>
+  !!styles && Object.values(styles).some((st) => !!st && Object.values(st).some((v) => v !== null && v !== undefined))
+
+/**
+ * 값이 하나라도 적혔거나 칸 꾸밈(칸 색 등)이 있는 빈 줄만. 꾸밈만 있는 줄도 자리를 차지한다 —
+ * 새 인계 작업이 색칠해 둔 줄에 들어오지 않게 (팀장님 2026-11-30).
+ */
 export const liveFreeRows = (rows: readonly PmFreeRow[] | undefined): PmFreeRow[] =>
-  (rows ?? []).filter((r) => Number.isInteger(r.pos) && r.pos >= 0 && Object.values(r.values ?? {}).some((v) => v.trim() !== ''))
+  (rows ?? []).filter(
+    (r) =>
+      Number.isInteger(r.pos) &&
+      r.pos >= 0 &&
+      (Object.values(r.values ?? {}).some((v) => v.trim() !== '') || hasStyle(r.styles) || Object.values(r.notes ?? {}).some((n) => n.trim() !== '')),
+  )
+
+/** 빈 줄 한 칸의 메모를 바꾼 결과 (비우면 지운다). */
+export function setFreeNote(rows: readonly PmFreeRow[], pos: number, colKey: string, note: string): PmFreeRow[] {
+  const out = rows.map((r) => ({ ...r, notes: { ...(r.notes ?? {}) } }))
+  let row = out.find((r) => r.pos === pos)
+  if (!row) {
+    row = { pos, values: {}, notes: {} }
+    out.push(row)
+  }
+  if (note.trim()) row.notes[colKey] = note
+  else delete row.notes[colKey]
+  return liveFreeRows(
+    out.map((r) => {
+      if (Object.keys(r.notes).length > 0) return r
+      const copy: PmFreeRow = { ...r }
+      delete copy.notes
+      return copy
+    }),
+  ).sort((a, b) => a.pos - b.pos)
+}
+
+/** 빈 줄 한 칸의 꾸밈을 바꾼 결과 (`style` 이 비면 그 칸 꾸밈을 지운다). */
+export function setFreeStyle(rows: readonly PmFreeRow[], pos: number, colKey: string, style: PmStyle): PmFreeRow[] {
+  const out = rows.map((r) => ({ ...r, values: { ...r.values }, styles: { ...(r.styles ?? {}) } }))
+  let row = out.find((r) => r.pos === pos)
+  if (!row) {
+    row = { pos, values: {}, styles: {} }
+    out.push(row)
+  }
+  const clean = Object.fromEntries(Object.entries(style).filter(([, v]) => v !== null && v !== undefined)) as PmStyle
+  if (Object.keys(clean).length === 0) delete row.styles[colKey]
+  else row.styles[colKey] = clean
+  return liveFreeRows(
+    out.map((r) => {
+      if (Object.keys(r.styles).length > 0) return r
+      const copy: PmFreeRow = { ...r }
+      delete copy.styles
+      return copy
+    }),
+  ).sort((a, b) => a.pos - b.pos)
+}
 
 /**
  * 작업 행의 자리를 정한다. `jobs` 는 서버 순서(ord_no → 인계일).
@@ -54,7 +107,7 @@ export function layoutPositions(
 
 /** 빈 줄 한 칸을 고친 결과. 값이 다 지워진 줄은 목록에서 뺀다. */
 export function setFreeValue(rows: readonly PmFreeRow[], pos: number, colKey: string, value: string): PmFreeRow[] {
-  const out = rows.map((r) => ({ pos: r.pos, values: { ...r.values } }))
+  const out = rows.map((r) => ({ ...r, values: { ...r.values } }))
   let row = out.find((r) => r.pos === pos)
   if (!row) {
     row = { pos, values: {} }
@@ -110,7 +163,7 @@ export function applySlots(order: readonly string[], freeRows: readonly PmFreeRo
   order.forEach((id, i) => {
     if (isFreeRowId(id)) {
       const row = byPos.get(freePosOf(id))
-      if (row) nextFree.push({ pos: i, values: row.values })
+      if (row) nextFree.push({ ...row, pos: i })
     } else jobPos.set(id, i)
   })
   return { jobPos, freeRows: nextFree }

@@ -42,6 +42,7 @@ import {
   type PmArchiveItem,
   type PmCellWrite,
   type PmCondRule,
+  type PmFreeRow,
   type PmPrefs,
   type PmSheetRow,
   type PmSheetView,
@@ -107,6 +108,8 @@ import {
   placeAfter,
   removeSlots,
   reorderSlots,
+  setFreeNote,
+  setFreeStyle,
   setFreeValue,
   shiftYmd,
   slotsOf,
@@ -134,6 +137,12 @@ const GROUP_COLOR = '#990000'
 const MONTH_COLOR = '#FF6D01'
 /** 머리글 색 (팀장님 2026-11-25, 모든 사람의 시트). */
 const HEADER_BG = '#FFD966'
+/** 사용자가 추가한 열의 머리글 색 (팀장님 2026-11-30). */
+const CUSTOM_HEADER_BG = '#D0D0D0'
+/** 직접 입력한 행의 오른쪽 띠 (팀장님 2026-11-30). */
+const FREE_BAND = { color: '#747474', width: '5px', style: 'solid' }
+/** 고른 빈 줄 칸 (칸 색 등 꾸밈용, 팀장님 2026-11-30). */
+type FreeTarget = { pos: number; colKey: string }
 const LINE_HEIGHT = 16
 
 interface Props {
@@ -197,11 +206,12 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const [sort, setSort] = useState<SortState>(null)
   const [filters, setFilters] = useState<Filters>({})
   const [filterPop, setFilterPop] = useState<{ key: string; x: number; y: number } | null>(null)
-  const [selection, setSelection] = useState<{ cells: Target[]; rows: string[]; cols: string[]; ranges: Range[] }>({
+  const [selection, setSelection] = useState<{ cells: Target[]; rows: string[]; cols: string[]; ranges: Range[]; free: FreeTarget[] }>({
     cells: [],
     rows: [],
     cols: [],
     ranges: [],
+    free: [],
   })
   const [focus, setFocus] = useState<Target | null>(null)
   const [focusLocation, setFocusLocation] = useState<CellLocation | undefined>(undefined)
@@ -269,6 +279,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     rowById: ReadonlyMap<string, PmSheetRow>
     columnOf: typeof columnOf
     savePref: typeof savePref
+    freeRows: PmFreeRow[]
+    writeFreeRows: (rows: PmFreeRow[]) => Promise<void>
   } | null>(null)
   const history = useRef<{ undo: HistoryEntry[]; redo: HistoryEntry[] }>({ undo: [], redo: [] })
   const [histSize, setHistSize] = useState({ undo: 0, redo: 0 })
@@ -771,9 +783,30 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     return out
   }
 
-  type StyleSnapshot = { cells: { jobId: string; colKey: string; style: PmStyle }[]; rows: { jobId: string; style: PmStyle }[]; cols: Record<string, PmStyle> | null }
+  type StyleSnapshot = {
+    cells: { jobId: string; colKey: string; style: PmStyle }[]
+    rows: { jobId: string; style: PmStyle }[]
+    cols: Record<string, PmStyle> | null
+    /** 빈 줄 목록 통째로 (빈 줄 칸을 칠했을 때만). */
+    free: PmFreeRow[] | null
+  }
+
+  /** 빈 줄 목록 저장 (개인 설정). 되돌리기는 최신 함수로(`latest`). */
+  const writeFreeRows = async (rows: PmFreeRow[]) => {
+    await savePref('view', { ...(prefs.view ?? {}), freeRows: rows })
+  }
+  /** 빈 줄 칸들에 꾸밈을 칠한 결과. */
+  const paintFree = (rows: PmFreeRow[], targets: readonly FreeTarget[], patch: PmStyle, perCell?: (t: Target) => PmStyle): PmFreeRow[] => {
+    let next = rows
+    for (const t of targets) {
+      const cur = next.find((f) => f.pos === t.pos)?.styles?.[t.colKey] ?? {}
+      next = setFreeStyle(next, t.pos, t.colKey, cleanStyle({ ...cur, ...patch, ...(perCell?.({ jobId: freeRowId(t.pos), colKey: t.colKey }) ?? {}) }))
+    }
+    return next
+  }
 
   const snapshotStyles = (): StyleSnapshot => ({
+    free: selection.free.length > 0 ? freeRows : null,
     cells: selection.cells.map((c) => ({ ...c, style: cells.get(cellKey(c.jobId, c.colKey))?.style ?? {} })),
     rows: selection.rows.map((jobId) => ({ jobId, style: rowById.get(jobId)?.rowStyle ?? {} })),
     cols: selection.cols.length > 0 ? { ...(prefs.columns?.styles ?? {}) } : null,
@@ -783,17 +816,19 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     if (snap.cells.length > 0) await writePmCells(ownerId, snap.cells.map((c) => ({ jobId: c.jobId, colKey: c.colKey, style: c.style })))
     for (const r of snap.rows) await patchPmRow({ staffId: ownerId, jobId: r.jobId, rowStyle: r.style })
     if (snap.cols) await savePref('columns', { ...(prefs.columns ?? {}), styles: snap.cols })
+    if (snap.free) await latest.current?.writeFreeRows(snap.free)
     refresh()
   }
 
   /** 고른 범위에 꾸밈을 칠한다. `perCell` 은 칸마다 다른 꾸밈(바깥 테두리). */
   const applyStyle = async (patch: PmStyle, label: string, perCell?: (t: Target) => PmStyle) => {
-    if (selection.cells.length + selection.rows.length + selection.cols.length === 0) {
+    if (selection.cells.length + selection.rows.length + selection.cols.length + selection.free.length === 0) {
       onError('먼저 칸·행·열을 골라 주세요.')
       return
     }
     const before = snapshotStyles()
     try {
+      if (selection.free.length > 0) await writeFreeRows(paintFree(freeRows, selection.free, patch, perCell))
       if (selection.cells.length > 0) {
         await writePmCells(
           ownerId,
@@ -833,6 +868,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   }
 
   const applyStyleWith = async (sel: typeof selection, patch: PmStyle, perCell?: (t: Target) => PmStyle) => {
+    const cur = latest.current
+    if (sel.free.length > 0 && cur) await cur.writeFreeRows(paintFree(cur.freeRows, sel.free, patch, perCell))
     if (sel.cells.length > 0) {
       await writePmCells(
         ownerId,
@@ -854,8 +891,16 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     refresh()
   }
 
-  /** 지금 칸의 꾸밈(도구막대의 켜짐 표시용). */
-  const focusStyle: PmStyle = focus
+  /** 칸 자체의 꾸밈 — 빈 줄이면 빈 줄 꾸밈에서. */
+  function ownStyleOf(rowId: string, colKey: string): PmStyle {
+    if (isFreeRowId(rowId)) return freeRows.find((f) => f.pos === freePosOf(rowId))?.styles?.[colKey] ?? {}
+    return cells.get(cellKey(rowId, colKey))?.style ?? {}
+  }
+
+  /** 지금 칸의 꾸밈(도구막대의 켜짐 표시용). 빈 줄 칸도 (팀장님 2026-11-30) — 굵게 등을 다시 눌러 끌 수 있게. */
+  const focusStyle: PmStyle = cellAt && isFreeRowId(cellAt.rowId)
+    ? mergeStyle(ownStyleOf(cellAt.rowId, cellAt.colKey), columnOf(cellAt.colKey)?.style)
+    : focus
     ? mergeStyle(
         cells.get(cellKey(focus.jobId, focus.colKey))?.style,
         rowById.get(focus.jobId)?.rowStyle,
@@ -885,7 +930,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     }
     const pos = new Map<string, { t: boolean; b: boolean; l: boolean; r: boolean }>()
     for (const range of selection.ranges) {
-      const rowIds = range.rows.map((r) => String(r.rowId)).filter((id) => rowById.has(id))
+      const rowIds = range.rows.map((r) => String(r.rowId)).filter((id) => rowById.has(id) || isFreeRowId(id))
       const colIds = range.columns.map((c) => String(c.columnId))
       rowIds.forEach((rid, ri) => {
         colIds.forEach((cid, ci) => {
@@ -898,7 +943,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     void applyStyle(patch, label, (t) => {
       const p = pos.get(cellKey(t.jobId, t.colKey))
       if (!p) return {}
-      const own = cells.get(cellKey(t.jobId, t.colKey))?.style ?? {}
+      const own = ownStyleOf(t.jobId, t.colKey)
       const pick = (sides: [boolean, string][]) => sides.filter(([on]) => on).map(([, s]) => s).join('')
       let sides: string
       if (kind === 'all') sides = 'tblr'
@@ -983,6 +1028,22 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     onNotice(`열을 ${made.length > 1 ? `${String(made.length)}개 ` : ''}추가했습니다. 이름은 열 관리에서 바꿀 수 있습니다.`)
   }
 
+  /** 추가한 열 이름 바꾸기 — 실행취소 됨 (팀장님 2026-11-30). */
+  const renameColumn = async (key: string, label: string) => {
+    const name = label.trim()
+    const pref = prefs.columns ?? {}
+    const custom = pref.custom ?? []
+    const target = custom.find((c) => `c:${c.id}` === key)
+    if (!target || !name || name === target.label) return
+    const next = { ...pref, custom: custom.map((c) => (c === target ? { ...c, label: name } : c)) }
+    await savePref('columns', next)
+    pushHistory({
+      label: '열 이름 바꾸기',
+      undo: async () => latest.current?.savePref('columns', pref),
+      redo: async () => latest.current?.savePref('columns', next),
+    })
+  }
+
   const deleteColumns = async (keys: string[]) => {
     const removable = keys.filter(isCustomKey)
     if (removable.length === 0) {
@@ -1045,7 +1106,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       case 'strike':
         return toggle('strike', '취소선')
       case 'note':
-        return focus ? setModal('note') : onError('메모를 달 칸을 먼저 골라 주세요.')
+        return focus || (cellAt && isFreeRowId(cellAt.rowId)) ? setModal('note') : onError('메모를 달 칸을 먼저 골라 주세요.')
       case 'clearFilters':
         setFilters({})
         return onNotice('필터를 모두 풀었습니다.')
@@ -1158,7 +1219,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   /* ----------------------------------------------------------------------- */
 
   useEffect(() => {
-    latest.current = { applyValues, writeFree, rowById, columnOf, savePref }
+    latest.current = { applyValues, writeFree, rowById, columnOf, savePref, freeRows, writeFreeRows }
     keyRunner.current = (e: KeyboardEvent) => {
       const combo = comboOf(e)
       if (!combo) return
@@ -1208,8 +1269,17 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const sel: Target[] = []
     const rowsSel = new Set<string>()
     const colsSel = new Set<string>()
+    const freeSel: FreeTarget[] = []
     const dataRowCount = dataCount
     for (const range of ranges) {
+      // 빈 줄 칸도 꾸밈 대상 (팀장님 2026-11-30) — 행 머리로 고르면 그 줄의 모든 열.
+      const wholeColRange = range.rows.map((r) => String(r.rowId)).filter((id) => rowById.has(id)).length === dataCount && dataCount > 1
+      // 열 전체를 고른 경우는 열 꾸밈으로 칠한다 — 빈 줄마다 따로 칠하면 빈 줄이 '쓴 줄' 이 되어 버린다.
+      const freeIds = wholeColRange && !range.columns.some((c) => String(c.columnId) === RH) ? [] : range.rows.map((r) => String(r.rowId)).filter(isFreeRowId)
+      const freeCols = range.columns.some((c) => String(c.columnId) === RH)
+        ? columns.map((c) => c.key)
+        : range.columns.map((c) => String(c.columnId)).filter((id) => id !== RH)
+      for (const id of freeIds) for (const colKey of freeCols) freeSel.push({ pos: freePosOf(id), colKey })
       const rids = range.rows.map((r) => String(r.rowId)).filter((id) => rowById.has(id))
       const cids = range.columns.map((c) => String(c.columnId)).filter((id) => id !== RH)
       if (rids.length === 0 || cids.length === 0) continue
@@ -1219,7 +1289,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       else if (wholeRows) rids.forEach((r) => rowsSel.add(r))
       else for (const r of rids) for (const c of cids) sel.push({ jobId: r, colKey: c })
     }
-    setSelection({ cells: sel, rows: [...rowsSel], cols: [...colsSel], ranges })
+    setSelection({ cells: sel, rows: [...rowsSel], cols: [...colsSel], ranges, free: freeSel })
   }
 
   const onFocusLocationChanged = (loc: CellLocation) => {
@@ -1229,7 +1299,16 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       setCellAt({ rowId: jobId, colKey })
       setFxDraft(null)
     }
+    if (jobId === HEADER || jobId === LETTERS) {
+      // 머리글에 포커스 (열 선택 시작점, 2026-11-30) — 예전 칸에 글이 들어가지 않게 고른 칸을 비운다.
+      setCellAt(null)
+      setFocus(null)
+      setConfirmAt(null)
+      return
+    }
     if (!rowById.has(jobId) || colKey === RH) {
+      // 빈 줄 칸: 예전 프로젝트 행 칸이 '지금 칸' 으로 남지 않게 (메모·꾸밈이 엉뚱한 칸에 가지 않게, 2026-11-30).
+      if (isFreeRowId(jobId)) setFocus(null)
       setConfirmAt(null)
       return
     }
@@ -1335,22 +1414,28 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         // 정렬·필터는 우클릭 메뉴로 (팀장님 2026-11-25). 시간 열은 메뉴에 정렬이 없다.
         onMenu: (x, y) => setColMenu({ key: c.key, x, y, jobId: null }),
         onSettings: c.key === 'pmState' ? () => setModal('states') : undefined,
+        // 추가한 열: 이름을 눌러 바로 바꾼다 (팀장님 2026-11-30).
+        onRename: isCustomKey(c.key) ? (label: string) => void renameColumn(c.key, label) : undefined,
         // 머리행은 모든 사용자 기본 가운데 정렬 (팀장님 2026-11-25).
         inner: innerStyle({ ...c.style, align: 'center' }),
-        style: { ...toCellStyle(c.style), background: HEADER_BG },
+        // 추가한 열은 회색 머리글 (팀장님 2026-11-30).
+        style: { ...toCellStyle(c.style), background: isCustomKey(c.key) ? CUSTOM_HEADER_BG : HEADER_BG },
       }),
     )],
   }
 
   const today = todayYmd(now)
 
+  const freeStyleAt = new Map(freeRows.map((f) => [f.pos, f.styles]))
+  /** 글이나 꾸밈이 있는 빈 줄(= 직접 입력한 행)의 자리. */
+  const freeLive = new Set(liveFreeRows(freeRows).map((f) => f.pos))
   const renderRows: Row<GridCell>[] = entries.map((entry): Row<GridCell> => {
     if (entry.kind === 'free') {
       return {
         rowId: entry.id,
         reorderable: !sort,
         cells: columns.map(
-          (c): SheetCell => ({
+          (c, ci): SheetCell => ({
             type: 'sheet',
             text: entry.values[c.key] ?? '',
             raw: entry.values[c.key] ?? '',
@@ -1372,9 +1457,18 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
                   stepShown: cellAt?.rowId === entry.id && cellAt.colKey === 'pmState',
                 }
               : {}),
+            note: freeRows.find((f) => f.pos === entry.pos)?.notes?.[c.key] || undefined,
             ...(() => {
-              const st = stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs)
-              return st ? { style: toCellStyle(st), inner: innerStyle(st) } : {}
+              // 상태 색 위에 칸 꾸밈 — 프로젝트 행과 같은 순서(상태 색이 먼저). 글 없는 줄에도 칠할 수 있다 (2026-11-30).
+              const own = freeStyleAt.get(entry.pos)?.[c.key]
+              // 열 꾸밈(가운데 정렬 등)도 프로젝트 행처럼 — 빠져 있어 진행 상태 칸이 왼쪽으로 붙었다 (팀장님 2026-11-30).
+              const st = mergeStyle(stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs), own, c.style)
+              const style = toCellStyle(st)
+              // 직접 입력한 행(글·꾸밈이 있는 줄): 오른쪽 끝에 회색 띠 — 프로젝트 행과 구분 (팀장님 2026-11-30).
+              if (ci === columns.length - 1 && freeLive.has(entry.pos)) {
+                ;(style as { border?: unknown }).border = { ...((style as { border?: object }).border ?? {}), right: FREE_BAND }
+              }
+              return Object.keys(st).length > 0 || ci === columns.length - 1 ? { style, inner: innerStyle(st) } : {}
             })(),
             // 직접 입력한 행의 PRCODE 도 그 프로젝트 화면으로 (팀장님 2026-11-26) — 누를 때 코드로 찾는다.
             ...(c.key === 'prjCode' && (entry.values.prjCode ?? '').trim()
@@ -2288,7 +2382,33 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           }}
         />
       ) : null}
-      {modal === 'note' && focus ? (
+      {modal === 'note' && cellAt && isFreeRowId(cellAt.rowId) ? (
+        // 빈 줄 칸 메모 (팀장님 2026-11-30) — 개인 설정(빈 줄 목록)에 저장, 실행취소 됨.
+        <NoteModal
+          title={`${columnOf(cellAt.colKey)?.label ?? ''} · ${String(freePosOf(cellAt.rowId) + 1)}행`}
+          initial={freeRows.find((f) => f.pos === freePosOf(cellAt.rowId))?.notes?.[cellAt.colKey] ?? ''}
+          onClose={() => setModal(null)}
+          onSave={async (note) => {
+            const pos = freePosOf(cellAt.rowId)
+            const colKey = cellAt.colKey
+            const before = freeRows
+            try {
+              await writeFreeRows(setFreeNote(freeRows, pos, colKey, note))
+              setModal(null)
+              pushHistory({
+                label: '메모',
+                undo: async () => latest.current?.writeFreeRows(before),
+                redo: async () => {
+                  const cur = latest.current
+                  if (cur) await cur.writeFreeRows(setFreeNote(cur.freeRows, pos, colKey, note))
+                },
+              })
+            } catch (err) {
+              onError(messageOf(err))
+            }
+          }}
+        />
+      ) : modal === 'note' && focus ? (
         <NoteModal
           title={`${columnOf(focus.colKey)?.label ?? ''} · ${rowById.get(focus.jobId)?.jobName ?? ''}`}
           initial={cells.get(cellKey(focus.jobId, focus.colKey))?.note ?? ''}

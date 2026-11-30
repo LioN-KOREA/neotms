@@ -79,4 +79,8 @@ export interface PmStateDef {
 export interface PmFreeRow {
   pos: number
   values: Record<string, string>
+  /** 칸 꾸밈(칸 색 등) — 글이 없는 줄에도 칠할 수 있다 (팀장님 2026-11-30). 열 키별. */
+  styles?: Record<string, PmStyle>
+  /** 칸 메모 — 열 키별 (팀장님 2026-11-30, 빈 줄에도 셀 설정이 다 먹게). */
+  notes?: Record<string, string>
 }

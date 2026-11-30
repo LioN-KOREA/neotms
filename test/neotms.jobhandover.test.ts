@@ -574,7 +574,7 @@ describe("sheet undo + archive undo/compaction + past-year month colour (2026-11
   const sheet = () => read("frontend/src/features/pmsheet/PmSheet.tsx");
   it("undo replays through the latest render and skips the 'already equal' check", () => {
     const s = sheet();
-    expect(s).toContain("latest.current = { applyValues, writeFree, rowById, columnOf, savePref }");
+    expect(s).toContain("latest.current = { applyValues, writeFree, rowById, columnOf, savePref, freeRows, writeFreeRows }");
     expect(s).toContain("if (!force && before === parsed.value");
     expect(s).toContain("await cur.applyValues(list, false, true)");
     expect(s).toContain("text: d.before, restore: d.beforeFields");
