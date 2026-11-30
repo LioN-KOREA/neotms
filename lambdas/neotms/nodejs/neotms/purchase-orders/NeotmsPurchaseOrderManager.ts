@@ -66,6 +66,11 @@ function readFilters(request: RequestData): PoFilters {
     dueTo: read("dueTo"),
     paidFrom: read("paidFrom"),
     paidTo: read("paidTo"),
+    // The PO screen's search row (2026-11-30): start-date range and a one-field search.
+    startFrom: read("startFrom"),
+    startTo: read("startTo"),
+    searchField: read("searchField"),
+    searchTerm: read("searchTerm"),
   };
 }
 

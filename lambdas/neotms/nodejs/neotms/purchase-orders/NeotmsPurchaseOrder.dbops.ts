@@ -517,6 +517,16 @@ export type PoFilters = Partial<Record<keyof typeof PO_FILTERS, string>> & {
    * Tests `invoice_translator_id IS NULL`, which no equality filter can express.
    */
   uninvoiced?: string;
+  /** Start-date (`po_sday`) range, `YYYY-MM-DD`, both ends inclusive. The PO screen's 시작일 toggle. */
+  startFrom?: string;
+  startTo?: string;
+  /**
+   * A partial match on ONE field - `prjCode`, `pm` or `translator` - picked from the PO screen's
+   * search dropdown. Unlike `search` (every name column at once) it answers "this PM's POs" without
+   * also returning POs whose job name happens to contain the PM's name. Unknown fields are ignored.
+   */
+  searchField?: string;
+  searchTerm?: string;
 };
 
 /**
@@ -542,6 +552,25 @@ const approvedClause = (value: string | undefined): SqlClause => {
   return {
     fragment: "AND po.po_approved = :f_approved",
     parameters: [param("f_approved", value === "true", "bool")],
+  };
+};
+
+/** The column each `searchField` reads. A whitelist - the field name never reaches the SQL. */
+const PO_FIELD_SEARCH: Record<string, string> = {
+  prjCode: "p.prj_code",
+  pm: "po.po_pm_name",
+  translator: "po.po_tran_name",
+};
+
+/** `AND <column> ILIKE '%term%'` for a whitelisted field; `%`, `_` and `\` in the term are literal. */
+export const fieldSearchClause = (field: string | undefined, term: string | undefined): SqlClause => {
+  const column = field && Object.hasOwn(PO_FIELD_SEARCH, field) ? PO_FIELD_SEARCH[field] : undefined;
+  const text = term?.trim();
+  if (!column || !text) return EMPTY_CLAUSE;
+  const escaped = text.replace(/[\\%_]/g, (c) => `\\${c}`);
+  return {
+    fragment: `AND ${column} ILIKE :f_field_term`,
+    parameters: [param("f_field_term", `%${escaped}%`, "text")],
   };
 };
 
@@ -605,6 +634,8 @@ export const PoListOps: (
     filterClause(PO_FILTERS, filters),
     rangeClause("due", "po.po_eday", filters.dueFrom, filters.dueTo),
     rangeClause("paid", "po.po_money_day", filters.paidFrom, filters.paidTo),
+    rangeClause("start", "po.po_sday", filters.startFrom, filters.startTo),
+    fieldSearchClause(filters.searchField, filters.searchTerm),
     approvedClause(filters.approved),
     uninvoicedClause(filters.uninvoiced),
   );

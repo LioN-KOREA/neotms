@@ -156,3 +156,34 @@ describe("PO list volume, print preview, handover label (2026-11-30)", () => {
     expect(read("frontend/src/features/projects/HandoverStateCell.tsx")).toContain(">미 인계<");
   });
 });
+
+describe("PO screen search row (2026-11-30)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { fieldSearchClause } = require("../lambdas/neotms/nodejs/neotms/purchase-orders/NeotmsPurchaseOrder.dbops");
+  const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+  test("one-field search is whitelisted and escapes wildcards", () => {
+    expect(fieldSearchClause("prjCode", "PR-1").fragment).toBe("AND p.prj_code ILIKE :f_field_term");
+    expect(fieldSearchClause("pm", "김").fragment).toContain("po.po_pm_name");
+    expect(fieldSearchClause("translator", "이").fragment).toContain("po.po_tran_name");
+    expect(fieldSearchClause("constructor", "x").fragment).toBe("");
+    expect(fieldSearchClause("p.prj_code; drop", "x").fragment).toBe("");
+    expect(fieldSearchClause("pm", "   ").fragment).toBe("");
+    expect(fieldSearchClause("pm", "50%_a").parameters[0].value).toBe(String.raw`%50\%\_a%`);
+  });
+  test("start-date range and the new filters reach the list query", () => {
+    const ops = read("lambdas/neotms/nodejs/neotms/purchase-orders/NeotmsPurchaseOrder.dbops.ts");
+    expect(ops).toContain('rangeClause("start", "po.po_sday", filters.startFrom, filters.startTo)');
+    expect(ops).toContain("fieldSearchClause(filters.searchField, filters.searchTerm)");
+    const mgr = read("lambdas/neotms/nodejs/neotms/purchase-orders/NeotmsPurchaseOrderManager.ts");
+    for (const k of ["startFrom", "startTo", "searchField", "searchTerm"]) expect(mgr).toContain(`read("${k}")`);
+  });
+  test("PM users: own POs by default, no 계산서/지급, approval defaults", () => {
+    const v = read("frontend/src/features/purchaseorders/PurchaseOrdersView.tsx");
+    expect(v).toContain("const isPmUser = hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_PM) && !isFinance");
+    expect(v).toContain("pmId: mineOnly ? profile?.staffId : undefined");
+    expect(v).toContain("const approvedDefault = isFinance ? 'true' : 'false'");
+    expect(v).toContain("{isPmUser ? null : <th>지급</th>}");
+    expect(v).toContain("PO 전체 보기");
+    expect(v).toContain("DATE_KIND_COLOR");
+  });
+});

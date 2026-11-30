@@ -2282,6 +2282,13 @@
 .jobTab { border: 0; background: transparent; padding: 3px 12px; border-radius: 5px; font: inherit; font-size: 13px; cursor: pointer; color: #555; }
 .jobTab:hover { color: #111; }
 .jobTabOn { background: #fff; color: #111; font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+/* PO 화면 검색 줄 (팀장님 2026-11-30) */
+.poSearchBar { flex-wrap: wrap; align-items: flex-end; row-gap: 10px; }
+.poDateRange { display: flex; gap: 8px; align-items: flex-start; }
+.poDateRange > * { width: 190px; }
+.poFieldPick { display: inline-flex; align-items: center; gap: 2px; }
+.poFieldStep { border: 1px solid #d6dae0; background: #fff; border-radius: 4px; width: 22px; height: 30px; cursor: pointer; color: #555; font-size: 14px; line-height: 1; }
+.poFieldStep:hover { color: #111; border-color: #EC9820; }
 .groupTabBar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid #e5e7eb; }
 .groupRow { cursor: pointer; }
 .groupRow td { font-weight: 500; }

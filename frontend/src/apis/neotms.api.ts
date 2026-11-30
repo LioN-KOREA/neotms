@@ -711,6 +711,12 @@ export interface PurchaseOrderListQuery extends ListQuery {
    */
   paidFrom?: string | null
   paidTo?: string | null
+  /** 시작일(`poSday`) 범위 — PO 화면의 '시작일' 토글 (팀장님 2026-11-30). */
+  startFrom?: string | null
+  startTo?: string | null
+  /** 한 칸만 찾기 — `prjCode` · `pm` · `translator` 중 하나와 찾을 말 (부분 일치). */
+  searchField?: 'prjCode' | 'pm' | 'translator' | null
+  searchTerm?: string | null
 }
 
 export const fetchPurchaseOrders = (query: PurchaseOrderListQuery, signal?: AbortSignal) =>

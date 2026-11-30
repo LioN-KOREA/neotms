@@ -6,8 +6,11 @@ import { codeOptions, INVOICE_STATES, MONEY_STATES, PO_STATES } from '@/apis/neo
 import type { PurchaseOrderRow } from '@/apis/neotms.types'
 import { LIST_PAGE_SIZE } from '@/shared/config'
 import { useUrlFilters } from '@/shared/hooks/useUrlFilters'
-import { may } from '@/shared/permissions'
+import { hasAttribute, may } from '@/shared/permissions'
 import {
+  NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT,
+  NEOTMS_USER_ATTRIBUTE_PM,
+  NEOTMS_USER_ATTRIBUTE_SUPERUSER,
   NEOTMS_PERMISSION_PO_CREATE,
   NEOTMS_PERMISSION_PO_DELETE,
   NEOTMS_PERMISSION_PO_EMAIL,
@@ -21,6 +24,7 @@ import { formatDate, formatTime, groupDigits, isOverdue } from '@/shared/utils/f
 import { decimalSum, krwToShow } from '@/shared/utils/money'
 import { InlinePickerCell } from '@/shared/ui/InlineEditCell'
 import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
+import { DateField } from '@/shared/ui/DateField'
 import { PoRequestMailModal } from './PoRequestMailModal'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
 import ui from '@/shared/ui/ui.module.css'
@@ -61,14 +65,44 @@ import {
  * 고쳤는지" 를 화면에서 지운다. 번역가는 필터 대상이 아니므로 그 문제가 없다.
  */
 
-const FILTER_KEYS = ['q', 'state', 'invoiceState', 'moneyState'] as const
+/*
+ * 검색 줄 (팀장님 2026-11-30):
+ *   [시작일|마감일] [날짜 ~ 날짜] [승인|미승인|전체] [‹ PRCODE ▾ ›] [찾을 말] [검색]  (+ 진행·계산서·지급)
+ *   * PM 유저(담당PM 속성)는 기본으로 **내가 발행한 PO**(PO 담당PM = 나)만, 'PO 전체 보기' 토글로 전체.
+ *   * 승인 기본값: 모두 '미승인', 경영지원부는 '승인'.
+ *   * PM 유저에게는 계산서·지급 조건과 지급 열을 숨긴다 (경영지원부·시스템관리자를 겸하면 보인다).
+ * 빈 값('')은 '기본값' 이다 — 주소에 아무것도 없을 때 위 기본값을 쓰고, 고른 것만 주소에 남는다.
+ */
+const FILTER_KEYS = ['field', 'term', 'dateKind', 'from', 'to', 'approved', 'scope', 'state', 'invoiceState', 'moneyState'] as const
+
+type SearchField = 'prjCode' | 'pm' | 'translator'
+const SEARCH_FIELDS: { value: SearchField; label: string }[] = [
+  { value: 'prjCode', label: 'PRCODE' },
+  { value: 'pm', label: '담당PM' },
+  { value: 'translator', label: '번역가' },
+]
+const asField = (v: string): SearchField => (v === 'pm' || v === 'translator' ? v : 'prjCode')
+/** 시작일·마감일 토글 색 — 서로 다르게 (팀장님 2026-11-30). */
+const DATE_KIND_COLOR = { start: '#1a73e8', due: '#EC9820' } as const
 
 export function PurchaseOrdersView() {
   const { data: profile } = useProfile()
   const { filters, setFilters, resetFilters, activeCount } = useUrlFilters(FILTER_KEYS)
 
+  const isFinance = hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT) || hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER)
+  /** PM 유저 — 담당PM 속성이 있고 경영지원부·시스템관리자가 아닌 사람. */
+  const isPmUser = hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_PM) && !isFinance
+  const approvedDefault = isFinance ? 'true' : 'false'
+  const approved = filters.approved || approvedDefault
+  /** 내 PO만 볼지 — PM 유저의 기본값. */
+  const mineOnly = isPmUser && !!profile?.staffId && filters.scope !== 'all'
+  const dateKind = filters.dateKind === 'start' ? 'start' : 'due'
+
   const [draft, setDraft] = useState({
-    q: filters.q,
+    field: asField(filters.field),
+    term: filters.term,
+    from: filters.from,
+    to: filters.to,
     state: filters.state,
     invoiceState: filters.invoiceState,
     moneyState: filters.moneyState,
@@ -82,10 +116,16 @@ export function PurchaseOrdersView() {
 
   const posQuery = usePurchaseOrders({
     limit: LIST_PAGE_SIZE,
-    q: filters.q || undefined,
+    searchField: filters.term ? asField(filters.field) : undefined,
+    searchTerm: filters.term || undefined,
+    approved: approved === 'all' ? undefined : approved,
+    pmId: mineOnly ? profile?.staffId : undefined,
+    ...(dateKind === 'start'
+      ? { startFrom: filters.from || undefined, startTo: filters.to || undefined }
+      : { dueFrom: filters.from || undefined, dueTo: filters.to || undefined }),
     state: filters.state || undefined,
-    invoiceState: filters.invoiceState || undefined,
-    moneyState: filters.moneyState || undefined,
+    invoiceState: isPmUser ? undefined : filters.invoiceState || undefined,
+    moneyState: isPmUser ? undefined : filters.moneyState || undefined,
   })
   const deletePo = useDeletePurchaseOrder()
 
@@ -119,14 +159,24 @@ export function PurchaseOrdersView() {
     e.preventDefault()
     // 제출이 곧 '이 말로 검색하겠다' 다. 입력 중에 기록하면 한 단어의 접두사들이
     // 다섯 칸을 모두 차지한다 — useRecentSearch 의 주석 참고.
-    recent.record(draft.q)
-    setFilters(draft)
+    recent.record(draft.term)
+    setFilters({ ...draft, field: draft.field === 'prjCode' ? '' : draft.field })
   }
 
   const onReset = () => {
-    setDraft({ q: '', state: '', invoiceState: '', moneyState: '' })
+    setDraft({ field: 'prjCode', term: '', from: '', to: '', state: '', invoiceState: '', moneyState: '' })
     resetFilters()
   }
+
+  /** 찾을 칸 ‹ › — PRCODE → 담당PM → 번역가 → PRCODE. */
+  const cycleField = (dir: 1 | -1) =>
+    setDraft((p) => {
+      const i = SEARCH_FIELDS.findIndex((f) => f.value === p.field)
+      return { ...p, field: SEARCH_FIELDS[(i + dir + SEARCH_FIELDS.length) % SEARCH_FIELDS.length]!.value }
+    })
+  /** 토글은 바로 적용한다 (날짜·찾을 말은 [검색] 으로). 기본값이면 주소에서 지운다. */
+  const setToggle = (key: 'approved' | 'scope' | 'dateKind', value: string, fallback: string) =>
+    setFilters({ [key]: value === fallback ? '' : value })
 
   const onDelete = async (row: PurchaseOrderRow) => {
     // PO명 은 화면에서 빠졌으므로 코드가 그 PO를 가리키는 유일한 이름이다.
@@ -166,7 +216,18 @@ export function PurchaseOrdersView() {
 
       <div className={ui.card}>
         <div className={ui.cardHeader}>
-          <span>{rows.length}건 표시</span>
+          <span>{rows.length}건 표시{mineOnly ? ' · 내가 발행한 PO' : ''}</span>
+          {isPmUser && profile?.staffId ? (
+            <button
+              type="button"
+              className={`${ui.btn} ${ui.btnSm} ${mineOnly ? ui.btnGhost : ui.btnPrimary}`}
+              aria-pressed={!mineOnly}
+              title={mineOnly ? '모든 PO 를 봅니다 (볼 권한이 있는 것)' : '내가 발행한 PO(PO 담당PM = 나)만 봅니다'}
+              onClick={() => setToggle('scope', mineOnly ? 'all' : 'mine', 'mine')}
+            >
+              PO 전체 보기 {mineOnly ? 'OFF' : 'ON'}
+            </button>
+          ) : null}
           <span className={ui.spacer} />
           <span className={ui.hint}>
             표시된 {cost.counted}건 원가 합계 <Amount value={cost.total} kind="cost" />
@@ -174,7 +235,80 @@ export function PurchaseOrdersView() {
           </span>
         </div>
 
-        <form className={ui.filterBar} onSubmit={onSearch}>
+        <form className={`${ui.filterBar} ${ui.poSearchBar}`} onSubmit={onSearch}>
+          {/* 시작일 / 마감일 — 색이 다른 토글 */}
+          <div className={ui.filterField}>
+            <span className={ui.label}>기준</span>
+            <span className={ui.jobTabs} role="group" aria-label="날짜 기준">
+              {(['start', 'due'] as const).map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  className={`${ui.jobTab} ${dateKind === k ? ui.jobTabOn : ''}`}
+                  style={dateKind === k ? { background: DATE_KIND_COLOR[k], color: '#fff' } : { color: DATE_KIND_COLOR[k] }}
+                  aria-pressed={dateKind === k}
+                  onClick={() => setToggle('dateKind', k, 'due')}
+                >
+                  {k === 'start' ? '시작일' : '마감일'}
+                </button>
+              ))}
+            </span>
+          </div>
+
+          <div className={ui.poDateRange}>
+            <DateField id="of-from" label={`${dateKind === 'start' ? '시작일' : '마감일'} 부터`} value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
+            <DateField id="of-to" label="까지" value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
+          </div>
+
+          <div className={ui.filterField}>
+            <span className={ui.label}>승인</span>
+            <span className={ui.jobTabs} role="group" aria-label="승인 여부">
+              {(
+                [
+                  ['true', '승인'],
+                  ['false', '미승인'],
+                  ['all', '전체'],
+                ] as const
+              ).map(([value, name]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`${ui.jobTab} ${approved === value ? ui.jobTabOn : ''}`}
+                  aria-pressed={approved === value}
+                  onClick={() => setToggle('approved', value, approvedDefault)}
+                >
+                  {name}
+                </button>
+              ))}
+            </span>
+          </div>
+
+          <div className={ui.filterField}>
+            <label className={ui.label} htmlFor="of-field">
+              찾을 칸
+            </label>
+            <span className={ui.poFieldPick}>
+              <button type="button" className={ui.poFieldStep} title="이전 칸" onClick={() => cycleField(-1)}>
+                ‹
+              </button>
+              <select
+                id="of-field"
+                className={ui.select}
+                value={draft.field}
+                onChange={(e) => setDraft((p) => ({ ...p, field: asField(e.target.value) }))}
+              >
+                {SEARCH_FIELDS.map((f) => (
+                  <option key={f.value} value={f.value}>
+                    {f.label}
+                  </option>
+                ))}
+              </select>
+              <button type="button" className={ui.poFieldStep} title="다음 칸" onClick={() => cycleField(1)}>
+                ›
+              </button>
+            </span>
+          </div>
+
           <div className={ui.filterField}>
             <label className={ui.label} htmlFor="of-q">
               검색어
@@ -183,9 +317,9 @@ export function PurchaseOrdersView() {
               id="of-q"
               className={`${ui.input} ${ui.searchInput}`}
               type="search"
-              placeholder="코드 · 작업 · 번역가"
-              value={draft.q}
-              onChange={(e) => setDraft((p) => ({ ...p, q: e.target.value }))}
+              placeholder={`${SEARCH_FIELDS.find((f) => f.value === draft.field)?.label ?? ''} 일부`}
+              value={draft.term}
+              onChange={(e) => setDraft((p) => ({ ...p, term: e.target.value }))}
               list="of-q-recent"
               autoComplete="off"
             />
@@ -211,6 +345,8 @@ export function PurchaseOrdersView() {
             </select>
           </div>
 
+          {isPmUser ? null : (
+          <>
           <div className={ui.filterField}>
             <label className={ui.label} htmlFor="of-invoice">
               계산서
@@ -248,11 +384,13 @@ export function PurchaseOrdersView() {
               ))}
             </select>
           </div>
+          </>
+          )}
 
           <div className={ui.spacer} />
 
           <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
-            조회
+            검색
           </button>
           {activeCount > 0 ? (
             <button type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={onReset}>
@@ -274,7 +412,8 @@ export function PurchaseOrdersView() {
                 <th>원가(원화)</th>
                 <th>마감일</th>
                 <th>진행</th>
-                <th>지급</th>
+                {/* 지급 여부는 PM 유저에게 숨긴다 (팀장님 2026-11-30). */}
+                {isPmUser ? null : <th>지급</th>}
                 <th />
               </tr>
             </thead>
@@ -288,7 +427,7 @@ export function PurchaseOrdersView() {
                     ? '조건에 맞는 PO가 없습니다.'
                     : '등록된 PO가 없습니다.'
                 }
-                colSpan={10}
+                colSpan={isPmUser ? 9 : 10}
               />
               {rows.map((row) => (
                 <tr key={row.id}>
@@ -347,12 +486,12 @@ export function PurchaseOrdersView() {
                   <td>
                     <StatusChip value={row.poState} />
                   </td>
-                  <td>
-                    <StatusChip value={row.poMoneyState} />
-                    {row.poMoneyDay ? (
-                      <div className={ui.cellMuted}>{formatDate(row.poMoneyDay)}</div>
-                    ) : null}
-                  </td>
+                  {isPmUser ? null : (
+                    <td>
+                      <StatusChip value={row.poMoneyState} />
+                      {row.poMoneyDay ? <div className={ui.cellMuted}>{formatDate(row.poMoneyDay)}</div> : null}
+                    </td>
+                  )}
                   <td>
                     <div className={ui.rowActions}>
                       {/*
