@@ -128,12 +128,16 @@
 .cellLink { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1a73e8; text-decoration: underline; }
 .cellInput { width: 100%; height: 100%; border: none; outline: none; padding: 0 5px; font: inherit; font-size: calc(13px * var(--pm-zoom, 1)); }
 /* 덧붙임 칸 입력: 원래 글자(회색 고정) + 덧붙일 글 (팀장님 2026-11-30) */
-.appendEdit { display: flex; align-items: center; width: 100%; height: 100%; background: #fff; }
+/* 칸이 좁아도 원래 글자가 다 보이게 입력란은 칸 밖으로 넓어진다 (2026-11-30 브라우저 점검: 좁은 칸에서 '제' 만 보였다). */
+.appendEdit {
+  display: flex; align-items: center; min-width: 100%; width: max-content; height: 100%; background: #fff;
+  box-shadow: 0 0 0 2px #1a73e8, 0 2px 6px rgba(0, 0, 0, 0.18); position: relative; z-index: 1;
+}
 .appendPrefix {
-  flex: 0 1 auto; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  flex: none; max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   padding-left: 5px; color: #8a929c; font-size: calc(13px * var(--pm-zoom, 1)); user-select: none;
 }
-.appendInput { flex: 1 1 auto; min-width: 40px; width: auto; color: #1a73e8; padding-left: 4px; }
+.appendInput { flex: 1 0 120px; width: 120px; color: #1a73e8; padding-left: 4px; }
 .cellSelect { width: 100%; height: 100%; font: inherit; font-size: calc(13px * var(--pm-zoom, 1)); }
 .caret { color: #9aa3ae; font-size: 10px; }
 /* 진행 상태 ▾ — 누르면 목록, 칸의 나머지는 다음 상태로 (팀장님 2026-11-26). */
