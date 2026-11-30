@@ -69,3 +69,13 @@ export const TOOL_ICONS = {
   freeze: tool(<><path d="M7 2.5h4" /><path d="M7.8 2.5v4.2L5 9.5h8l-2.8-2.8V2.5" /><path d="M9 9.5v6" /></>),
   zoom: tool(<><circle cx="7.5" cy="7.5" r="5" /><path d="M11.2 11.2 15.5 15.5" /></>),
 }
+
+/** 별도 관리 프로젝트 라벨 — 꼬리표 (팀장님 2026-11-30: 🏷 이모지가 눈에 잘 안 띈다). */
+export function TagIcon({ color = '#EC9820' }: { color?: string }) {
+  return (
+    <svg width="15" height="15" viewBox="0 0 18 18" fill="none" stroke={color} strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true" style={{ verticalAlign: '-3px' }}>
+      <path d="M2.5 3.5v5.2l7.3 7.3 6-6-7.3-7.3H3.5z" fill={color} fillOpacity="0.18" />
+      <circle cx="6.2" cy="6.2" r="1.3" fill={color} stroke="none" />
+    </svg>
+  )
+}

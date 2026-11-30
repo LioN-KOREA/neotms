@@ -242,6 +242,8 @@ export interface FreeEntry {
   values: Record<string, string>
   /** 별도 관리 프로젝트 라벨 (팀장님 2026-11-30). */
   label?: { id: string; role: LabelRole }
+  /** 임의 입력 행(업체명을 적은 빈 줄)의 자동 행ID — 프로젝트 행과 한 줄로 매긴다 (팀장님 2026-11-30). */
+  rowNo?: number
 }
 export type Entry = DataEntry | MonthEntry | FreeEntry
 
@@ -315,7 +317,8 @@ export function buildEntries(args: {
   })
 
   // 행ID = 저장된 순서의 번호. 정렬·필터해도 같은 행은 같은 번호 — 말로 가리킬 수 있게.
-  const rowNoOf = new Map(visible.map((r, i) => [r.jobId, i + 1]))
+  // 임의 입력 행(업체명을 적은 빈 줄, 라벨의 추가·끝 행 제외)도 자리 순서대로 같은 번호 줄에 들어간다 (팀장님 2026-11-30).
+  const rowNoOf = sheetRowNumbers(visible, posOf, args.freeRows ?? [], labelOf)
 
   const shownFor = (row: PmSheetRow, key: string): { raw: string; shown: string } => {
     const column = columns.find((c) => c.key === key)
@@ -353,7 +356,15 @@ export function buildEntries(args: {
     for (; nextPos < pos; nextPos += 1) {
       const id = `f:${String(nextPos)}`
       const label = labelOf.get(id)
-      out.push(label ? { kind: 'free', id, pos: nextPos, values: freeByPos.get(nextPos) ?? {}, label } : { kind: 'free', id, pos: nextPos, values: freeByPos.get(nextPos) ?? {} })
+      const no = rowNoOf.get(id)
+      out.push({
+        kind: 'free',
+        id,
+        pos: nextPos,
+        values: freeByPos.get(nextPos) ?? {},
+        ...(label ? { label } : {}),
+        ...(no !== undefined ? { rowNo: no } : {}),
+      })
       if (label?.role === 'start') {
         monthly = args.monthlyLabels?.has(label.id) ?? false
         lastMonth = ''
@@ -398,6 +409,35 @@ export function buildEntries(args: {
     fillTo(Math.max(lastFree + 1, nextPos) + (args.blankTail ?? 0))
   }
   return out
+}
+
+/** 임의 입력 행 — 업체명이 적힌 빈 줄 (라벨의 추가·끝 행은 아니다 — 그쪽은 '12-01' 처럼 따로 붙는다). */
+export function isEnteredFreeRow(values: Record<string, string>, role?: LabelRole): boolean {
+  return (values.cusCodeName ?? '').trim() !== '' && role !== 'item' && role !== 'end'
+}
+
+/**
+ * 행ID — 프로젝트 행과 임의 입력 행을 자리 순서대로 1, 2, 3… (팀장님 2026-11-30). 키는 작업 id 또는 'f:자리'.
+ * 자리(posOf)를 모르면 프로젝트 행만 받은 순서대로.
+ */
+export function sheetRowNumbers(
+  visible: readonly { jobId: string }[],
+  posOf: ReadonlyMap<string, number> | undefined,
+  freeRows: readonly { pos: number; values: Record<string, string> }[],
+  labelOf: ReadonlyMap<string, { role: LabelRole }>,
+): Map<string, number> {
+  if (!posOf) return new Map(visible.map((r, i) => [r.jobId, i + 1]))
+  const items: { key: string; at: number; tie: number }[] = visible.map((r, i) => ({
+    key: r.jobId,
+    at: posOf.get(r.jobId) ?? Number.MAX_SAFE_INTEGER,
+    tie: i,
+  }))
+  for (const f of freeRows) {
+    const key = `f:${String(f.pos)}`
+    if (isEnteredFreeRow(f.values, labelOf.get(key)?.role)) items.push({ key, at: f.pos, tie: -1 })
+  }
+  items.sort((a, b) => a.at - b.at || a.tie - b.tie)
+  return new Map(items.map((x, i) => [x.key, i + 1]))
 }
 
 /** 필터 팝업에 보일 값 목록(보이는 글자, 빈 칸은 `(빈 칸)`). */

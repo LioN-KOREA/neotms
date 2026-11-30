@@ -120,7 +120,8 @@ describe("PM sheet labels (2026-11-30)", () => {
 describe("sheet wiring for labels (2026-11-30)", () => {
   const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
   test("row menu, old states hidden, drag expands, free-row PO, undo", () => {
-    expect(sheet).toContain("🏷 별도 관리 프로젝트 라벨링");
+    expect(sheet).toContain("<TagIcon color=\"#d93025\" /> 별도 관리 프로젝트 라벨링");
+    expect(sheet).toContain("background: '#fde4e4'");
     expect(sheet).toContain("↗ 라벨에서 빼기");
     expect(sheet).toContain("✖ 라벨링 해제");
     expect(sheet).toContain("↘ 라벨링 이동");
@@ -186,5 +187,48 @@ describe("PO screen search row (2026-11-30)", () => {
     expect(v).toContain("{isPmUser ? null : <th>지급</th>}");
     expect(v).toContain("PO 전체 보기");
     expect(v).toContain("DATE_KIND_COLOR");
+  });
+});
+
+describe("free rows with 업체명 get a row ID in the same numbering (2026-11-30)", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { sheetRowNumbers, isEnteredFreeRow } = require("../frontend/src/features/pmsheet/sheetModel");
+  test("numbered by position with project rows; label item/end rows and empty 업체명 skipped", () => {
+    const posOf = new Map([["j1", 0], ["j2", 3]]);
+    const free = [
+      { pos: 1, values: { cusCodeName: "임의 업체" } },
+      { pos: 2, values: { memo: "글만" } },
+      { pos: 4, values: { cusCodeName: "라벨 추가 행" } },
+      { pos: 5, values: { cusCodeName: "  " } },
+    ];
+    const labelOf = new Map([["f:4", { role: "item" }]]);
+    const no = sheetRowNumbers([{ jobId: "j1" }, { jobId: "j2" }], posOf, free, labelOf);
+    expect([...no.entries()]).toEqual([["j1", 1], ["f:1", 2], ["j2", 3]]);
+    expect(isEnteredFreeRow({ cusCodeName: "x" }, "end")).toBe(false);
+    expect(sheetRowNumbers([{ jobId: "a" }], undefined, free, new Map()).get("a")).toBe(1);
+  });
+  test("the 행ID cell shows the auto number and cannot be typed over", () => {
+    const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+    expect(sheet).toContain("c.key === 'rowNo' && entry.rowNo !== undefined");
+  });
+});
+
+describe("labeling does not push the next row to the bottom (2026-11-30)", () => {
+  test("layout saves hold the auto-position effect and update row positions first", () => {
+    const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+    expect(sheet).toContain("if (layoutBusy.current > 0 || !movesKey || savedMoves.current === movesKey) return");
+    expect(sheet).toContain("await holdLayout(jobPos, async () => {");
+    expect(sheet).toContain("await holdLayout(result.jobPos, async () => {");
+    expect(sheet).toContain("const storedDiffers = (jobId: string, pos: number) => (rowById.get(jobId)?.ordNo ?? null) !== pos");
+  });
+  test("label row: start, item, end, then the next row right below", () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { layoutWith: lw } = require("../frontend/src/features/pmsheet/labels");
+    const r = lw(["j1", "j2", "j3", "n:item", "n:end", "j4", "j5"], [], {
+      "n:item": { values: {}, label: { id: "L", role: "item" } },
+      "n:end": { values: {}, label: { id: "L", role: "end" } },
+    });
+    expect(r.jobPos.get("j4")).toBe(5);
+    expect(r.jobPos.get("j5")).toBe(6);
   });
 });

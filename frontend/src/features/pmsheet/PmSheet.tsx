@@ -12,7 +12,7 @@
  * 2단계: 진행 상태, 서식 확장(테두리·세로정렬·소수 자리·메모), 조건부 서식, 필터 즐겨찾기,
  * 단축키 사용자 지정, 별도 관리 묶음·월별 머리행, 행 통합.
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -86,6 +86,7 @@ import {
   shownOf,
   type PoGroup,
   type DataEntry,
+  type FreeEntry,
   type Filters,
   type SortState,
 } from './sheetModel'
@@ -94,7 +95,17 @@ import { ACTIONS, comboOf, effectiveShortcuts } from './shortcuts'
 import { ColorPalette } from './ColorPalette'
 import { BorderMenu, type BorderKind } from './BorderMenu'
 import { FreezeMenu, IconMenu } from './IconMenus'
-import { ALIGN_ICONS, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS } from './menuIcons'
+import { ALIGN_ICONS, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS, TagIcon } from './menuIcons'
+import {
+  DIVIDER_COLOR,
+  DIVIDER_H,
+  DIVIDER_STYLES,
+  dividerBackground,
+  labelsBelow,
+  placeAboveDivider,
+  relayoutZone,
+  type DividerStyle,
+} from './divider'
 import { effectiveStates, isClosedState, selectableStates, stateStyleFor } from './pmStates'
 import {
   BLANK_TAIL,
@@ -247,6 +258,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const [rowMenu, setRowMenu] = useState<{ rowId: string; x: number; y: number } | null>(null)
   /** 라벨 시작 행의 ⚙ 옵션 창, 시작 행 상태 목록 (팀장님 2026-11-30). */
   const [labelOptions, setLabelOptions] = useState<{ id: string; x: number; y: number } | null>(null)
+  /** 구분선 ⚙ — 구역(구분선 아래) 라벨 순서 정하기 (팀장님 2026-11-30). */
+  const [zonePanel, setZonePanel] = useState<{ x: number; y: number } | null>(null)
   const [labelStateMenu, setLabelStateMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   /** 바뀐 칸을 눌렀을 때 옆에 뜨는 '확인'. */
   const [confirmAt, setConfirmAt] = useState<{ jobId: string; colKey: string; x: number; y: number } | null>(null)
@@ -340,6 +353,15 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const labels: PmLabel[] = prefs.view?.labels ?? []
   const spans = labelSpans(slotsOf(layout.posOf, freeRows), freeRows, labels)
   const labelOf = labelRoles(spans, freeRows)
+  /* 구분선 (팀장님 2026-11-30, divider.ts) — 그 표시가 붙은 빈 줄 위 가장자리에 선. 시트에 하나. */
+  const dividerRow = freeRows.find((r) => r.divider)
+  const dividerSlot = dividerRow ? freeRowId(dividerRow.pos) : null
+  const dividerStyle: DividerStyle | null = dividerRow?.divider ?? null
+  const zoneSlots: ReadonlySet<string> = (() => {
+    if (!dividerSlot) return new Set<string>()
+    const all = slotsOf(layout.posOf, freeRows)
+    return new Set(all.slice(all.indexOf(dividerSlot) + 1))
+  })()
   const monthlyLabels = new Set(labels.filter((l) => l.monthly).map((l) => l.id))
   const entries = buildEntries({
     rows: sheet.rows,
@@ -413,16 +435,45 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
    * 자리 목록대로 저장한다 — 자리가 바뀐 작업은 한 요청으로, 글이 있는 빈 줄은 개인 설정으로.
    * `base` 는 그 목록을 만들 때의 빈 줄(되돌리기는 예전 것을 넘긴다). `all` 이면 모든 작업의 자리를 보낸다.
    */
+  /*
+   * 자리 저장 중 (팀장님 2026-11-30 — 3번 행을 라벨링했더니 4번 행이 12번으로 밀린 문제).
+   *
+   * 작업 자리(서버 ord_no)와 빈 줄(개인 설정)은 따로 저장된다. 그 사이 한순간 화면이 '새 빈 줄 + 예전 작업 자리' 를
+   * 보면 자리가 겹친 작업이 맨 아래로 밀려 보이고, 아래의 '새 자리 저장' 이펙트가 그 틀린 자리를 저장해 버렸다.
+   * 그래서 (1) 저장하는 동안에는 그 이펙트를 쉬게 하고, (2) 화면의 작업 자리를 먼저 새 자리로 바꿔 둔다.
+   */
+  const layoutBusy = useRef(0)
+  const holdLayout = async <T,>(jobPos: Map<string, number>, work: () => Promise<T>): Promise<T> => {
+    layoutBusy.current += 1
+    qc.setQueryData<PmSheetView>(pmKeys.sheet(ownerId ?? null), (old) =>
+      old ? { ...old, rows: old.rows.map((r) => (jobPos.has(r.jobId) ? { ...r, ordNo: jobPos.get(r.jobId)! } : r)) } : old,
+    )
+    try {
+      return await work()
+    } finally {
+      try {
+        await qc.refetchQueries({ queryKey: pmKeys.sheet(ownerId ?? null) })
+      } finally {
+        layoutBusy.current -= 1
+      }
+    }
+  }
+
+  /** 저장된 자리(ord_no)와 다른 작업 — 화면 자리만 보고 거르면 저장된 적 없는 자리가 빠진다. */
+  const storedDiffers = (jobId: string, pos: number) => (rowById.get(jobId)?.ordNo ?? null) !== pos
+
   const saveSlots = async (order: string[], base: typeof freeRows, all = false) => {
     const result = applySlots(order, base)
     const items = [...result.jobPos]
-      .filter(([jobId, pos]) => all || (layout.posOf.get(jobId) ?? rowById.get(jobId)?.ordNo ?? null) !== pos)
+      .filter(([jobId, pos]) => all || storedDiffers(jobId, pos))
       .map(([jobId, ordNo]) => ({ jobId, ordNo }))
-    if (items.length > 0) await orderPmRows(ownerId, items)
-    // `all`(실행취소·재실행)이면 늘 저장 — 되돌리는 함수는 예전 화면의 `freeRows` 를 보고 있어서 비교가 틀릴 수 있다.
-    if (all || JSON.stringify(result.freeRows) !== JSON.stringify(freeRows)) {
-      await savePref('view', { ...(prefs.view ?? {}), freeRows: result.freeRows })
-    }
+    await holdLayout(result.jobPos, async () => {
+      if (items.length > 0) await orderPmRows(ownerId, items)
+      // `all`(실행취소·재실행)이면 늘 저장 — 되돌리는 함수는 예전 화면의 `freeRows` 를 보고 있어서 비교가 틀릴 수 있다.
+      if (all || JSON.stringify(result.freeRows) !== JSON.stringify(freeRows)) {
+        await savePref('view', { ...(prefs.view ?? {}), freeRows: result.freeRows })
+      }
+    })
   }
 
   /* ----------------------------------------------------------------------- */
@@ -440,10 +491,12 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   /** 자리·빈 줄·라벨을 한 번에 저장한다. `all` 이면 모든 작업 자리를 보낸다 (실행취소·재실행). */
   const saveLayout = async (jobPos: Map<string, number>, free: PmFreeRow[], nextLabels: PmLabel[], all = false) => {
     const items = [...jobPos]
-      .filter(([jobId, pos]) => all || (layout.posOf.get(jobId) ?? null) !== pos)
+      .filter(([jobId, pos]) => all || storedDiffers(jobId, pos))
       .map(([jobId, ordNo]) => ({ jobId, ordNo }))
-    if (items.length > 0) await orderPmRows(ownerId, items)
-    await savePref('view', { ...(prefs.view ?? {}), freeRows: free, labels: nextLabels })
+    await holdLayout(jobPos, async () => {
+      if (items.length > 0) await orderPmRows(ownerId, items)
+      await savePref('view', { ...(prefs.view ?? {}), freeRows: free, labels: nextLabels })
+    })
   }
 
   /** 지금 자리 목록 — `rowId` 가 맨 아래 빈 줄이면 그 자리까지 늘린다. */
@@ -473,6 +526,16 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       if (!span || span.members.includes(jobId)) continue
       order = moveIntoSpan(order, [jobId], span)
       moved = true
+    }
+    // 일반 인계 행은 구분선 위로 (팀장님 2026-11-30) — 라벨 규칙으로 라벨에 들어간 것은 예외.
+    if (dividerSlot) {
+      const inLabel = new Set(labelSpans(order, freeRows, labels).flatMap((sp) => [sp.start, ...sp.members, sp.end]))
+      const plain = fresh.filter((id) => !inLabel.has(id))
+      const r = placeAboveDivider(order, dividerSlot, plain, (slot) => !freeAt(slot) && !labelOf.has(slot))
+      if (r.moved) {
+        order = r.order
+        moved = true
+      }
     }
     return moved ? order : null
   }
@@ -539,6 +602,57 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const ids = rowsForMenu(rowId).filter((id) => !labelOf.has(id))
     if (ids.length === 0) return onError('라벨 밖의 행만 옮길 수 있습니다.')
     await commitLabels('라벨링 이동', layoutWith(moveIntoSpan(orderWith(rowId), ids, span), freeRows), labels)
+  }
+
+  /* 구분선 (팀장님 2026-11-30) ------------------------------------------------------------------- */
+
+  /** 작업이거나 글·꾸밈·라벨이 있는 자리 — 구역을 다시 놓을 때 남기는 것. */
+  const isLiveSlot = (slot: string) => !isFreeRowId(slot) || !!freeAt(slot)
+
+  /** 구분선 긋기(우클릭한 행 바로 아래 — 라벨 안이면 그 라벨 끝 행 아래), 이미 있으면 무늬만 바꾼다. */
+  const addDivider = async (rowId: string, style: DividerStyle) => {
+    setRowMenu(null)
+    if (slotEditBlocked()) return
+    if (dividerRow) {
+      const free = freeRows.map((r) => (r.pos === dividerRow.pos ? { ...r, divider: style } : r))
+      return commitLabels('구분선 무늬', layoutWith(orderWith(), free), labels)
+    }
+    const span = labelOf.has(rowId) ? spans.find((sp) => sp.id === labelOf.get(rowId)?.id) : undefined
+    const after = span ? span.end : rowId
+    const order = orderWith(rowId)
+    const at = order.indexOf(after) + 1
+    if (at <= 0) return
+    await commitLabels('구분선 추가', layoutWith([...order.slice(0, at), 'n:div', ...order.slice(at)], freeRows, { 'n:div': { values: {}, divider: style } }), labels)
+  }
+
+  /** 구분선 지우기 — 비어 있던 줄이면 줄째, 글이 있으면 선만. */
+  const removeDivider = async () => {
+    setRowMenu(null)
+    setZonePanel(null)
+    if (!dividerRow || !dividerSlot || slotEditBlocked()) return
+    const empty = Object.values(dividerRow.values).every((v) => v.trim() === '') && !dividerRow.styles && !dividerRow.notes && !dividerRow.label
+    const free = freeRows.map((r) => {
+      if (r.pos !== dividerRow.pos) return r
+      const { divider: _drop, ...rest } = r
+      return rest
+    })
+    const order = orderWith().filter((sl) => !(empty && sl === dividerSlot))
+    await commitLabels('구분선 삭제', layoutWith(order, free), labels)
+  }
+
+  /** 구역을 `wanted`(라벨 id, 위→아래) 순서로 다시 놓는다 — 구분선 → 빈 행 → 라벨 → 빈 행 → 라벨 … */
+  const arrangeZone = async (wanted: string[], name: string) => {
+    if (!dividerSlot || slotEditBlocked()) return
+    await commitLabels(name, layoutWith(relayoutZone(orderWith(), dividerSlot, spans, wanted, isLiveSlot), freeRows), labels)
+  }
+  const zoneLabelIds = () => (dividerSlot ? labelsBelow(orderWith(), dividerSlot, spans).map((sp) => sp.id) : [])
+
+  /** 라벨 행 우클릭 → 구분선 아래로 이동: 그 라벨 전체를 구역 맨 끝으로. */
+  const moveLabelBelow = async (rowId: string) => {
+    setRowMenu(null)
+    const id = labelOf.get(rowId)?.id
+    if (!id) return
+    await arrangeZone([...zoneLabelIds().filter((x) => x !== id), id], '구분선 아래로 이동')
   }
 
   /** 기존 행 취합 — 누를 때 한 번, 규칙이 같은 행을 라벨 맨 아래로 옮긴다 (빈 자리는 남기지 않는다). */
@@ -668,7 +782,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const movesKey = layout.moves.map((m) => `${m.jobId}:${String(m.pos)}`).join(',')
   const savedMoves = useRef('')
   useEffect(() => {
-    if (!movesKey || savedMoves.current === movesKey) return
+    // 자리 저장 중에는 쉰다 — 저장이 끝나 다시 읽은 뒤에 남는 것만 (holdLayout 주석).
+    if (layoutBusy.current > 0 || !movesKey || savedMoves.current === movesKey) return
     savedMoves.current = movesKey
     void (async () => {
       try {
@@ -1736,7 +1851,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   /** 시작 행의 행ID — 추가 행 번호 앞에 붙는다 ('12-01'). */
   const startNoOf = (span: LabelSpan): string => {
     const e = entries.find((x): x is DataEntry => x.kind === 'data' && x.row.jobId === span.start)
-    return e ? String(e.rowNo) : (freeAt(span.start)?.values.rowNo ?? '')
+    if (e) return String(e.rowNo)
+    const f = entries.find((x): x is FreeEntry => x.kind === 'free' && x.id === span.start)
+    return f?.rowNo !== undefined ? String(f.rowNo) : (freeAt(span.start)?.values.rowNo ?? '')
   }
   const itemIdOf = (span: LabelSpan, slot: string) =>
     `${startNoOf(span)}-${itemNo(span.members.filter((m) => labelOf.get(m)?.role === 'item').indexOf(slot))}`
@@ -1834,6 +1951,15 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
                 }
               : {}),
             onMenu: (x: number, y: number) => setColMenu({ key: c.key, x, y, jobId: null }),
+            // 임의 입력 행(업체명을 적은 줄): 행ID 자동 — 프로젝트 행과 한 줄 번호, 업체명을 지우면 사라진다 (팀장님 2026-11-30).
+            ...(c.key === 'rowNo' && entry.rowNo !== undefined
+              ? {
+                  text: String(entry.rowNo),
+                  raw: String(entry.rowNo),
+                  nonEditable: true,
+                  tooltip: '임의 입력 행 — 업체명을 적으면 행ID 가 자동으로 붙습니다',
+                }
+              : {}),
           }),
         ),
       }
@@ -2045,7 +2171,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       }
       lines = Math.max(lines, total)
     })
-    return { ...r, height: lines > 1 ? Math.min(Math.round((lines * LINE_HEIGHT + 9) * z), 400) : rowH }
+    const h = lines > 1 ? Math.min(Math.round((lines * LINE_HEIGHT + 9) * z), 400) : rowH
+    // 구분선 줄은 선 높이만큼 높인다 — 선은 그 줄 위 가장자리에 (팀장님 2026-11-30).
+    return { ...r, height: String(r.rowId) === dividerSlot && dividerStyle ? h + Math.round(DIVIDER_H * z) : h }
   })
 
   /** 행 머리(1·2·3) — 화면 순서 번호. 행 고르기·끌어 옮기기, 우클릭으로 행 추가·삭제. */
@@ -2062,7 +2190,40 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       inner: { justifyContent: 'center', textAlign: 'center', fontSize: `calc(11px * var(--pm-zoom, 1))` },
       onMenu: id.startsWith('m:') ? undefined : (x: number, y: number) => setRowMenu({ rowId: id, x, y }),
     }
-    return { ...r, cells: [head, ...r.cells] }
+    const cells: GridCell[] = [head, ...r.cells]
+    // 구분선: 칸마다 시트 왼쪽 끝부터의 거리만큼 밀어 그려 한 줄로 잇는다. 머리 칸에 ⚙ (구역 라벨 순서).
+    if (id === dividerSlot && dividerStyle) {
+      const h = Math.round(DIVIDER_H * z)
+      let x = 0
+      return {
+        ...r,
+        cells: cells.map((cell, ci) => {
+          const c = cell as SheetCell
+          const bg = dividerBackground(dividerStyle, x, z)
+          x += gridColumns[ci]?.width ?? 0
+          const out: SheetCell = { ...c, inner: { ...(c.inner ?? {}), ...bg, boxSizing: 'border-box', padding: `${String(h)}px 5px 0` } }
+          if (ci > 0) return out
+          return {
+            ...out,
+            tooltip: '구분선 — ⚙: 구분선 아래 별도 관리 프로젝트 순서 · 우클릭: 무늬 바꾸기·삭제',
+            badge: { text: '⚙', title: '구분선 아래 별도 관리 프로젝트 순서', onClick: (px: number, py: number) => setZonePanel({ x: px, y: py }) },
+          }
+        }),
+      }
+    }
+    // 정렬·필터 중에는 선이 없으니 구역(구분선 아래) 행에 구분선 색 테두리 (팀장님 2026-11-30).
+    const entry = entries[i]
+    if (dividerStyle && (sort || Object.values(filters).some((v) => v.length > 0)) && entry?.kind === 'data' && zoneSlots.has(entry.row.jobId)) {
+      const color = DIVIDER_COLOR[dividerStyle]
+      return {
+        ...r,
+        cells: cells.map((cell, ci) => {
+          const c = cell as SheetCell
+          return { ...c, style: withGroupEdges(c.style, { l: ci === 0, r: ci === cells.length - 1, t: true, b: true }, color, '2px') }
+        }),
+      }
+    }
+    return { ...r, cells }
   })
   const gridIndex = new Map(gridRows.map((r, i) => [String(r.rowId), i]))
 
@@ -2787,6 +2948,27 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             setRowMenu(null)
             if (id) setLabelOptions({ id, x: rowMenu.x, y: rowMenu.y })
           }}
+          divider={dividerStyle}
+          onDivider={(style) => void addDivider(rowMenu.rowId, style)}
+          onRemoveDivider={() => void removeDivider()}
+          canMoveBelow={(() => {
+            const sp = spans.find((x) => x.id === labelOf.get(rowMenu.rowId)?.id)
+            return !!dividerSlot && !!sp && !zoneSlots.has(sp.start)
+          })()}
+          onMoveBelow={() => void moveLabelBelow(rowMenu.rowId)}
+        />
+      ) : null}
+      {zonePanel && dividerSlot && dividerStyle ? (
+        <ZonePanel
+          x={zonePanel.x}
+          y={zonePanel.y}
+          style={dividerStyle}
+          below={labelsBelow(orderWith(), dividerSlot, spans).map((sp) => ({ id: sp.id, name: labelName(sp) }))}
+          above={spans.filter((sp) => !zoneSlots.has(sp.start)).map((sp) => ({ id: sp.id, name: labelName(sp) }))}
+          onClose={() => setZonePanel(null)}
+          onArrange={(ids, name) => void arrangeZone(ids, name)}
+          onStyle={(style) => void addDivider(dividerSlot, style)}
+          onRemove={() => void removeDivider()}
         />
       ) : null}
       {labelOptions ? (
@@ -3012,9 +3194,21 @@ function RowMenu(props: {
   onPullOut: () => void
   onMoveInto: (labelId: string) => void
   onOptions: () => void
+  /** 구분선 (팀장님 2026-11-30) — 지금 무늬(없으면 null). */
+  divider: DividerStyle | null
+  onDivider: (style: DividerStyle) => void
+  onRemoveDivider: () => void
+  canMoveBelow: boolean
+  onMoveBelow: () => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [moving, setMoving] = useState(false)
+  /** 구분선 무늬 고르기 — 마우스를 대면 옆에 미리보기 (메뉴는 넘치면 잘리므로 fixed 로 띄운다). */
+  const [pick, setPick] = useState<{ x: number; y: number } | null>(null)
+  const openPick = (e: ReactMouseEvent<HTMLElement>) => {
+    const r = e.currentTarget.getBoundingClientRect()
+    setPick({ x: Math.min(r.right + 2, window.innerWidth - 200), y: Math.min(r.top - 4, window.innerHeight - 150) })
+  }
   const { onClose } = props
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -3050,7 +3244,11 @@ function RowMenu(props: {
       <div style={{ borderTop: '1px solid #e3e6ea', margin: '4px 0' }} />
       {props.labelRole === null ? (
         <>
-          <button type="button" className={css.stateItem} onClick={props.onLabel}>🏷 별도 관리 프로젝트 라벨링</button>
+          {/* 옅은 빨간색 버튼 (팀장님 2026-11-30) — 메뉴에서 눈에 띄게. */}
+          <button type="button" className={css.stateItem} onClick={props.onLabel}
+            style={{ fontWeight: 700, color: '#a61b1b', background: '#fde4e4' }}>
+            <TagIcon color="#d93025" /> 별도 관리 프로젝트 라벨링
+          </button>
           {props.labelTargets.length > 0 ? (
             <button type="button" className={css.stateItem} onClick={() => setMoving((v) => !v)}>↘ 라벨링 이동 {moving ? '▴' : '▾'}</button>
           ) : null}
@@ -3068,9 +3266,127 @@ function RowMenu(props: {
           {props.labelRole === 'item' || props.labelRole === 'member' ? (
             <button type="button" className={css.stateItem} onClick={props.onPullOut}>↗ 라벨에서 빼기</button>
           ) : null}
+          {props.canMoveBelow ? (
+            <button type="button" className={css.stateItem} onClick={props.onMoveBelow} style={{ fontWeight: 700 }}>⤵ 구분선 아래로 이동</button>
+          ) : null}
           <button type="button" className={css.stateItem} onClick={props.onUnlabel}>✖ 라벨링 해제</button>
         </>
       )}
+      <div style={{ borderTop: '1px solid #e3e6ea', margin: '4px 0' }} />
+      <button type="button" className={css.stateItem} onMouseEnter={openPick} onClick={openPick}>
+        〰 {props.divider ? '구분선 무늬 바꾸기' : '구분선 추가'} ▸
+      </button>
+      {props.divider ? (
+        <button type="button" className={css.stateItem} onMouseEnter={() => setPick(null)} onClick={props.onRemoveDivider}>✖ 구분선 삭제</button>
+      ) : null}
+      {pick ? (
+        <div className={css.stateMenu} style={{ left: pick.x, top: pick.y, minWidth: 190, overflow: 'visible' }}>
+          <DividerChoices current={props.divider} onPick={props.onDivider} />
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** 구분선 무늬 세 가지 — 이름과 미리보기 (팀장님 2026-11-30). */
+function DividerChoices(props: { current: DividerStyle | null; onPick: (style: DividerStyle) => void }) {
+  return (
+    <>
+      {DIVIDER_STYLES.map((d) => (
+        <button
+          key={d.value}
+          type="button"
+          className={css.stateItem}
+          onClick={() => props.onPick(d.value)}
+          style={props.current === d.value ? { boxShadow: 'inset 0 0 0 2px #EC9820' } : undefined}
+        >
+          <span style={{ display: 'inline-block', width: 42 }}>{d.name}</span>
+          <span style={{ display: 'inline-block', width: 120, height: DIVIDER_H, verticalAlign: 'middle', ...dividerBackground(d.value, 0) }} />
+        </button>
+      ))}
+    </>
+  )
+}
+
+/**
+ * 구분선 ⚙ (팀장님 2026-11-30): 구분선 아래 별도 관리 프로젝트(라벨)의 순서를 ▲▼ 로, 위쪽 라벨은 따로 보여 주고 아래로 옮긴다.
+ * 바꿀 때마다 구역을 다시 놓는다 — 구분선 → 빈 행 → 라벨 → 빈 행 → 라벨 …
+ */
+function ZonePanel(props: {
+  x: number
+  y: number
+  style: DividerStyle
+  below: { id: string; name: string }[]
+  above: { id: string; name: string }[]
+  onClose: () => void
+  onArrange: (ids: string[], name: string) => void
+  onStyle: (style: DividerStyle) => void
+  onRemove: () => void
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const { onClose } = props
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) onClose()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [onClose])
+  const ids = props.below.map((b) => b.id)
+  const swap = (i: number, j: number) => {
+    const next = [...ids]
+    const t = next[i]!
+    next[i] = next[j]!
+    next[j] = t
+    props.onArrange(next, '구분선 아래 순서')
+  }
+  const head = { fontWeight: 700, fontSize: 12, color: '#5F6368', padding: '6px 10px 2px' } as const
+  const row = { display: 'flex', alignItems: 'center', gap: 4, padding: '2px 6px', fontSize: 12.5 } as const
+  const btn = { border: '1px solid #c6cbd2', background: '#fff', borderRadius: 4, padding: '0 6px', cursor: 'pointer', fontSize: 11 } as const
+  const name = { flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } as const
+  return (
+    <div
+      ref={box}
+      className={css.stateMenu}
+      style={{ left: Math.min(props.x, window.innerWidth - 340), top: Math.min(props.y + 6, window.innerHeight - 380), minWidth: 320 }}
+    >
+      <div style={head}>구분선 아래 — 별도 관리 프로젝트 순서</div>
+      {props.below.length === 0 ? <div style={{ ...row, color: '#9aa3ae' }}>아직 없습니다. 아래 목록이나 라벨 행 우클릭으로 옮기세요.</div> : null}
+      {props.below.map((b, i) => (
+        <div key={b.id} style={row}>
+          <span style={{ width: 18, color: '#5F6368' }}>{i + 1}</span>
+          <span style={name} title={b.name}>{b.name}</span>
+          <button type="button" style={btn} disabled={i === 0} title="위로" onClick={() => swap(i, i - 1)}>▲</button>
+          <button type="button" style={btn} disabled={i === props.below.length - 1} title="아래로" onClick={() => swap(i, i + 1)}>▼</button>
+        </div>
+      ))}
+      {props.above.length > 0 ? (
+        <>
+          <div style={{ ...head, borderTop: '1px solid #e3e6ea', marginTop: 4 }}>구분선 위의 별도 관리 프로젝트</div>
+          {props.above.map((a) => (
+            <div key={a.id} style={row}>
+              <span style={name} title={a.name}>{a.name}</span>
+              <button
+                type="button"
+                style={{ ...btn, borderColor: '#EC9820', color: '#b56a00' }}
+                onClick={() => props.onArrange([...ids, a.id], '구분선 아래로 이동')}
+              >
+                ⤵ 아래로
+              </button>
+            </div>
+          ))}
+        </>
+      ) : null}
+      <div style={{ ...head, borderTop: '1px solid #e3e6ea', marginTop: 4 }}>무늬</div>
+      <DividerChoices current={props.style} onPick={props.onStyle} />
+      <button type="button" className={css.stateItem} style={{ color: '#b3261e' }} onClick={props.onRemove}>✖ 구분선 삭제</button>
     </div>
   )
 }
@@ -3469,8 +3785,8 @@ function toCellStyle(
 }
 
 /** 라벨 묶음의 굵은 테두리를 칸 꾸밈에 더한다 (직접 입력한 행용, 2026-11-30). */
-function withGroupEdges(style: CellStyle | undefined, g: { l: boolean; r: boolean; t: boolean; b: boolean }): CellStyle {
-  const e = { color: GROUP_COLOR, width: '3px', style: 'solid' }
+function withGroupEdges(style: CellStyle | undefined, g: { l: boolean; r: boolean; t: boolean; b: boolean }, color = GROUP_COLOR, width = '3px'): CellStyle {
+  const e = { color, width, style: 'solid' }
   const border: Record<string, unknown> = { ...((style as { border?: Record<string, unknown> } | undefined)?.border ?? {}) }
   if (g.l) border.left = e
   if (g.r) border.right = e
