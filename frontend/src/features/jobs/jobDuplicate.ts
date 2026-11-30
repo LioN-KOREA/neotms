@@ -64,6 +64,7 @@ export function duplicateJobInput(row: JobRow): JobInput {
     coinRate: row.coinRate,
     jobPriceSum: row.jobPriceSum,
     jobPriceKsum: row.jobPriceKsum,
+    jobPriceVat: row.jobPriceVat,
     jobSday: row.jobSday,
     jobSdayTime: row.jobSdayTime,
     jobEday: row.jobEday,

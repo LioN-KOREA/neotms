@@ -106,16 +106,55 @@ function toDate(value: string | null | undefined): Date | null {
   return d
 }
 
-/** `2026. 10. 27. 12:34` */
-export function formatDateTime(value: string | null | undefined): string {
-  const d = toDate(value)
-  return d ? DATE_TIME_KST.format(d) : '-'
+/** KST 기준 연·월·일·요일·시·분. */
+function kstParts(d: Date) {
+  const k = new Date(d.getTime() + 9 * 3600_000)
+  const p2 = (n: number) => String(n).padStart(2, '0')
+  return {
+    year: k.getUTCFullYear(),
+    md: `${p2(k.getUTCMonth() + 1)}. ${p2(k.getUTCDate())}`,
+    wd: '일월화수목금토'[k.getUTCDay()]!,
+    hm: `${p2(k.getUTCHours())}:${p2(k.getUTCMinutes())}`,
+  }
 }
 
-/** `2026. 10. 27.` — 납기처럼 시각이 의미 없는 값에 쓴다. */
-export function formatDate(value: string | null | undefined): string {
+/**
+ * 화면에 보이는 날짜 (팀장님 2026-11-30): `2025. 11. 27(목)`, 올해면 연도를 빼고 `11. 27(목)`.
+ * 올해인지는 **보는 날** 기준이라 해가 바뀌면 지난해 날짜에는 저절로 연도가 붙는다.
+ * 입력칸(`formatDateField`)과 밖으로 나가는 것(인쇄 문서·메일)은 그대로다.
+ */
+function dayText(d: Date, now: Date): string {
+  const p = kstParts(d)
+  return `${p.year === kstParts(now).year ? '' : `${String(p.year)}. `}${p.md}(${p.wd})`
+}
+
+/** `11. 27(목) 12:34` (다른 해면 `2025. 11. 27(목) 12:34`). */
+export function formatDateTime(value: string | null | undefined, now: Date = new Date()): string {
+  const d = toDate(value)
+  return d ? `${dayText(d, now)} ${kstParts(d).hm}` : '-'
+}
+
+/** `11. 27(목)` (다른 해면 `2025. 11. 27(목)`) — 납기처럼 시각이 의미 없는 값에 쓴다. */
+export function formatDate(value: string | null | undefined, now: Date = new Date()): string {
+  const d = toDate(value)
+  return d ? dayText(d, now) : '-'
+}
+
+/** 시각 `18:00:00` → `18:00` (초는 보이지 않는다, 팀장님 2026-11-30). */
+export function formatTime(value: string | null | undefined): string {
+  return value ? value.slice(0, 5) : ''
+}
+
+/** `2026. 10. 27.` — 인쇄 문서(PO·인보이스)처럼 밖으로 나가는 곳. 예전 모양 그대로. */
+export function formatDateFull(value: string | null | undefined): string {
   const d = toDate(value)
   return d ? DATE_KST.format(d) : '-'
+}
+
+/** `2026. 10. 27. 12:34` — 예전 모양 그대로 (밖으로 나가는 곳). */
+export function formatDateTimeFull(value: string | null | undefined): string {
+  const d = toDate(value)
+  return d ? DATE_TIME_KST.format(d) : '-'
 }
 
 /**

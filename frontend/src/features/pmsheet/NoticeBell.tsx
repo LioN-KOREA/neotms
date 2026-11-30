@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { useNotices, useReadNotices, type PmNotice } from '@/apis/pmsheet.api'
 import { Icon } from '@/shared/ui/Icon'
+import { formatDateTime } from '@/shared/utils/format'
 
 const KIND: Record<PmNotice['kind'], string> = {
   handover: '새 인계',
@@ -147,8 +148,6 @@ export function NoticeBell({ className }: { className?: string }) {
 }
 
 function shortTime(iso: string): string {
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  const pad = (n: number) => String(n).padStart(2, '0')
-  return `${pad(d.getMonth() + 1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  const text = formatDateTime(iso)
+  return text === '-' ? '' : text
 }

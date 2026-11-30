@@ -17,6 +17,8 @@ export interface ImeTypingHandlers {
   canStart: () => boolean
   /** 확정한 글자. */
   commit: (text: string) => void
+  /** 덧붙임 칸이면 원래 글자 — 입력칸 앞에 회색 고정 글자로 보인다 (팀장님 2026-11-30). */
+  prefix?: () => string | null
 }
 
 export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: ImeTypingHandlers) {
@@ -32,6 +34,7 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
     if (!root) return
     let el: HTMLInputElement | null = null
     let savedStyle = ''
+    let label: HTMLSpanElement | null = null
 
     const isHidden = (t: EventTarget | null): t is HTMLInputElement =>
       t instanceof HTMLInputElement && t.classList.contains('rg-hidden-element')
@@ -42,18 +45,49 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
       const r = focus.getBoundingClientRect()
       if (r.width === 0 || r.height === 0) return false
       savedStyle = input.getAttribute('style') ?? ''
+      const height = Math.max(r.height, 22)
+      // 덧붙임 칸: 원래 글자를 왼쪽에 회색으로 두고 입력칸은 그 오른쪽부터.
+      const head = latest.current.prefix?.() ?? null
+      let shift = 0
+      if (head) {
+        label = document.createElement('span')
+        label.textContent = head
+        label.style.cssText = [
+          'position:fixed',
+          `left:${String(r.left)}px`,
+          `top:${String(r.top)}px`,
+          `height:${String(height)}px`,
+          `line-height:${String(height)}px`,
+          `max-width:${String(Math.max(r.width * 0.6, 60))}px`,
+          'overflow:hidden',
+          'text-overflow:ellipsis',
+          'white-space:nowrap',
+          'z-index:1000',
+          'background:#fff',
+          'color:#8a929c',
+          'border:2px solid #1a73e8',
+          'border-right:none',
+          'padding:0 4px 0 5px',
+          'font-size:13px',
+          'box-sizing:border-box',
+          'pointer-events:none',
+        ].join(';')
+        document.body.appendChild(label)
+        shift = label.getBoundingClientRect().width
+      }
       input.style.cssText = [
         savedStyle,
         'position:fixed',
-        `left:${String(r.left)}px`,
+        `left:${String(r.left + shift)}px`,
         `top:${String(r.top)}px`,
-        `width:${String(Math.max(r.width, 140))}px`,
-        `height:${String(Math.max(r.height, 22))}px`,
+        `width:${String(Math.max(r.width - shift, head ? 100 : 140))}px`,
+        `height:${String(height)}px`,
         'opacity:1',
         'z-index:1000',
         'background:#fff',
-        'color:#1f2328',
+        `color:${head ? '#1a73e8' : '#1f2328'}`,
         'border:2px solid #1a73e8',
+        head ? 'border-left:none' : '',
         'padding:0 4px',
         'margin:0',
         'font-size:13px',
@@ -72,6 +106,8 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
       const text = input.value
       el = null
       active.current = false
+      label?.remove()
+      label = null
       input.setAttribute('style', savedStyle)
       input.value = ''
       if (commit && text.trim() !== '') latest.current.commit(text)
@@ -80,7 +116,11 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
     const onStart = (e: CompositionEvent) => {
       if (el || !isHidden(e.target)) return
       if (!latest.current.canStart()) return
-      if (!show(e.target)) return
+      if (!show(e.target)) {
+        label?.remove()
+        label = null
+        return
+      }
       el = e.target
       active.current = true
     }

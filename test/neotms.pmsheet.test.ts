@@ -293,3 +293,60 @@ describe("blank rows (빈 줄)", () => {
     expect(r.freeRows).toEqual([{ pos: 3, values: { memo: "회의 메모" } }]);
   });
 });
+
+describe("append columns show the original text while typing (2026-11-30)", () => {
+  const read = (p: string) => readFileSync(path.join(__dirname, "../frontend/src/features/pmsheet", p), "utf8");
+
+  test("the cell carries the original text as a fixed prefix; the input holds only the appended text", () => {
+    const sheet = read("PmSheet.tsx");
+    expect(sheet).toContain("raw: appendable ? extra : v.raw,");
+    expect(sheet).toContain("prefix: appendable && v.shown ? v.shown : undefined,");
+    const cells = read("sheetCells.tsx");
+    expect(cells).toContain("<span className={css.appendPrefix} title={cell.prefix}>");
+  });
+
+  test("Korean typing on an append cell shows the same prefix, and removes it when done", () => {
+    const ime = read("imeTyping.ts");
+    expect(ime).toContain("const head = latest.current.prefix?.() ?? null");
+    expect(ime).toContain("label?.remove()");
+    expect(read("PmSheet.tsx")).toMatch(/useImeTyping\(gridBox, \{\n {4}prefix: \(\) => \{/);
+  });
+});
+
+describe("insert as many rows/columns as are selected, like Google Sheets (2026-11-30)", () => {
+  const sheet = () => readFileSync(path.join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+
+  test("rows: a header selection or a cell range spanning rows sets the count", () => {
+    expect(sheet()).toContain("const ids = rowsForInsert(rowId)");
+    expect(sheet()).toContain("insertCount={rowsForInsert(rowMenu.rowId).length}");
+    expect(sheet()).toContain("⤒ 위에 행 {ins}추가");
+    expect(sheet()).toContain("⤓ 아래에 행 {ins}추가");
+  });
+
+  test("columns: one new column per selected column, and the add is undoable", () => {
+    const s = sheet();
+    expect(s).toContain("void addColumnBeside(addColsFor(colMenu.key, colMenu.jobId), side)");
+    expect(s).toContain("for (let i = 0; i < keys.length; i += 1) {");
+    expect(s).toContain("undo: async () => latest.current?.savePref('columns', pref),");
+    expect(s).toContain("redo: async () => latest.current?.savePref('columns', next),");
+  });
+});
+
+describe("free rows get the same 진행 상태 cell (2026-11-30)", () => {
+  const sheet = () => readFileSync(path.join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+
+  test("dropdown on one click, ‹ › stepping, and the state colour", () => {
+    const s = sheet();
+    expect(s).toContain("onQuickPick: (x: number, y: number) => setStateMenu({ jobId: entry.id, x, y }),");
+    expect(s).toContain("onPrev: () => cycleFreeState(entry.pos, -1),");
+    expect(s).toContain("const st = stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs)");
+  });
+
+  test("picking or stepping writes through writeFree (which records undo), skipping 별도 관리", () => {
+    const s = sheet();
+    expect(s).toContain("if (next) writeFree([{ pos, colKey: 'pmState', text: next }])");
+    expect(s).toContain("if (freeState(pos) !== name) writeFree([{ pos, colKey: 'pmState', text: name }])");
+    expect(s).toContain("!d.name.startsWith('별도 관리')");
+    expect(s).toContain("if (isFreeRowId(cellAt.rowId)) return cellAt.colKey !== 'pmState'");
+  });
+});

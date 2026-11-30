@@ -19,7 +19,7 @@ import { ErrorNotice, LoadMore, SuccessNotice, TableState } from '@/shared/ui/Fe
 import { Icon } from '@/shared/ui/Icon'
 import { InlinePickerCell } from '@/shared/ui/InlineEditCell'
 import { KindTag, StatusChip } from '@/shared/ui/StatusChip'
-import { formatDate, isOverdue } from '@/shared/utils/format'
+import { formatDate, formatTime, isOverdue } from '@/shared/utils/format'
 import { decimalSum, krwToShow } from '@/shared/utils/money'
 import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
@@ -478,7 +478,7 @@ export function JobsView() {
                     }
                   >
                     {formatDate(row.jobEday)}
-                    {row.jobEdayTime ? <div>{row.jobEdayTime}</div> : null}
+                    {row.jobEdayTime ? <div>{formatTime(row.jobEdayTime)}</div> : null}
                   </td>
                   <td>
                     <StatusChip value={row.jobState} />

@@ -255,7 +255,8 @@ export function LangTemplates(props: {
     `${t.src ? `${nameOf(t.src)} → ` : ''}${t.targets.map((x) => `${nameOf(x.lang)}${x.pmName ? `(${x.pmName})` : ''}`).join(', ')}`
 
   return (
-    <div className={ui.langFavBar}>
+    // 등록 창 칸 배치(formGrid)의 한 줄을 다 쓴다 — 한 칸 폭이면 [+ 저장] 단추가 다음 줄로 밀렸다 (팀장님 2026-11-30).
+    <div className={`${ui.langFavBar} ${ui.fieldWide}`}>
       <span className={ui.langFavTitle}>언어·PM 템플릿</span>
       {list.map((t, i) => (
         <button

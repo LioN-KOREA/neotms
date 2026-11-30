@@ -20,7 +20,7 @@ import {
 import { ErrorNotice, LoadMore, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { Icon } from '@/shared/ui/Icon'
 import { AcceptanceChip, StatusChip } from '@/shared/ui/StatusChip'
-import { formatDate, isOverdue } from '@/shared/utils/format'
+import { formatDate, formatTime, isOverdue } from '@/shared/utils/format'
 import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
 import ui from '@/shared/ui/ui.module.css'
@@ -452,7 +452,7 @@ export function ProjectsView() {
                       }
                     >
                       {formatDate(row.prjEday)}
-                      {row.prjEdayTime ? ` ${row.prjEdayTime}` : ''}
+                      {row.prjEdayTime ? ` ${formatTime(row.prjEdayTime)}` : ''}
                     </div>
                   </td>
                   {/*

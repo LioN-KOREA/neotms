@@ -1,6 +1,6 @@
 import type { PurchaseOrderRow } from '@/apis/neotms.types'
 import { isLinguistic } from '@/apis/neotms.codes'
-import { formatDate } from '@/shared/utils/format'
+import { formatDateFull } from '@/shared/utils/format'
 import { formatMoney, formatMoneyWithCoin } from '@/shared/utils/money'
 import { PRINT_LANG_ENG, type PrintLang } from './PrintDocModal'
 import doc from './printDoc.module.css'
@@ -118,13 +118,13 @@ export function PoPrintDoc({ po, lang }: PoPrintDocProps) {
               * 사실에 맞고, 해외 번역가가 마감 시각을 자기 시간대로 환산할 수 있는 유일한 근거다.
               */}
             <td>
-              {formatDate(po.poSday)}
+              {formatDateFull(po.poSday)}
               <br />
               (GMT+9)
             </td>
             <th>{eng ? 'DEADLINE' : '마감일'}</th>
             <td>
-              <strong className={`${doc.txtSize15} ${accentText}`}>{formatDate(po.poEday)}</strong>
+              <strong className={`${doc.txtSize15} ${accentText}`}>{formatDateFull(po.poEday)}</strong>
             </td>
             <td className={`${accentBg} ${doc.txtSize15} ${doc.txtWhite}`}>
               {text(po.poEdayTime)}

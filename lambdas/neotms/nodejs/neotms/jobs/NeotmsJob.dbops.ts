@@ -145,6 +145,11 @@ export type JobRow = {
   /** KRW total as BOOKED. What the form edits, and what an issued invoice says. */
   jobPriceKsum: string | null;
   /**
+   * VAT in KRW (db/017_job_vat.sql). `jobPriceKsum` is the supply amount, so the VAT-inclusive
+   * total is their sum. Null on foreign-currency and exchanged jobs (zero-rated). Not revenue.
+   */
+  jobPriceVat: string | null;
+  /**
    * KRW worth as of NOW - revenue. Equal to `jobPriceKsum` unless the job is an unexchanged
    * foreign-currency one, in which case it is `jobPriceSum` at today's rate.
    *
@@ -184,6 +189,7 @@ const jobColumns = (q: string): string => `
   ${q}.coin_rate      AS coin_rate,
   ${q}.job_price_sum  AS job_price_sum,
   ${q}.job_price_ksum AS job_price_ksum,
+  ${q}.job_price_vat  AS job_price_vat,
   ${q}.job_sday       AS job_sday,
   ${q}.job_sday_time  AS job_sday_time,
   ${q}.job_eday       AS job_eday,
@@ -281,6 +287,7 @@ export const toJobRow = (row: SqlRow): JobRow => ({
   coinRate: readMoney(row, "coin_rate"),
   jobPriceSum: readMoney(row, "job_price_sum"),
   jobPriceKsum: readMoney(row, "job_price_ksum"),
+  jobPriceVat: readMoney(row, "job_price_vat"),
   jobPriceKrw: readMoney(row, "job_price_krw"),
   jobSday: readText(row, "job_sday"),
   jobSdayTime: readText(row, "job_sday_time"),
@@ -558,6 +565,7 @@ const JOB_FIELDS: readonly FieldSpec<JobUpdate & { projectId?: string }>[] = [
   { column: "coin_rate", kind: "money", read: (i) => i.coinRate },
   { column: "job_price_sum", kind: "money", read: (i) => i.jobPriceSum },
   { column: "job_price_ksum", kind: "money", read: (i) => i.jobPriceKsum },
+  { column: "job_price_vat", kind: "money", read: (i) => i.jobPriceVat },
   { column: "job_sday", kind: "date", read: (i) => i.jobSday },
   { column: "job_sday_time", kind: "time", read: (i) => i.jobSdayTime },
   { column: "job_eday", kind: "date", read: (i) => i.jobEday },

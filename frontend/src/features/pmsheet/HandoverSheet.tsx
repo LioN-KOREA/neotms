@@ -8,8 +8,8 @@ import { useState } from 'react'
 import { useAnswerHandover, usePendingHandovers, type PmHandover, type PmSheetRow } from '@/apis/pmsheet.api'
 import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
-import { asNumber, formatHour, formatNumber, formatSheetDate } from './sheetFormat'
-import { isoToYmd } from './sheetModel'
+import { asNumber, formatHour, formatNumber } from './sheetFormat'
+import { formatDate } from '@/shared/utils/format'
 import css from './PmSheet.module.css'
 
 type Pending = PmHandover & { row: PmSheetRow }
@@ -24,7 +24,7 @@ const COLS: { key: string; label: string; get: (s: Record<string, unknown>) => s
   { key: 'workCode', label: '업무', get: (s) => str(s.workCode) },
   { key: 'lang', label: '번역어', get: (s) => str(s.lang) },
   { key: 'jobVolume', label: '분량', get: (s) => volume(s.jobVolume) },
-  { key: 'jobEday', label: '납품일', get: (s) => formatSheetDate(str(s.jobEday)) },
+  { key: 'jobEday', label: '납품일', get: (s) => (str(s.jobEday) ? formatDate(str(s.jobEday)) : '') },
   { key: 'jobEdayTime', label: '시간', get: (s) => formatHour(str(s.jobEdayTime)) },
   { key: 'jobMemo', label: '작업 비고', get: (s) => str(s.jobMemo) },
 ]
@@ -85,7 +85,7 @@ export function HandoverSheet(props: { staffId: string | null; onNotice: (m: str
                     )}
                   </div>
                 </td>
-                <td>{formatSheetDate(isoToYmd(item.createdAt))}{item.rehandover || changed.size > 0 ? <span className={`${css.badge} ${css.badgeMuted}`} title={item.rehandover ? '이미 내 시트에 있는 작업 — 확인하면 시트의 바뀐 칸 표시도 지워집니다' : '수정 요청 뒤 다시 넘어온 인계'}>재인계</span> : null}</td>
+                <td>{formatDate(item.createdAt)}{item.rehandover || changed.size > 0 ? <span className={`${css.badge} ${css.badgeMuted}`} title={item.rehandover ? '이미 내 시트에 있는 작업 — 확인하면 시트의 바뀐 칸 표시도 지워집니다' : '수정 요청 뒤 다시 넘어온 인계'}>재인계</span> : null}</td>
                 <td>{item.fromName ?? ''}</td>
                 {COLS.map((c) => (
                   <td key={c.key} className={changed.has(c.key) ? css.hoChanged : undefined} title={changed.has(c.key) ? '지난 인계에서 바뀐 칸' : undefined}>

@@ -1053,6 +1053,8 @@ export interface JobRow {
   jobPriceSum: string | null
   /** **장부상 원화 합계.** 폼이 편집하는 값이고, 발행된 계산서에 적힌 금액이다. */
   jobPriceKsum: string | null
+  /** 세액(원, db/017). 공급가액 = `jobPriceKsum`, 부가세 포함가 = 둘의 합. 외화·환산 작업은 null(영세율). */
+  jobPriceVat: string | null
   /**
    * **지금 시점의 원화 가치 = 이 작업의 매출.** 리포트의 revenue 가 이 값의 합이다.
    *
@@ -1098,6 +1100,7 @@ export interface JobInput {
   coinRate?: string | null
   jobPriceSum?: string | null
   jobPriceKsum?: string | null
+  jobPriceVat?: string | null
   jobSday?: string | null
   jobSdayTime?: string | null
   jobEday?: string | null

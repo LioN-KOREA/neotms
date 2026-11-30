@@ -9,8 +9,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from
 import { createPortal } from 'react-dom'
 import { useTranslators } from '@/apis/queries/neotms.query'
 import { useTranslatorSuggestions } from '@/apis/pmsheet.api'
-import { formatSheetDate } from './sheetFormat'
-import { isoToYmd } from './sheetModel'
+import { formatDate } from '@/shared/utils/format'
 import css from './PmSheet.module.css'
 
 interface Option {
@@ -65,7 +64,7 @@ export function PersonEditor(props: {
   const recommended: Option[] = (suggest.data ?? []).map((s) => ({
     id: s.translatorId,
     title: s.name,
-    sub: `이전 인계일 ${s.lastHandoverAt ? formatSheetDate(isoToYmd(s.lastHandoverAt)) : '-'} · ${s.prjCode ?? ''} · ${String(s.times)}회`,
+    sub: `이전 인계일 ${s.lastHandoverAt ? formatDate(s.lastHandoverAt) : '-'} · ${s.prjCode ?? ''} · ${String(s.times)}회`,
   }))
   const showRecommended = !edited || typed === ''
   const options = showRecommended ? recommended : found

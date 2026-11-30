@@ -10,7 +10,7 @@ import { useCreateHandovers, useProjectHandovers, type PmHandover } from '@/apis
 import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
 
-import { isoToYmd } from './sheetModel'
+import { formatDate } from '@/shared/utils/format'
 const STATUS: Record<number, string> = { 0: '대기', 1: '인계 완료', 2: '수정 요청', [-1]: '거부' }
 const STATUS_COLOR: Record<number, string> = { 0: '#8a94a3', 1: '#1e8e3e', 2: '#e37400', [-1]: '#d93025' }
 
@@ -99,7 +99,7 @@ export function ProjectHandoverStatus({ projectId, jobLabel }: { projectId: stri
                 <td>{jobLabel(h.jobId)}</td>
                 <td>{h.toName ?? ''}</td>
                 <td><b style={{ color: STATUS_COLOR[h.status] }}>{STATUS[h.status] ?? h.status}</b></td>
-                <td>{isoToYmd(h.createdAt)}</td>
+                <td>{formatDate(h.createdAt)}</td>
                 <td style={{ whiteSpace: 'normal' }}>{h.reply ?? ''}</td>
               </tr>
             ))}

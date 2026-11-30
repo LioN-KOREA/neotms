@@ -51,7 +51,7 @@ import {
 import type { PickerOption } from '@/shared/ui/RecordPicker'
 import { AcceptanceChip, ApprovalChip, StatusChip } from '@/shared/ui/StatusChip'
 import { describeBulk, runSequential } from '@/shared/utils/bulk'
-import { formatDate, formatDateTime, isOverdue } from '@/shared/utils/format'
+import { formatDate, formatDateTime, formatTime, isOverdue } from '@/shared/utils/format'
 import { decimalPercent, decimalSubtract, decimalSum, krwToShow } from '@/shared/utils/money'
 import ui from '@/shared/ui/ui.module.css'
 import {
@@ -725,14 +725,14 @@ export function ProjectDetailView() {
               <span className={ui.detailLabel}>시작일</span>
               <span className={ui.detailValue}>
                 {formatDate(project.prjSday)}
-                {project.prjSdayTime ? ` ${project.prjSdayTime}` : ''}
+                {project.prjSdayTime ? ` ${formatTime(project.prjSdayTime)}` : ''}
               </span>
             </div>
             <div className={ui.detailItem}>
               <span className={ui.detailLabel}>마감일</span>
               <span className={`${ui.detailValue} ${overdue ? ui.amountNeg : ''}`.trim()}>
                 {formatDate(project.prjEday)}
-                {project.prjEdayTime ? ` ${project.prjEdayTime}` : ''}
+                {project.prjEdayTime ? ` ${formatTime(project.prjEdayTime)}` : ''}
                 {overdue ? ' (지남)' : ''}
               </span>
             </div>

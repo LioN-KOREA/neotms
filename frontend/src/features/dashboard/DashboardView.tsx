@@ -17,7 +17,7 @@ import { ProjectPmModal } from '@/features/projects/ProjectPmModal'
 import { ErrorNotice, InfoNotice, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { ShareBar } from '@/shared/ui/ShareBar'
 import { StatusChip } from '@/shared/ui/StatusChip'
-import { formatDate, isOverdue } from '@/shared/utils/format'
+import { formatDate, formatTime, isOverdue } from '@/shared/utils/format'
 import ui from '@/shared/ui/ui.module.css'
 
 /**
@@ -469,7 +469,7 @@ export function DashboardView({ role }: DashboardViewProps) {
                     <div>{formatDate(row.prjSday)} →</div>
                     <div className={isOverdue(row.prjEday) ? ui.amountNeg : undefined}>
                       {formatDate(row.prjEday)}
-                      {row.prjEdayTime ? ` ${row.prjEdayTime}` : ''}
+                      {row.prjEdayTime ? ` ${formatTime(row.prjEdayTime)}` : ''}
                     </div>
                   </td>
                   <td>

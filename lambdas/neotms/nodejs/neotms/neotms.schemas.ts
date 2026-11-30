@@ -305,6 +305,8 @@ export const JobCreateSchema = v.object({
   jobPriceSum: settable(MoneySchema),
   /** Total in KRW. This is the column the reports sum as revenue. */
   jobPriceKsum: settable(MoneySchema),
+  /** VAT in KRW (db/017). Null = zero-rated (foreign currency or exchanged). */
+  jobPriceVat: settable(MoneySchema),
   jobSday: settable(DateSchema),
   jobSdayTime: settable(TimeSchema),
   /**

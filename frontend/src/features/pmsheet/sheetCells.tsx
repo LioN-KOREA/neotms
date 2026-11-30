@@ -67,6 +67,11 @@ export interface SheetCell extends Cell {
   onCopyText?: () => void
   /** 고칠 수 없는 열에 덧붙인 글 — 원래 글자 뒤에 파란색으로 (팀장님 2026-11-26). */
   extra?: string
+  /**
+   * 덧붙임 칸의 원래 글자 — 입력할 때 입력란 앞에 회색 고정 글자로 보인다(고칠 수 없음, 팀장님 2026-11-30).
+   * 입력란에는 덧붙일 글만 친다.
+   */
+  prefix?: string
   /** 입력기에서 목록으로 고른 번역가 id (고친 결과에 실려 시트로 간다). */
   pickedId?: string | null
 }
@@ -338,10 +343,9 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
 
     let escaped = false
     const listId = cell.choices ? `pmsheet-dl-${String(++datalistSeq)}` : undefined
-    return (
-      <>
+    const input = (
         <input
-          className={css.cellInput}
+          className={cell.prefix ? `${css.cellInput} ${css.appendInput}` : css.cellInput}
           ref={(input) => {
             if (input) {
               input.focus()
@@ -363,6 +367,20 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
             if (e.keyCode === keyCodes.ESCAPE) escaped = true
           }}
         />
+    )
+    return (
+      <>
+        {cell.prefix ? (
+          // 원래 글자(회색, 고칠 수 없음) + 덧붙일 글 입력란 (팀장님 2026-11-30).
+          <div className={css.appendEdit}>
+            <span className={css.appendPrefix} title={cell.prefix}>
+              {cell.prefix}
+            </span>
+            {input}
+          </div>
+        ) : (
+          input
+        )}
         {listId ? (
           <datalist id={listId}>
             {cell.choices!.map((c) => (

@@ -1,5 +1,5 @@
 import type { InvoiceRow, PurchaseOrderRow } from '@/apis/neotms.types'
-import { formatDate } from '@/shared/utils/format'
+import { formatDateFull } from '@/shared/utils/format'
 import { decimalPercent, decimalSum, formatMoney, formatMoneyWithCoin } from '@/shared/utils/money'
 import { PRINT_LANG_ENG, type PrintLang } from './PrintDocModal'
 import doc from './printDoc.module.css'
@@ -101,7 +101,7 @@ export function InvoicePrintDoc({ invoice, pos, lang }: InvoicePrintDocProps) {
         <tbody>
           <tr>
             <th>{eng ? 'DATE OF ISSUE : ' : '인보이스 발행일 : '}</th>
-            <td>{formatDate(invoice.invDay)}</td>
+            <td>{formatDateFull(invoice.invDay)}</td>
             {/*
               * 오른쪽의 큰 숫자가 **청구 총액**이다. 통화 코드를 반드시 붙인다 — 번역가가 이
               * 종이에서 가장 먼저 보는 숫자이고, PO 문서 TOTAL 과 같은 이유로 단위가 없으면 안 된다.
@@ -142,7 +142,7 @@ export function InvoicePrintDoc({ invoice, pos, lang }: InvoicePrintDocProps) {
               * 지급 전에 번역가에게 가므로, 실제 지급일은 아직 없다. 둘을 바꿔 적으면 지급이
               * 끝난 뒤에만 값이 보이는 칸이 된다.
               */}
-            <td>{formatDate(invoice.invMoPday)}</td>
+            <td>{formatDateFull(invoice.invMoPday)}</td>
           </tr>
           <tr>
             <th>E-mail</th>

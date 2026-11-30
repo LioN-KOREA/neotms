@@ -65,7 +65,8 @@ import {
   type SheetColumn,
 } from './sheetColumns'
 import { SheetCellTemplate, SheetHeaderTemplate, type SheetCell, type SheetHeaderCell } from './sheetCells'
-import { asNumber, dayState, formatSheetDate, hourState, isYmd, parseHour, parseSheetDate, todayYmd } from './sheetFormat'
+import { formatDate } from '@/shared/utils/format'
+import { asNumber, dayState, hourState, isYmd, parseHour, parseSheetDate, todayYmd } from './sheetFormat'
 import { isFormula } from './sheetFormula'
 import {
   BLANK,
@@ -114,6 +115,9 @@ import css from './PmSheet.module.css'
 import { SheetPoModal } from './SheetPoModal'
 import { useImeTyping } from './imeTyping'
 import { fetchProjects } from '@/apis/neotms.api'
+
+/** 새 열의 id — 시각 + 임의 글자 (렌더 밖에서 만든다). */
+const newColumnId = (i: number) => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}${String(i)}`
 
 /** 칸 글자 기본 크기(px) — 글자 크기 `− 13 +` 의 기준. */
 const DEFAULT_SIZE = 13
@@ -264,6 +268,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     writeFree: typeof writeFree
     rowById: ReadonlyMap<string, PmSheetRow>
     columnOf: typeof columnOf
+    savePref: typeof savePref
   } | null>(null)
   const history = useRef<{ undo: HistoryEntry[]; redo: HistoryEntry[] }>({ undo: [], redo: [] })
   const [histSize, setHistSize] = useState({ undo: 0, redo: 0 })
@@ -592,14 +597,24 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
    * 진행 상태 ‹ › — 목록 순서대로 이전·다음 상태 (팀장님 2026-11-26). 별도 관리 두 상태는 건너뛰고,
    * 끝에서 › 는 처음(인계 수령)으로, 처음에서 ‹ 는 끝으로. 실행취소는 보통 값 수정과 같다.
    */
+  /** ‹ › 로 넘길 다음 진행 상태 — 별도 관리 프로젝트 두 항목은 빼고, 끝에서는 처음으로. */
+  const nextState = (current: string, dir: 1 | -1): string | null => {
+    const order = stateDefs.filter((d) => !d.hidden && !d.name.startsWith('별도 관리')).map((d) => d.name)
+    if (order.length === 0) return null
+    const at = order.indexOf(current)
+    return order[at < 0 ? (dir === 1 ? 0 : order.length - 1) : (at + dir + order.length) % order.length]!
+  }
   const cycleState = (row: PmSheetRow, dir: 1 | -1) => {
     const column = columnOf('pmState')
     if (!column) return
-    const order = stateDefs.filter((d) => !d.hidden && !d.name.startsWith('별도 관리')).map((d) => d.name)
-    if (order.length === 0) return
-    const at = order.indexOf(currentRaw(row, column))
-    const next = order[at < 0 ? (dir === 1 ? 0 : order.length - 1) : (at + dir + order.length) % order.length]!
-    void applyValues([{ row, column, text: next }])
+    const next = nextState(currentRaw(row, column), dir)
+    if (next) void applyValues([{ row, column, text: next }])
+  }
+  /** 직접 입력한 행의 진행 상태 — 같은 ‹ › (팀장님 2026-11-30). 실행취소는 writeFree 가 기록한다. */
+  const freeState = (pos: number): string => freeRows.find((f) => f.pos === pos)?.values.pmState ?? ''
+  const cycleFreeState = (pos: number, dir: 1 | -1) => {
+    const next = nextState(freeState(pos), dir)
+    if (next) writeFree([{ pos, colKey: 'pmState', text: next }])
   }
 
   const [sheetPo, setSheetPo] = useState<{ action: PoAction; projectId: string } | null>(null)
@@ -925,20 +940,47 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     onNotice(`열 ${String(keys.length)}개를 숨겼습니다. 다시 보려면 열 머리를 우클릭해 '숨긴 열 모두 보이기' 를 누르세요.`)
   }
 
+  /**
+   * 열 머리 메뉴의 '열 추가' 가 몇 개를 넣을지 — 구글 스프레드시트처럼 고른 열 수만큼 (팀장님 2026-11-30).
+   * 열 머리로 고른 열이 있으면 그것, 아니면 우클릭한 칸을 품은 범위의 열들.
+   */
+  const addColsFor = (key: string, jobId: string | null): string[] => {
+    if (selection.cols.includes(key)) return menuCols(key)
+    const order = columns.map((c) => c.key)
+    for (const range of selection.ranges) {
+      const cols = range.columns.map((c) => String(c.columnId)).filter((k) => k !== RH)
+      if (cols.length < 2 || !cols.includes(key)) continue
+      if (jobId && !range.rows.some((row) => String(row.rowId) === jobId)) continue
+      return [...cols].sort((a, b) => order.indexOf(a) - order.indexOf(b))
+    }
+    return [key]
+  }
+
   const addColumnBeside = async (keys: string[], side: 'left' | 'right') => {
     const pref = prefs.columns ?? {}
     const custom = pref.custom ?? []
     const labels = new Set(buildColumns({ ...pref, hidden: [] }).map((c) => c.label))
-    let n = 1
-    while (labels.has(n === 1 ? '새 열' : `새 열 ${String(n)}`)) n += 1
-    const id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
-    const key = `c:${id}`
+    const made: { id: string; label: string }[] = []
+    for (let i = 0; i < keys.length; i += 1) {
+      let n = 1
+      while (labels.has(n === 1 ? '새 열' : `새 열 ${String(n)}`)) n += 1
+      const label = n === 1 ? '새 열' : `새 열 ${String(n)}`
+      labels.add(label)
+      made.push({ id: newColumnId(i), label })
+    }
     const order = fullOrder()
     const anchor = side === 'left' ? keys[0]! : keys[keys.length - 1]!
     const at = order.indexOf(anchor)
-    order.splice(side === 'left' ? Math.max(0, at) : at + 1, 0, key)
-    await savePref('columns', { ...pref, custom: [...custom, { id, label: n === 1 ? '새 열' : `새 열 ${String(n)}` }], order })
-    onNotice('열을 추가했습니다. 이름은 열 관리에서 바꿀 수 있습니다.')
+    order.splice(side === 'left' ? Math.max(0, at) : at + 1, 0, ...made.map((c) => `c:${c.id}`))
+    const next = { ...pref, custom: [...custom, ...made], order }
+    await savePref('columns', next)
+    // 열 추가도 실행취소 (업무 워크시트 규칙). 되돌릴 때는 최신 savePref 로(`latest`).
+    pushHistory({
+      label: made.length > 1 ? `열 ${String(made.length)}개 추가` : '열 추가',
+      undo: async () => latest.current?.savePref('columns', pref),
+      redo: async () => latest.current?.savePref('columns', next),
+    })
+    onNotice(`열을 ${made.length > 1 ? `${String(made.length)}개 ` : ''}추가했습니다. 이름은 열 관리에서 바꿀 수 있습니다.`)
   }
 
   const deleteColumns = async (keys: string[]) => {
@@ -1029,9 +1071,16 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
   /* 칸에서 바로 한글 치기 — imeTyping.ts 머리말 (팀장님 2026-11-26). */
   const imeActive = useImeTyping(gridBox, {
+    prefix: () => {
+      if (!cellAt || isFreeRowId(cellAt.rowId)) return null
+      const row = rowById.get(cellAt.rowId)
+      const column = columnOf(cellAt.colKey)
+      if (!row || !column || !APPEND_KEYS.has(column.key)) return null
+      return cellValue(row, column, { columns, cells, merged: [], inGroup: false, rowNo: 0, overrides }, null).shown || null
+    },
     canStart: () => {
       if (!cellAt) return false
-      if (isFreeRowId(cellAt.rowId)) return true
+      if (isFreeRowId(cellAt.rowId)) return cellAt.colKey !== 'pmState'
       const row = rowById.get(cellAt.rowId)
       const column = columnOf(cellAt.colKey)
       if (!row || !column || column.key === 'pmState') return false
@@ -1109,7 +1158,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   /* ----------------------------------------------------------------------- */
 
   useEffect(() => {
-    latest.current = { applyValues, writeFree, rowById, columnOf }
+    latest.current = { applyValues, writeFree, rowById, columnOf, savePref }
     keyRunner.current = (e: KeyboardEvent) => {
       const combo = comboOf(e)
       if (!combo) return
@@ -1308,6 +1357,25 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             nonEditable: false,
             person: c.spec.kind === 'picker' ? { jobId: null, which: c.spec.source === 'rv' ? 'rv' : 'tr' } : undefined,
             onCopyText: c.key === 'path' && (entry.values.path ?? '').trim() ? () => copyText((entry.values.path ?? '').trim()) : undefined,
+            // 진행 상태: 프로젝트 행과 같은 칸 — 한 번 눌러 목록, ‹ › 로 이전·다음, 상태 색 (팀장님 2026-11-30).
+            ...(c.key === 'pmState'
+              ? {
+                  choices: stateNames,
+                  onQuickPick: (x: number, y: number) => setStateMenu({ jobId: entry.id, x, y }),
+                  step: {
+                    title: '진행 상태',
+                    prevTitle: '이전 상태로',
+                    nextTitle: '다음 상태로',
+                    onPrev: () => cycleFreeState(entry.pos, -1),
+                    onNext: () => cycleFreeState(entry.pos, 1),
+                  },
+                  stepShown: cellAt?.rowId === entry.id && cellAt.colKey === 'pmState',
+                }
+              : {}),
+            ...(() => {
+              const st = stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs)
+              return st ? { style: toCellStyle(st), inner: innerStyle(st) } : {}
+            })(),
             // 직접 입력한 행의 PRCODE 도 그 프로젝트 화면으로 (팀장님 2026-11-26) — 누를 때 코드로 찾는다.
             ...(c.key === 'prjCode' && (entry.values.prjCode ?? '').trim()
               ? {
@@ -1400,6 +1468,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           text: v.shown,
           // 덧붙일 수 있는 열은 입력기에 덧붙인 글만 띄운다 — 원래 글자는 고칠 수 없다.
           raw: appendable ? extra : v.raw,
+          // 입력할 때 원래 글자를 입력란 앞에 보인다 (팀장님 2026-11-30).
+          prefix: appendable && v.shown ? v.shown : undefined,
           extra: extra || undefined,
           onCopyText: column.key === 'path' && v.shown.trim() ? () => copyText(v.shown.trim()) : undefined,
           href: v.href,
@@ -1611,6 +1681,21 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     return picked.has(rowId) ? [...picked].filter((id) => id !== HEADER && id !== LETTERS && !id.startsWith('m:')) : [rowId]
   }
 
+  /**
+   * 행 추가가 몇 개를 넣을지 — 구글 스프레드시트처럼 고른 행 수만큼 (팀장님 2026-11-30). 행 머리로 고른 행이
+   * 없으면 우클릭한 행을 품은 칸 범위의 행들도 센다.
+   */
+  const rowsForInsert = (rowId: string): string[] => {
+    const base = rowsForMenu(rowId)
+    if (base.length > 1) return base
+    for (const range of selection.ranges) {
+      const ids = range.rows.map((row) => String(row.rowId))
+      if (ids.length < 2 || !ids.includes(rowId)) continue
+      return ids.filter((id) => id !== HEADER && id !== LETTERS && !id.startsWith('m:'))
+    }
+    return base
+  }
+
   const slotEditBlocked = () => {
     if (sort || Object.values(filters).some((v) => v.length > 0)) {
       onError('정렬·필터를 푼 뒤에 행을 추가·삭제할 수 있습니다. (자리 순서가 보이는 상태에서만)')
@@ -1622,7 +1707,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const insertRows = async (rowId: string, below: boolean) => {
     setRowMenu(null)
     if (slotEditBlocked()) return
-    const ids = rowsForMenu(rowId)
+    const ids = rowsForInsert(rowId)
     const positions = ids.map(slotOfRow).filter((n): n is number => n !== null)
     if (positions.length === 0) return
     const at = below ? Math.max(...positions) + 1 : Math.min(...positions)
@@ -1899,7 +1984,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           <span>{todayOpen ? '▾' : '▸'}</span>
           <b>오늘 할 일</b>
           {todayItems.length > 0 ? <span className={css.badge}>{todayItems.length}</span> : <span className={css.small}>없음</span>}
-          <span className={css.small} style={{ marginLeft: 'auto' }}>{formatSheetDate(today)} · 진행 상태가 납품 완료·홀딩/캔슬인 행은 빼고 셉니다</span>
+          <span className={css.small} style={{ marginLeft: 'auto' }}>{formatDate(today)} · 진행 상태가 납품 완료·홀딩/캔슬인 행은 빼고 셉니다</span>
         </button>
         {todayOpen && todayItems.length > 0 ? (
           <div className={css.todayList}>
@@ -2112,8 +2197,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             void hideColumns(menuCols(colMenu.key))
             setColMenu(null)
           }}
+          addCount={addColsFor(colMenu.key, colMenu.jobId).length}
           onAdd={(side) => {
-            void addColumnBeside(menuCols(colMenu.key), side)
+            void addColumnBeside(addColsFor(colMenu.key, colMenu.jobId), side)
             setColMenu(null)
           }}
           onDelete={() => {
@@ -2142,9 +2228,16 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           x={stateMenu.x}
           y={stateMenu.y}
           defs={stateDefs.filter((d) => !d.hidden)}
-          current={rowById.get(stateMenu.jobId)?.pmState ?? null}
+          current={isFreeRowId(stateMenu.jobId) ? freeState(freePosOf(stateMenu.jobId)) || null : (rowById.get(stateMenu.jobId)?.pmState ?? null)}
           onClose={() => setStateMenu(null)}
           onPick={(name) => {
+            if (isFreeRowId(stateMenu.jobId)) {
+              // 직접 입력한 행 (팀장님 2026-11-30).
+              const pos = freePosOf(stateMenu.jobId)
+              setStateMenu(null)
+              if (freeState(pos) !== name) writeFree([{ pos, colKey: 'pmState', text: name }])
+              return
+            }
             const row = rowById.get(stateMenu.jobId)
             const column = columnOf('pmState')
             setStateMenu(null)
@@ -2158,6 +2251,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           y={rowMenu.y}
           linked={rowsForMenu(rowMenu.rowId).some((id) => rowById.has(id))}
           count={rowsForMenu(rowMenu.rowId).length}
+          insertCount={rowsForInsert(rowMenu.rowId).length}
           onClose={() => setRowMenu(null)}
           onInsert={(below) => void insertRows(rowMenu.rowId, below)}
           onDelete={() => void deleteRows(rowMenu.rowId)}
@@ -2320,6 +2414,8 @@ function RowMenu(props: {
   y: number
   linked: boolean
   count: number
+  /** 행 추가로 넣을 행 수 — 고른 행 수 (팀장님 2026-11-30). */
+  insertCount: number
   onClose: () => void
   onInsert: (below: boolean) => void
   onDelete: () => void
@@ -2341,10 +2437,12 @@ function RowMenu(props: {
     }
   }, [onClose])
   const n = props.count > 1 ? `${String(props.count)}개 ` : ''
+  const ins = props.insertCount > 1 ? `${String(props.insertCount)}개 ` : ''
   return (
     <div ref={box} className={css.stateMenu} style={{ left: Math.min(props.x, window.innerWidth - 220), top: Math.min(props.y + 2, window.innerHeight - 140), minWidth: 200 }}>
-      <button type="button" className={css.stateItem} onClick={() => props.onInsert(false)}>위에 행 {n}추가</button>
-      <button type="button" className={css.stateItem} onClick={() => props.onInsert(true)}>아래에 행 {n}추가</button>
+      {/* 아이콘: 열 메뉴의 ⇤ ⇥ 처럼 (팀장님 2026-11-30). */}
+      <button type="button" className={css.stateItem} onClick={() => props.onInsert(false)}>⤒ 위에 행 {ins}추가</button>
+      <button type="button" className={css.stateItem} onClick={() => props.onInsert(true)}>⤓ 아래에 행 {ins}추가</button>
       <button
         type="button"
         className={css.stateItem}
@@ -2353,7 +2451,7 @@ function RowMenu(props: {
         title={props.linked ? '프로젝트(작업)에 연결된 행은 지울 수 없습니다' : undefined}
         onClick={props.onDelete}
       >
-        행 {n}삭제{props.linked ? ' (작업 연결 행 — 불가)' : ''}
+        🗑 행 {n}삭제{props.linked ? ' (작업 연결 행 — 불가)' : ''}
       </button>
     </div>
   )
@@ -2466,6 +2564,8 @@ function ColumnMenu(props: {
   hiddenCount: number
   onHide: () => void
   onAdd: (side: 'left' | 'right') => void
+  /** 열 추가로 넣을 열 수 — 고른 열 수 (팀장님 2026-11-30). */
+  addCount: number
   onDelete: () => void
   onShowHidden: () => void
   /** 경로 칸이면 그 경로 — [경로 복사] (팀장님 2026-11-25). */
@@ -2518,8 +2618,8 @@ function ColumnMenu(props: {
       <button type="button" className={css.ctxItem} disabled={!props.filtered} onClick={props.onClearThis}>이 열 필터 해제</button>
       <button type="button" className={css.ctxItem} disabled={!props.anyFilter} onClick={props.onClearAll}>모든 필터 해제</button>
       <div className={css.ctxSep} />
-      <button type="button" className={css.ctxItem} onClick={() => props.onAdd('left')}>⇤ 왼쪽에 열 추가</button>
-      <button type="button" className={css.ctxItem} onClick={() => props.onAdd('right')}>⇥ 오른쪽에 열 추가</button>
+      <button type="button" className={css.ctxItem} onClick={() => props.onAdd('left')}>⇤ 왼쪽에 열 {props.addCount > 1 ? `${String(props.addCount)}개 ` : ''}추가</button>
+      <button type="button" className={css.ctxItem} onClick={() => props.onAdd('right')}>⇥ 오른쪽에 열 {props.addCount > 1 ? `${String(props.addCount)}개 ` : ''}추가</button>
       <button type="button" className={css.ctxItem} onClick={props.onHide}>
         👁 열 숨기기{props.colCount > 1 ? ` (${String(props.colCount)}개)` : ''}
       </button>

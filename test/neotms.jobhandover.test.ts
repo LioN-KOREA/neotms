@@ -179,8 +179,9 @@ describe("project detail — 인계 여부, numbers, and the 대기 -> 진행 mo
     expect(tidyNumber("abc")).toBe("abc");
   });
 
-  it("the stamp is yy/mm/dd(ddd) hh:mm in Korean time, and the newest handover wins", () => {
-    expect(handoverStamp("2026-11-25T05:30:00Z")).toBe("26/11/25(수) 14:30");
+  it("the stamp is mm. dd(ddd) hh:mm in Korean time (year only when not this year), and the newest handover wins", () => {
+    expect(handoverStamp("2026-11-25T05:30:00Z", new Date("2026-11-30T03:00:00Z"))).toBe("11. 25(수) 14:30");
+    expect(handoverStamp("2026-11-25T05:30:00Z", new Date("2027-01-02T03:00:00Z"))).toBe("2026. 11. 25(수) 14:30");
     const m = latestHandoverByJob([
       { id: "3", jobId: "a" },
       { id: "10", jobId: "a" },
@@ -448,7 +449,7 @@ describe("job form templates, menus and layout (2026-11-26)", () => {
 
 describe("PO form layout (2026-11-26)", () => {
   it("job candidates show the start date; translator/work/type on one row; wider volume number", () => {
-    expect(read("frontend/src/features/purchaseorders/PoPickers.tsx")).toContain("`시작 ${formatDateField(toDateInputValue(r.jobSday))}`");
+    expect(read("frontend/src/features/purchaseorders/PoPickers.tsx")).toContain("`시작 ${formatDate(r.jobSday)}`");
     const f = read("frontend/src/features/purchaseorders/PurchaseOrderFormModal.tsx");
     const row = f.indexOf("gridTemplateColumns: 'calc(50% - 7px) repeat(2, minmax(0, 1fr))'");
     expect(row).toBeGreaterThan(0);
@@ -573,7 +574,7 @@ describe("sheet undo + archive undo/compaction + past-year month colour (2026-11
   const sheet = () => read("frontend/src/features/pmsheet/PmSheet.tsx");
   it("undo replays through the latest render and skips the 'already equal' check", () => {
     const s = sheet();
-    expect(s).toContain("latest.current = { applyValues, writeFree, rowById, columnOf }");
+    expect(s).toContain("latest.current = { applyValues, writeFree, rowById, columnOf, savePref }");
     expect(s).toContain("if (!force && before === parsed.value");
     expect(s).toContain("await cur.applyValues(list, false, true)");
     expect(s).toContain("text: d.before, restore: d.beforeFields");
