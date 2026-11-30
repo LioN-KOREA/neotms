@@ -2,7 +2,8 @@
  * 프로젝트 상세 [그룹] 탭의 묶기·요약 (팀장님 2026-11-30). 화면 파일과 나눈 것은 시험에서 바로 부르기 위해서다.
  */
 import type { JobRow } from '../../apis/neotms.types'
-import type { PmHandover } from '../../apis/pmsheet.api'
+/** 인계 요약에 필요한 것만 — 브라우저 전용 모듈(pmsheet.api)을 끌어오지 않게(서버 쪽 타입 검사가 시험 파일을 함께 읽는다). */
+type PmHandover = { status: number }
 import { groupNumber } from '../../apis/jobGroupCode'
 
 /** 그룹 한 줄. `code` 가 '' 이면 '그룹 없음'. */
