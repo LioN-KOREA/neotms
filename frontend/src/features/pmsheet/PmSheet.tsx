@@ -3301,7 +3301,7 @@ function DividerChoices(props: { current: DividerStyle | null; onPick: (style: D
           style={props.current === d.value ? { boxShadow: 'inset 0 0 0 2px #EC9820' } : undefined}
         >
           <span style={{ display: 'inline-block', width: 42 }}>{d.name}</span>
-          <span style={{ display: 'inline-block', width: 120, height: DIVIDER_H, verticalAlign: 'middle', ...dividerBackground(d.value, 0) }} />
+          <span style={{ display: 'inline-block', width: 120, height: Math.round(DIVIDER_H * 0.6), verticalAlign: 'middle', ...dividerBackground(d.value, 0, 0.6) }} />
         </button>
       ))}
     </>

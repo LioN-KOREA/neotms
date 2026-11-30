@@ -8,6 +8,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import {
+  DIVIDER_H,
   DIVIDER_STYLES,
   dividerBackground,
   labelsBelow,
@@ -65,8 +66,10 @@ describe("divider zone layout (2026-11-30)", () => {
 
   test("three thin patterns that join across cells", () => {
     expect(DIVIDER_STYLES.map((d) => d.name)).toEqual(["무지개", "바다", "바람"]);
-    expect(dividerBackground("sea", 100).backgroundPosition).toBe("-100px 0");
-    expect(dividerBackground("wind", 0).backgroundRepeat).toBe("repeat-x");
+    expect(DIVIDER_H).toBe(37); // 무늬 28px(처음의 두 배) + 여백 4·4 + 행 사이 선 1
+    expect(dividerBackground("sea", 100).backgroundPosition).toBe("0 36px, -100px 4px");
+    expect(dividerBackground("sea", 0).backgroundSize).toBe("100% 1px, 240px 28px");
+    expect(dividerBackground("wind", 0).backgroundRepeat).toBe("no-repeat, repeat-x");
     expect(dividerBackground("rainbow", 50).backgroundImage).toContain("linear-gradient");
   });
 });

@@ -28,8 +28,19 @@ export const DIVIDER_COLOR: Record<DividerStyle, string> = {
   wind: '#7cb342',
 }
 
-/** 선 높이(px, 확대 1배). 너무 두껍지 않게. */
-export const DIVIDER_H = 14
+/** 무늬 그림의 높이(px) — 아래 SVG 들의 viewBox 높이. */
+const PATTERN_H = 14
+/** 무늬를 키우는 배율 — 처음보다 두 배 굵게 (팀장님 2026-11-30). */
+const LINE_SCALE = 2
+/** 띠 위아래 여백, 띠 아래 경계선 굵기(px, 확대 1배). */
+const BAND_PAD = 4
+const BAND_LINE = 1
+/**
+ * 구분선 띠 전체 높이(px, 확대 1배) — 여백 + 무늬 + 여백 + 아래 선. 구분선 줄은 이만큼 높아지고, 글은 띠 아래에 놓인다.
+ * 띠 아래에 행 사이 선 정도의 얇은 선을 그어 아래 행과 나뉘어 보이게 한다 (팀장님 2026-11-30 — 진한 선은 말고).
+ */
+export const DIVIDER_H = BAND_PAD * 2 + PATTERN_H * LINE_SCALE + BAND_LINE
+const BAND_EDGE = '#d0d4d9'
 
 const svgUrl = (w: number, h: number, body: string) =>
   `url("data:image/svg+xml,${encodeURIComponent(`<svg xmlns='http://www.w3.org/2000/svg' width='${w}' height='${h}' viewBox='0 0 ${w} ${h}'>${body}</svg>`)}")`
@@ -37,7 +48,7 @@ const svgUrl = (w: number, h: number, body: string) =>
 /*
  * 무늬. 바다·바람은 가로로 이어 붙여도 끊기지 않게(양 끝의 높이·기울기가 같게) 그렸다.
  *   무지개: 일곱 색 가는 줄무늬.
- *   바다  : 둥글게 출렁이는 파란 물결선 세 줄(위상을 조금씩 어긋나게).
+ *   바다  : 둥글게 출렁이는 파란 물결선 세 줄(같은 색·같은 시작, 나란히).
  *   바람  : 흐르는 연두색 선 끝이 돌돌 말리는 무늬.
  */
 const RAINBOW = ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#3949ab', '#8e24aa']
@@ -51,13 +62,14 @@ const wave = (y: number, amp: number, shift: number, color: string, width: numbe
 }
 const seaBg = svgUrl(
   120,
-  DIVIDER_H,
-  wave(4, 2.6, 0, '#1e88e5', 1.4) + wave(7.5, 2.6, 14, '#29b6f6', 1.3) + wave(11, 2.4, 28, '#81d4fa', 1.2),
+  PATTERN_H,
+  // 같은 색·같은 시작(위상)의 나란한 물결 세 줄 — 줄 사이가 늘 같아 겹치지 않는다 (팀장님 2026-11-30).
+  wave(3.5, 2.2, 0, '#1e88e5', 1.2) + wave(7, 2.2, 0, '#1e88e5', 1.2) + wave(10.5, 2.2, 0, '#1e88e5', 1.2),
 )
 
 const windBg = svgUrl(
   120,
-  DIVIDER_H,
+  PATTERN_H,
   [
     // 낮게 흐르다 위로 돌돌 말리는 바람 하나, 높게 흐르다 아래로 말리는 바람 하나 — 한 칸(120px)에 반복.
     `<path d='M2 11.2 C16 11.6 30 12.2 42 10.8 C50 9.9 53 6.4 50.6 3.6 C48.4 1.2 44 2 43.8 5 C43.6 7.4 46.8 8.2 48 6.2' fill='none' stroke='#8bc34a' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/>`,
@@ -67,14 +79,25 @@ const windBg = svgUrl(
 )
 
 /**
- * 칸 하나에 그릴 무늬 — `x` 는 시트 왼쪽 끝에서 이 칸까지의 거리(px). 칸마다 그 만큼 밀어 그려 선이 이어진다.
- * `z` 는 확대 배율.
+ * 칸 하나에 그릴 띠 — `x` 는 시트 왼쪽 끝에서 이 칸까지의 거리(px). 칸마다 그 만큼 밀어 그려 선이 이어진다.
+ * `z` 는 확대 배율. 겹: 아래 얇은 선 → 무늬.
  */
 export function dividerBackground(style: DividerStyle, x: number, z = 1): { backgroundImage: string; backgroundSize: string; backgroundPosition: string; backgroundRepeat: string } {
-  const h = DIVIDER_H * z
-  if (style === 'rainbow') return { backgroundImage: rainbowBg, backgroundSize: `100% ${h}px`, backgroundPosition: '0 0', backgroundRepeat: 'no-repeat' }
-  const w = 120 * z
-  return { backgroundImage: style === 'sea' ? seaBg : windBg, backgroundSize: `${w}px ${h}px`, backgroundPosition: `${-x}px 0`, backgroundRepeat: 'repeat-x' }
+  const band = DIVIDER_H * z
+  const pad = BAND_PAD * z
+  const ph = PATTERN_H * LINE_SCALE * z
+  const line = BAND_LINE * z
+  const solid = (c: string) => `linear-gradient(${c}, ${c})`
+  const pattern =
+    style === 'rainbow'
+      ? { img: rainbowBg, size: `100% ${String(ph)}px`, pos: `0 ${String(pad)}px`, rep: 'no-repeat' }
+      : { img: style === 'sea' ? seaBg : windBg, size: `${String(120 * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
+  return {
+    backgroundImage: [solid(BAND_EDGE), pattern.img].join(', '),
+    backgroundSize: [`100% ${String(line)}px`, pattern.size].join(', '),
+    backgroundPosition: [`0 ${String(band - line)}px`, pattern.pos].join(', '),
+    backgroundRepeat: ['no-repeat', pattern.rep].join(', '),
+  }
 }
 
 /* -------------------------------------------------------------------------- */
