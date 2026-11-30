@@ -17,7 +17,7 @@ import { Amount } from '@/shared/ui/Amount'
 import { ErrorNotice, LoadMore, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { Icon } from '@/shared/ui/Icon'
 import { StatusChip } from '@/shared/ui/StatusChip'
-import { formatDate, isOverdue } from '@/shared/utils/format'
+import { formatDate, formatTime, groupDigits, isOverdue } from '@/shared/utils/format'
 import { decimalSum, krwToShow } from '@/shared/utils/money'
 import { InlinePickerCell } from '@/shared/ui/InlineEditCell'
 import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
@@ -27,6 +27,7 @@ import ui from '@/shared/ui/ui.module.css'
 import { PoDocButtons, type PoPrintRequest } from '@/features/payment/print/PoDocButtons'
 import { PoPrintModal } from '@/features/payment/print/PoPrintModal'
 import { PurchaseOrderFormModal } from './PurchaseOrderFormModal'
+import { tidyWordVolume } from '@/features/jobs/targetPricing'
 import {
   mayChangeTranslator,
   translatorLockReason,
@@ -267,7 +268,9 @@ export function PurchaseOrdersView() {
                 <th>코드</th>
                 <th>작업 · 프로젝트</th>
                 <th>번역가</th>
-                <th>물량 · 단가</th>
+                {/* 물량·단가를 두 열로 (팀장님 2026-11-30). */}
+                <th>물량</th>
+                <th>단가</th>
                 <th>원가(원화)</th>
                 <th>마감일</th>
                 <th>진행</th>
@@ -285,7 +288,7 @@ export function PurchaseOrdersView() {
                     ? '조건에 맞는 PO가 없습니다.'
                     : '등록된 PO가 없습니다.'
                 }
-                colSpan={9}
+                colSpan={10}
               />
               {rows.map((row) => (
                 <tr key={row.id}>
@@ -322,12 +325,11 @@ export function PurchaseOrdersView() {
                    * 돌려준다. 그 발주의 금액은 다음 열(원가)에 있다.
                    */}
                   <td className={ui.cellMuted}>
-                    <div>
-                      {row.poVolume ?? '-'} {row.poUnitCode ?? ''}
-                    </div>
-                    <div>
-                      <Amount value={row.poPrice} coinCode={row.poCoinCode} />
-                    </div>
+                    {/* 단위가 단어면 끝자리 .00 을 뺀다 (팀장님 2026-11-30). */}
+                    {row.poVolume ? `${groupDigits(tidyWordVolume(row.poVolume, row.poUnitCode ?? ''))} ${row.poUnitCode ?? ''}` : '-'}
+                  </td>
+                  <td className={ui.cellMuted}>
+                    <Amount value={row.poPrice} coinCode={row.poCoinCode} />
                   </td>
                   <td>
                     <Amount value={krwToShow(row.poPriceKrw, row.poPriceKsum)} kind="cost" />
@@ -340,7 +342,7 @@ export function PurchaseOrdersView() {
                     }
                   >
                     {formatDate(row.poEday)}
-                    {row.poEdayTime ? <div>{row.poEdayTime}</div> : null}
+                    {row.poEdayTime ? <div>{formatTime(row.poEdayTime)}</div> : null}
                   </td>
                   <td>
                     <StatusChip value={row.poState} />

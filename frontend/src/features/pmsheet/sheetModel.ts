@@ -3,10 +3,11 @@
  * 화면(React)과 떼어 둔 이유: 이 규칙들은 테스트로 지켜야 하는 것이고, 렌더 코드 안에 있으면
  * 브라우저를 띄우지 않고는 확인할 수 없다.
  */
-import { GROUP_END, GROUP_START, type PmSheetCell, type PmSheetRow, type PmStyle } from '@/apis/pmsheet.api'
+import { type PmSheetCell, type PmSheetRow, type PmStyle } from '@/apis/pmsheet.api'
 import { evaluateFormula, isFormula, type FormulaValue } from './sheetFormula'
 import { asNumber, formatHour, formatNumber, formatSheetDate, isYmd, todayYmd } from './sheetFormat'
 import { isCustomKey, type SheetColumn } from './sheetColumns'
+import type { LabelRole } from './labels'
 
 export interface CellValue {
   /** 저장된 값(편집할 때 보이는 값). 날짜 `YYYY-MM-DD`, 시각 `HH:MM`, 수식 `=...`. */
@@ -225,6 +226,8 @@ export interface DataEntry {
   inGroup: boolean
   groupRole: 'start' | 'end' | null
   rowNo: number
+  /** 별도 관리 프로젝트 라벨 (팀장님 2026-11-30). */
+  label?: { id: string; role: LabelRole }
 }
 export interface MonthEntry {
   kind: 'month'
@@ -237,6 +240,8 @@ export interface FreeEntry {
   id: string
   pos: number
   values: Record<string, string>
+  /** 별도 관리 프로젝트 라벨 (팀장님 2026-11-30). */
+  label?: { id: string; role: LabelRole }
 }
 export type Entry = DataEntry | MonthEntry | FreeEntry
 
@@ -270,6 +275,13 @@ export function buildEntries(args: {
   freeRows?: readonly { pos: number; values: Record<string, string> }[]
   /** 맨 아래 덧붙일 빈 줄 수. */
   blankTail?: number
+  /**
+   * 자리 → 별도 관리 프로젝트 라벨과 역할 (labels.labelRoles). 예전의 '별도 관리 프로젝트(시작·끝)' 진행
+   * 상태로 묶던 것을 대신한다 (팀장님 2026-11-30).
+   */
+  labelOf?: ReadonlyMap<string, { id: string; role: LabelRole }>
+  /** 월별 머리행을 넣는 라벨들. */
+  monthlyLabels?: ReadonlySet<string>
 }): Entry[] {
   const { rows, columns, cells, sort, filters, overrides, posOf } = args
   const ids = new Set(rows.map((r) => r.jobId))
@@ -285,17 +297,12 @@ export function buildEntries(args: {
   // 자리 순서로 (자리가 정해지지 않은 행은 뒤로 — 받은 순서 그대로).
   if (posOf) visible.sort((a, b) => (posOf.get(a.jobId) ?? Number.MAX_SAFE_INTEGER) - (posOf.get(b.jobId) ?? Number.MAX_SAFE_INTEGER))
 
-  // 묶음 판정은 저장된 순서에서 한다 — 정렬·필터 전.
+  // 묶음은 라벨(자리)로 정해진다 — 정렬·필터와 상관없이.
+  const labelOf = args.labelOf ?? new Map<string, { id: string; role: LabelRole }>()
   const groupInfo = new Map<string, { inGroup: boolean; role: 'start' | 'end' | null }>()
-  let open = false
   for (const row of visible) {
-    if (row.pmState === GROUP_START) {
-      open = true
-      groupInfo.set(row.jobId, { inGroup: true, role: 'start' })
-    } else if (row.pmState === GROUP_END) {
-      groupInfo.set(row.jobId, { inGroup: open, role: 'end' })
-      open = false
-    } else groupInfo.set(row.jobId, { inGroup: open, role: null })
+    const l = labelOf.get(row.jobId)
+    groupInfo.set(row.jobId, { inGroup: !!l, role: l?.role === 'start' ? 'start' : l?.role === 'end' ? 'end' : null })
   }
 
   const ctxOf = (row: PmSheetRow, rowNo: number): DisplayContext => ({
@@ -343,7 +350,15 @@ export function buildEntries(args: {
   const freeByPos = new Map((args.freeRows ?? []).map((f) => [f.pos, f.values]))
   let nextPos = 0
   const fillTo = (pos: number) => {
-    for (; nextPos < pos; nextPos += 1) out.push({ kind: 'free', id: `f:${String(nextPos)}`, pos: nextPos, values: freeByPos.get(nextPos) ?? {} })
+    for (; nextPos < pos; nextPos += 1) {
+      const id = `f:${String(nextPos)}`
+      const label = labelOf.get(id)
+      out.push(label ? { kind: 'free', id, pos: nextPos, values: freeByPos.get(nextPos) ?? {}, label } : { kind: 'free', id, pos: nextPos, values: freeByPos.get(nextPos) ?? {} })
+      if (label?.role === 'start') {
+        monthly = args.monthlyLabels?.has(label.id) ?? false
+        lastMonth = ''
+      } else if (label?.role === 'end') monthly = false
+    }
   }
   for (const row of list) {
     if (withFree) {
@@ -356,7 +371,7 @@ export function buildEntries(args: {
     const info = groupInfo.get(row.jobId) ?? { inGroup: false, role: null }
     if (!sort) {
       if (info.role === 'start') {
-        monthly = row.groupMonthly
+        monthly = args.monthlyLabels?.has(labelOf.get(row.jobId)?.id ?? '') ?? false
         lastMonth = ''
       } else if (info.inGroup && info.role !== 'end' && monthly) {
         const ymd = isoToYmd(row.handoverAt)
@@ -375,6 +390,7 @@ export function buildEntries(args: {
       inGroup: info.inGroup,
       groupRole: info.role,
       rowNo: rowNoOf.get(row.jobId) ?? 0,
+      ...(labelOf.get(row.jobId) ? { label: labelOf.get(row.jobId) } : {}),
     })
   }
   if (withFree) {

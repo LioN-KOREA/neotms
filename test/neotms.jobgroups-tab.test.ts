@@ -27,7 +27,7 @@ describe("group tab: grouping and summaries", () => {
     expect(langSummary(b10)).toBe("한국어 → 영어, 인도네시아어");
     expect(stateSummary(jobs)).toBe("진행 3 · 완료 1");
     const ho = new Map([["1", { status: 1 }]]) as never;
-    expect(handoverSummary(b10, ho)).toBe("인계 1 · 미인계 1");
+    expect(handoverSummary(b10, ho)).toBe("인계 1 · 미 인계 1");
   });
 });
 
@@ -65,5 +65,17 @@ describe("path copy: icon button and an in-place tip (2026-11-30)", () => {
     expect(c).toContain("className={ui.copyTip} role=\"status\"");
     expect(read("frontend/src/shared/ui/ui.module.css")).toMatch(/\.copyTip \{\s*position: absolute;/);
     expect(read("frontend/src/features/projects/ProjectDetailView.tsx")).toContain("<PathCopy path={project.prjPath} />");
+  });
+});
+
+describe("PO list: volume and unit price in their own columns, no seconds (2026-11-30)", () => {
+  const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+  test("split columns, word volumes tidied, deadline time without seconds", () => {
+    const v = read("frontend/src/features/purchaseorders/PurchaseOrdersView.tsx");
+    expect(v).toContain("<th>물량</th>");
+    expect(v).toContain("<th>단가</th>");
+    expect(v).toContain("tidyWordVolume(row.poVolume, row.poUnitCode ?? '')");
+    expect(v).toContain("formatTime(row.poEdayTime)");
+    expect(read("frontend/src/features/payment/print/PoPrintDoc.tsx")).toContain("formatTime(po.poEdayTime)");
   });
 });

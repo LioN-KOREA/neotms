@@ -52,10 +52,10 @@ export function stateSummary(jobs: readonly JobRow[]): string {
   return [...counts.entries()].map(([s, n]) => `${s} ${String(n)}`).join(' · ')
 }
 
-/** 인계 요약 — '인계 2 · 미인계 1'. */
+/** 인계 요약 — '인계 2 · 미 인계 1'. */
 export function handoverSummary(jobs: readonly JobRow[], handoverOf: ReadonlyMap<string, PmHandover>): string {
   const label = (h: PmHandover | undefined) =>
-    !h ? '미인계' : h.status === 1 ? '인계' : h.status === 0 ? '인계 대기' : h.status === 2 ? '수정요청' : '기타'
+    !h ? '미 인계' : h.status === 1 ? '인계' : h.status === 0 ? '인계 대기' : h.status === 2 ? '수정요청' : '기타'
   const counts = new Map<string, number>()
   for (const j of jobs) {
     const l = label(handoverOf.get(j.id))

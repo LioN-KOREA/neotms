@@ -307,6 +307,9 @@
 .fxInput:read-only { color: #6b7280; }
 
 .rowHead { justify-content: center; color: #5f6368; font-variant-numeric: tabular-nums; }
+/* 라벨 추가 행 ID 의 + — 마우스를 올렸을 때만 (팀장님 2026-11-30) */
+.badgeHover { visibility: hidden; }
+.cellInner:hover .badgeHover { visibility: visible; }
 .badgeBtn {
   flex: none; margin-left: 3px; border: 1px solid #1a73e8; background: #e8f0fe; color: #1a73e8; border-radius: 3px;
   font-size: 10px; font-weight: 700; line-height: 14px; padding: 0 3px; cursor: pointer;

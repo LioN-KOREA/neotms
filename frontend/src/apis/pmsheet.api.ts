@@ -7,9 +7,9 @@
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { neotmsApi } from './neotms.client'
-import type { PmCondRule, PmFreeRow, PmStateDef, PmStyle } from './pmsheet.types'
+import type { PmCondRule, PmFreeRow, PmLabel, PmStateDef, PmStyle } from './pmsheet.types'
 
-export type { PmCondClause, PmCondOp, PmCondRule, PmFreeRow, PmStateDef, PmStyle } from './pmsheet.types'
+export type { PmCondClause, PmCondOp, PmCondRule, PmFreeRow, PmLabel, PmLabelState, PmStateDef, PmStyle } from './pmsheet.types'
 
 /* -------------------------------------------------------------------------- */
 /* Types                                                                      */
@@ -42,6 +42,8 @@ export interface PmSheetRow {
   jobEday: string | null
   jobEdayTime: string | null
   jobState: string | null
+  /** 작업 그룹 (db/014) — 라벨의 '동일 그룹' 배치·취합 (2026-11-30). */
+  jobGroup?: string | null
   projectId: string
   prjCode: string
   prjName: string | null
@@ -107,6 +109,8 @@ export interface PmViewPref {
   langFav?: LangFav
   /** 인계정보 입력의 자주쓰는 참조 메일 (나만 적용, 팀장님 2026-11-26). */
   ccFav?: CcFavorite[]
+  /** 별도 관리 프로젝트 라벨 (팀장님 2026-11-30). 묶음의 시작·끝 자리는 행(작업 id·빈 줄 표시)이 정한다. */
+  labels?: PmLabel[]
 }
 
 export interface CcFavorite {

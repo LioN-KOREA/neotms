@@ -17,7 +17,7 @@ export function HandoverStateCell({ handover, jobLabel }: { handover: PmHandover
   const [open, setOpen] = useState(false)
   const stamp = handover ? <span className={ui.hoStamp}>{handoverStamp(handover.createdAt)}</span> : null
   let body
-  if (!handover) body = <span className={ui.hoNone}>미인계</span>
+  if (!handover) body = <span className={ui.hoNone}>미 인계</span>
   else if (handover.status === 1) body = <><span className={ui.hoDone}>인계</span>{stamp}</>
   else if (handover.status === 0) body = <><span className={ui.hoWait}>인계 대기</span>{stamp}</>
   else if (handover.status === 2)

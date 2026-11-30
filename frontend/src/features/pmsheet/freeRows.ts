@@ -32,7 +32,7 @@ export const liveFreeRows = (rows: readonly PmFreeRow[] | undefined): PmFreeRow[
     (r) =>
       Number.isInteger(r.pos) &&
       r.pos >= 0 &&
-      (Object.values(r.values ?? {}).some((v) => v.trim() !== '') || hasStyle(r.styles) || Object.values(r.notes ?? {}).some((n) => n.trim() !== '')),
+      (!!r.label || Object.values(r.values ?? {}).some((v) => v.trim() !== '') || hasStyle(r.styles) || Object.values(r.notes ?? {}).some((n) => n.trim() !== '')),
   )
 
 /** 빈 줄 한 칸의 메모를 바꾼 결과 (비우면 지운다). */

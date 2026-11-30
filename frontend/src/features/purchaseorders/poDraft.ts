@@ -21,9 +21,11 @@ export interface PoDraft {
 export type PoAction =
   | { mode: 'new'; jobId: string; jobTitle: string; draft: PoDraft }
   | { mode: 'edit'; poId: string; draft?: PoDraft }
+  /** 작업을 PO 창에서 고른다 — 시트의 직접 입력 행(PRCODE 만 있음)에서 (팀장님 2026-11-30). */
+  | { mode: 'pick'; draft: PoDraft }
 
 export const isPoAction = (value: unknown): value is PoAction => {
   if (!value || typeof value !== 'object') return false
   const v = value as { mode?: unknown }
-  return v.mode === 'new' || v.mode === 'edit'
+  return v.mode === 'new' || v.mode === 'edit' || v.mode === 'pick'
 }

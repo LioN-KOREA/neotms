@@ -83,4 +83,32 @@ export interface PmFreeRow {
   styles?: Record<string, PmStyle>
   /** 칸 메모 — 열 키별 (팀장님 2026-11-30, 빈 줄에도 셀 설정이 다 먹게). */
   notes?: Record<string, string>
+  /** 별도 관리 프로젝트 라벨의 행 (팀장님 2026-11-30) — 시작(빈 줄이 시작일 때)·추가 행·끝. */
+  label?: { id: string; role: 'start' | 'item' | 'end' }
+}
+
+/** 시작 행 진행 상태 — 간략화한 네 가지 (팀장님 2026-11-30). */
+export type PmLabelState = '대기' | '진행' | '완료' | '취소'
+
+/**
+ * 별도 관리 프로젝트 라벨 (팀장님 2026-11-30, 개인 설정 `prefs.view.labels`).
+ *
+ * 묶음은 시트의 자리로 정해진다: 시작 행(작업 행이면 `jobId`, 빈 줄이면 그 줄의 `label.role = 'start'`)부터
+ * 끝 행(빈 줄 `label.role = 'end'`)까지. 그 사이의 모든 행이 라벨에 속한다.
+ */
+export interface PmLabel {
+  id: string
+  /** 시작 행이 작업 행이면 그 작업. 빈 줄이면 없음. */
+  jobId?: string | null
+  /** 인계 건 배치 — 앞으로 인계 받는 작업 중 같은 PRCODE / 같은 작업 그룹을 라벨 안으로. */
+  place?: 'project' | 'group' | null
+  /** 마지막 기존 행 취합 (버튼을 누를 때 한 번 옮긴다). */
+  gather?: { kind: 'project' | 'group'; at: string } | null
+  /** 손으로 고른 시작 행 상태. `stateAuto` 는 그때의 자동 상태 — 자동 상태가 바뀌면 손으로 고른 것은 물러난다. */
+  state?: PmLabelState | null
+  stateAuto?: PmLabelState | null
+  /** 마지막으로 프로젝트 진행상태에 보낸 값 (작업 행이 시작일 때). */
+  prjSynced?: string | null
+  /** 월별 머리행 (예전 별도 관리 묶음의 기능). */
+  monthly?: boolean
 }

@@ -10,7 +10,7 @@ import type { PoAction } from '@/features/purchaseorders/poDraft'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 
-export function SheetPoModal(props: { action: PoAction; projectId: string; onClose: () => void; onSaved: (message: string) => void }) {
+export function SheetPoModal(props: { action: PoAction; projectId: string; onClose: () => void; onSaved: (message: string, saved?: { id: string; poCode: string }) => void }) {
   const { action, projectId, onClose, onSaved } = props
   const po = usePurchaseOrder(action.mode === 'edit' ? action.poId : null)
 
@@ -25,6 +25,10 @@ export function SheetPoModal(props: { action: PoAction; projectId: string; onClo
         onSaved={onSaved}
       />
     )
+  }
+  if (action.mode === 'pick') {
+    // 직접 입력한 행: PRCODE 의 프로젝트 안에서 작업을 고른다 (팀장님 2026-11-30).
+    return <PurchaseOrderFormModal purchaseOrder={null} jobScopeProjectId={projectId} draft={action.draft} onClose={onClose} onSaved={onSaved} />
   }
   if (po.data) {
     return <PurchaseOrderFormModal purchaseOrder={po.data} jobScopeProjectId={projectId} draft={action.draft ?? null} onClose={onClose} onSaved={onSaved} />

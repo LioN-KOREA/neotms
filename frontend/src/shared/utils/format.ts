@@ -474,3 +474,10 @@ export function alignPeriod(
   if (!start || !end || start <= end) return { start, end }
   return changed === 'start' ? { start, end: start } : { start: end, end }
 }
+
+/** 숫자 글자에 세 자리 쉼표 — 소수 자리는 그대로 ('12345.5' → '12,345.5'). 숫자가 아니면 그대로 (팀장님 2026-11-30, PO 목록 물량). */
+export function groupDigits(value: string): string {
+  const m = /^(-?)(\d+)(\.\d+)?$/.exec(value.trim())
+  if (!m) return value
+  return `${m[1]}${m[2]!.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${m[3] ?? ''}`
+}

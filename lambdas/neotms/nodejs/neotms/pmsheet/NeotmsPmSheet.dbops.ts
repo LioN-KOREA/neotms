@@ -65,6 +65,8 @@ export type PmSheetRow = {
   jobEday: string | null;
   jobEdayTime: string | null;
   jobState: string | null;
+  /** 작업 그룹 (db/014) — 시트 라벨의 '동일 그룹' 배치·취합에 쓴다 (2026-11-30). */
+  jobGroup: string | null;
   projectId: string;
   prjCode: string;
   prjName: string | null;
@@ -212,6 +214,7 @@ export function toPmSheetRow(row: SqlRow): PmSheetRow {
     jobEday: readDate(row, "job_eday"),
     jobEdayTime: readTime(row, "job_eday_time"),
     jobState: readText(row, "job_state"),
+    jobGroup: readText(row, "job_group"),
     projectId: readId(row, "project_id") ?? "",
     prjCode: readText(row, "prj_code") ?? "",
     prjName: readText(row, "prj_name"),
@@ -337,7 +340,7 @@ const PROJECT_ACCEPTED = `
 export const PmSheetRowsOps = (staffId: string): SqlOps<PmSheetRow[]> => ({
   sql: `
     SELECT j.id AS job_id, j.job_code, j.job_name, j.work_code, j.job_type, j.job_eday, j.job_eday_time,
-           j.job_state, jdl.job_slang, jdl.job_elang, jdl.job_volume,
+           j.job_state, j.job_group, jdl.job_slang, jdl.job_elang, jdl.job_volume,
            p.id AS project_id, p.prj_code, p.prj_name, p.prj_state, p.customer_id, p.cus_code_name,
            p.cus_mgr_name, p.prj_mgr_name,
            COALESCE(hv.answered_at, hv.created_at, pacc.created_at) AS handover_at,
@@ -729,7 +732,7 @@ export const PendingHandoversOps = (staffId: string): SqlOps<(PmHandover & { row
   sql: `
     SELECT ${HANDOVER_COLUMNS},
            j.id AS job_id, j.job_code, j.job_name, j.work_code, j.job_type, j.job_eday, j.job_eday_time,
-           j.job_state, jdl.job_slang, jdl.job_elang, jdl.job_volume,
+           j.job_state, j.job_group, jdl.job_slang, jdl.job_elang, jdl.job_volume,
            p.id AS project_id, p.prj_code, p.prj_name, p.prj_state, p.customer_id, p.cus_code_name,
            p.cus_mgr_name, p.prj_mgr_name, h.created_at AS handover_at,
            ${poSelect("tr")},
@@ -922,7 +925,7 @@ export const TranslatorSuggestionsOps = (jobId: string): SqlOps<PmTranslatorSugg
 export const SheetSnapshotRowsOps = (jobIds: readonly string[]): SqlOps<PmSheetRow[]> => ({
   sql: `
     SELECT j.id AS job_id, j.job_code, j.job_name, j.work_code, j.job_type, j.job_eday, j.job_eday_time,
-           j.job_state, jdl.job_slang, jdl.job_elang, jdl.job_volume,
+           j.job_state, j.job_group, jdl.job_slang, jdl.job_elang, jdl.job_volume,
            p.id AS project_id, p.prj_code, p.prj_name, p.prj_state, p.customer_id, p.cus_code_name,
            p.cus_mgr_name, p.prj_mgr_name,
            ${poSelect("tr")},

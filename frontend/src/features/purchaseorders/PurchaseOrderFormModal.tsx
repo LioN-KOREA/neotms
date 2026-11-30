@@ -65,7 +65,8 @@ interface Props {
   /** '나의 업무' 시트의 [발행]·[변경] 이 미리 채운 값 (팀장님 2026-11-26). */
   draft?: PoDraft | null
   onClose: () => void
-  onSaved: (message: string) => void
+  /** `saved` — 등록·수정한 PO (시트의 직접 입력 행이 '보기' 로 바꾸는 데 쓴다, 2026-11-30). */
+  onSaved: (message: string, saved?: { id: string; poCode: string }) => void
 }
 
 /**
@@ -553,11 +554,11 @@ export function PurchaseOrderFormModal({
 
     if (po) {
       await updatePo.mutateAsync({ id: po.id, input: common })
-      onSaved(`${po.poCode} PO를 수정했습니다.`)
+      onSaved(`${po.poCode} PO를 수정했습니다.`, { id: po.id, poCode: po.poCode })
     } else {
       const input: PurchaseOrderInput = { ...common, jobId: job.id, poName: null }
       const created = await createPo.mutateAsync(input)
-      onSaved(`${created.poCode} PO를 등록했습니다.`)
+      onSaved(`${created.poCode} PO를 등록했습니다.`, { id: created.id, poCode: created.poCode })
     }
     onClose()
   }

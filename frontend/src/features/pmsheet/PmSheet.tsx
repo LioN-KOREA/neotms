@@ -29,7 +29,6 @@ import {
 import '@silevis/reactgrid/styles.css'
 import {
   GROUP_END,
-  GROUP_START,
   confirmPmSeen,
   orderPmRows,
   patchPmRow,
@@ -43,6 +42,8 @@ import {
   type PmCellWrite,
   type PmCondRule,
   type PmFreeRow,
+  type PmLabel,
+  type PmLabelState,
   type PmPrefs,
   type PmSheetRow,
   type PmSheetView,
@@ -114,10 +115,32 @@ import {
   shiftYmd,
   slotsOf,
 } from './freeRows'
+import {
+  LABEL_MERGE_FROM,
+  LABEL_MERGE_TO,
+  LABEL_STATES,
+  LABEL_SUM_KEYS,
+  autoLabelState,
+  expandToLabels,
+  gatherCandidates,
+  itemNo,
+  labelOptionText,
+  labelRoles,
+  labelSpans,
+  layoutWith,
+  moveIntoSpan,
+  newLabelId,
+  placeLabelFor,
+  shownLabelState,
+  spanContaining,
+  sumText,
+  type LabelSpan,
+  type SlotInfo,
+} from './labels'
 import css from './PmSheet.module.css'
 import { SheetPoModal } from './SheetPoModal'
 import { useImeTyping } from './imeTyping'
-import { fetchProjects } from '@/apis/neotms.api'
+import { fetchProjects, updateProject } from '@/apis/neotms.api'
 
 /** 새 열의 id — 시각 + 임의 글자 (렌더 밖에서 만든다). */
 const newColumnId = (i: number) => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}${String(i)}`
@@ -197,7 +220,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const defaultsOn = prefs.cf?.defaults !== false
   const shortcuts = effectiveShortcuts(prefs.shortcuts?.map)
   const stateDefs = effectiveStates(prefs.columns?.states)
-  const stateNames = selectableStates(stateDefs)
+  // 예전 '별도 관리 프로젝트(시작·끝)' 상태는 라벨로 바뀌어 목록에서 뺀다 (팀장님 2026-11-30).
+  const stateNames = selectableStates(stateDefs).filter((n) => !n.startsWith('별도 관리'))
   const columnOrder = columns.map((c) => c.key)
 
   /* ----------------------------------------------------------------------- */
@@ -221,6 +245,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const [stateMenu, setStateMenu] = useState<{ jobId: string; x: number; y: number } | null>(null)
   /** 행 머리 우클릭 메뉴. */
   const [rowMenu, setRowMenu] = useState<{ rowId: string; x: number; y: number } | null>(null)
+  /** 라벨 시작 행의 ⚙ 옵션 창, 시작 행 상태 목록 (팀장님 2026-11-30). */
+  const [labelOptions, setLabelOptions] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [labelStateMenu, setLabelStateMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   /** 바뀐 칸을 눌렀을 때 옆에 뜨는 '확인'. */
   const [confirmAt, setConfirmAt] = useState<{ jobId: string; colKey: string; x: number; y: number } | null>(null)
   /** 데이터 줄이 가리키는 칸 (빈 줄·월 머리행 포함) 과 고치는 중인 글자. */
@@ -281,6 +308,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     savePref: typeof savePref
     freeRows: PmFreeRow[]
     writeFreeRows: (rows: PmFreeRow[]) => Promise<void>
+    saveLayout: (jobPos: Map<string, number>, free: PmFreeRow[], labels: PmLabel[], all?: boolean) => Promise<void>
   } | null>(null)
   const history = useRef<{ undo: HistoryEntry[]; redo: HistoryEntry[] }>({ undo: [], redo: [] })
   const [histSize, setHistSize] = useState({ undo: 0, redo: 0 })
@@ -308,24 +336,27 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const freeRows = liveFreeRows(prefs.view?.freeRows)
   const topJobs = sheet.rows.filter((r) => !(r.mergedInto && rowById.has(r.mergedInto)))
   const layout = layoutPositions(topJobs.map((r) => ({ jobId: r.jobId, ordNo: r.ordNo })), freeRows)
-  const entries = buildEntries({ rows: sheet.rows, columns, cells, sort, filters, overrides, decimalsOf, posOf: layout.posOf, freeRows, blankTail: BLANK_TAIL })
+  /* 별도 관리 프로젝트 라벨 (팀장님 2026-11-30) — 묶음은 자리(시작 행 … 끝 행)로 정해진다. */
+  const labels: PmLabel[] = prefs.view?.labels ?? []
+  const spans = labelSpans(slotsOf(layout.posOf, freeRows), freeRows, labels)
+  const labelOf = labelRoles(spans, freeRows)
+  const monthlyLabels = new Set(labels.filter((l) => l.monthly).map((l) => l.id))
+  const entries = buildEntries({
+    rows: sheet.rows,
+    columns,
+    cells,
+    sort,
+    filters,
+    overrides,
+    decimalsOf,
+    posOf: layout.posOf,
+    freeRows,
+    blankTail: BLANK_TAIL,
+    labelOf,
+    monthlyLabels,
+  })
   const dataCount = entries.filter((e) => e.kind === 'data').length
 
-  // 자리가 새로 정해진 작업(새 인계 등)은 그 자리를 저장해 둔다 — 나중에 빈 줄에 글을 적어도 밀리지 않게.
-  const movesKey = layout.moves.map((m) => `${m.jobId}:${String(m.pos)}`).join(',')
-  const savedMoves = useRef('')
-  useEffect(() => {
-    if (!movesKey || savedMoves.current === movesKey) return
-    savedMoves.current = movesKey
-    void (async () => {
-      try {
-        for (const m of layout.moves) await patchPmRow({ staffId: ownerId, jobId: m.jobId, ordNo: m.pos })
-        void qc.invalidateQueries({ queryKey: pmKeys.sheet(ownerId ?? null) })
-      } catch {
-        // 화면 자리는 이미 맞다 — 다시 시도하지 않는다(볼 권한만 있는 시트 등). 자리가 또 바뀌면 그때 저장한다.
-      }
-    })()
-  })
 
   /** 빈 줄 글 고치기 (여러 칸 한꺼번에). */
   const writeFree = (changes: { pos: number; colKey: string; text: string }[], record = true) => {
@@ -393,6 +424,264 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       await savePref('view', { ...(prefs.view ?? {}), freeRows: result.freeRows })
     }
   }
+
+  /* ----------------------------------------------------------------------- */
+  /* 별도 관리 프로젝트 라벨 (팀장님 2026-11-30)                                   */
+  /* ----------------------------------------------------------------------- */
+
+  const slotEditBlocked = () => {
+    if (sort || Object.values(filters).some((v) => v.length > 0)) {
+      onError('정렬·필터를 푼 뒤에 행을 추가·삭제할 수 있습니다. (자리 순서가 보이는 상태에서만)')
+      return true
+    }
+    return false
+  }
+
+  /** 자리·빈 줄·라벨을 한 번에 저장한다. `all` 이면 모든 작업 자리를 보낸다 (실행취소·재실행). */
+  const saveLayout = async (jobPos: Map<string, number>, free: PmFreeRow[], nextLabels: PmLabel[], all = false) => {
+    const items = [...jobPos]
+      .filter(([jobId, pos]) => all || (layout.posOf.get(jobId) ?? null) !== pos)
+      .map(([jobId, ordNo]) => ({ jobId, ordNo }))
+    if (items.length > 0) await orderPmRows(ownerId, items)
+    await savePref('view', { ...(prefs.view ?? {}), freeRows: free, labels: nextLabels })
+  }
+
+  /** 지금 자리 목록 — `rowId` 가 맨 아래 빈 줄이면 그 자리까지 늘린다. */
+  const orderWith = (rowId?: string): string[] => {
+    const order = slotsOf(layout.posOf, freeRows)
+    if (rowId && isFreeRowId(rowId)) while (order.length <= freePosOf(rowId)) order.push(freeRowId(order.length))
+    return order
+  }
+  const freeAt = (slot: string) => (isFreeRowId(slot) ? freeRows.find((f) => f.pos === freePosOf(slot)) : undefined)
+
+  /** 취합·배치 판단용 행 정보 — 직접 입력한 행은 PRCODE 글자만. */
+  const infoOf = (slot: string): SlotInfo | null => {
+    const r = rowById.get(slot)
+    if (r) return { prjCode: r.prjCode, projectId: r.projectId, jobGroup: r.jobGroup ?? null }
+    const f = freeAt(slot)
+    return f ? { prjCode: f.values.prjCode ?? '', projectId: null, jobGroup: null } : null
+  }
+
+  /** 새로 인계 받은 작업(자리 없음) 중 배치 규칙이 맞는 것을 라벨 안으로 옮긴 자리 목록. 옮길 것이 없으면 null. */
+  function placeNewJobs(): string[] | null {
+    const fresh = layout.moves.filter((m) => (rowById.get(m.jobId)?.ordNo ?? null) === null).map((m) => m.jobId)
+    let order = slotsOf(layout.posOf, freeRows)
+    let moved = false
+    for (const jobId of fresh) {
+      const info = infoOf(jobId)
+      const span = info ? placeLabelFor(spans, info, infoOf) : null
+      if (!span || span.members.includes(jobId)) continue
+      order = moveIntoSpan(order, [jobId], span)
+      moved = true
+    }
+    return moved ? order : null
+  }
+
+  /** 행 머리 우클릭 → 별도 관리 프로젝트 라벨링: 그 행이 시작 행, 아래에 추가 행 하나와 끝 행. */
+  const labelRow = async (rowId: string) => {
+    setRowMenu(null)
+    if (slotEditBlocked()) return
+    if (labelOf.has(rowId)) return onError('이미 라벨 안에 있는 행입니다.')
+    const order = orderWith(rowId)
+    const at = order.indexOf(rowId)
+    if (at < 0) return
+    const id = newLabelId()
+    const job = rowById.get(rowId)
+    const itemValues: Record<string, string> = {}
+    if (job?.jobName) itemValues.cusCodeName = job.jobName
+    const code = job ? job.prjCode : (freeAt(rowId)?.values.prjCode ?? '')
+    if (code) itemValues.prjCode = code
+    const next = layoutWith(
+      [...order.slice(0, at + 1), 'n:item', 'n:end', ...order.slice(at + 1)],
+      freeRows,
+      { 'n:item': { values: itemValues, label: { id, role: 'item' } }, 'n:end': { values: {}, label: { id, role: 'end' } } },
+      isFreeRowId(rowId) ? new Map([[rowId, { id, role: 'start' as const }]]) : new Map(),
+    )
+    await commitLabels('라벨링', next, [...labels, { id, jobId: job ? job.jobId : null, place: null }])
+  }
+
+  /** 라벨링 해제 — 라벨만 없앤다. 행은 그대로(비어 있는 끝 행만 지운다). */
+  const unlabel = async (labelId: string) => {
+    setRowMenu(null)
+    if (slotEditBlocked()) return
+    const span = spans.find((s) => s.id === labelId)
+    const nextLabels = labels.filter((l) => l.id !== labelId)
+    if (!span) return commitLabels('라벨링 해제', layoutWith(orderWith(), freeRows), nextLabels)
+    const end = freeAt(span.end)
+    const endEmpty = !end || (Object.keys(end.values).length === 0 && !end.styles && !end.notes)
+    const order = orderWith().filter((s) => !(endEmpty && s === span.end))
+    const marks = new Map<string, null>()
+    for (const s of [span.start, ...span.members, span.end]) if (freeAt(s)?.label?.id === labelId) marks.set(s, null)
+    await commitLabels('라벨링 해제', layoutWith(order, freeRows, {}, marks), nextLabels)
+  }
+
+  /** 라벨에서 빼기 — 라벨 끝 행 바로 아래로. 추가 행이었으면 보통 행이 된다. */
+  const pullOut = async (rowId: string) => {
+    setRowMenu(null)
+    if (slotEditBlocked()) return
+    const span = spanContaining(spans, rowId)
+    if (!span) return
+    const ids = rowsForMenu(rowId).filter((id) => span.members.includes(id))
+    const rest = orderWith().filter((s) => !ids.includes(s))
+    const at = rest.indexOf(span.end) + 1
+    const order = [...rest.slice(0, at), ...ids, ...rest.slice(at)]
+    const marks = new Map<string, null>()
+    for (const id of ids) if (freeAt(id)?.label) marks.set(id, null)
+    await commitLabels('라벨에서 빼기', layoutWith(order, freeRows, {}, marks), labels)
+  }
+
+  /** 라벨링 이동 — 고른 행(라벨 밖)을 그 라벨 맨 아래로. */
+  const moveIntoLabel = async (rowId: string, labelId: string) => {
+    setRowMenu(null)
+    if (slotEditBlocked()) return
+    const span = spans.find((s) => s.id === labelId)
+    if (!span) return
+    const ids = rowsForMenu(rowId).filter((id) => !labelOf.has(id))
+    if (ids.length === 0) return onError('라벨 밖의 행만 옮길 수 있습니다.')
+    await commitLabels('라벨링 이동', layoutWith(moveIntoSpan(orderWith(rowId), ids, span), freeRows), labels)
+  }
+
+  /** 기존 행 취합 — 누를 때 한 번, 규칙이 같은 행을 라벨 맨 아래로 옮긴다 (빈 자리는 남기지 않는다). */
+  const gatherInto = async (labelId: string, kind: 'project' | 'group') => {
+    setLabelOptions(null)
+    if (slotEditBlocked()) return
+    const span = spans.find((s) => s.id === labelId)
+    if (!span) return
+    const order = orderWith()
+    const ids = gatherCandidates(order, spans, span, kind, infoOf)
+    const nextLabels = labels.map((l) => (l.id === labelId ? { ...l, gather: { kind, at: new Date().toISOString() } } : l))
+    await commitLabels('라벨 취합', layoutWith(ids.length > 0 ? moveIntoSpan(order, ids, span) : order, freeRows), nextLabels)
+    onNotice(ids.length > 0 ? `${String(ids.length)}개 행을 라벨 안으로 옮겼습니다.` : '옮길 행이 없습니다.')
+  }
+
+  /** 라벨 이름 (라벨링 이동 목록) — 시작 행의 PRCODE·작업명, 직접 입력한 행이면 업체명·PRCODE. */
+  function labelName(span: LabelSpan): string {
+    const r = rowById.get(span.start)
+    if (r) return [r.prjCode, r.jobName ?? r.cusCodeName ?? ''].filter(Boolean).join(' ')
+    const v = freeAt(span.start)?.values ?? {}
+    return [v.prjCode, v.cusCodeName].filter(Boolean).join(' ') || '라벨'
+  }
+
+  /** 라벨 설정만 바꾼다 (배치·월별·상태). */
+  const patchLabel = async (labelId: string, patch: Partial<PmLabel>, name: string) => {
+    const nextLabels = labels.map((l) => (l.id === labelId ? { ...l, ...patch } : l))
+    await commitLabels(name, layoutWith(orderWith(), freeRows), nextLabels)
+  }
+
+  /** 라벨 안 행의 값(작업 행은 시트에 보이는 값, 직접 입력한 행은 적은 글). */
+  const slotRaw = (slot: string, key: string): string => {
+    const r = rowById.get(slot)
+    const col = columnOf(key)
+    if (r && col) return cellValue(r, col, { columns, cells, merged: [], inGroup: true, rowNo: 0, overrides }, null).raw
+    return freeAt(slot)?.values[key] ?? ''
+  }
+  /** 라벨의 자동 상태와 보이는 상태 — 라벨 안 모든 행이 '납품 완료' 면 완료, 아니면 진행. */
+  const labelStateOf = new Map(
+    spans.map((s) => {
+      const auto = autoLabelState(s.members.map((m) => rowById.get(m)?.pmState ?? freeAt(m)?.values.pmState ?? null))
+      return [s.id, { auto, shown: shownLabelState(s.label, auto) }] as const
+    }),
+  )
+
+  /*
+   * 시작 행 상태를 프로젝트 진행상태로 (작업 행이 시작일 때): 완료·취소는 그대로 보내고, 진행은 앞서 완료·취소를
+   * 보냈을 때만 되돌린다 — 라벨을 만들자마자 견적 프로젝트가 '진행' 이 되지 않게.
+   */
+  const syncKey = spans.map((s) => `${s.id}:${labelStateOf.get(s.id)?.shown ?? ''}`).join(',')
+  const syncedKey = useRef('')
+  useEffect(() => {
+    if (syncedKey.current === syncKey) return
+    syncedKey.current = syncKey
+    const todo = spans
+      .map((s) => {
+        const shown = labelStateOf.get(s.id)?.shown
+        const row = s.label.jobId ? rowById.get(s.label.jobId) : undefined
+        const want = shown === '완료' || shown === '취소' ? shown : shown === '진행' && (s.label.prjSynced === '완료' || s.label.prjSynced === '취소') ? '진행' : null
+        return row && want && want !== s.label.prjSynced ? { id: s.id, row, want } : null
+      })
+      .filter((t): t is { id: string; row: PmSheetRow; want: '완료' | '취소' | '진행' } => t !== null)
+    if (todo.length === 0) return
+    void (async () => {
+      try {
+        for (const t of todo) if (t.row.prjState !== t.want) await updateProject(t.row.projectId, { prjState: t.want })
+        await savePref('view', {
+          ...(prefs.view ?? {}),
+          labels: labels.map((l) => {
+            const t = todo.find((x) => x.id === l.id)
+            return t ? { ...l, prjSynced: t.want } : l
+          }),
+        })
+        refresh()
+      } catch {
+        // 볼 권한만 있는 시트 등 — 다시 시도하지 않는다 (상태가 또 바뀌면 그때).
+      }
+    })()
+  })
+
+  /* 예전 '별도 관리 프로젝트(시작·끝)' 상태는 지운다 (팀장님 2026-11-30 — 라벨로 바뀜, 상태만 지움). */
+  const oldGroupKey = sheet.rows.filter((r) => r.pmState?.startsWith('별도 관리')).map((r) => r.jobId).join(',')
+  const clearedOld = useRef('')
+  useEffect(() => {
+    if (!oldGroupKey || clearedOld.current === oldGroupKey) return
+    clearedOld.current = oldGroupKey
+    void (async () => {
+      try {
+        for (const jobId of oldGroupKey.split(',')) await patchPmRow({ staffId: ownerId, jobId, pmState: null })
+        refresh()
+      } catch {
+        // 볼 권한만 있는 시트면 그대로 둔다.
+      }
+    })()
+  })
+
+  /** 직접 입력한 행의 [발행]·[보기] — PRCODE 의 프로젝트에 PO 창 (작업은 창에서 고른다, 팀장님 2026-11-30). */
+  const openFreePo = async (pos: number, group: PoGroup) => {
+    const f = freeRows.find((x) => x.pos === pos)
+    const code = (f?.values.prjCode ?? '').trim()
+    if (!f || !code) return
+    try {
+      const page = await fetchProjects({ q: code, limit: 20 })
+      const hit = page.items.find((p) => p.prjCode.trim().toLowerCase() === code.toLowerCase())
+      if (!hit) return onError(`PRCODE '${code}' 인 프로젝트를 찾지 못했습니다.`)
+      const poId = f.values[`po:${group}`]
+      const v = (k: string) => (f.values[k] ?? '').trim()
+      const action: PoAction = poId
+        ? { mode: 'edit', poId }
+        : {
+            mode: 'pick',
+            draft: {
+              translatorId: null,
+              translatorName: v(group === 'tr' ? 'translator' : 'reviewer') || null,
+              poWorkCode: group === 'tr' ? '번역' : '감수',
+              poVolume: v(`${group}Volume`).replace(/,/g, '') || null,
+              poEday: /^\d{4}-\d{2}-\d{2}$/.test(v(`${group}Eday`)) ? v(`${group}Eday`) : null,
+              poEdayTime: v(`${group}Time`) || null,
+            },
+          }
+      setSheetPo({ action, projectId: hit.id, free: { pos, group } })
+    } catch (err) {
+      onError(messageOf(err))
+    }
+  }
+
+  // 자리가 새로 정해진 작업(새 인계 등)은 그 자리를 저장해 둔다 — 나중에 빈 줄에 글을 적어도 밀리지 않게.
+  const movesKey = layout.moves.map((m) => `${m.jobId}:${String(m.pos)}`).join(',')
+  const savedMoves = useRef('')
+  useEffect(() => {
+    if (!movesKey || savedMoves.current === movesKey) return
+    savedMoves.current = movesKey
+    void (async () => {
+      try {
+        // 인계 건 배치 (팀장님 2026-11-30): 새로 들어온 작업이 라벨 규칙에 맞으면 그 라벨 맨 아래로.
+        const placed = placeNewJobs()
+        if (placed) await saveSlots(placed, freeRows, true)
+        else for (const m of layout.moves) await patchPmRow({ staffId: ownerId, jobId: m.jobId, ordNo: m.pos })
+        void qc.invalidateQueries({ queryKey: pmKeys.sheet(ownerId ?? null) })
+      } catch {
+        // 화면 자리는 이미 맞다 — 다시 시도하지 않는다(볼 권한만 있는 시트 등). 자리가 또 바뀌면 그때 저장한다.
+      }
+    })()
+  })
 
   /** 바뀐 칸 확인 (`keys` 가 없으면 그 행들의 모든 칸). 남은 칸이 없으면 기다리는 재인계도 확인된다. */
   const confirmChanges = async (jobIds: string[], keys?: string[]) => {
@@ -629,7 +918,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     if (next) writeFree([{ pos, colKey: 'pmState', text: next }])
   }
 
-  const [sheetPo, setSheetPo] = useState<{ action: PoAction; projectId: string } | null>(null)
+  const [sheetPo, setSheetPo] = useState<{ action: PoAction; projectId: string; free?: { pos: number; group: PoGroup } } | null>(null)
   const openPoFor = (row: PmSheetRow, group: PoGroup) => {
     const action = personAction(row, group)
     const po = poOfGroup(row, group)
@@ -1219,7 +1508,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   /* ----------------------------------------------------------------------- */
 
   useEffect(() => {
-    latest.current = { applyValues, writeFree, rowById, columnOf, savePref, freeRows, writeFreeRows }
+    latest.current = { applyValues, writeFree, rowById, columnOf, savePref, freeRows, writeFreeRows, saveLayout }
     keyRunner.current = (e: KeyboardEvent) => {
       const combo = comboOf(e)
       if (!combo) return
@@ -1355,7 +1644,13 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       const next = entries.slice(idx + 1).find((e) => e.kind !== 'month')
       target = next ? (next.kind === 'data' ? next.row.jobId : next.id) : ''
     }
-    const moving = rowIds.map(String).filter((id) => slots.includes(id))
+    // 라벨의 행을 끌면 그 라벨 전체가 같이 움직인다 (팀장님 2026-11-30).
+    const moving = expandToLabels(slots, rowIds.map(String).filter((id) => slots.includes(id)), spans)
+    const movingLabel = spans.some((s) => moving.includes(s.start))
+    const targetLabel = labelOf.get(target)
+    if (movingLabel && targetLabel && !moving.includes(target) && !(targetLabel.role === 'start' && dropPosition === 'before') && !(targetLabel.role === 'end' && dropPosition !== 'before')) {
+      return onError('라벨 안에 다른 라벨을 넣을 수 없습니다.')
+    }
     const result = reorderSlots(slots, moving, target, dropPosition === 'before' || !target, freeRows)
     void (async () => {
       try {
@@ -1426,6 +1721,59 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
   const today = todayYmd(now)
 
+  /* 별도 관리 프로젝트 라벨 칸 (팀장님 2026-11-30) */
+  const mFrom = columns.findIndex((c) => c.key === LABEL_MERGE_FROM)
+  const mTo = columns.findIndex((c) => c.key === LABEL_MERGE_TO)
+  const mergeOk = mFrom >= 0 && mTo >= mFrom
+  const optionCol = mFrom >= 0 ? mFrom : mTo
+  const endTextCol = Math.max(0, columns.findIndex((c) => c.key === 'cusCodeName'))
+  const spanById = new Map(spans.map((s) => [s.id, s]))
+  const whenText = (iso: string) => {
+    const d = new Date(iso)
+    if (Number.isNaN(d.getTime())) return ''
+    return `${formatDate(iso)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  }
+  /** 시작 행의 행ID — 추가 행 번호 앞에 붙는다 ('12-01'). */
+  const startNoOf = (span: LabelSpan): string => {
+    const e = entries.find((x): x is DataEntry => x.kind === 'data' && x.row.jobId === span.start)
+    return e ? String(e.rowNo) : (freeAt(span.start)?.values.rowNo ?? '')
+  }
+  const itemIdOf = (span: LabelSpan, slot: string) =>
+    `${startNoOf(span)}-${itemNo(span.members.filter((m) => labelOf.get(m)?.role === 'item').indexOf(slot))}`
+
+  /** 라벨 시작 행의 칸 — 상태(대기·진행·완료·취소), 분량 합계, ⚙ 통합 칸. 해당 없는 칸이면 null. */
+  const labelStartCell = (span: LabelSpan, key: string, ci: number): Partial<SheetCell> | null => {
+    const st = labelStateOf.get(span.id)
+    const plain = { person: undefined, onOpen: undefined, openLabel: undefined, step: undefined, placeholder: undefined, choices: undefined, badge: undefined }
+    if (key === 'pmState') {
+      return {
+        ...plain,
+        text: st?.shown ?? '',
+        raw: st?.shown ?? '',
+        nonEditable: true,
+        onQuickPick: (x: number, y: number) => setLabelStateMenu({ id: span.id, x, y }),
+        tooltip: `라벨 진행 상태 — 자동: ${st?.auto ?? ''} (라벨 안 모든 행이 납품 완료면 완료, 아니면 진행). 눌러서 바꾸기`,
+      }
+    }
+    if ((LABEL_SUM_KEYS as readonly string[]).includes(key)) {
+      const t = sumText(span.members.map((m) => slotRaw(m, key)))
+      return { ...plain, text: t, raw: t, nonEditable: true, tooltip: '라벨 안 행들의 합계' }
+    }
+    if (ci === optionCol) {
+      return {
+        ...plain,
+        text: `⚙ | ${labelOptionText(span.label, whenText)}`,
+        raw: '',
+        nonEditable: true,
+        colspan: mergeOk ? mTo - mFrom + 1 : undefined,
+        onQuickPick: (x: number, y: number) => setLabelOptions({ id: span.id, x, y }),
+        tooltip: '눌러서 라벨 옵션 — 인계 건 배치 · 기존 행 취합 · 월별 정리',
+      }
+    }
+    if (mergeOk && ci > mFrom && ci <= mTo) return { ...plain, text: '', raw: '', nonEditable: true }
+    return null
+  }
+
   const freeStyleAt = new Map(freeRows.map((f) => [f.pos, f.styles]))
   /** 글이나 꾸밈이 있는 빈 줄(= 직접 입력한 행)의 자리. */
   const freeLive = new Set(liveFreeRows(freeRows).map((f) => f.pos))
@@ -1441,6 +1789,13 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             raw: entry.values[c.key] ?? '',
             nonEditable: false,
             person: c.spec.kind === 'picker' ? { jobId: null, which: c.spec.source === 'rv' ? 'rv' : 'tr' } : undefined,
+            // PRCODE 를 적은 행은 [발행]·[보기] — 그 프로젝트의 PO 창, 작업은 창에서 고른다 (팀장님 2026-11-30).
+            ...(c.spec.kind === 'picker' && (entry.values.prjCode ?? '').trim()
+              ? {
+                  onOpen: () => void openFreePo(entry.pos, c.spec.source === 'rv' ? 'rv' : 'tr'),
+                  openLabel: entry.values[`po:${c.spec.source === 'rv' ? 'rv' : 'tr'}`] ? '보기' : '발행',
+                }
+              : {}),
             onCopyText: c.key === 'path' && (entry.values.path ?? '').trim() ? () => copyText((entry.values.path ?? '').trim()) : undefined,
             // 진행 상태: 프로젝트 행과 같은 칸 — 한 번 눌러 목록, ‹ › 로 이전·다음, 상태 색 (팀장님 2026-11-30).
             ...(c.key === 'pmState'
@@ -1622,7 +1977,61 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   })
 
   /* 자동 줄바꿈 칸이 있는 행은 글자가 다 보이도록 높인다 (글자 폭은 대략 — 한글 12px, 그 밖 7px). */
-  const sizedRows: Row<GridCell>[] = renderRows.map((r) => {
+  /* 라벨 행 꾸밈 (팀장님 2026-11-30): 테두리, 시작·끝 행 색, 추가 행 ID 와 +, 시작 행의 상태·합계·⚙ 칸. */
+  const labeledRows: Row<GridCell>[] = renderRows.map((r, i) => {
+    const entry = entries[i]
+    const l = entry && (entry.kind === 'data' || entry.kind === 'free') ? entry.label : undefined
+    const span = l ? spanById.get(l.id) : undefined
+    if (!entry || !l || !span) return r
+    const free = entry.kind === 'free'
+    const slot = entry.kind === 'free' ? entry.id : entry.kind === 'data' ? entry.row.jobId : ''
+    return {
+      ...r,
+      cells: r.cells.map((cell, ci) => {
+        let out = cell as SheetCell
+        const key = columns[ci]?.key ?? ''
+        if (free) {
+          // 작업 행은 이미 묶음 테두리·색이 있다 — 직접 입력한 행에만 더한다.
+          out = { ...out, style: withGroupEdges(out.style, { l: ci === 0, r: ci === columns.length - 1, t: l.role === 'start', b: l.role === 'end' }) }
+          if (l.role === 'start' || l.role === 'end') {
+            out = { ...out, style: { ...(out.style ?? {}), background: GROUP_COLOR, color: '#FFFFFF' }, inner: { ...(out.inner ?? {}), fontWeight: 700 } }
+          }
+          if (l.role === 'end') {
+            out = {
+              ...out,
+              text: ci === endTextCol ? '별도관리 프로젝트(끝)' : '',
+              raw: '',
+              nonEditable: true,
+              person: undefined,
+              onOpen: undefined,
+              openLabel: undefined,
+              step: undefined,
+              onQuickPick: undefined,
+              choices: undefined,
+            }
+          }
+          if (l.role === 'item' && key === 'rowNo') {
+            const id = itemIdOf(span, slot)
+            out = {
+              ...out,
+              text: id,
+              raw: id,
+              nonEditable: true,
+              badge: { text: '+', title: '아래에 행 추가 (이 행을 복사 — 업체명은 작업명)', onClick: () => void addItemBelow(slot), hover: true },
+            }
+          }
+        }
+        if (l.role === 'start') {
+          const o = labelStartCell(span, key, ci)
+          if (o) out = { ...out, ...o }
+          if (ci === 0 && !out.tooltip) out = { ...out, tooltip: '별도관리 프로젝트(시작)' }
+        }
+        return out
+      }),
+    }
+  })
+
+  const sizedRows: Row<GridCell>[] = labeledRows.map((r) => {
     let lines = 1
     r.cells.forEach((cell, ci) => {
       const c = cell as SheetCell
@@ -1726,6 +2135,40 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     }
   }
 
+  /** 라벨 수정을 저장하고 실행취소에 올린다 — 되돌리기는 그 전의 자리·빈 줄·라벨 전체로. */
+  const commitLabels = async (name: string, next: { jobPos: Map<string, number>; freeRows: PmFreeRow[] }, nextLabels: PmLabel[]) => {
+    const before = applySlots(slotsOf(layout.posOf, freeRows), freeRows)
+    const beforeLabels = labels
+    try {
+      await saveLayout(next.jobPos, next.freeRows, nextLabels)
+      refresh()
+      pushHistory({
+        label: name,
+        undo: async () => latest.current?.saveLayout(before.jobPos, before.freeRows, beforeLabels, true).then(refresh),
+        redo: async () => latest.current?.saveLayout(next.jobPos, next.freeRows, nextLabels, true).then(refresh),
+      })
+    } catch (err) {
+      onError(messageOf(err))
+    }
+  }
+
+  /** 추가 행의 + — 바로 아래에 그 행을 복사한 행 (업체명은 작업명, PO 연결은 빼고). */
+  const addItemBelow = async (slot: string) => {
+    if (slotEditBlocked()) return
+    const span = spanContaining(spans, slot)
+    const src = freeAt(slot)
+    if (!span || !src) return
+    const startJob = rowById.get(span.start)
+    const values: Record<string, string> = { ...src.values }
+    delete values['po:tr']
+    delete values['po:rv']
+    if (startJob?.jobName) values.cusCodeName = startJob.jobName
+    const order = orderWith(slot)
+    const at = order.indexOf(slot) + 1
+    const added = { 'n:new': { values, ...(src.styles ? { styles: src.styles } : {}), label: { id: span.id, role: 'item' as const } } }
+    await commitLabels('라벨 행 추가', layoutWith([...order.slice(0, at), 'n:new', ...order.slice(at)], freeRows, added), labels)
+  }
+
   /** 통합 해제 — 풀린 행은 통합 행 바로 아래에 새 줄로 끼워 넣는다 (아래 행은 밀려 내려갈 뿐). */
   const unmergeHeads = async (headIds: string[]) => {
     const heads = headIds.filter((id) => sheet.rows.some((r) => r.mergedInto === id))
@@ -1790,14 +2233,6 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     return base
   }
 
-  const slotEditBlocked = () => {
-    if (sort || Object.values(filters).some((v) => v.length > 0)) {
-      onError('정렬·필터를 푼 뒤에 행을 추가·삭제할 수 있습니다. (자리 순서가 보이는 상태에서만)')
-      return true
-    }
-    return false
-  }
-
   const insertRows = async (rowId: string, below: boolean) => {
     setRowMenu(null)
     if (slotEditBlocked()) return
@@ -1830,6 +2265,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     setRowMenu(null)
     if (slotEditBlocked()) return
     const ids = rowsForMenu(rowId)
+    if (ids.some((id) => labelOf.get(id)?.role === 'start' || labelOf.get(id)?.role === 'end')) {
+      return onError("라벨의 시작·끝 행은 '라벨링 해제' 로 풀어 주세요.")
+    }
     if (ids.some((id) => rowById.has(id))) {
       return onError('프로젝트(작업)에 연결된 행은 지울 수 없습니다. 시트에서 빼려면 "행 빼기" 를 써 주세요.')
     }
@@ -1862,8 +2300,6 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     await applyValues([row, ...merged].map((r) => ({ row: r, column, text: next })))
   }
 
-  const focusRow = focus ? rowById.get(focus.jobId) : undefined
-
   /** 우클릭한 칸의 보이는 값 (빈 칸은 '(빈 칸)'). 머리글에서 열었으면 null. */
   const menuValue = (m: { key: string; jobId: string | null }): string | null => {
     if (!m.jobId) return null
@@ -1874,15 +2310,6 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     return shown === '' ? BLANK : shown
   }
 
-  const toggleMonthly = async () => {
-    if (!focusRow) return
-    try {
-      await patchPmRow({ staffId: ownerId, jobId: focusRow.jobId, groupMonthly: !focusRow.groupMonthly })
-      refresh()
-    } catch (err) {
-      onError(messageOf(err))
-    }
-  }
 
   const hideRows = async () => {
     const ids = selectedRowIds()
@@ -2016,12 +2443,6 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         <span className={css.group}>
           <button type="button" className={css.iconTool} title="고른 행(같은 프로젝트·같은 납기)을 한 행으로 — 경로 등은 맨 위 행의 값" onClick={() => void mergeRows()}>{TOOL_ICONS.merge}행 통합</button>
           <button type="button" className={css.iconTool} title="풀린 행은 통합 행 바로 아래에 새 줄로 들어갑니다" onClick={() => void unmergeRows()}>{TOOL_ICONS.unmerge}통합 해제</button>
-          {focusRow?.pmState === GROUP_START ? (
-            <label className={css.tool} style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }} title="인계일 기준 월별 머리행을 넣습니다">
-              <input type="checkbox" checked={focusRow.groupMonthly} onChange={() => void toggleMonthly()} />
-              월별 정리
-            </label>
-          ) : null}
           <button type="button" className={css.iconTool} title="고른 행을 이 시트에서 뺍니다" onClick={() => void hideRows()}>{TOOL_ICONS.hide}행 빼기</button>
           <button
             type="button"
@@ -2188,8 +2609,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           action={sheetPo.action}
           projectId={sheetPo.projectId}
           onClose={() => setSheetPo(null)}
-          onSaved={(message) => {
+          onSaved={(message, saved) => {
             onNotice(message)
+            // 직접 입력한 행에서 발행한 PO 는 그 행에 적어 둔다 — 다음부터 [보기] (2026-11-30).
+            const free = sheetPo.free
+            if (free && saved) writeFree([{ pos: free.pos, colKey: `po:${free.group}`, text: saved.id }], false)
             refresh()
           }}
         />
@@ -2321,7 +2745,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         <StateMenu
           x={stateMenu.x}
           y={stateMenu.y}
-          defs={stateDefs.filter((d) => !d.hidden)}
+          defs={stateDefs.filter((d) => !d.hidden && !d.name.startsWith('별도 관리'))}
           current={isFreeRowId(stateMenu.jobId) ? freeState(freePosOf(stateMenu.jobId)) || null : (rowById.get(stateMenu.jobId)?.pmState ?? null)}
           onClose={() => setStateMenu(null)}
           onPick={(name) => {
@@ -2349,6 +2773,47 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           onClose={() => setRowMenu(null)}
           onInsert={(below) => void insertRows(rowMenu.rowId, below)}
           onDelete={() => void deleteRows(rowMenu.rowId)}
+          labelRole={labelOf.get(rowMenu.rowId)?.role ?? null}
+          labelTargets={sort || Object.values(filters).some((v) => v.length > 0) ? [] : spans.map((s) => ({ id: s.id, name: labelName(s) }))}
+          onLabel={() => void labelRow(rowMenu.rowId)}
+          onUnlabel={() => {
+            const id = labelOf.get(rowMenu.rowId)?.id
+            if (id) void unlabel(id)
+          }}
+          onPullOut={() => void pullOut(rowMenu.rowId)}
+          onMoveInto={(id) => void moveIntoLabel(rowMenu.rowId, id)}
+          onOptions={() => {
+            const id = labelOf.get(rowMenu.rowId)?.id
+            setRowMenu(null)
+            if (id) setLabelOptions({ id, x: rowMenu.x, y: rowMenu.y })
+          }}
+        />
+      ) : null}
+      {labelOptions ? (
+        <LabelOptions
+          x={labelOptions.x}
+          y={labelOptions.y}
+          label={labels.find((l) => l.id === labelOptions.id) ?? null}
+          onClose={() => setLabelOptions(null)}
+          onPlace={(place) => void patchLabel(labelOptions.id, { place }, '라벨 배치')}
+          onMonthly={(monthly) => void patchLabel(labelOptions.id, { monthly }, '라벨 월별 정리')}
+          onGather={(kind) => void gatherInto(labelOptions.id, kind)}
+        />
+      ) : null}
+      {labelStateMenu ? (
+        <StateMenu
+          x={labelStateMenu.x}
+          y={labelStateMenu.y}
+          defs={LABEL_STATES.map((name) => ({ name }))}
+          current={labelStateOf.get(labelStateMenu.id)?.shown ?? null}
+          onClose={() => setLabelStateMenu(null)}
+          onPick={(name) => {
+            const id = labelStateMenu.id
+            setLabelStateMenu(null)
+            const auto = labelStateOf.get(id)?.auto ?? '진행'
+            // 자동 상태와 같은 것을 고르면 손으로 고른 값을 지운다.
+            void patchLabel(id, name === auto ? { state: null, stateAuto: null } : { state: name as PmLabelState, stateAuto: auto }, '라벨 상태')
+          }}
         />
       ) : null}
       {confirmAt ? (
@@ -2539,8 +3004,17 @@ function RowMenu(props: {
   onClose: () => void
   onInsert: (below: boolean) => void
   onDelete: () => void
+  /** 별도 관리 프로젝트 라벨 (팀장님 2026-11-30). */
+  labelRole: 'start' | 'item' | 'member' | 'end' | null
+  labelTargets: { id: string; name: string }[]
+  onLabel: () => void
+  onUnlabel: () => void
+  onPullOut: () => void
+  onMoveInto: (labelId: string) => void
+  onOptions: () => void
 }) {
   const box = useRef<HTMLDivElement>(null)
+  const [moving, setMoving] = useState(false)
   const { onClose } = props
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -2559,7 +3033,7 @@ function RowMenu(props: {
   const n = props.count > 1 ? `${String(props.count)}개 ` : ''
   const ins = props.insertCount > 1 ? `${String(props.insertCount)}개 ` : ''
   return (
-    <div ref={box} className={css.stateMenu} style={{ left: Math.min(props.x, window.innerWidth - 220), top: Math.min(props.y + 2, window.innerHeight - 140), minWidth: 200 }}>
+    <div ref={box} className={css.stateMenu} style={{ left: Math.min(props.x, window.innerWidth - 220), top: Math.min(props.y + 2, window.innerHeight - 260), minWidth: 220 }}>
       {/* 아이콘: 열 메뉴의 ⇤ ⇥ 처럼 (팀장님 2026-11-30). */}
       <button type="button" className={css.stateItem} onClick={() => props.onInsert(false)}>⤒ 위에 행 {ins}추가</button>
       <button type="button" className={css.stateItem} onClick={() => props.onInsert(true)}>⤓ 아래에 행 {ins}추가</button>
@@ -2573,6 +3047,93 @@ function RowMenu(props: {
       >
         🗑 행 {n}삭제{props.linked ? ' (작업 연결 행 — 불가)' : ''}
       </button>
+      <div style={{ borderTop: '1px solid #e3e6ea', margin: '4px 0' }} />
+      {props.labelRole === null ? (
+        <>
+          <button type="button" className={css.stateItem} onClick={props.onLabel}>🏷 별도 관리 프로젝트 라벨링</button>
+          {props.labelTargets.length > 0 ? (
+            <button type="button" className={css.stateItem} onClick={() => setMoving((v) => !v)}>↘ 라벨링 이동 {moving ? '▴' : '▾'}</button>
+          ) : null}
+          {moving
+            ? props.labelTargets.map((t) => (
+                <button key={t.id} type="button" className={css.stateItem} style={{ paddingLeft: 24 }} onClick={() => props.onMoveInto(t.id)}>
+                  → {t.name}
+                </button>
+              ))
+            : null}
+        </>
+      ) : (
+        <>
+          {props.labelRole === 'start' ? <button type="button" className={css.stateItem} onClick={props.onOptions}>⚙ 라벨 옵션 (배치·취합)</button> : null}
+          {props.labelRole === 'item' || props.labelRole === 'member' ? (
+            <button type="button" className={css.stateItem} onClick={props.onPullOut}>↗ 라벨에서 빼기</button>
+          ) : null}
+          <button type="button" className={css.stateItem} onClick={props.onUnlabel}>✖ 라벨링 해제</button>
+        </>
+      )}
+    </div>
+  )
+}
+
+/** 라벨 ⚙ 옵션 — 인계 건 배치(고르기), 기존 행 취합(누를 때 한 번), 월별 정리 (팀장님 2026-11-30). */
+function LabelOptions(props: {
+  x: number
+  y: number
+  label: PmLabel | null
+  onClose: () => void
+  onPlace: (place: 'project' | 'group' | null) => void
+  onMonthly: (monthly: boolean) => void
+  onGather: (kind: 'project' | 'group') => void
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const { onClose } = props
+  useEffect(() => {
+    const onDown = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) onClose()
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [onClose])
+  const place = props.label?.place ?? null
+  const head = { fontWeight: 700, fontSize: 12, color: '#5F6368', padding: '6px 10px 2px' } as const
+  const gather = props.label?.gather
+  return (
+    <div ref={box} className={css.stateMenu} style={{ left: Math.min(props.x, window.innerWidth - 300), top: Math.min(props.y + 2, window.innerHeight - 330), minWidth: 280 }}>
+      <div style={head}>인계 건 배치 — 앞으로 인계 받는 작업</div>
+      {(
+        [
+          [null, '배치 안 함', '새 작업은 빈 자리에 들어갑니다'],
+          ['project', '동일 프로젝트', 'PRCODE 가 같은 작업을 이 라벨 안으로'],
+          ['group', '동일 그룹', '같은 프로젝트의 같은 작업 그룹을 이 라벨 안으로'],
+        ] as const
+      ).map(([value, name, hint]) => (
+        <button key={name} type="button" className={css.stateItem} title={hint} onClick={() => props.onPlace(value)}>
+          {place === value ? '●' : '○'} {name}
+        </button>
+      ))}
+      <div style={{ ...head, borderTop: '1px solid #e3e6ea', marginTop: 4 }}>기존 행 취합 — 누르면 한 번 옮깁니다</div>
+      <button type="button" className={css.stateItem} title="PRCODE 가 같은 행(라벨 밖)을 이 라벨 맨 아래로" onClick={() => props.onGather('project')}>
+        ⇲ 동일 프로젝트 취합
+      </button>
+      <button type="button" className={css.stateItem} title="같은 프로젝트의 같은 작업 그룹 행(라벨 밖)을 이 라벨 맨 아래로" onClick={() => props.onGather('group')}>
+        ⇲ 동일 그룹 취합
+      </button>
+      {gather ? (
+        <div style={{ fontSize: 11, color: '#5F6368', padding: '2px 10px' }}>
+          마지막 취합: {gather.kind === 'project' ? '동일 프로젝트' : '동일 그룹'} · {new Date(gather.at).toLocaleString('ko-KR')}
+        </div>
+      ) : null}
+      <label className={css.stateItem} style={{ display: 'flex', alignItems: 'center', gap: 6, borderTop: '1px solid #e3e6ea', marginTop: 4 }}>
+        <input type="checkbox" checked={!!props.label?.monthly} onChange={(e) => props.onMonthly(e.target.checked)} />
+        월별 정리 (인계일 기준 월별 머리행)
+      </label>
     </div>
   )
 }
@@ -2905,6 +3466,17 @@ function toCellStyle(
     out.border = border
   }
   return out as CellStyle & { background?: string }
+}
+
+/** 라벨 묶음의 굵은 테두리를 칸 꾸밈에 더한다 (직접 입력한 행용, 2026-11-30). */
+function withGroupEdges(style: CellStyle | undefined, g: { l: boolean; r: boolean; t: boolean; b: boolean }): CellStyle {
+  const e = { color: GROUP_COLOR, width: '3px', style: 'solid' }
+  const border: Record<string, unknown> = { ...((style as { border?: Record<string, unknown> } | undefined)?.border ?? {}) }
+  if (g.l) border.left = e
+  if (g.r) border.right = e
+  if (g.t) border.top = e
+  if (g.b) border.bottom = e
+  return { ...(style ?? {}), border } as CellStyle
 }
 
 function innerStyle(style: PmStyle): CSSProperties {

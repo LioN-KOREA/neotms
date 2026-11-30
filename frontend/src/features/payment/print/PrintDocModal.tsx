@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
@@ -60,6 +61,11 @@ interface PrintDocModalProps {
   onClose: () => void
   /** 고른 언어의 서식 하나. 위 주석 참고 — 두 개를 그려 두고 숨기면 안 된다. */
   children: (lang: PrintLang) => ReactNode
+  /**
+   * 화면에 보이는 크기 (1 = 1000px 그대로). PO 보기는 0.6 — 스크롤 없이 한눈에 (팀장님 2026-11-30).
+   * PDF저장·출력은 줄이지 않은 원래 크기로 뜬다 (그동안만 배율을 푼다).
+   */
+  previewScale?: number
 }
 
 export function PrintDocModal({
@@ -68,6 +74,7 @@ export function PrintDocModal({
   initialLang = PRINT_LANG_KOR,
   onClose,
   children,
+  previewScale = 1,
 }: PrintDocModalProps) {
   /**
    * 캡처 대상. 서식을 **딱 감싸는** 상자를 가리킨다(`styles.docFrame`).
@@ -85,7 +92,8 @@ export function PrintDocModal({
   const run = async (kind: 'pdf' | 'print') => {
     const el = docRef.current
     if (!el || busy) return
-    setBusy(kind)
+    // 배율을 푼 화면을 먼저 그린 뒤에 뜬다 — 줄인 채로 뜨면 PDF 가 작고 흐려진다.
+    flushSync(() => setBusy(kind))
     setError(null)
     try {
       if (kind === 'pdf') await savePdfFromElement(el, fileName)
@@ -105,7 +113,7 @@ export function PrintDocModal({
        * 1000px 서식 + 스크롤 상자 여백 + 모달 본문 여백. 이보다 좁게 잡으면 넓은 화면에서도
        * 가로 스크롤이 생기고, 넓게 잡아도 패널은 `width: 100%` 이므로 창보다 커지지 않는다.
        */
-      width={1060}
+      width={Math.round(1000 * previewScale) + 60}
       footer={
         <>
           <button
@@ -133,25 +141,30 @@ export function PrintDocModal({
       <ErrorNotice error={error} />
 
       <div className={styles.docBar}>
-        <label className={ui.label} htmlFor="print-lang">
+        <span className={ui.label}>
           서식
-        </label>
-        <select
-          id="print-lang"
-          className={ui.select}
-          value={lang}
-          onChange={(e) => setLang(e.target.value === PRINT_LANG_ENG ? PRINT_LANG_ENG : PRINT_LANG_KOR)}
-        >
-          <option value={PRINT_LANG_KOR}>국문</option>
-          <option value={PRINT_LANG_ENG}>영문</option>
-        </select>
+        </span>
+        {/* 국문 / 영문 토글 (팀장님 2026-11-30 — 드롭다운 대신). */}
+        <span id="print-lang" className={ui.jobTabs} role="group" aria-label="서식 언어">
+          {([PRINT_LANG_KOR, PRINT_LANG_ENG] as const).map((value) => (
+            <button
+              key={value}
+              type="button"
+              className={`${ui.jobTab} ${lang === value ? ui.jobTabOn : ''}`}
+              aria-pressed={lang === value}
+              onClick={() => setLang(value)}
+            >
+              {value === PRINT_LANG_KOR ? '국문' : '영문'}
+            </button>
+          ))}
+        </span>
         <span className={ui.spacer} />
         <span className={styles.docNote}>
           PDF 는 A4 세로로 저장됩니다. 출력은 브라우저의 인쇄 대화상자를 엽니다.
         </span>
       </div>
 
-      <div className={styles.viewport}>
+      <div className={styles.viewport} style={previewScale !== 1 && busy === null ? { zoom: previewScale } : undefined}>
         <div ref={docRef} className={styles.docFrame}>
           {children(lang)}
         </div>

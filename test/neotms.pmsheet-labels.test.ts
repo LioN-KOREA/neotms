@@ -1,0 +1,158 @@
+// SPDX-License-Identifier: MIT
+//
+// 나의 업무 시트: 별도 관리 프로젝트 라벨 (2026-11-30).
+//
+//   * A label spans start row … end row by slot position; everything between belongs to it.
+//   * Dragging any row of a label moves the whole label.
+//   * Gather moves matching rows (outside every label) to the bottom of the label, leaving no gaps.
+//   * New handovers matching the label's placement rule go into the label.
+//   * Start-row state: all rows 납품 완료 → 완료, otherwise 진행; a manual pick holds until the auto state changes.
+import { readFileSync } from "fs";
+import { join } from "path";
+import type { PmFreeRow, PmLabel } from "../frontend/src/apis/pmsheet.types";
+import {
+  autoLabelState,
+  expandToLabels,
+  gatherCandidates,
+  itemNo,
+  labelOptionText,
+  labelRoles,
+  labelSpans,
+  layoutWith,
+  moveIntoSpan,
+  placeLabelFor,
+  shownLabelState,
+  sumText,
+  type SlotInfo,
+} from "../frontend/src/features/pmsheet/labels";
+import { groupDigits } from "../frontend/src/shared/utils/format";
+
+// Slots: 0=jobA (start), 1=f:1 item, 2=jobB, 3=f:3 end, 4=jobC, 5=jobD
+const free: PmFreeRow[] = [
+  { pos: 1, values: { cusCodeName: "작업A" }, label: { id: "L1", role: "item" } },
+  { pos: 3, values: {}, label: { id: "L1", role: "end" } },
+];
+const labels: PmLabel[] = [{ id: "L1", jobId: "jobA", place: "project" }];
+const slots = ["jobA", "f:1", "jobB", "f:3", "jobC", "jobD"];
+const info: Record<string, SlotInfo> = {
+  jobA: { prjCode: "PR-1", projectId: "p1", jobGroup: "g1" },
+  jobB: { prjCode: "PR-1", projectId: "p1", jobGroup: "g1" },
+  jobC: { prjCode: "pr-1", projectId: "p1", jobGroup: "g2" },
+  jobD: { prjCode: "PR-2", projectId: "p2", jobGroup: "g1" },
+};
+const infoOf = (s: string) => info[s] ?? null;
+
+describe("PM sheet labels (2026-11-30)", () => {
+  const spans = labelSpans(slots, free, labels);
+
+  test("span and roles come from slot positions", () => {
+    expect(spans).toHaveLength(1);
+    expect(spans[0]).toMatchObject({ start: "jobA", end: "f:3", members: ["f:1", "jobB"] });
+    const roles = labelRoles(spans, free);
+    expect(roles.get("jobA")?.role).toBe("start");
+    expect(roles.get("f:1")?.role).toBe("item");
+    expect(roles.get("jobB")?.role).toBe("member");
+    expect(roles.get("f:3")?.role).toBe("end");
+    expect(roles.has("jobC")).toBe(false);
+    expect(itemNo(0)).toBe("01");
+    expect(itemNo(11)).toBe("12");
+  });
+
+  test("a label without its end row is ignored", () => {
+    expect(labelSpans(slots, free.slice(0, 1), labels)).toHaveLength(0);
+  });
+
+  test("dragging one row of a label moves the whole label", () => {
+    expect(expandToLabels(slots, ["jobB"], spans)).toEqual(["jobA", "f:1", "jobB", "f:3"]);
+    expect(expandToLabels(slots, ["jobC"], spans)).toEqual(["jobC"]);
+  });
+
+  test("gather by project / group picks rows outside labels and moves them up without gaps", () => {
+    expect(gatherCandidates(slots, spans, spans[0]!, "project", infoOf)).toEqual(["jobC"]);
+    expect(gatherCandidates(slots, spans, spans[0]!, "group", infoOf)).toEqual([]);
+    const order = moveIntoSpan(slots, ["jobC"], spans[0]!);
+    expect(order).toEqual(["jobA", "f:1", "jobB", "jobC", "f:3", "jobD"]);
+    const r = layoutWith(order, free);
+    expect(r.jobPos.get("jobC")).toBe(3);
+    expect(r.freeRows.find((f) => f.label?.role === "end")?.pos).toBe(4);
+  });
+
+  test("new handovers follow the label's placement rule", () => {
+    expect(placeLabelFor(spans, { prjCode: "PR-1", projectId: "p1", jobGroup: null }, infoOf)?.id).toBe("L1");
+    expect(placeLabelFor(spans, { prjCode: "PR-9", projectId: "p9", jobGroup: null }, infoOf)).toBeNull();
+    const grouped = labelSpans(slots, free, [{ id: "L1", jobId: "jobA", place: "group" }]);
+    expect(placeLabelFor(grouped, { prjCode: "", projectId: "p1", jobGroup: "g1" }, infoOf)?.id).toBe("L1");
+    expect(placeLabelFor(grouped, { prjCode: "PR-1", projectId: "p1", jobGroup: "g2" }, infoOf)).toBeNull();
+  });
+
+  test("layoutWith creates new marked rows and clears marks", () => {
+    const r = layoutWith(["jobA", "n:item", "n:end", "jobB"], [], {
+      "n:item": { values: { cusCodeName: "작업명" }, label: { id: "L2", role: "item" } },
+      "n:end": { values: {}, label: { id: "L2", role: "end" } },
+    });
+    expect(r.freeRows.map((f) => [f.pos, f.label?.role])).toEqual([
+      [1, "item"],
+      [2, "end"],
+    ]);
+    expect(r.jobPos.get("jobB")).toBe(3);
+    const cleared = layoutWith(slots, free, {}, new Map([["f:1", null]]));
+    expect(cleared.freeRows.find((f) => f.pos === 1)?.label).toBeUndefined();
+  });
+
+  test("start-row state: all 납품 완료 → 완료, manual pick yields when auto changes", () => {
+    expect(autoLabelState(["납품 완료", "납품 완료"])).toBe("완료");
+    expect(autoLabelState(["납품 완료", null])).toBe("진행");
+    expect(autoLabelState([])).toBe("진행");
+    expect(shownLabelState({ id: "x", state: "대기", stateAuto: "진행" }, "진행")).toBe("대기");
+    expect(shownLabelState({ id: "x", state: "대기", stateAuto: "진행" }, "완료")).toBe("완료");
+  });
+
+  test("sums and option text", () => {
+    expect(sumText(["1,000", "250.5", "", "abc"])).toBe("1,250.5");
+    expect(sumText(["", "-"])).toBe("");
+    expect(labelOptionText({ id: "x", place: "group", gather: { kind: "project", at: "t" } }, () => "11/30 14:20")).toBe(
+      "배치: 동일 그룹 · 취합: 동일 프로젝트 11/30 14:20",
+    );
+    expect(labelOptionText({ id: "x" }, () => "")).toBe("배치 없음");
+  });
+});
+
+describe("sheet wiring for labels (2026-11-30)", () => {
+  const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+  test("row menu, old states hidden, drag expands, free-row PO, undo", () => {
+    expect(sheet).toContain("🏷 별도 관리 프로젝트 라벨링");
+    expect(sheet).toContain("↗ 라벨에서 빼기");
+    expect(sheet).toContain("✖ 라벨링 해제");
+    expect(sheet).toContain("↘ 라벨링 이동");
+    expect(sheet).toContain("selectableStates(stateDefs).filter((n) => !n.startsWith('별도 관리'))");
+    expect(sheet).toContain("expandToLabels(slots,");
+    expect(sheet).toContain("mode: 'pick'");
+    expect(sheet).toContain("latest.current?.saveLayout(before.jobPos, before.freeRows, beforeLabels, true)");
+    expect(sheet).toContain("colspan: mergeOk ? mTo - mFrom + 1 : undefined");
+  });
+  test("job group is sent with sheet rows", () => {
+    const ops = readFileSync(join(__dirname, "../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops.ts"), "utf8");
+    expect(ops).toContain('jobGroup: readText(row, "job_group")');
+  });
+});
+
+describe("PO list volume, print preview, handover label (2026-11-30)", () => {
+  const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+  test("thousands separators keep decimals", () => {
+    expect(groupDigits("12345")).toBe("12,345");
+    expect(groupDigits("1234567.25")).toBe("1,234,567.25");
+    expect(groupDigits("abc")).toBe("abc");
+    expect(read("frontend/src/features/purchaseorders/PurchaseOrdersView.tsx")).toContain("groupDigits(tidyWordVolume(");
+  });
+  test("PO view is shown at 60% with a KOR/ENG toggle; capture is unscaled", () => {
+    expect(read("frontend/src/features/payment/print/PoPrintModal.tsx")).toContain("previewScale={0.6}");
+    const m = read("frontend/src/features/payment/print/PrintDocModal.tsx");
+    expect(m).toContain("flushSync(() => setBusy(kind))");
+    expect(m).toContain("busy === null ? { zoom: previewScale }");
+    expect(m).toContain("aria-pressed={lang === value}");
+    expect(m).not.toContain("<select");
+  });
+  test("미 인계", () => {
+    expect(read("frontend/src/features/projects/HandoverStateCell.tsx")).toContain(">미 인계<");
+  });
+});

@@ -51,6 +51,7 @@ export function PoPrintModal({
       fileName={pdfFileName(po.poCode, po.poTranName)}
       initialLang={lang ?? printLangOf(po.poLang)}
       onClose={onClose}
+      previewScale={0.6}
     >
       {(lang) => <PoPrintDoc po={po} lang={lang} />}
     </PrintDocModal>
