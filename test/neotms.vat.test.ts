@@ -69,3 +69,28 @@ describe("VAT setter keystrokes (2026-11-30 browser check)", () => {
     expect(form).toContain("onFocus={() => setInclBase(null)}");
   });
 });
+
+describe("VAT setter placeholder and truncation buttons (2026-11-30)", () => {
+  const form = () => readFileSync(join(__dirname, "..", "frontend/src/features/jobs/JobFormModal.tsx"), "utf8");
+  test("the empty setter shows the current VAT-inclusive total in grey", () => {
+    expect(form()).toContain("placeholder={inclTotal !== null ? formatMoney(centsText(inclTotal)) : '부가세 포함 금액'}");
+  });
+  test("백·천·만 zero the pressed digit and everything below (123,456 -> 123,000 / 120,000 / 100,000)", () => {
+    expect(form()).toContain("const cut = (won / (unit * 10n)) * unit * 10n");
+    expect(form()).toContain("[['백', 100n], ['천', 1000n], ['만', 10000n]]");
+    const cut = (won: bigint, unit: bigint) => (won / (unit * 10n)) * unit * 10n;
+    expect([cut(123456n, 100n), cut(123456n, 1000n), cut(123456n, 10000n)]).toEqual([123000n, 120000n, 100000n]);
+  });
+});
+
+import { tidyWordVolume } from "../frontend/src/features/jobs/targetPricing";
+describe("word volumes drop trailing zeros in the job form (2026-11-30)", () => {
+  test("only for 단어, and only the shown digits", () => {
+    expect(tidyWordVolume("3325.00", "단어")).toBe("3325");
+    expect(tidyWordVolume("13.30", "단어")).toBe("13.3");
+    expect(tidyWordVolume("1000.0", "단어")).toBe("1000");
+    expect(tidyWordVolume("12", "단어")).toBe("12");
+    expect(tidyWordVolume("3.50", "시간")).toBe("3.50");
+    expect(tidyWordVolume("", "단어")).toBe("");
+  });
+});

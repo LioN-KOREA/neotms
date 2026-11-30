@@ -5670,7 +5670,7 @@ describe("date defaults, bulk operations and in-place editing", () => {
     // one of them ends up without a confirmation. Five now, not four: bulk approval was added, and
     // it was written as its own loop first - this assertion is what sent it back through `runBulk`.
     expect(view.match(/runSequential\(/g)).toHaveLength(1);
-    expect(view.match(/runBulk\(/g)).toHaveLength(5);
+    expect(view.match(/runBulk\(/g)).toHaveLength(6);
   });
 
   test("a copy keeps the work and the price but not what happened to the original", () => {

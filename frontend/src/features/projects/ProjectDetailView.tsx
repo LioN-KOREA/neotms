@@ -66,6 +66,8 @@ import { HandoverStateCell } from './HandoverStateCell'
 import { latestHandoverByJob, tidyNumber } from './handoverState'
 import { JobHandoverFlow } from './JobHandoverFlow'
 import { JobGroupModal } from './JobGroupModal'
+import { ProjectJobGroups } from './ProjectJobGroups'
+import { isLinguistic } from '@/apis/neotms.codes'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { PathCopy } from '@/shared/ui/PathCopy'
 import { useApplyJobGroup } from '@/apis/jobGroup.api'
@@ -219,6 +221,10 @@ export function ProjectDetailView() {
   const [handingOver, setHandingOver] = useState<string[] | null>(null)
   const [groupingOpen, setGroupingOpen] = useState(false)
   const [splitting, setSplitting] = useState<JobRow | null>(null)
+  /** 작업 목록 탭 — 작업 / 그룹 (팀장님 2026-11-30). */
+  const [jobTab, setJobTab] = useState<'jobs' | 'groups'>('jobs')
+  /** [그룹] 탭에서 수정하려고 연 그룹의 작업들. */
+  const [editingGroup, setEditingGroup] = useState<JobRow[] | null>(null)
 
   const project = projectQuery.data
   const jobs = useMemo(() => jobsQuery.data?.pages.flatMap((p) => p.items) ?? [], [jobsQuery.data])
@@ -770,7 +776,7 @@ export function ProjectDetailView() {
             <div className={ui.detailItem}>
               <span className={ui.detailLabel}>경로</span>
               <span className={ui.detailValue}>
-                {project.prjPath ? <PathCopy path={project.prjPath} onCopied={() => setNotice('경로를 복사했습니다. 탐색기 주소창에 붙여 넣으세요.')} /> : '-'}
+                {project.prjPath ? <PathCopy path={project.prjPath} /> : '-'}
               </span>
             </div>
             <div className={ui.detailItem}>
@@ -793,12 +799,23 @@ export function ProjectDetailView() {
       <div className={ui.card}>
         <div className={ui.cardHeader}>
           <span>작업 {jobs.length}건</span>
+          {/* 탭: 작업 / 그룹 (팀장님 2026-11-30). */}
+          {mayReadJob ? (
+            <span className={ui.jobTabs} role="tablist" aria-label="작업 목록 보기">
+              <button type="button" role="tab" aria-selected={jobTab === 'jobs'} className={`${ui.jobTab} ${jobTab === 'jobs' ? ui.jobTabOn : ''}`} onClick={() => setJobTab('jobs')}>
+                작업
+              </button>
+              <button type="button" role="tab" aria-selected={jobTab === 'groups'} className={`${ui.jobTab} ${jobTab === 'groups' ? ui.jobTabOn : ''}`} onClick={() => setJobTab('groups')}>
+                그룹
+              </button>
+            </span>
+          ) : null}
           {/*
            * 선택 건수를 적는다. 체크박스만 있으면 스크롤을 내린 상태에서 몇 건을 골랐는지 알
            * 수 없고, 일괄 삭제는 되돌릴 수 없는 조작이다. 이 숫자는 `useRowSelection` 이 현재
            * 행과 교집합을 낸 결과이므로 **화면에 보이는 체크 개수와 항상 같다.**
            */}
-          {jobSel.selected.length > 0 ? (
+          {jobTab === 'jobs' && jobSel.selected.length > 0 ? (
             <span className={ui.badge}>{jobSel.selected.length}건 선택</span>
           ) : null}
           <span className={ui.spacer} />
@@ -808,7 +825,7 @@ export function ProjectDetailView() {
            * 상태에서 누르는 사람을 만들고, 그 클릭은 아무 일도 하지 않으므로 화면이 고장난
            * 것으로 읽힌다.
            */}
-          {jobSel.selected.length > 0 && mayCreateJob ? (
+          {jobTab === 'jobs' && jobSel.selected.length > 0 && mayCreateJob ? (
             <button
               type="button"
               className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
@@ -818,7 +835,7 @@ export function ProjectDetailView() {
               선택 복제
             </button>
           ) : null}
-          {jobSel.selected.length > 0 && mayDeleteJob ? (
+          {jobTab === 'jobs' && jobSel.selected.length > 0 && mayDeleteJob ? (
             <button
               type="button"
               className={`${ui.btn} ${ui.btnDanger} ${ui.btnSm}`}
@@ -832,7 +849,7 @@ export function ProjectDetailView() {
            * 인계 (팀장님 2026-11-25) — 늘 보인다. 고른 작업이 없으면 작업 선택 창부터, 있으면 바로
            * 인계정보 입력으로 (담당PM 이 빈 작업이 섞여 있으면 작업 선택 창부터).
            */}
-          {mayUpdateProject && project ? (
+          {jobTab === 'jobs' && mayUpdateProject && project ? (
             <button
               type="button"
               className={`${ui.btn} ${ui.btnSm}`}
@@ -843,7 +860,7 @@ export function ProjectDetailView() {
             </button>
           ) : null}
           {/* 작업 그룹 (팀장님 2026-11-25) — 여럿: 합치기, 하나: 분리 또는 조정 창, 없음: 조정 창. */}
-          {mayUpdateJob && project ? (
+          {jobTab === 'jobs' && mayUpdateJob && project ? (
             <button
               type="button"
               className={`${ui.btn} ${ui.btnSm}`}
@@ -869,6 +886,49 @@ export function ProjectDetailView() {
           <div className={ui.cardBody}>
             <p className={ui.hint}>작업 조회 권한이 없어 이 프로젝트의 매출을 볼 수 없습니다.</p>
           </div>
+        ) : jobTab === 'groups' && project ? (
+          <>
+            <ProjectJobGroups
+              jobs={jobs}
+              handoverOf={handoverOf}
+              poCountByJob={poCountByJob}
+              mayUpdateJob={mayUpdateJob}
+              mayDeleteJob={mayDeleteJob}
+              mayHandover={mayUpdateProject}
+              busy={jobBusy || applyGroup.isPending}
+              onMerge={async (jobIds) => (await applyGroup.mutateAsync({ projectId: project.id, mode: 'merge', jobIds })).code}
+              onSplit={async (jobIds) => (await applyGroup.mutateAsync({ projectId: project.id, mode: 'new', jobIds })).code}
+              onOpenGroupModal={() => setGroupingOpen(true)}
+              onHandover={(ids) => setHandingOver(ids)}
+              onEditGroup={(list) => {
+                // 언어·비언어 작업이 섞인 그룹은 한 창에 담을 수 없다 — 작업별로.
+                if (new Set(list.map((j) => isLinguistic(j.jobType))).size > 1) {
+                  setNotice('언어 작업과 비언어 작업이 섞인 그룹입니다. 그룹을 펼쳐 작업별로 수정해 주세요.')
+                  return
+                }
+                if (list.length === 1) setEditingJob(list[0]!)
+                else setEditingGroup(list)
+              }}
+              onDeleteGroup={(list) =>
+                void runBulk(
+                  list,
+                  `작업 그룹 ${list[0]?.jobGroup ?? ''} 의 작업 ${String(list.length)}건을 모두 삭제할까요?
+(${list.map((j) => j.jobCode).join(', ')})
+이 작업들의 매출이 집계에서 빠집니다. PO 가 달려 있는 작업은 삭제되지 않고 남습니다.`,
+                  '삭제',
+                  () => undefined,
+                  (row) => deleteJob.mutateAsync(row.id),
+                )
+              }
+              onEditJob={(j) => setEditingJob(j)}
+              onNotice={setNotice}
+            />
+            <LoadMore
+              hasNextPage={!!jobsQuery.hasNextPage}
+              isFetchingNextPage={jobsQuery.isFetchingNextPage}
+              onClick={() => void jobsQuery.fetchNextPage()}
+            />
+          </>
         ) : (
           <>
             <div className={`${ui.cardBodyFlush} ${ui.tableWrap}`}>
@@ -1406,6 +1466,17 @@ export function ProjectDetailView() {
           job={editingJob}
           fixedProject={projectOption}
           onClose={() => setEditingJob(undefined)}
+          onSaved={setNotice}
+        />
+      ) : null}
+
+      {/* [그룹] 탭의 그룹 수정 — 작업 등록창 모양으로 그룹의 작업 전부 (팀장님 2026-11-30). */}
+      {editingGroup ? (
+        <JobFormModal
+          job={null}
+          groupJobs={editingGroup}
+          fixedProject={projectOption}
+          onClose={() => setEditingGroup(null)}
           onSaved={setNotice}
         />
       ) : null}

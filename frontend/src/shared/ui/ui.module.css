@@ -2221,6 +2221,20 @@
 /* NAS 경로 + 복사 (팀장님 2026-11-25) */
 .pathCopy { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
 .pathText { font-family: Consolas, 'D2Coding', monospace; font-size: 12.5px; word-break: break-all; }
+.copyWrap { position: relative; display: inline-flex; flex: none; }
+.copyBtn {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
+  border: 1px solid #dadce0; border-radius: 5px; background: #fff; color: #5f6368; cursor: pointer;
+}
+.copyBtn:hover { border-color: #EC9820; color: #EC9820; }
+.copyBtnOk, .copyBtnOk:hover { border-color: #1e8e3e; color: #1e8e3e; }
+/* 복사됨 — 단추 위에 떠서 자리를 차지하지 않는다 (2026-11-30) */
+.copyTip {
+  position: absolute; bottom: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 20;
+  padding: 3px 8px; border-radius: 4px; background: #202124; color: #fff; font-size: 12px; white-space: nowrap;
+  pointer-events: none; animation: copyTipIn 0.12s ease-out;
+}
+@keyframes copyTipIn { from { opacity: 0; transform: translate(-50%, 3px); } to { opacity: 1; transform: translate(-50%, 0); } }
 
 /* 인계 메일 미리보기 (팀장님 2026-11-25) */
 .mailHead { display: grid; gap: 4px; margin-bottom: 10px; font-size: 13px; }
@@ -2252,3 +2266,24 @@
 .hoAccount { margin-top: 10px; display: flex; align-items: center; gap: 4px; }
 /* '직접 입력' 은 오른쪽 끝으로 (팀장님 2026-11-26) */
 .hoAccountBtn { margin-left: auto; }
+
+/* 작업 등록 — 부가세 포함금액 세팅 아래 절사 단추 (팀장님 2026-11-30) */
+.truncRow { display: flex; align-items: center; gap: 4px; margin-top: 3px; }
+.truncLabel { font-size: 11px; color: var(--nt-ink2, #6b7280); margin-right: 2px; }
+.truncBtn {
+  padding: 1px 7px; border: 1px solid var(--nt-line2, #c6cbd2); border-radius: 4px; background: var(--nt-surface, #fff);
+  font: inherit; font-size: 11px; line-height: 1.5; cursor: pointer; color: var(--nt-ink, #1f2328);
+}
+.truncBtn:hover:not(:disabled) { border-color: #EC9820; color: #b86d00; }
+.truncBtn:disabled { opacity: 0.45; cursor: default; }
+
+/* 프로젝트 상세 작업 목록 탭 · [그룹] 탭 (팀장님 2026-11-30) */
+.jobTabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; background: #eef0f3; }
+.jobTab { border: 0; background: transparent; padding: 3px 12px; border-radius: 5px; font: inherit; font-size: 13px; cursor: pointer; color: #555; }
+.jobTab:hover { color: #111; }
+.jobTabOn { background: #fff; color: #111; font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
+.groupTabBar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid #e5e7eb; }
+.groupRow { cursor: pointer; }
+.groupRow td { font-weight: 500; }
+.groupCaret { display: inline-block; width: 12px; color: #EC9820; }
+.groupChild td { background: #fafafa; font-size: 12.5px; }

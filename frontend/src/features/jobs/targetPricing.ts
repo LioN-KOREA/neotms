@@ -116,10 +116,19 @@ export interface TargetLine {
   faceManual: boolean
 }
 
+/**
+ * 단어 물량의 끝자리 0 을 지운다 — `3325.00` → `3325`, `13.30` → `13.3` (팀장님 2026-11-30: 작업 수정 창의 .00).
+ * 단어는 소수가 의미 없을 때가 대부분이라 보이는 자리만 줄인다(값은 같다). 다른 단위는 그대로.
+ */
+export function tidyWordVolume(value: string, unit: string): string {
+  if (unit !== '단어' || !/^-?\d+\.\d+$/.test(value.trim())) return value
+  return value.trim().replace(/0+$/, '').replace(/\.$/, '')
+}
+
 /** 물량·기준이 바뀌었을 때 액면 물량을 다시 계산한다 (손으로 고친 줄은 그대로). */
 export function refreshFace(line: TargetLine): TargetLine {
   if (line.faceManual) return line
-  return { ...line, face: faceVolume(line.rawVolume, line.basis) ?? '' }
+  return { ...line, face: tidyWordVolume(faceVolume(line.rawVolume, line.basis) ?? '', line.unit) }
 }
 
 /** 저장할 작업들의 금액. `discount` 는 할인금액 전체, `total` 은 화면의 총 합산(환산되었으면 환산값). */

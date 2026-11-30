@@ -1,0 +1,69 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { groupJobs, handoverSummary, langSummary, stateSummary } from "../frontend/src/features/projects/jobGroupSummary";
+
+/* 프로젝트 상세 작업 목록의 [그룹] 탭 (팀장님 2026-11-30). */
+const job = (o: Record<string, unknown>) =>
+  ({ id: "x", jobCode: "J", jobGroup: null, jobSlang: null, jobElang: null, jobState: "진행", ...o }) as never;
+
+describe("group tab: grouping and summaries", () => {
+  const jobs = [
+    job({ id: "1", jobGroup: "B10", jobSlang: "한국어", jobElang: "영어" }),
+    job({ id: "2", jobGroup: "B2", jobSlang: "한국어", jobElang: "일본어", jobState: "완료" }),
+    job({ id: "3", jobGroup: "B10", jobSlang: "한국어", jobElang: "인도네시아어" }),
+    job({ id: "4", jobGroup: null }),
+  ];
+
+  test("groups sort by number, ungrouped jobs last", () => {
+    expect(groupJobs(jobs).map((g) => [g.code, g.jobs.map((j: { id: string }) => j.id)])).toEqual([
+      ["B2", ["2"]],
+      ["B10", ["1", "3"]],
+      ["", ["4"]],
+    ]);
+  });
+
+  test("language pairs share the source; states and handovers are counted", () => {
+    const b10 = groupJobs(jobs)[1]!.jobs;
+    expect(langSummary(b10)).toBe("한국어 → 영어, 인도네시아어");
+    expect(stateSummary(jobs)).toBe("진행 3 · 완료 1");
+    const ho = new Map([["1", { status: 1 }]]) as never;
+    expect(handoverSummary(b10, ho)).toBe("인계 1 · 미인계 1");
+  });
+});
+
+describe("group tab wiring", () => {
+  const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+
+  test("the project detail has 작업 / 그룹 tabs and opens the group form", () => {
+    const v = read("frontend/src/features/projects/ProjectDetailView.tsx");
+    expect(v).toContain("const [jobTab, setJobTab] = useState<'jobs' | 'groups'>('jobs')");
+    expect(v).toContain("<ProjectJobGroups");
+    expect(v).toContain("groupJobs={editingGroup}");
+  });
+
+  test("merge across groups, split inside one group, handover per group", () => {
+    const g = read("frontend/src/features/projects/ProjectJobGroups.tsx");
+    expect(g).toContain("title: '작업 그룹 분리'");
+    expect(g).toContain("title: '작업 그룹 통합'");
+    expect(g).toContain("props.onHandover(pickedIds())");
+  });
+
+  test("the group form saves each job, only changed common fields, and money only when touched", () => {
+    const f = read("frontend/src/features/jobs/JobFormModal.tsx");
+    expect(f).toContain("const [targets, setTargets] = useState<TargetLine[]>(() => (groupList ? groupList.map(lineOf) : job ? [lineOf(job)] : []))");
+    expect(f).toContain("if (form[k].trim() === initForm[k].trim()) continue");
+    expect(f).toContain("...(moneyTouched");
+    expect(f).toContain("if (next.length === targets.length && moneyKey(next) === moneyKey(targets)) return");
+  });
+});
+
+describe("path copy: icon button and an in-place tip (2026-11-30)", () => {
+  const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+  test("no page banner on copy — the tip floats over the button and the layout does not move", () => {
+    const c = read("frontend/src/shared/ui/PathCopy.tsx");
+    expect(c).toContain("<Icon name={state === 'ok' ? 'check' : 'copy'} size={14} />");
+    expect(c).toContain("className={ui.copyTip} role=\"status\"");
+    expect(read("frontend/src/shared/ui/ui.module.css")).toMatch(/\.copyTip \{\s*position: absolute;/);
+    expect(read("frontend/src/features/projects/ProjectDetailView.tsx")).toContain("<PathCopy path={project.prjPath} />");
+  });
+});

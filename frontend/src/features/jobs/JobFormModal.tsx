@@ -22,7 +22,7 @@ import {
 import { CodeSelect } from '@/shared/ui/CodeSelect'
 import { NumberInput } from '@/shared/ui/NumberInput'
 import { LangTemplates, LanguagePickers, TargetTable } from './TargetLanguages'
-import { centsText, faceVolume, fitBasis, planJobs, refreshFace, toCents, type PriceMode, type TargetLine } from './targetPricing'
+import { centsText, faceVolume, fitBasis, planJobs, refreshFace, tidyWordVolume, toCents, type PriceMode, type TargetLine } from './targetPricing'
 import { splitInclusive, splitVat, vatOf } from './vat'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
@@ -53,7 +53,44 @@ interface Props {
   fixedProject?: PickerOption | null
   onClose: () => void
   onSaved: (message: string) => void
+  /**
+   * 그룹 수정 (팀장님 2026-11-30, 프로젝트 상세 [그룹] 탭) — 같은 그룹의 작업 둘 이상. 주면 작업 등록창처럼
+   * 도착어마다 한 줄로 그룹의 작업이 모두 나오고, 저장하면 작업마다 고친다. `job` 은 null 로 준다.
+   */
+  groupJobs?: JobRow[]
 }
+
+/** 그룹 작업들의 금액 합 (모두 비었으면 ''). */
+function totalOf(jobs: readonly JobRow[], key: 'jobPriceDis' | 'jobPriceSum' | 'jobPriceKsum'): string {
+  if (jobs.every((j) => toCents(j[key]) === null)) return ''
+  return centsText(jobs.reduce((a, j) => a + (toCents(j[key]) ?? 0n), 0n))
+}
+
+/** 기존 작업 한 건 → 언어별 설정 한 줄. 예전 작업(원래 물량·기준 없음)은 기준 1 — 물량이 곧 액면 물량이다. */
+function lineOf(job: JobRow): TargetLine {
+  const unit = job.unitCode ?? '단어'
+  const basis = fitBasis(unit, job.jobBasis ? String(Number(job.jobBasis)) : '1')
+  // 단어면 끝자리 .00 을 빼고 보인다 (팀장님 2026-11-30).
+  const face = tidyWordVolume(job.jobVolume ?? '', unit)
+  const raw = tidyWordVolume(job.jobRawVolume ?? job.jobVolume ?? '', unit)
+  const auto = faceVolume(raw, basis)
+  return {
+    key: job.id,
+    lang: job.jobElang ?? '',
+    pmId: job.jobPmId,
+    pmName: job.jobPmName,
+    rawVolume: raw,
+    unit,
+    basis,
+    price: job.jobPrice ?? '',
+    mode: (job.jobPriceMode as PriceMode | null) ?? 'unit',
+    face,
+    faceManual: face !== '' && (auto === null || toCents(auto) !== toCents(face)),
+  }
+}
+
+/** 금액에 영향을 주는 칸만 (담당PM·도착어는 아니다) — 이것이 같으면 저장된 금액을 그대로 둔다. */
+const moneyKey = (lines: readonly TargetLine[]) => JSON.stringify(lines.map((l) => [l.rawVolume, l.unit, l.basis, l.price, l.mode, l.face]))
 
 /**
  * 작업(JOB) 등록·수정. **이 시스템의 매출이 여기서 입력된다.**
@@ -118,7 +155,11 @@ const EMPTY_LINE: TargetLine = {
   faceManual: false,
 }
 
-export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Props) {
+export function JobFormModal({ job: single, groupJobs, fixedProject = null, onClose, onSaved }: Props) {
+  /** 그룹 수정이면 그 작업들 (둘 이상일 때만). 공통 칸은 첫 작업 값으로 보인다. */
+  const groupList = groupJobs && groupJobs.length > 1 ? groupJobs : null
+  const isGroup = !!groupList
+  const job = single ?? groupList?.[0] ?? null
   const isEdit = !!job
   const createJob = useCreateJob()
   const updateJob = useUpdateJob()
@@ -169,7 +210,7 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
     jobVolume: job?.jobVolume ?? '',
     unitCode: job?.unitCode ?? '단어',
     jobPrice: job?.jobPrice ?? '',
-    jobPriceDis: job?.jobPriceDis ?? '',
+    jobPriceDis: groupList ? totalOf(groupList, 'jobPriceDis') : (job?.jobPriceDis ?? ''),
     coinCode: job?.coinCode ?? 'KRW',
     /**
      * 비어 있는 것이 **미정산**이라는 뜻이다. 그래서 `?? '1'` 이 아니다.
@@ -180,8 +221,8 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
      * "환전되었는가" 만 답한다(파일 머리말의 표).
      */
     coinRate: job?.coinRate ?? '',
-    jobPriceSum: job?.jobPriceSum ?? '',
-    jobPriceKsum: job?.jobPriceKsum ?? '',
+    jobPriceSum: groupList ? totalOf(groupList, 'jobPriceSum') : (job?.jobPriceSum ?? ''),
+    jobPriceKsum: groupList ? totalOf(groupList, 'jobPriceKsum') : (job?.jobPriceKsum ?? ''),
     /*
      * 신규 작업의 시작일은 **지금**이다. 판단과 `??` 를 쓰지 않는 이유는
      * `ProjectFormModal` 의 같은 자리에 적어 두었다 — 요약하면, `job?.jobSdayTime ??
@@ -195,6 +236,8 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
     jobState: job?.jobState ?? JOB_STATE_WAITING,
     jobMemo: job?.jobMemo ?? '',
   })
+  /** 처음 연 때의 값 — 그룹 수정은 **바꾼 공통 칸만** 보낸다(작업마다 다른 작업명·날짜를 첫 작업 값으로 덮지 않게). */
+  const [initForm] = useState(form)
   const [dirty, setDirty] = useState(false)
   /** 작업 그룹 — '' 는 새 코드 (저장할 때 정해진다). */
   const [group, setGroup] = useState<string>(job?.jobGroup ?? '')
@@ -211,30 +254,7 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
    * 언어별 설정 (팀장님 2026-11-25). 등록 창은 도착어마다 한 줄 → 저장하면 줄마다 작업 하나.
    * 수정 창은 그 작업의 한 줄 — 기존 작업은 원래 물량·기준이 없으면 기준 1, 원래 물량 = 액면 물량.
    */
-  const [targets, setTargets] = useState<TargetLine[]>(() => {
-    if (!job) return []
-    const unit = job.unitCode ?? '단어'
-    // 예전 작업(원래 물량·기준 없음)은 기준 1 — 물량이 곧 액면 물량이다.
-    const basis = fitBasis(unit, job.jobBasis ? String(Number(job.jobBasis)) : '1')
-    const face = job.jobVolume ?? ''
-    const raw = job.jobRawVolume ?? face
-    const auto = faceVolume(raw, basis)
-    return [
-      {
-        key: job.id,
-        lang: job.jobElang ?? '',
-        pmId: job.jobPmId,
-        pmName: job.jobPmName,
-        rawVolume: raw,
-        unit,
-        basis,
-        price: job.jobPrice ?? '',
-        mode: (job.jobPriceMode as PriceMode | null) ?? 'unit',
-        face,
-        faceManual: face !== '' && (auto === null || toCents(auto) !== toCents(face)),
-      },
-    ]
-  })
+  const [targets, setTargets] = useState<TargetLine[]>(() => (groupList ? groupList.map(lineOf) : job ? [lineOf(job)] : []))
 
   /**
    * 합계를 사람이 직접 고쳤는지. 수정 화면은 **처음부터 고쳐진 것으로 취급한다** — 저장된
@@ -299,8 +319,10 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
   /** 언어별 설정 표가 바뀌면 총 합산을 다시 낸다 (금액을 건드린 것으로 친다). */
   const updateTargets = (next: TargetLine[]) => {
     setDirty(true)
-    setMoneyTouched(true)
     setTargets(next)
+    // 담당PM·도착어만 바꾼 것은 금액을 건드린 것이 아니다 — 저장된 합계·원화·세액을 그대로 둔다 (2026-11-30).
+    if (next.length === targets.length && moneyKey(next) === moneyKey(targets)) return
+    setMoneyTouched(true)
     setForm((prev) => ({ ...prev, jobPriceSum: computeSum(prev, next) ?? '' }))
   }
 
@@ -456,7 +478,8 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
   const linesOk =
     !isLinguistic(form.jobType) ||
     (targets.length > 0 && targets.every((t) => t.lang) && planJobs(targets, form.jobPriceDis) !== null)
-  const canSave = name.length > 0 && !!project && !pending && linesOk
+  // 비언어 그룹은 금액을 한 창에서 나눌 수 없다 — 금액을 고쳤으면 저장하지 않는다(작업별로).
+  const canSave = name.length > 0 && !!project && !pending && linesOk && !(isGroup && !isLinguistic(form.jobType) && moneyTouched)
 
   /** 이 작업이 언어쌍을 가지는지. 입력란과 저장 본문이 모두 이 한 값에서 갈린다. */
   const linguistic = isLinguistic(form.jobType)
@@ -592,7 +615,14 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
    * 세액 합계. 포함금액 세팅과 맞으면 홈택스처럼 포함금액 − 공급가액, 수정 창에서 금액을 안 건드렸으면
    * 저장된 값, 아니면 공급가액의 10% 반올림.
    */
-  const storedVat = job && !moneyTouched ? toCents(job.jobPriceVat) : null
+  const storedVat =
+    job && !moneyTouched
+      ? groupList
+        ? groupList.some((j) => toCents(j.jobPriceVat) !== null)
+          ? groupList.reduce((a, j) => a + (toCents(j.jobPriceVat) ?? 0n), 0n)
+          : null
+        : toCents(job.jobPriceVat)
+      : null
   const vatTotal: bigint | null =
     !vatApplies || supplyCents === null
       ? null
@@ -607,10 +637,11 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
     vatApplies ? (v === null || v === undefined ? null : centsText(v)) : zeroRated ? '0' : null
 
   /** 부가세 포함금액을 넣으면 할인(언어 업무) 또는 합계(비언어)를 맞춘다. */
-  const applyInclusive = (text: string) => {
+  const applyInclusive = (text: string, fresh = false) => {
     setInclInput(text)
     const key = linguistic ? 'jobPriceDis' : 'jobPriceSum'
-    const base = inclBase ?? form[key]
+    const base = fresh ? form[key] : (inclBase ?? form[key])
+    if (fresh) setInclBase(base)
     if (inclBase === null) setInclBase(base)
     const c = toCents(text)
     const supply = c !== null && c > 0n ? splitInclusive(c).supply : null
@@ -620,6 +651,17 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
       return
     }
     set(key, centsText(linguistic ? subtotalCents! - supply : supply))
+  }
+
+  /**
+   * 절사 (팀장님 2026-11-30): 지금 부가세 포함가에서 누른 자리와 그 아래를 0 으로 — 백 단위면 123,456 → 123,000,
+   * 천 단위면 120,000, 만 단위면 100,000. 그 금액을 세팅 칸에 넣어 할인(비언어는 합계)을 맞춘다.
+   */
+  const truncTo = (unit: bigint): string | null => {
+    if (inclTotal === null) return null
+    const won = inclTotal / 100n
+    const cut = (won / (unit * 10n)) * unit * 10n
+    return cut > 0n && cut !== won ? cut.toString() : null
   }
 
   const onSubmit = async () => {
@@ -690,7 +732,15 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
       jobMemo: form.jobMemo.trim() || null,
     }
 
-    if (job) {
+    if (groupList) {
+      // 비언어 그룹: 금액은 작업마다 다르므로 바꾼 공통 칸만 (금액을 고쳤으면 작업별로 — canSave 가 막는다).
+      const changed = changedCommon()
+      for (const j of groupList) {
+        const input: JobUpdate = { ...changed, ...(group && group !== j.jobGroup ? { jobGroup: group } : {}) }
+        if (Object.keys(input).length > 0) await updateJob.mutateAsync({ id: j.id, input })
+      }
+      onSaved(`작업 그룹 ${groupList[0]?.jobGroup ?? ''} 의 작업 ${String(groupList.length)}건을 수정했습니다.`)
+    } else if (job) {
       await updateJob.mutateAsync({ id: job.id, input: { ...common, ...(group && group !== job.jobGroup ? { jobGroup: group } : {}) } })
       onSaved(`${name} 작업을 수정했습니다.`)
     } else {
@@ -756,6 +806,10 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
       }
     }
 
+    if (groupList) {
+      await submitGroup(inputOf)
+      return
+    }
     if (job) {
       await updateJob.mutateAsync({ id: job.id, input: { ...inputOf(targets[0]!, 0), ...(group && group !== job.jobGroup ? { jobGroup: group } : {}) } })
       onSaved(`${name} 작업을 수정했습니다.`)
@@ -786,6 +840,66 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
     onClose()
   }
 
+  /**
+   * 그룹 수정에서 바꾼 공통 칸 (팀장님 2026-11-30). 작업마다 다를 수 있는 작업명·날짜·상태·메모는 **바꿨을 때만**
+   * 모든 작업에 보낸다 — 손대지 않은 칸까지 첫 작업 값으로 덮으면 작업마다 달랐던 값이 사라진다.
+   */
+  function changedCommon(): JobUpdate {
+    const out: Record<string, string | null> = {}
+    const keys = ['jobName', 'workCode', 'jobType', 'jobSlang', 'jobCategory', 'jobSday', 'jobSdayTime', 'jobEday', 'jobEdayTime', 'jobState', 'jobMemo'] as const
+    for (const k of keys) {
+      if (form[k].trim() === initForm[k].trim()) continue
+      out[k] = form[k].trim() || null
+    }
+    return out as JobUpdate
+  }
+
+  /**
+   * 그룹 저장 — 줄(= 작업)마다 고친다. 금액을 건드리지 않았으면 금액 칸은 보내지 않아 작업마다 저장된 할인·합계·
+   * 원화·세액이 그대로 남는다. 건드렸으면 등록창처럼 할인은 합산 비율로, 세액은 끝전을 첫 작업에 나눠 다시 낸다.
+   */
+  async function submitGroup(inputOf: (t: TargetLine, i: number) => JobUpdate) {
+    if (!groupList) return
+    const common = changedCommon()
+    const done: string[] = []
+    try {
+      for (const [i, t] of targets.entries()) {
+        const orig = groupList.find((j) => j.id === t.key)
+        if (!orig) continue
+        const full = inputOf(t, i)
+        const input: JobUpdate = {
+          ...common,
+          ...(t.pmId !== orig.jobPmId ? { jobPmId: t.pmId } : {}),
+          ...((t.lang || null) !== (orig.jobElang || null) ? { jobElang: t.lang || null } : {}),
+          ...(moneyTouched
+            ? {
+                jobVolume: full.jobVolume,
+                jobRawVolume: full.jobRawVolume,
+                jobBasis: full.jobBasis,
+                jobPriceMode: full.jobPriceMode,
+                unitCode: full.unitCode,
+                jobPrice: full.jobPrice,
+                jobPriceDis: full.jobPriceDis,
+                jobPriceSum: full.jobPriceSum,
+                jobPriceKsum: full.jobPriceKsum,
+                jobPriceVat: full.jobPriceVat,
+                coinCode: full.coinCode,
+                coinRate: full.coinRate,
+              }
+            : {}),
+          ...(group && group !== orig.jobGroup ? { jobGroup: group } : {}),
+        }
+        if (Object.keys(input).length > 0) await updateJob.mutateAsync({ id: orig.id, input })
+        done.push(orig.jobCode)
+      }
+    } catch (err) {
+      if (done.length > 0) onSaved(`${String(done.length)}건은 수정했습니다 (${done.join(', ')}). 나머지는 저장하지 못했습니다 — 다시 저장해 주세요.`)
+      throw err
+    }
+    onSaved(`작업 그룹 ${groupList[0]?.jobGroup ?? ''} 의 작업 ${String(done.length)}건을 수정했습니다.`)
+    onClose()
+  }
+
   const differs =
     linguistic &&
     isEdit &&
@@ -795,7 +909,7 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
 
   return (
     <Modal
-      title={isEdit ? '작업 수정' : '작업 등록'}
+      title={isGroup ? `작업 그룹 수정 — ${groupList?.[0]?.jobGroup ?? ''}` : isEdit ? '작업 수정' : '작업 등록'}
       onClose={onClose}
       isDirty={dirty && !pending}
       width={1040}
@@ -817,7 +931,13 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
     >
       <ErrorNotice error={createJob.error ?? updateJob.error} />
 
-      {isEdit ? (
+      {isGroup ? (
+        <p className={ui.hint}>
+          작업 그룹 <strong>{groupList?.[0]?.jobGroup}</strong> 의 작업 {groupList?.length}건 ({groupList?.map((j) => j.jobCode).join(', ')}) — 언어별 설정의 한 줄이 작업 하나입니다.
+          작업명·날짜·상태처럼 위의 공통 칸은 첫 작업 값으로 보이며, <b>바꾼 칸만</b> 그룹의 모든 작업에 저장합니다.
+          {!linguistic ? ' 비언어 그룹의 금액은 그룹을 펼쳐 작업별로 수정해 주세요.' : ''}
+        </p>
+      ) : isEdit ? (
         <p className={ui.hint}>
           작업 코드 <strong>{job.jobCode}</strong> — 코드와 소속 프로젝트는 변경할 수 없습니다.
         </p>
@@ -1149,7 +1269,8 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
                   <NumberInput
                     id="job-incl"
                     value={inclInput}
-                    placeholder="부가세 포함 금액"
+                    // 비어 있으면 지금 부가세 포함가(공급가액 + 세액)를 회색으로 (팀장님 2026-11-30).
+                    placeholder={inclTotal !== null ? formatMoney(centsText(inclTotal)) : '부가세 포함 금액'}
                     onValueChange={applyInclusive}
                     onFocus={() => setInclBase(null)}
                     disabled={pending}
@@ -1165,6 +1286,24 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
                           ? `공급가액 ${formatMoney(centsText(inclSplit.supply))} + 세액 ${formatMoney(centsText(inclSplit.vat))} (홈택스 방식)`
                           : '그 뒤에 금액이 바뀌어 지금 부가세 포함가와 다릅니다.'}
                   </span>
+                  <div className={ui.truncRow}>
+                    <span className={ui.truncLabel}>절사</span>
+                    {([['백', 100n], ['천', 1000n], ['만', 10000n]] as const).map(([label, unit]) => {
+                      const cut = truncTo(unit)
+                      return (
+                        <button
+                          key={label}
+                          type="button"
+                          className={ui.truncBtn}
+                          disabled={pending || cut === null}
+                          title={cut ? `부가세 포함가를 ${formatMoney(cut)} 으로` : `${label} 단위 아래가 이미 0 입니다`}
+                          onClick={() => cut && applyInclusive(cut, true)}
+                        >
+                          {label} 단위
+                        </button>
+                      )
+                    })}
+                  </div>
                 </>
               )}
             </div>
@@ -1180,7 +1319,7 @@ export function JobFormModal({ job, fixedProject = null, onClose, onSaved }: Pro
                   이미 원화로 환산된 건입니다. 이 환율과 아래 원화 금액은 그대로 보존합니다.
                 </span>
               </>
-            ) : linguistic && !isEdit ? (
+            ) : linguistic && (!isEdit || isGroup) ? (
               // 여러 언어를 한 번에 만들 때는 환산하지 않는다 — 합계만 원화로 바뀌고 언어별 단가는 외화로
               // 남아 어긋난다. 저장한 뒤 작업 수정에서 작업마다 환산한다.
               <span className={ui.hint}>
