@@ -104,6 +104,8 @@ export function splitByWeight(total: bigint, weights: readonly bigint[]): bigint
 export interface TargetLine {
   key: string
   lang: string
+  /** 출발어 — 작업 그룹 수정 창에서만 줄마다 (출발어가 작업마다 다를 수 있다, 팀장님 2026-11-30). */
+  source?: string
   pmId: string | null
   pmName: string | null
   rawVolume: string

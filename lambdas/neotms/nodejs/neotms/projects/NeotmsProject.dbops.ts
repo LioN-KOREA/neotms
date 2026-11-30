@@ -127,6 +127,8 @@ export type ProjectRow = {
   prjState: string | null;
   prjInvoiceState: string | null;
   prjMoneyState: string | null;
+  /** 선결제 밖에서 더 받아야 할 금액 (db/018, 트리거가 계산). 선결제 작업이 없으면 null. */
+  prjPrepayShort?: string | null;
   /** Set by the invoicing module, not editable here. */
   invCode: string | null;
   invDt: string | null;
@@ -161,6 +163,7 @@ const projectColumns = (q: string): string => `
   ${q}.prj_state           AS prj_state,
   ${q}.prj_invoice_state   AS prj_invoice_state,
   ${q}.prj_money_state     AS prj_money_state,
+  ${q}.prj_prepay_short    AS prj_prepay_short,
   ${q}.inv_code            AS inv_code,
   ${q}.inv_dt              AS inv_dt,
   ${q}.prj_sday            AS prj_sday,
@@ -200,6 +203,7 @@ export const toProjectRow = (row: SqlRow): ProjectRow => ({
   prjState: readText(row, "prj_state"),
   prjInvoiceState: readText(row, "prj_invoice_state"),
   prjMoneyState: readText(row, "prj_money_state"),
+  prjPrepayShort: readMoney(row, "prj_prepay_short"),
   invCode: readText(row, "inv_code"),
   invDt: readText(row, "inv_dt"),
   prjSday: readText(row, "prj_sday"),

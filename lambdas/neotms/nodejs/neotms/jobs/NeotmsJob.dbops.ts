@@ -163,6 +163,12 @@ export type JobRow = {
   jobEdayTime: string | null;
   jobMemo: string | null;
   jobState: string | null;
+  /** 이 작업이 소진하는 선결제 (db/018). 충당액·부족액은 prepay_allocation 뷰가 그때그때 계산한다. */
+  prepayId: string | null;
+  prepayCode: string | null;
+  prepayName: string | null;
+  prepayAllocated: string | null;
+  prepayShortfall: string | null;
   createdAt: string | null;
   updatedAt: string | null;
 };
@@ -196,6 +202,7 @@ const jobColumns = (q: string): string => `
   ${q}.job_eday_time  AS job_eday_time,
   ${q}.job_memo       AS job_memo,
   ${q}.job_state      AS job_state,
+  ${q}.prepay_id      AS prepay_id,
   ${q}.created_at     AS created_at,
   ${q}.updated_at     AS updated_at
 `;
@@ -242,6 +249,10 @@ const JOB_DETAIL_COLUMNS = `
   jdl.job_price    AS job_price,
   jdl.job_price_dis AS job_price_dis,
   jdn.job_category AS job_category,
+  pp.prepay_code   AS prepay_code,
+  pp.prepay_name   AS prepay_name,
+  pa.allocated     AS prepay_allocated,
+  pa.shortfall     AS prepay_shortfall,
   /*
    * The job's worth in KRW RIGHT NOW, which is not always job_price_ksum.
    *
@@ -288,6 +299,11 @@ export const toJobRow = (row: SqlRow): JobRow => ({
   jobPriceSum: readMoney(row, "job_price_sum"),
   jobPriceKsum: readMoney(row, "job_price_ksum"),
   jobPriceVat: readMoney(row, "job_price_vat"),
+  prepayId: readId(row, "prepay_id"),
+  prepayCode: readText(row, "prepay_code"),
+  prepayName: readText(row, "prepay_name"),
+  prepayAllocated: readMoney(row, "prepay_allocated"),
+  prepayShortfall: readMoney(row, "prepay_shortfall"),
   jobPriceKrw: readMoney(row, "job_price_krw"),
   jobSday: readText(row, "job_sday"),
   jobSdayTime: readText(row, "job_sday_time"),
@@ -398,6 +414,8 @@ const JOB_FROM = `
     JOIN project p ON p.id = j.project_id AND p.deleted = false
     LEFT JOIN job_detail_linguistic jdl ON jdl.job_id = j.id
     LEFT JOIN job_detail_non_linguistic jdn ON jdn.job_id = j.id
+    LEFT JOIN prepayment pp ON pp.id = j.prepay_id
+    LEFT JOIN prepay_allocation pa ON pa.job_id = j.id
     ${JOB_KRW_JOIN}
 `;
 
@@ -572,6 +590,8 @@ const JOB_FIELDS: readonly FieldSpec<JobUpdate & { projectId?: string }>[] = [
   { column: "job_eday_time", kind: "time", read: (i) => i.jobEdayTime },
   { column: "job_memo", kind: "text", read: (i) => i.jobMemo },
   { column: "job_state", kind: "text", read: (i) => i.jobState },
+  // 선결제 (db/018). 연결 시각(prepay_linked_at)은 DB 트리거가 prepay_id 가 바뀔 때만 찍는다.
+  { column: "prepay_id", kind: "id", read: (i) => i.prepayId },
 ];
 
 const JOB_DERIVED: readonly DerivedSpec<JobUpdate>[] = [

@@ -652,6 +652,8 @@ const JOB_AFFECTS = [
   // 나의 업무 시트가 작업의 출발어·도착어를 그린다. 그 시트에서 고친 경우에도 필요하다 —
   // 시트는 서버가 돌려준 행을 그리므로, 무효화하지 않으면 저장된 값과 보이는 값이 갈린다.
   neotmsKeys.workspace,
+  // 선결제 소진액·장부는 작업 금액으로 그때그때 계산된다 (db/018).
+  neotmsKeys.prepayments,
 ] as const
 
 export function useCreateJob() {

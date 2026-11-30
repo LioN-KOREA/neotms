@@ -27,6 +27,7 @@ import { JobsView } from '@/features/jobs/JobsView'
 import { MaintenanceView } from '@/features/maintenance/MaintenanceView'
 import { MyInfoView } from '@/features/me/MyInfoView'
 import { InvoicePaymentView } from '@/features/payment/InvoicePaymentView'
+import { PrepaymentsView } from '@/features/prepayments/PrepaymentsView'
 import { PoPaymentView } from '@/features/payment/PoPaymentView'
 import { ProjectDetailView } from '@/features/projects/ProjectDetailView'
 import { ProjectsView } from '@/features/projects/ProjectsView'
@@ -295,6 +296,11 @@ export const neotmsRouter = createBrowserRouter([
             <InvoicePaymentView />
           </RequireMenu>
         ),
+      },
+      {
+        /* 선결제 (팀장님 2026-11-30). 읽기는 등록된 직원 모두 — 메뉴만 PM 유저에게 숨긴다(permissions.ts). */
+        path: 'payment/prepayments',
+        element: <PrepaymentsView />,
       },
       {
         /*

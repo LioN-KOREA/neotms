@@ -318,6 +318,8 @@ export const JobCreateSchema = v.object({
   jobEdayTime: settable(TimeSchema),
   jobMemo: settable(text(5000)),
   jobState: settable(text(50)),
+  /** 선결제 소진 (db/018). null = 해당 없음. */
+  prepayId: settable(IdSchema),
   /**
    * 작업 그룹 (db/014). 새 작업에서 빼면 새 코드를 만든다. 주면 **같은 프로젝트에 이미 있는** 그룹이어야
    * 한다 — 직접 지어 넣을 수는 없다 (팀장님 2026-11-25).

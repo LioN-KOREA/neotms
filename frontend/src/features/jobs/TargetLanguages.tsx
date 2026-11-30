@@ -431,6 +431,8 @@ export function TargetTable(props: {
   /** 수정 창 도착어 칸의 빈 선택지 — 저장된 값이 있으면 없음(null), 원래 비어 있던 작업만 '지정 없음'. */
   langPlaceholder?: string | null
   disabled?: boolean
+  /** 작업 그룹 수정: 언어명을 출발어 / 도착어 두 칸으로, 줄마다 고친다 (팀장님 2026-11-30). */
+  perSource?: boolean
 }) {
   const { lines, onChange, coin, editMode, disabled } = props
   const nameOf = useLangNames()
@@ -519,8 +521,15 @@ export function TargetTable(props: {
           </div>
         ) : null}
 
-        <div className={ui.tgGrid}>
-          {cell('언어명', ui.tgHead)}
+        <div className={`${ui.tgGrid} ${props.perSource ? ui.tgGridSrc : ''}`}>
+          {props.perSource ? (
+            <>
+              {cell('출발어', ui.tgHead)}
+              {cell('도착어', ui.tgHead)}
+            </>
+          ) : (
+            cell('언어명', ui.tgHead)
+          )}
           {cell(
             <>
               담당PM
@@ -544,6 +553,9 @@ export function TargetTable(props: {
             const sub = lineSubtotal(l.face, l.price, l.mode)
             return (
               <div key={l.key} className={ui.tgLine}>
+                {props.perSource
+                  ? cell(<LangCombo ariaLabel="출발어" value={l.source ?? ''} onChange={(v) => update(l.key, { source: v })} placeholder={l.source ? null : '지정 없음'} disabled={disabled} />)
+                  : null}
                 {cell(
                   editMode ? (
                     <LangCombo ariaLabel="도착어" value={l.lang} onChange={(v) => update(l.key, { lang: v })} placeholder={props.langPlaceholder ?? null} disabled={disabled} />

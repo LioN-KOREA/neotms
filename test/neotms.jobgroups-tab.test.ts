@@ -36,7 +36,7 @@ describe("group tab wiring", () => {
 
   test("the project detail has 작업 / 그룹 tabs and opens the group form", () => {
     const v = read("frontend/src/features/projects/ProjectDetailView.tsx");
-    expect(v).toContain("const [jobTab, setJobTab] = useState<'jobs' | 'groups'>('jobs')");
+    expect(v).toContain("const [jobTab, setJobTabRaw] = useState<'jobs' | 'groups'>('jobs')");
     expect(v).toContain("<ProjectJobGroups");
     expect(v).toContain("groupJobs={editingGroup}");
   });
@@ -77,5 +77,28 @@ describe("PO list: volume and unit price in their own columns, no seconds (2026-
     expect(v).toContain("tidyWordVolume(row.poVolume, row.poUnitCode ?? '')");
     expect(v).toContain("formatTime(row.poEdayTime)");
     expect(read("frontend/src/features/payment/print/PoPrintDoc.tsx")).toContain("formatTime(po.poEdayTime)");
+  });
+});
+
+describe("group edit form: source and target languages per line (2026-11-30)", () => {
+  const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+  test("per-line source column, saved only when changed, not a common field", () => {
+    const t = read("frontend/src/features/jobs/TargetLanguages.tsx");
+    expect(t).toContain("cell('출발어', ui.tgHead)");
+    expect(t).toContain("cell('도착어', ui.tgHead)");
+    const f = read("frontend/src/features/jobs/JobFormModal.tsx");
+    expect(f).toContain("source: job.jobSlang ?? ''");
+    expect(f).toContain("perSource={isGroup}");
+    expect(f).toContain("(t.source || null) !== (orig.jobSlang || null) ? { jobSlang: t.source || null } : {}");
+    expect(f).toContain("const keys = ['jobName', 'workCode', 'jobType', 'jobCategory',");
+  });
+});
+
+describe("job/group tab switch does not move the page (2026-11-30)", () => {
+  test("card keeps its height and the scrollbar gutter is stable", () => {
+    const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+    const v = read("frontend/src/features/projects/ProjectDetailView.tsx");
+    expect(v).toContain("style={jobCardMin > 0 ? { minHeight: jobCardMin } : undefined}");
+    expect(read("frontend/src/NeotmsApp.module.css")).toContain("scrollbar-gutter: stable;");
   });
 });

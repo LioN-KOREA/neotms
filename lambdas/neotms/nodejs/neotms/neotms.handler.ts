@@ -163,6 +163,15 @@ import {
   settlePurchaseOrder,
   updateInvoice,
 } from "./invoices/NeotmsInvoiceManager.js";
+import {
+  PrepaymentCreateSchema,
+  PrepaymentUpdateSchema,
+  createPrepayment,
+  deletePrepayment,
+  getPrepayment,
+  listPrepayments,
+  updatePrepayment,
+} from "./prepayments/NeotmsPrepayment.js";
 import { getDashboard } from "./dashboard/NeotmsDashboardManager.js";
 import {
   createWorkspaceColumn,
@@ -624,6 +633,31 @@ const handleDeletePurchaseOrder: RRHandler = async (request) => {
  * imprecision: a verb the allow-list misses fails in the browser as a CORS error that mentions
  * nothing about the route.
  */
+/**
+ * 선결제 (팀장님 2026-11-30). 읽기는 모든 직원 — 작업 등록창의 [선결제 선택] 이 PM 에게도 열려 있어야 한다.
+ * 쓰기는 소속(영업·경영지원부·MICE·IMC·관리자)으로 정해지고 권한 표에 없는 기준이라 매니저가 막는다 (403).
+ */
+const PREPAYMENTS = "/api/v0/prepayments";
+const handleListPrepayments: RRHandler = async (request) => listPrepayments(request);
+const handleGetPrepayment: RRHandler = async (request) => {
+  const id = recordId(request);
+  return id ? getPrepayment(id) : NOT_A_RECORD_ID;
+};
+const handleCreatePrepayment: RRHandler = async (request) => {
+  const parsed = parseBody(PrepaymentCreateSchema, request.body);
+  return parsed.ok ? createPrepayment(callerOf(request), parsed.value, writeContext(request)) : parsed.response;
+};
+const handleUpdatePrepayment: RRHandler = async (request) => {
+  const id = recordId(request);
+  if (!id) return NOT_A_RECORD_ID;
+  const parsed = parseBody(PrepaymentUpdateSchema, request.body);
+  return parsed.ok ? updatePrepayment(callerOf(request), id, parsed.value, writeContext(request)) : parsed.response;
+};
+const handleDeletePrepayment: RRHandler = async (request) => {
+  const id = recordId(request);
+  return id ? deletePrepayment(callerOf(request), id, writeContext(request)) : NOT_A_RECORD_ID;
+};
+
 const handleListInvoices: RRHandler = async (request) => listInvoices(callerOf(request), request);
 
 const handleGetInvoice: RRHandler = async (request) => {
@@ -1312,6 +1346,12 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${INVOICES}/:id`, method: "GET", handler: handleGetInvoice, permission: NEOTMS_PERMISSION_INVOICE_READ },
   { path: `${INVOICES}/:id`, method: "PATCH", handler: handleUpdateInvoice, permission: NEOTMS_PERMISSION_INVOICE_UPDATE },
   { path: `${INVOICES}/:id`, method: "DELETE", handler: handleDeleteInvoice, permission: NEOTMS_PERMISSION_INVOICE_DELETE },
+  // 선결제 — 모두 anyStaff, 쓰기 자격은 매니저(mayWritePrepayment)가 본다.
+  { path: PREPAYMENTS, method: "GET", handler: handleListPrepayments, anyStaff: true },
+  { path: PREPAYMENTS, method: "POST", handler: handleCreatePrepayment, anyStaff: true },
+  { path: `${PREPAYMENTS}/:id`, method: "GET", handler: handleGetPrepayment, anyStaff: true },
+  { path: `${PREPAYMENTS}/:id`, method: "PATCH", handler: handleUpdatePrepayment, anyStaff: true },
+  { path: `${PREPAYMENTS}/:id`, method: "DELETE", handler: handleDeletePrepayment, anyStaff: true },
 
   // -- Reports --------------------------------------------------------------
   //

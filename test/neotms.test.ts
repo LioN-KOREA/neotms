@@ -4680,7 +4680,9 @@ describe("the 결제 print documents", () => {
     const perms = frontendFile("shared", "permissions.ts");
     expect(perms).toContain("path: '/payment/purchase-orders'");
     expect(perms).toContain("path: '/payment/invoices'");
-    expect(perms.match(/menuId: NeotmsMenuId\.PAYMENT/g)?.length).toBe(2);
+    // 셋째는 선결제 (2026-11-30) — 같은 결제 묶음이지만 권한은 anyStaff (PM 유저에게는 숨김).
+    expect(perms.match(/menuId: NeotmsMenuId\.PAYMENT/g)?.length).toBe(3);
+    expect(perms).toContain("path: '/payment/prepayments'");
 
     const routes = frontendFile("routes.tsx");
     expect(routes).toContain("payment/purchase-orders");

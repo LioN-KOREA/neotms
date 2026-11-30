@@ -179,6 +179,20 @@ export const MONEY_STATES: readonly CodeOption[] = [
 ]
 
 /**
+ * 선결제 (db/018, 팀장님 2026-11-30). 프로젝트 입금 상태로만 쓰이고 DB 트리거가 맞춘다 — 작업 모두가 선결제로
+ * 충당되면 '선결제 정산', 모자란 금액(부족액 + 선결제 없는 작업)이 남으면 '추가 정산 필요'.
+ */
+export const MONEY_STATE_PREPAID = '선결제 정산'
+export const MONEY_STATE_EXTRA = '추가 정산 필요'
+
+/** 프로젝트 입금 상태 — PO·인보이스의 MONEY_STATES 에 선결제 둘을 더한 것. */
+export const PROJECT_MONEY_STATES: readonly CodeOption[] = [
+  ...MONEY_STATES,
+  opt(MONEY_STATE_PREPAID),
+  opt(MONEY_STATE_EXTRA),
+]
+
+/**
  * 통화. **이 일곱 개가 전부다.**
  *
  * 다른 목록들과 달리 서버에서 받아오지 않는다 — 통화 조회 엔드포인트는 없다. 이 상수와

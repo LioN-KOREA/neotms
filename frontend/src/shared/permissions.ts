@@ -13,6 +13,11 @@ import {
   NEOTMS_PERMISSION_STAFF_READ,
   NEOTMS_USER_ATTRIBUTE_SUPERUSER,
   NEOTMS_PERMISSION_TRANSLATOR_READ,
+  NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT,
+  NEOTMS_USER_ATTRIBUTE_IMC,
+  NEOTMS_USER_ATTRIBUTE_MICE,
+  NEOTMS_USER_ATTRIBUTE_PM,
+  NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
 } from '@/apis/neotms.authorities'
 import { NeotmsMenuId, type NeotmsMenuIdValue } from '@/shared/config'
 import type { IconName } from '@/shared/ui/Icon'
@@ -91,6 +96,8 @@ export interface NeotmsNavItem {
    * have no gate at all.
    */
   superuserOnly?: true
+  /** PM 유저(isPmUser)에게는 숨긴다 — 선결제 메뉴 (팀장님 2026-11-30). */
+  hideForPmUser?: true
   path: string
   label: string
   /** 2차 패널에서 메뉴 이름 아래에 한 줄로 붙는다. 비워 두지 않는다 — 아래 주석 참고. */
@@ -318,6 +325,19 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
     group: 'payment',
   },
   {
+    /*
+     * 선결제 (팀장님 2026-11-30). 결제 묶음에 있지만 PO 승인·인보이스와 권한이 다르다 — 읽기는 등록된 직원 모두,
+     * 다만 PM 유저에게는 메뉴를 숨긴다. 생성·수정·삭제 자격은 mayWritePrepayment (서버도 같은 기준).
+     */
+    menuId: NeotmsMenuId.PAYMENT,
+    readPermission: NEOTMS_NAV_ANY_STAFF,
+    hideForPmUser: true,
+    path: '/payment/prepayments',
+    label: '선결제',
+    hint: '미리 받은 금액과 작업별 소진',
+    group: 'payment',
+  },
+  {
     menuId: NeotmsMenuId.REPORT,
     readPermission: NEOTMS_PERMISSION_REPORT_READ,
     path: '/reports',
@@ -438,7 +458,38 @@ export function readableNav(profile: ProfileView | undefined): readonly NeotmsNa
       // `superuserOnly` 항목은 권한을 통과해도 속성이 없으면 보이지 않는다. 시스템관리자는
       // 모든 권한 검사를 통과하므로 실제로는 이 조건이 혼자 결정하지만, 두 조건을 모두 보게
       // 두면 `superuserOnly` 를 빼먹은 항목이 권한만으로 열리는 쪽으로 실수하게 된다.
-      (!item.superuserOnly || hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER)),
+      (!item.superuserOnly || hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER)) &&
+      (!item.hideForPmUser || !isPmUser(profile)),
+  )
+}
+
+/** 시스템관리자 '역할' (속성이 아니라 sys_role.role_code). */
+export const SYSADMIN_ROLE_CODE = 'NEOTMS_SYSADMIN'
+
+/**
+ * PM 유저 — 담당PM 속성이 있고 경영지원부·시스템관리자(속성·역할)가 아닌 사람 (팀장님 2026-11-30).
+ * PO 화면의 같은 판단과 같은 기준.
+ */
+export function isPmUser(profile: ProfileView | undefined): boolean {
+  return (
+    hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_PM) &&
+    !hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT) &&
+    !hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER) &&
+    profile?.roleCode !== SYSADMIN_ROLE_CODE
+  )
+}
+
+/** 선결제 생성·수정·삭제 — 영업·경영지원부·MICE·IMC·관리자(속성 또는 역할). 서버 mayWritePrepayment 와 같은 기준. */
+export function mayWritePrepayment(profile: ProfileView | undefined): boolean {
+  return (
+    profile?.roleCode === SYSADMIN_ROLE_CODE ||
+    [
+      NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
+      NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT,
+      NEOTMS_USER_ATTRIBUTE_MICE,
+      NEOTMS_USER_ATTRIBUTE_IMC,
+      NEOTMS_USER_ATTRIBUTE_SUPERUSER,
+    ].some((a) => hasAttribute(profile, a))
   )
 }
 

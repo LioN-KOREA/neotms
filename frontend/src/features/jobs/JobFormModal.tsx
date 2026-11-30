@@ -39,6 +39,8 @@ import {
 import ui from '@/shared/ui/ui.module.css'
 import { ProjectPicker } from '@/features/projects/ProjectPicker'
 import { StaffPicker } from '@/features/staff/StaffPicker'
+import { PrepayField } from '@/features/prepayments/PrepayPicker'
+import { prepayShortNotice, type PrepayPick } from '@/features/prepayments/prepayMath'
 
 /** Index 1 of the shared list is the PM attribute. See `ASSIGNABLE_ATTRIBUTES`. */
 const PM_ATTRIBUTE = ASSIGNABLE_ATTRIBUTES[1]
@@ -77,6 +79,7 @@ function lineOf(job: JobRow): TargetLine {
   return {
     key: job.id,
     lang: job.jobElang ?? '',
+    source: job.jobSlang ?? '',
     pmId: job.jobPmId,
     pmName: job.jobPmName,
     rawVolume: raw,
@@ -163,6 +166,28 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   const isEdit = !!job
   const createJob = useCreateJob()
   const updateJob = useUpdateJob()
+
+  /*
+   * 선결제 소진 (팀장님 2026-11-30, db/018). 작업·그룹 단위로만 연결한다(프로젝트 창에는 없다).
+   * 수정 창에서는 바꿨을 때만 보낸다 — 같은 선결제로 다시 저장해도 연결 순서는 DB 가 지키지만, 그룹에서 작업마다
+   * 다르던 선결제를 손대지 않았는데 첫 작업 값으로 덮으면 안 된다.
+   */
+  const jobsHere = groupList ?? (single ? [single] : [])
+  const firstPrepay = jobsHere[0]
+  const prepayMixed = jobsHere.some((j) => (j.prepayId ?? null) !== (firstPrepay?.prepayId ?? null))
+  const [prepay, setPrepayRaw] = useState<PrepayPick | null>(() =>
+    firstPrepay?.prepayId && !prepayMixed
+      ? { id: firstPrepay.prepayId, code: firstPrepay.prepayCode ?? '', name: firstPrepay.prepayName ?? '', balance: null }
+      : null,
+  )
+  const [prepayTouched, setPrepayTouched] = useState(false)
+  const setPrepay = (v: PrepayPick | null) => {
+    setPrepayRaw(v)
+    setPrepayTouched(true)
+  }
+  /** 저장 본문에 넣을 선결제 — 새 작업은 늘, 수정은 바꿨을 때만. */
+  const prepayPart = (): { prepayId?: string | null } =>
+    !isEdit || prepayTouched ? { prepayId: prepay?.id ?? null } : {}
   const pending = createJob.isPending || updateJob.isPending
 
   /**
@@ -666,6 +691,12 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
 
   const onSubmit = async () => {
     if (!project || name.length === 0) return
+    // 선결제를 새로 고른 경우, 작업 금액(부가세 포함)이 잔액보다 크면 한 번 알린다 — 확인하면 연결은 된다.
+    if (prepay && prepayTouched) {
+      const amountCents = inclTotal ?? toCents(ksum) ?? 0n
+      const notice = prepayShortNotice(prepay.balance, Number(amountCents) / 100)
+      if (notice && !window.confirm(notice)) return
+    }
     if (linguistic) {
       await submitTargets()
       return
@@ -730,13 +761,14 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
       jobEdayTime: form.jobEdayTime || null,
       jobState: form.jobState.trim() || null,
       jobMemo: form.jobMemo.trim() || null,
+      ...prepayPart(),
     }
 
     if (groupList) {
       // 비언어 그룹: 금액은 작업마다 다르므로 바꾼 공통 칸만 (금액을 고쳤으면 작업별로 — canSave 가 막는다).
       const changed = changedCommon()
       for (const j of groupList) {
-        const input: JobUpdate = { ...changed, ...(group && group !== j.jobGroup ? { jobGroup: group } : {}) }
+        const input: JobUpdate = { ...changed, ...prepayPart(), ...(group && group !== j.jobGroup ? { jobGroup: group } : {}) }
         if (Object.keys(input).length > 0) await updateJob.mutateAsync({ id: j.id, input })
       }
       onSaved(`작업 그룹 ${groupList[0]?.jobGroup ?? ''} 의 작업 ${String(groupList.length)}건을 수정했습니다.`)
@@ -785,6 +817,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
       jobEdayTime: form.jobEdayTime || null,
       jobState: form.jobState.trim() || null,
       jobMemo: form.jobMemo.trim() || null,
+      ...prepayPart(),
     }
     const inputOf = (t: TargetLine, i: number): JobUpdate => {
       const sum = centsText(plan.sums[i]!)
@@ -846,7 +879,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
    */
   function changedCommon(): JobUpdate {
     const out: Record<string, string | null> = {}
-    const keys = ['jobName', 'workCode', 'jobType', 'jobSlang', 'jobCategory', 'jobSday', 'jobSdayTime', 'jobEday', 'jobEdayTime', 'jobState', 'jobMemo'] as const
+    // 출발어는 줄마다 보낸다(언어별 설정 표) — 공통 칸에서 뺀다.
+    const keys = ['jobName', 'workCode', 'jobType', 'jobCategory', 'jobSday', 'jobSdayTime', 'jobEday', 'jobEdayTime', 'jobState', 'jobMemo'] as const
     for (const k of keys) {
       if (form[k].trim() === initForm[k].trim()) continue
       out[k] = form[k].trim() || null
@@ -869,8 +903,11 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
         const full = inputOf(t, i)
         const input: JobUpdate = {
           ...common,
+          ...prepayPart(),
           ...(t.pmId !== orig.jobPmId ? { jobPmId: t.pmId } : {}),
           ...((t.lang || null) !== (orig.jobElang || null) ? { jobElang: t.lang || null } : {}),
+          // 출발어는 줄마다 — 바꾼 줄만 (팀장님 2026-11-30).
+          ...((t.source || null) !== (orig.jobSlang || null) ? { jobSlang: t.source || null } : {}),
           ...(moneyTouched
             ? {
                 jobVolume: full.jobVolume,
@@ -1137,7 +1174,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
          * **신규 등록의 기본값을 빈 값에서 첫 언어로 옮긴 것**이다. 이미 비어 있는 행을 열면 그
          * 칸은 '지정 없음' 으로 남는다 — 저장되어 있는 사실을 화면이 바꾸지 않는다.
          */}
-        {linguistic ? (
+        {linguistic && isGroup ? null : linguistic ? (
           <LanguagePickers
             source={form.jobSlang}
             onSource={(v) => set('jobSlang', v)}
@@ -1181,6 +1218,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
             onChange={updateTargets}
             coin={form.coinCode}
             editMode={isEdit}
+            perSource={isGroup}
             langPlaceholder={unsetPlaceholder(isEdit, form.jobElang)}
             disabled={pending}
           />
@@ -1408,6 +1446,11 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
           </div>
         </div>
 
+
+        {/* 선결제 소진 (팀장님 2026-11-30) — 해당 없음 / [선결제 선택]. */}
+        <div className={ui.fieldWide}>
+          <PrepayField value={prepay} onChange={setPrepay} disabled={pending} mixed={prepayMixed && !prepayTouched} />
+        </div>
 
         <div className={ui.fieldWide}>
           <label className={ui.label} htmlFor="job-memo">

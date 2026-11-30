@@ -90,8 +90,10 @@ export function PurchaseOrdersView() {
   const { filters, setFilters, resetFilters, activeCount } = useUrlFilters(FILTER_KEYS)
 
   const isFinance = hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT) || hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER)
-  /** PM 유저 — 담당PM 속성이 있고 경영지원부·시스템관리자가 아닌 사람. */
-  const isPmUser = hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_PM) && !isFinance
+  /** 시스템관리자 역할 — 지급 열·계산서·지급 조건을 본다 (팀장님 2026-11-30, 속성이 아니라 역할). */
+  const isAdminRole = profile?.roleCode === 'NEOTMS_SYSADMIN'
+  /** PM 유저 — 담당PM 속성이 있고 경영지원부·시스템관리자(속성·역할)가 아닌 사람. */
+  const isPmUser = hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_PM) && !isFinance && !isAdminRole
   const approvedDefault = isFinance ? 'true' : 'false'
   const approved = filters.approved || approvedDefault
   /** 내 PO만 볼지 — PM 유저의 기본값. */

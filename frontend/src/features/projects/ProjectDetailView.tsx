@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { isPoAction, type PoAction, type PoDraft } from '@/features/purchaseorders/poDraft'
 import {
@@ -222,7 +222,18 @@ export function ProjectDetailView() {
   const [groupingOpen, setGroupingOpen] = useState(false)
   const [splitting, setSplitting] = useState<JobRow | null>(null)
   /** 작업 목록 탭 — 작업 / 그룹 (팀장님 2026-11-30). */
-  const [jobTab, setJobTab] = useState<'jobs' | 'groups'>('jobs')
+  const [jobTab, setJobTabRaw] = useState<'jobs' | 'groups'>('jobs')
+  /*
+   * 작업/그룹을 바꿔도 화면이 움직이지 않게 (팀장님 2026-11-30): 바꾸기 직전 작업 카드의 높이를 최소 높이로 잡는다 —
+   * 그룹 목록이 짧으면 페이지가 줄어 스크롤 위치가 당겨지고, 그 위의 프로젝트 정보가 움직여 보였다.
+   */
+  const jobCardRef = useRef<HTMLDivElement>(null)
+  const [jobCardMin, setJobCardMin] = useState(0)
+  const setJobTab = (tab: 'jobs' | 'groups') => {
+    const h = jobCardRef.current?.offsetHeight ?? 0
+    setJobCardMin((prev) => Math.max(prev, h))
+    setJobTabRaw(tab)
+  }
   /** [그룹] 탭에서 수정하려고 연 그룹의 작업들. */
   const [editingGroup, setEditingGroup] = useState<JobRow[] | null>(null)
 
@@ -721,6 +732,10 @@ export function ProjectDetailView() {
               <span className={ui.detailLabel}>입금</span>
               <span className={ui.detailValue}>
                 <StatusChip value={project.prjMoneyState} />
+                {/* 선결제 작업이 있으면 선결제 밖에서 더 받을 금액 (팀장님 2026-11-30). */}
+                {project.prjPrepayShort != null && Number(project.prjPrepayShort) > 0 ? (
+                  <span className={ui.hintWarn}> 추가 정산 {Number(project.prjPrepayShort).toLocaleString('ko-KR')}원</span>
+                ) : null}
               </span>
             </div>
             <div className={ui.detailItem}>
@@ -796,7 +811,7 @@ export function ProjectDetailView() {
 
       {/* ── 작업 ─────────────────────────────────────────────────────────── */}
 
-      <div className={ui.card}>
+      <div className={ui.card} ref={jobCardRef} style={jobCardMin > 0 ? { minHeight: jobCardMin } : undefined}>
         <div className={ui.cardHeader}>
           <span>작업 {jobs.length}건</span>
           {/* 탭: 작업 / 그룹 (팀장님 2026-11-30). */}
@@ -1056,6 +1071,15 @@ export function ProjectDetailView() {
                             value={krwToShow(job.jobPriceKrw, job.jobPriceKsum)}
                             kind="revenue"
                           />
+                          {/* 선결제 소진 (팀장님 2026-11-30): 코드 · 충당 · 부족(추가 정산). */}
+                          {job.prepayId ? (
+                            <div className={ui.cellMuted} title={job.prepayName ?? undefined} style={{ fontSize: 11, whiteSpace: 'nowrap' }}>
+                              {job.prepayCode} · 충당 {Number(job.prepayAllocated ?? 0).toLocaleString('ko-KR')}
+                              {Number(job.prepayShortfall ?? 0) > 0 ? (
+                                <b style={{ color: '#d93025' }}> · 부족 {Number(job.prepayShortfall).toLocaleString('ko-KR')}</b>
+                              ) : null}
+                            </div>
+                          ) : null}
                         </td>
                         <td>
                           {poCount > 0 ? (

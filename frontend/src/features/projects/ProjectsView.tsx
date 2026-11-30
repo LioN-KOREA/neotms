@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useProfile, useProjects } from '@/apis/queries/neotms.query'
 import { useDeleteProject } from '@/apis/queries/neotms.mutation'
-import { codeOptions, MONEY_STATES, PROJECT_STATES } from '@/apis/neotms.codes'
+import { codeOptions, PROJECT_MONEY_STATES, PROJECT_STATES } from '@/apis/neotms.codes'
 import {
   PROJECT_ACCEPTANCE_ACCEPTED,
   PROJECT_ACCEPTANCE_ASSIGNED,
@@ -307,7 +307,7 @@ export function ProjectsView() {
               onChange={(e) => setDraft((p) => ({ ...p, moneyState: e.target.value }))}
             >
               <option value="">전체</option>
-              {codeOptions(MONEY_STATES, draft.moneyState).map((o) => (
+              {codeOptions(PROJECT_MONEY_STATES, draft.moneyState).map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
                 </option>

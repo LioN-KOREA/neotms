@@ -179,7 +179,8 @@ describe("PO screen search row (2026-11-30)", () => {
   });
   test("PM users: own POs by default, no 계산서/지급, approval defaults", () => {
     const v = read("frontend/src/features/purchaseorders/PurchaseOrdersView.tsx");
-    expect(v).toContain("const isPmUser = hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_PM) && !isFinance");
+    expect(v).toContain("const isPmUser = hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_PM) && !isFinance && !isAdminRole");
+    expect(v).toContain("profile?.roleCode === 'NEOTMS_SYSADMIN'");
     expect(v).toContain("pmId: mineOnly ? profile?.staffId : undefined");
     expect(v).toContain("const approvedDefault = isFinance ? 'true' : 'false'");
     expect(v).toContain("{isPmUser ? null : <th>지급</th>}");

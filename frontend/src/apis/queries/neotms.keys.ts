@@ -92,6 +92,8 @@ export const neotmsKeys = {
    * 반대 방향은 여전히 손으로 적어야 하므로, 둘을 나란히 두고 양쪽에서 서로를 적는다
    * (neotms.mutation.ts 의 `PAYMENT_AFFECTS`).
    */
+  /** 선결제 (db/018). 작업이 바뀌면 소진액이 바뀌므로 JOB_AFFECTS 에도 들어 있다. */
+  prepayments: ['prepayments'] as const,
   invoices: ['invoices'] as const,
   invoiceList: (query: unknown) => ['invoices', 'list', query] as const,
   invoice: (id: string) => ['invoices', 'detail', id] as const,

@@ -435,10 +435,12 @@ describe("the Hiworks credential vault", () => {
     );
     expect(menuIds.at(-1)).toBe("MY_INFO");
     /*
-     * Exactly one entry uses the any-staff gate; a second would be a permission somebody forgot.
-     * Counted in CODE, because the comment above the entry names the constant to explain it.
+     * Exactly two entries use the any-staff gate: 내 정보 and 선결제 (2026-11-30 — every staff member reads
+     * prepayments for the job form's picker; the menu is hidden from PM users by `hideForPmUser`). A third would
+     * be a permission somebody forgot. Counted in CODE, because the comment above the entry names the constant.
      */
-    expect([...code(navBody ?? "").matchAll(/NEOTMS_NAV_ANY_STAFF/g)]).toHaveLength(1);
+    expect([...code(navBody ?? "").matchAll(/NEOTMS_NAV_ANY_STAFF/g)]).toHaveLength(2);
+    expect(navBody).toContain("hideForPmUser: true");
   });
 
   test("the screen and the dialogs keep the password out of browser storage", () => {

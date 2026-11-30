@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: MIT
+//
+// 선결제 (팀장님 2026-11-30, db/018).
+//
+//   * 소진은 연결 순서대로, 잔액은 0 아래로 가지 않는다 — 넘친 만큼은 부족액(추가 정산).
+//   * 생성·수정·삭제는 영업·경영지원부·MICE·IMC·관리자(속성 또는 역할)만. 읽기는 모든 직원.
+//   * 메뉴는 PM 유저에게 숨긴다. 연결은 작업·그룹 단위로만 (프로젝트 창에는 없다).
+//   * 장부는 화면 표와 xlsx 가 같은 줄을 쓴다.
+import { readFileSync, writeFileSync } from "fs";
+import { join } from "path";
+import type { PrepaymentDetail } from "../frontend/src/apis/neotms.types";
+import { ledgerSheet, ledgerTable } from "../frontend/src/features/prepayments/prepayLedger";
+import {
+  prepayBalance,
+  prepayRate,
+  prepayShortNotice,
+  vatOf,
+  won,
+} from "../frontend/src/features/prepayments/prepayMath";
+import { buildXlsx, colName, crc32 } from "../frontend/src/shared/utils/xlsx";
+import {
+  escapeLike,
+  mayWritePrepayment as serverMayWrite,
+} from "../lambdas/neotms/nodejs/neotms/prepayments/NeotmsPrepayment";
+
+const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+
+const detail: PrepaymentDetail = {
+  prepayment: {
+    id: "1",
+    prepayCode: "PRE_000001",
+    customerId: "9",
+    customerName: "에이피알",
+    contactName: "김담당",
+    prepayName: "2026 하반기 선결제",
+    supplyAmount: "100000.00",
+    vatAmount: "10000.00",
+    totalAmount: "110000.00",
+    paidDay: "2026-11-01",
+    memo: "메모",
+    createdAt: "2026-11-01T00:00:00Z",
+    usedAmount: "110000.00",
+    overAmount: "33000.00",
+    jobCount: 2,
+  },
+  ledger: [
+    { jobId: "11", jobCode: "JOB_1", jobName: "a", projectId: "5", prjCode: "PRJ_1", prjName: "p", linkedAt: "2026-11-02T01:00:00Z",
+      supply: "50000.00", vat: "5000.00", total: "55000.00", allocated: "55000.00", shortfall: "0.00", balanceAfter: "55000.00" },
+    { jobId: "12", jobCode: "JOB_2", jobName: "b", projectId: "5", prjCode: "PRJ_1", prjName: "p", linkedAt: "2026-11-03T01:00:00Z",
+      supply: "80000.00", vat: "8000.00", total: "88000.00", allocated: "55000.00", shortfall: "33000.00", balanceAfter: "0.00" },
+  ],
+};
+
+describe("prepayment amounts (2026-11-30)", () => {
+  test("balance, rate, over-notice, VAT", () => {
+    expect(prepayBalance(detail.prepayment)).toBe(0);
+    expect(prepayRate(detail.prepayment)).toBe(100);
+    expect(prepayRate({ totalAmount: "300", usedAmount: "100" })).toBe(33.3);
+    expect(prepayRate({ totalAmount: "0", usedAmount: "0" })).toBe(0);
+    expect(prepayShortNotice(300000, 500000)).toBe(
+      "선결제 잔액 ₩300,000 < 작업 금액 ₩500,000 — ₩200,000 은(는) 추가 정산이 필요합니다. 연결할까요?",
+    );
+    expect(prepayShortNotice(300000, 300000)).toBeNull();
+    expect(prepayShortNotice(null, 1)).toBeNull();
+    expect(vatOf("123455")).toBe("12346");
+    expect(vatOf("")).toBe("");
+    expect(won("110000.00")).toBe("110,000");
+  });
+
+  test("ledger: deposit row, jobs in link order, total row", () => {
+    const t = ledgerTable(detail);
+    expect(t.rows.map((r) => r.kind)).toEqual(["deposit", "job", "job", "total"]);
+    expect(t.rows[0]!.cells[10]).toBe(110000);
+    expect(t.rows[2]!.cells.slice(7)).toEqual([88000, 55000, 33000, 0]);
+    expect(t.rows[1]!.cells[0]).toBe("2026-11-02");
+    expect(t.rows[3]!.cells.slice(5)).toEqual([130000, 13000, 143000, 110000, 33000, 0]);
+  });
+});
+
+describe("xlsx writer (2026-11-30)", () => {
+  test("zip parts, CRC and cells", () => {
+    expect(crc32(new TextEncoder().encode("123456789"))).toBe(0xcbf43926);
+    expect(colName(0)).toBe("A");
+    expect(colName(26)).toBe("AA");
+    const bytes = buildXlsx(ledgerSheet(detail));
+    const text = new TextDecoder().decode(bytes);
+    expect(bytes[0]).toBe(0x50);
+    expect(bytes[1]).toBe(0x4b);
+    for (const part of ["[Content_Types].xml", "xl/workbook.xml", "xl/worksheets/sheet1.xml", "xl/styles.xml"]) {
+      expect(text).toContain(part);
+    }
+    expect(text).toContain("선결제 입금");
+    expect(text).toContain("<v>88000</v>");
+    // 손으로 열어 보고 싶을 때: XLSX_OUT=파일경로 npx jest -t "xlsx writer"
+    if (process.env["XLSX_OUT"]) writeFileSync(process.env["XLSX_OUT"], bytes);
+  });
+});
+
+describe("prepayment permissions (2026-11-30)", () => {
+  test("writers: 영업·경영지원부·MICE·IMC·관리자(속성·역할)", () => {
+    for (const a of ["SALES_MANAGER", "HR_MANAGEMENT", "MICE", "IMC", "SUPERUSER"]) {
+      expect(serverMayWrite({ attributes: new Set([`NEOTMS_USER_ATTRIBUTE_${a}`]), roleCode: null, isSuperuser: false })).toBe(true);
+    }
+    expect(serverMayWrite({ attributes: new Set(), roleCode: "NEOTMS_SYSADMIN", isSuperuser: false })).toBe(true);
+    expect(serverMayWrite({ attributes: new Set(["NEOTMS_USER_ATTRIBUTE_PM"]), roleCode: null, isSuperuser: false })).toBe(false);
+    const p = read("frontend/src/shared/permissions.ts");
+    for (const a of ["SALES_MANAGER", "HR_MANAGEMENT", "MICE", "IMC", "SUPERUSER"]) expect(p).toContain(`NEOTMS_USER_ATTRIBUTE_${a},`);
+    expect(p).toContain("profile?.roleCode === SYSADMIN_ROLE_CODE ||");
+  });
+  test("menu is hidden from PM users only", () => {
+    const p = read("frontend/src/shared/permissions.ts");
+    expect(p).toContain("path: '/payment/prepayments'");
+    expect(p).toContain("hideForPmUser: true");
+    expect(p).toContain("(!item.hideForPmUser || !isPmUser(profile))");
+  });
+  test("search escapes LIKE wildcards", () => {
+    expect(escapeLike("50%_a\\")).toBe(String.raw`50\%\_a\\`);
+  });
+});
+
+describe("prepayment wiring (2026-11-30)", () => {
+  test("DB: link time trigger, allocation view, project money-state sync", () => {
+    const sql = read("db/018_prepayment.sql");
+    expect(sql).toContain("CREATE OR REPLACE VIEW prepay_allocation");
+    expect(sql).toContain("GREATEST(0, LEAST(o.job_total, o.prepay_total - o.used_before)) AS allocated");
+    expect(sql).toContain("BEFORE INSERT OR UPDATE OF prepay_id ON job");
+    expect(sql).toContain("'선결제 정산'");
+    expect(sql).toContain("'추가 정산 필요'");
+  });
+  test("server routes and job fields", () => {
+    const h = read("lambdas/neotms/nodejs/neotms/neotms.handler.ts");
+    expect(h).toContain('{ path: PREPAYMENTS, method: "POST", handler: handleCreatePrepayment, anyStaff: true }');
+    const ops = read("lambdas/neotms/nodejs/neotms/jobs/NeotmsJob.dbops.ts");
+    expect(ops).toContain('{ column: "prepay_id", kind: "id", read: (i) => i.prepayId }');
+    expect(ops).toContain("LEFT JOIN prepay_allocation pa ON pa.job_id = j.id");
+  });
+  test("job / group form: field, send only when changed, warn on shortfall; no project field", () => {
+    const f = read("frontend/src/features/jobs/JobFormModal.tsx");
+    expect(f).toContain("<PrepayField value={prepay} onChange={setPrepay}");
+    expect(f).toContain("!isEdit || prepayTouched ? { prepayId: prepay?.id ?? null } : {}");
+    expect(f).toContain("prepayShortNotice(prepay.balance, Number(amountCents) / 100)");
+    expect(read("frontend/src/features/projects/ProjectFormModal.tsx")).not.toContain("prepay");
+    expect(read("frontend/src/apis/queries/neotms.mutation.ts")).toContain("neotmsKeys.prepayments,");
+  });
+  test("project money states keep PO/invoice states separate", () => {
+    const c = read("frontend/src/apis/neotms.codes.ts");
+    expect(c).toContain("export const PROJECT_MONEY_STATES");
+    expect(read("frontend/src/features/payment/PoPaymentView.tsx")).toContain("codeOptions(MONEY_STATES,");
+  });
+});

@@ -5,7 +5,7 @@ import {
   codeOptions,
   COIN_CODES,
   MONEY_STATE_UNPAID,
-  MONEY_STATES,
+  PROJECT_MONEY_STATES,
   PROJECT_STATE_QUOTE,
   PROJECT_STATES,
   unsetPlaceholder,
@@ -415,7 +415,7 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
             >
               {/* 진행 상태와 같은 이유로 '선택 없음' 이 없다. 기본값은 `미정산` 이다. */}
               {unsetMoney ? <option value="">{unsetMoney}</option> : null}
-              {codeOptions(MONEY_STATES, form.prjMoneyState).map((o) => (
+              {codeOptions(PROJECT_MONEY_STATES, form.prjMoneyState).map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
                 </option>

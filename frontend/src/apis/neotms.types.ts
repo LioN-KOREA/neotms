@@ -756,6 +756,8 @@ export interface ProjectRow {
   prjState: string | null
   prjInvoiceState: string | null
   prjMoneyState: string | null
+  /** 선결제 밖에서 더 받아야 할 금액 (db/018). 선결제 작업이 없으면 null. */
+  prjPrepayShort?: string | null
   invCode: string | null
   invDt: string | null
   prjSday: string | null
@@ -1072,6 +1074,12 @@ export interface JobRow {
   jobEdayTime: string | null
   jobMemo: string | null
   jobState: string | null
+  /** 선결제 소진 (db/018). 충당액·부족액은 서버가 그때그때 계산한다 (먼저 연결한 작업부터). */
+  prepayId?: string | null
+  prepayCode?: string | null
+  prepayName?: string | null
+  prepayAllocated?: string | null
+  prepayShortfall?: string | null
   createdAt: string | null
   updatedAt: string | null
 }
@@ -1107,6 +1115,8 @@ export interface JobInput {
   jobEdayTime?: string | null
   jobMemo?: string | null
   jobState?: string | null
+  /** 선결제 소진 — null = 해당 없음 (db/018). */
+  prepayId?: string | null
   /** 작업 그룹 — 빼면 새 코드, 주면 같은 프로젝트에 있는 그룹 (db/014). */
   jobGroup?: string
 }
@@ -1621,4 +1631,59 @@ export interface DashboardAcceptanceRow {
   note: string | null
   answeredBy: string | null
   answeredAt: string | null
+}
+
+/** 선결제 (db/018, 팀장님 2026-11-30). 원화만, 합계 = 공급가 + 세액. */
+export interface PrepaymentRow {
+  id: string
+  prepayCode: string
+  customerId: string | null
+  customerName: string | null
+  /** 고객사 쪽 담당자. */
+  contactName: string | null
+  prepayName: string
+  supplyAmount: string
+  vatAmount: string
+  totalAmount: string
+  /** 선결제액 입금일 (YYYY-MM-DD). */
+  paidDay: string | null
+  memo: string | null
+  createdAt: string | null
+  /** 충당된 금액 합 — 최대 합계. */
+  usedAmount: string
+  /** 잔액이 모자라 추가 정산이 필요한 금액 합. */
+  overAmount: string
+  jobCount: number
+}
+
+export interface PrepaymentInput {
+  customerId?: string | null
+  contactName?: string | null
+  prepayName: string
+  supplyAmount: string
+  vatAmount: string
+  paidDay?: string | null
+  memo?: string | null
+}
+
+/** 장부 한 줄 = 연결된 작업 하나 (연결 순서). */
+export interface PrepayLedgerRow {
+  jobId: string
+  jobCode: string | null
+  jobName: string | null
+  projectId: string
+  prjCode: string | null
+  prjName: string | null
+  linkedAt: string | null
+  supply: string | null
+  vat: string | null
+  total: string | null
+  allocated: string | null
+  shortfall: string | null
+  balanceAfter: string | null
+}
+
+export interface PrepaymentDetail {
+  prepayment: PrepaymentRow
+  ledger: PrepayLedgerRow[]
 }

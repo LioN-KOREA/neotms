@@ -2104,6 +2104,8 @@
   border-top: 1px solid var(--nt-line, #e5e7eb); overflow-x: auto; max-height: 340px; overflow-y: auto;
 }
 .tgLine { display: contents; }
+/* 작업 그룹 수정: 출발어 칸이 하나 더 (팀장님 2026-11-30) */
+.tgGridSrc { grid-template-columns: 120px 120px 150px minmax(150px, 1.3fr) 92px minmax(120px, 1fr) minmax(100px, 0.9fr) 110px; }
 .tgCell { display: flex; align-items: flex-start; gap: 4px; padding: 5px 6px; border-bottom: 1px solid var(--nt-line, #e5e7eb); min-width: 0; font-size: 12.5px; }
 .tgHead { background: #FFD966; font-weight: 700; align-items: center; position: sticky; top: 0; z-index: 1; }
 /* 머리 칸 사이 연한 회색 경계 + 가운데 정렬 (팀장님 2026-11-25). */

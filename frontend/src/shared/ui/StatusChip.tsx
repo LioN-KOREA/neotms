@@ -84,6 +84,9 @@ const TONES: Readonly<Record<string, Tone>> = {
   미정산: WARN,
   부분정산: WARN,
   정산완료: OK,
+  // 선결제 (db/018) — 전액 충당은 끝난 것, 모자란 금액이 남으면 받아야 할 돈.
+  '선결제 정산': OK,
+  '추가 정산 필요': WARN,
 }
 
 interface Props {
