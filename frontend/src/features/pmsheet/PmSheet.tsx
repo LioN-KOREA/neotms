@@ -1828,7 +1828,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
   /*
    * 표(ReactGrid)는 25px 보다 낮은 줄을 25px 로 늘린다 — 그래서 별도관리(끝) 띠가 반 높이가 되지 않았다
-   * (팀장님 2026-12-01). 표의 하한은 6px 로 풀고(minRowHeight), 보통 줄은 여기서 전처럼 25px 아래로 내려가지 않게 한다.
+   * (팀장님 2026-12-01). 표의 하한은 4px 로 풀고(minRowHeight), 보통 줄은 여기서 전처럼 25px 아래로 내려가지 않게 한다.
    */
   const rowH = Math.max(ROW_H, Math.round(ROW_H * z))
   const gridColumns: Column[] = [
@@ -2223,8 +2223,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       lines = Math.max(lines, total)
     })
     const h = lines > 1 ? Math.max(rowH, Math.min(Math.round((lines * LINE_HEIGHT + 9) * z), 400)) : rowH
-    // 별도관리 프로젝트(끝) 줄은 행이 아니라 두꺼운 경계선처럼 — 보통 행의 반 높이, 글 없이 띠만 (팀장님 2026-12-01).
-    if (isLabelEndRow(String(r.rowId))) return { ...r, height: Math.max(6, Math.round(rowH / 2)) }
+    // 별도관리 프로젝트(끝) 줄은 행이 아니라 경계선처럼 — 보통 행의 1/4 높이(반에서 다시 반, 팀장님 2026-12-01), 글 없이 띠만.
+    if (isLabelEndRow(String(r.rowId))) return { ...r, height: Math.max(4, Math.round(rowH / 4)) }
     // 구분선 줄은 선 높이만큼 높인다 — 선은 그 줄 위 가장자리에 (팀장님 2026-11-30).
     return { ...r, height: String(r.rowId) === dividerSlot && dividerStyle ? h + Math.round(DIVIDER_H * z) : h }
   })
@@ -2772,7 +2772,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         <ReactGrid
           rows={[lettersRow, headerRow, ...gridRows]}
           columns={gridColumns}
-          minRowHeight={6}
+          minRowHeight={4}
           customCellTemplates={{ sheet: new SheetCellTemplate(), sheetHeader: new SheetHeaderTemplate() }}
           onCellsChanged={onCellsChanged as unknown as (changes: CellChange[]) => void}
           onSelectionChanged={onSelectionChanged}

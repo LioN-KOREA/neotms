@@ -201,7 +201,7 @@ describe("job list search conditions (2026-12-01)", () => {
 describe("label end row is a half-height band (2026-12-01)", () => {
   const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
   test("half the row height, no text, not counted in row numbers", () => {
-    expect(sheet).toContain("if (isLabelEndRow(String(r.rowId))) return { ...r, height: Math.max(6, Math.round(rowH / 2)) }");
+    expect(sheet).toContain("if (isLabelEndRow(String(r.rowId))) return { ...r, height: Math.max(4, Math.round(rowH / 4)) }");
     expect(sheet).toContain("return sizedRows.map((r) => (isLabelEndRow(String(r.rowId)) ? null : ++n))");
     expect(sheet).not.toContain("text: ci === endTextCol ? '별도관리 프로젝트(끝)' : '',");
   });
@@ -326,7 +326,7 @@ describe("의뢰메일 from PO view and sheet right-click (2026-12-01)", () => {
 
 test("label end band really is half height — grid row floor lowered (2026-12-01)", () => {
   const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
-  expect(sheet).toContain("minRowHeight={6}");
+  expect(sheet).toContain("minRowHeight={4}");
   expect(sheet).toContain("const rowH = Math.max(ROW_H, Math.round(ROW_H * z))");
 });
 
@@ -335,4 +335,7 @@ test("animals divider: cat, fluffy dog, running rabbit — same stroke, pastel c
   expect(d).toContain("{ value: 'animals', name: '동물 친구들' }");
   expect(d).toContain("const ANIMAL_COLORS = { cat: '#a99be0', dog: '#f2a39b', rabbit: '#76c9a8' } as const");
   expect(d).toContain("{ sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style]");
+  // 강아지는 오른쪽으로 뛰는 모습, 셋을 더 붙여 한 벌 84 (2026-12-01 다시)
+  expect(d).toContain("const ANIMALS_W = 84");
+  expect(dividerBackground("animals", 0).backgroundSize).toBe("100% 1px, 168px 28px");
 });

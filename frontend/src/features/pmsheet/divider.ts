@@ -187,13 +187,15 @@ const fluff = (cx: number, cy: number, rx: number, ry: number, n: number, bulge 
   }
   return `${d}Z`
 }
+/** 강아지 — 팀장님 참고 그림처럼 오른쪽으로 뛰어가는 몽글몽글한 강아지 (2026-12-01 다시). */
 const dogSvg = (c: string) =>
   [
-    `<path d='${fluff(20, 17.5, 15.5, 7, 11)}' ${animalStroke(c)}/>`,
-    `<path d='M36 23.5 q2.5 1.8 5 0' ${animalStroke(c, 'none')}/>`,
-    `<path d='${fluff(39.5, 14.5, 7, 6.6, 7, 0.75, -Math.PI / 2)}' ${animalStroke(c)}/>`,
-    `<path d='M36.5 11 Q34.5 14.5 36.2 18' ${animalStroke(c, 'none')}/>`,
-    `<circle cx='41.5' cy='13' r='1.15' fill='${c}'/><circle cx='45.6' cy='15.4' r='1.05' fill='${c}'/>`,
+    `<path d='M13 18.5 Q8 22 3 21 M36 18 Q41.5 21.5 47 20' ${animalStroke(c, 'none')}/>`,
+    `<path d='M11.5 13 Q8 10.5 9 6.5' ${animalStroke(c, 'none')}/>`,
+    `<path d='${fluff(23, 15.5, 11.5, 5.4, 9, 0.7)}' ${animalStroke(c)}/>`,
+    `<path d='M34 7.5 Q33 3.5 34.6 1.8 Q37 3 38.6 5.2' ${animalStroke(c)}/>`,
+    `<path d='${fluff(39, 11, 6.5, 6, 7, 0.8, -Math.PI / 2)}' ${animalStroke(c)}/>`,
+    `<circle cx='41' cy='10' r='1.2' fill='${c}'/><circle cx='45' cy='12.2' r='1.1' fill='${c}'/>`,
   ].join('')
 const rabbitSvg = (c: string) =>
   [
@@ -205,10 +207,12 @@ const rabbitSvg = (c: string) =>
     `<circle cx='43.3' cy='12.3' r='1.1' fill='${c}'/>`,
   ].join('')
 const animalAt = (x: number, body: string) => `<g transform='translate(${String(x)} 0) scale(0.5)'>${body}</g>`
+/** 동물 한 벌의 폭 — 셋을 붙여 놓는다(처음 120 → 84, 팀장님 2026-12-01). */
+const ANIMALS_W = 84
 const animalsBg = svgUrl(
-  120,
+  ANIMALS_W,
   PATTERN_H,
-  animalAt(6, catSvg(ANIMAL_COLORS.cat)) + animalAt(42, dogSvg(ANIMAL_COLORS.dog)) + animalAt(82, rabbitSvg(ANIMAL_COLORS.rabbit)),
+  animalAt(3, catSvg(ANIMAL_COLORS.cat)) + animalAt(28.5, dogSvg(ANIMAL_COLORS.dog)) + animalAt(55.5, rabbitSvg(ANIMAL_COLORS.rabbit)),
 )
 
 /**
@@ -224,7 +228,7 @@ export function dividerBackground(style: DividerStyle, x: number, z = 1): { back
   const pattern =
     style === 'rainbow'
       ? { img: rainbowBg, size: `100% ${String(ph)}px`, pos: `0 ${String(pad)}px`, rep: 'no-repeat' }
-      : { img: { sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style], size: `${String(120 * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
+      : { img: { sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style], size: `${String((style === 'animals' ? ANIMALS_W : 120) * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
   return {
     backgroundImage: [solid(BAND_EDGE), pattern.img].join(', '),
     backgroundSize: [`100% ${String(line)}px`, pattern.size].join(', '),
