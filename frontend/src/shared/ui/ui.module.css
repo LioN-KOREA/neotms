@@ -2285,12 +2285,33 @@
 .jobTab:hover { color: #111; }
 .jobTabOn { background: #fff; color: #111; font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
 /* PO 화면 검색 줄 (팀장님 2026-11-30) */
-.poSearchBar { flex-wrap: wrap; align-items: flex-end; row-gap: 10px; }
+/*
+ * 위쪽 맞춤 (팀장님 2026-12-01): 모든 칸의 이름표·입력란이 날짜칸과 같은 높이 줄에 선다.
+ * 날짜칸(.field + .label + 28px 입력란)에 맞춰 이 줄의 이름표·입력란·토글·단추를 같은 크기로 둔다.
+ */
+.poSearchBar { flex-wrap: wrap; align-items: flex-start; row-gap: 10px; }
+.poSearchBar .filterField { gap: 3px; }
+.poSearchBar .filterField > .label,
+.poSearchBar .field > .label { font-size: 11px; font-weight: 700; line-height: 15px; color: var(--nt-ink2); letter-spacing: -0.02em; }
+.poSearchBar .filterField .input,
+.poSearchBar .filterField .select { height: var(--nt-ctl-h); font-size: 12.5px; }
+.poSearchBar .jobTabs { height: var(--nt-ctl-h); box-sizing: border-box; align-items: stretch; }
+.poSearchBar .jobTab { padding: 0 12px; }
+.poSearchActions { display: flex; gap: 6px; margin-top: 18px; /* 이름표 15px + 사이 3px */ }
+.poSearchActions .btn { height: var(--nt-ctl-h); }
 .poDateRange { display: flex; gap: 8px; align-items: flex-start; }
 .poDateRange > * { width: 190px; }
-.poFieldPick { display: inline-flex; align-items: center; gap: 2px; }
-.poFieldStep { border: 1px solid #d6dae0; background: #fff; border-radius: 4px; width: 22px; height: 30px; cursor: pointer; color: #555; font-size: 14px; line-height: 1; }
-.poFieldStep:hover { color: #111; border-color: #EC9820; }
+/* 찾을 칸: ‹ › 를 드롭다운 칸 안 양쪽에 (업무 시트 진행 상태 칸의 ‹ › 처럼). */
+.poFieldPick { position: relative; display: inline-block; }
+.poSearchBar .filterField .poFieldSelect { padding-left: 24px; padding-right: 42px; min-width: 140px; }
+.poFieldStep {
+  position: absolute; top: 4px; bottom: 4px; width: 18px; padding: 0;
+  border: 1px solid transparent; border-radius: 3px; background: transparent;
+  color: #5f6368; font-size: 14px; line-height: 1; cursor: pointer;
+}
+.poFieldStep:hover { background: #e8f0fe; border-color: #1a73e8; color: #1a73e8; }
+.poFieldPrev { left: 3px; }
+.poFieldNext { right: 22px; /* 드롭다운 화살표 앞 */ }
 .groupTabBar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid #e5e7eb; }
 .groupRow { cursor: pointer; }
 .groupRow td { font-weight: 500; }

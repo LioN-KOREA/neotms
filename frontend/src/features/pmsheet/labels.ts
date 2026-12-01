@@ -174,8 +174,9 @@ export function placeLabelFor(spans: readonly LabelSpan[], job: SlotInfo, infoOf
 export function labelOptionText(label: PmLabel, when: (iso: string) => string): string {
   const kindName = (k: 'project' | 'group') => (k === 'project' ? '동일 프로젝트' : '동일 그룹')
   const place = label.place ? `배치: ${kindName(label.place)}` : '배치 없음'
-  const gather = label.gather ? `취합: ${kindName(label.gather.kind)} ${when(label.gather.at)}` : ''
-  return [place, gather].filter(Boolean).join(' · ')
+  // 취합 노트는 칸에 보이지 않는다 — 배치 노트만 (팀장님 2026-11-30).
+  void when
+  return place
 }
 
 /**

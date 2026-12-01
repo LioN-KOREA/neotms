@@ -98,7 +98,8 @@ export function fixedRaw(row: PmSheetRow, key: string, ctx: Pick<DisplayContext,
     case 'handoverAt':
       return isoToYmd(row.handoverAt)
     case 'cusCodeName':
-      // 기획서: 별도 관리 묶음 안으로 옮긴 행은 업체명 자리에 JOB 명칭이 들어간다.
+      // 기획서: 별도 관리 묶음 안으로 옮긴 행은 업체명 자리에 JOB 명칭이 들어간다. 묶음의 시작 행은 업체명 그대로 (팀장님 2026-11-30) —
+      // 부르는 쪽이 시작 행이면 inGroup 을 false 로 넘긴다.
       return ctx.inGroup ? (row.jobName ?? row.cusCodeName ?? '') : (row.cusCodeName ?? '')
     case 'cusMgrName':
       return row.cusMgrName ?? ''
@@ -311,7 +312,7 @@ export function buildEntries(args: {
     columns,
     cells,
     merged: mergedBy.get(row.jobId) ?? [],
-    inGroup: groupInfo.get(row.jobId)?.inGroup ?? false,
+    inGroup: (groupInfo.get(row.jobId)?.inGroup ?? false) && groupInfo.get(row.jobId)?.role !== 'start',
     rowNo,
     overrides,
   })

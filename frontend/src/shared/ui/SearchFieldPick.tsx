@@ -1,0 +1,70 @@
+import ui from './ui.module.css'
+
+/**
+ * 목록 검색 줄의 '찾을 칸' — 드롭다운 칸 안 양쪽의 ‹ › 로 한 칸씩 넘긴다 (팀장님 2026-12-01).
+ * PO 목록의 찾을 칸과 같은 모양이고, 작업 목록·프로젝트 목록이 함께 쓴다.
+ */
+export function SearchFieldPick<T extends string>({
+  id,
+  value,
+  fields,
+  onChange,
+}: {
+  id: string
+  value: T
+  fields: readonly { value: T; label: string }[]
+  onChange: (value: T) => void
+}) {
+  const step = (dir: 1 | -1) => {
+    const i = fields.findIndex((f) => f.value === value)
+    onChange(fields[(i + dir + fields.length) % fields.length]!.value)
+  }
+  return (
+    <span className={ui.poFieldPick}>
+      <select
+        id={id}
+        className={`${ui.select} ${ui.poFieldSelect}`}
+        value={value}
+        onChange={(e) => onChange((fields.find((f) => f.value === e.target.value) ?? fields[0]!).value)}
+      >
+        {fields.map((f) => (
+          <option key={f.value} value={f.value}>
+            {f.label}
+          </option>
+        ))}
+      </select>
+      <button type="button" className={`${ui.poFieldStep} ${ui.poFieldPrev}`} title="이전 칸" aria-label="이전 칸" onClick={() => step(-1)}>
+        ‹
+      </button>
+      <button type="button" className={`${ui.poFieldStep} ${ui.poFieldNext}`} title="다음 칸" aria-label="다음 칸" onClick={() => step(1)}>
+        ›
+      </button>
+    </span>
+  )
+}
+
+/** 시작일·마감일 토글 색 — PO 목록과 같게 (팀장님 2026-11-30). */
+const DATE_KIND_COLOR = { start: '#1a73e8', due: '#EC9820' } as const
+
+/** 목록 검색 줄의 [시작일|마감일] 기준 토글 — 누르면 바로 적용. */
+export function DateKindToggle({ value, onChange }: { value: 'start' | 'due'; onChange: (value: 'start' | 'due') => void }) {
+  return (
+    <div className={ui.filterField}>
+      <span className={ui.label}>기준</span>
+      <span className={ui.jobTabs} role="group" aria-label="날짜 기준">
+        {(['start', 'due'] as const).map((k) => (
+          <button
+            key={k}
+            type="button"
+            className={`${ui.jobTab} ${value === k ? ui.jobTabOn : ''}`}
+            style={value === k ? { background: DATE_KIND_COLOR[k], color: '#fff' } : { color: DATE_KIND_COLOR[k] }}
+            aria-pressed={value === k}
+            onClick={() => onChange(k)}
+          >
+            {k === 'start' ? '시작일' : '마감일'}
+          </button>
+        ))}
+      </span>
+    </div>
+  )
+}

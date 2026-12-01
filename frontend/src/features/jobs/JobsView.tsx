@@ -18,15 +18,18 @@ import { LangCombo } from '@/shared/ui/LangCombo'
 import { ErrorNotice, LoadMore, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { Icon } from '@/shared/ui/Icon'
 import { InlinePickerCell } from '@/shared/ui/InlineEditCell'
-import { KindTag, StatusChip } from '@/shared/ui/StatusChip'
-import { formatDate, formatTime, isOverdue } from '@/shared/utils/format'
+import { KindTag } from '@/shared/ui/StatusChip'
+import { groupDigits } from '@/shared/utils/format'
 import { decimalSum, krwToShow } from '@/shared/utils/money'
 import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
+import { DateField } from '@/shared/ui/DateField'
+import { DateKindToggle, SearchFieldPick } from '@/shared/ui/SearchFieldPick'
 import ui from '@/shared/ui/ui.module.css'
 import { JobFormModal } from './JobFormModal'
 import { JobPmName, JobPmSwapModal } from './JobPmSwapModal'
-import { JobTypeSwapModal, jobTypeSummary } from './JobTypeSwapModal'
+import { JobTypeSwapModal, jobLangCells } from './JobTypeSwapModal'
+import { tidyWordVolume } from './targetPricing'
 
 /**
  * 작업 목록. **이 화면의 금액이 매출이다.**
@@ -54,14 +57,33 @@ import { JobTypeSwapModal, jobTypeSummary } from './JobTypeSwapModal'
  * 업무 분류다. 셋을 다 남겨 두는 이유는 URL 이다: MICE 로 좁혀 둔 화면의 주소를 그대로 복사해 둔
  * 사람이 있을 수 있고, 조건 하나가 목록에서 빠지면 그 주소는 조용히 다른 결과를 돌려준다.
  */
-const FILTER_KEYS = ['q', 'state', 'workCode', 'jobType', 'jobCategory', 'slang', 'elang'] as const
+/*
+ * 검색 줄 (팀장님 2026-12-01 — PO 목록 검색 줄을 따라):
+ *   [시작일|마감일] [날짜 ~ 날짜] [‹ 작업코드 ▾ ›] [찾을 말] [진행 상태·작업 종류·업무 구분·분류·언어] [검색] [초기화]
+ * 기준 토글은 누르면 바로, 나머지는 [검색] 으로. 빈 값은 기본값(마감일 · 작업코드).
+ */
+const FILTER_KEYS = ['field', 'term', 'dateKind', 'from', 'to', 'state', 'workCode', 'jobType', 'jobCategory', 'slang', 'elang'] as const
+
+type SearchField = 'jobCode' | 'jobName' | 'prjName' | 'customer' | 'pm'
+const SEARCH_FIELDS: { value: SearchField; label: string }[] = [
+  { value: 'jobCode', label: '작업코드' },
+  { value: 'jobName', label: '작업명' },
+  { value: 'prjName', label: '프로젝트' },
+  { value: 'customer', label: '고객사' },
+  { value: 'pm', label: '담당PM' },
+]
+const asField = (v: string): SearchField => SEARCH_FIELDS.find((f) => f.value === v)?.value ?? 'jobCode'
 
 export function JobsView() {
   const { data: profile } = useProfile()
   const { filters, setFilters, resetFilters, activeCount } = useUrlFilters(FILTER_KEYS)
 
+  const dateKind = filters.dateKind === 'start' ? 'start' : 'due'
   const [draft, setDraft] = useState({
-    q: filters.q,
+    field: asField(filters.field),
+    term: filters.term,
+    from: filters.from,
+    to: filters.to,
     state: filters.state,
     workCode: filters.workCode,
     jobType: filters.jobType,
@@ -82,7 +104,11 @@ export function JobsView() {
 
   const jobsQuery = useJobs({
     limit: LIST_PAGE_SIZE,
-    q: filters.q || undefined,
+    searchField: filters.term ? asField(filters.field) : undefined,
+    searchTerm: filters.term || undefined,
+    ...(dateKind === 'start'
+      ? { startFrom: filters.from || undefined, startTo: filters.to || undefined }
+      : { dueFrom: filters.from || undefined, dueTo: filters.to || undefined }),
     state: filters.state || undefined,
     workCode: filters.workCode || undefined,
     jobType: filters.jobType || undefined,
@@ -132,13 +158,16 @@ export function JobsView() {
     e.preventDefault()
     // 제출이 곧 '이 말로 검색하겠다' 다. 입력 중에 기록하면 한 단어의 접두사들이
     // 다섯 칸을 모두 차지한다 — useRecentSearch 의 주석 참고.
-    recent.record(draft.q)
-    setFilters(draft)
+    recent.record(draft.term)
+    setFilters({ ...draft, field: draft.field === 'jobCode' ? '' : draft.field })
   }
 
   const onReset = () => {
     setDraft({
-      q: '',
+      field: 'jobCode',
+      term: '',
+      from: '',
+      to: '',
       state: '',
       workCode: '',
       jobType: '',
@@ -216,7 +245,21 @@ export function JobsView() {
           </span>
         </div>
 
-        <form className={ui.filterBar} onSubmit={onSearch}>
+        <form className={`${ui.filterBar} ${ui.poSearchBar}`} onSubmit={onSearch}>
+          <DateKindToggle value={dateKind} onChange={(k) => setFilters({ dateKind: k === 'due' ? '' : k })} />
+
+          <div className={ui.poDateRange}>
+            <DateField id="jf-from" label={`${dateKind === 'start' ? '시작일' : '마감일'} 부터`} value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
+            <DateField id="jf-to" label="까지" value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
+          </div>
+
+          <div className={ui.filterField}>
+            <label className={ui.label} htmlFor="jf-field">
+              찾을 칸
+            </label>
+            <SearchFieldPick id="jf-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v }))} />
+          </div>
+
           <div className={ui.filterField}>
             <label className={ui.label} htmlFor="jf-q">
               검색어
@@ -225,13 +268,13 @@ export function JobsView() {
               id="jf-q"
               className={`${ui.input} ${ui.searchInput}`}
               type="search"
-              placeholder="작업명 · 코드 · 프로젝트"
-              value={draft.q}
-              onChange={(e) => setDraft((p) => ({ ...p, q: e.target.value }))}
+              placeholder={`${SEARCH_FIELDS.find((f) => f.value === draft.field)?.label ?? ''} 일부`}
+              value={draft.term}
+              onChange={(e) => setDraft((p) => ({ ...p, term: e.target.value }))}
               list="jf-q-recent"
               autoComplete="off"
             />
-            <RecentSearchHints id="jf-q-recent" recent={recent} />
+            <RecentSearchHints id="jf-q-recent" recent={recent} clearable={false} />
           </div>
 
           <div className={ui.filterField}>
@@ -345,49 +388,39 @@ export function JobsView() {
 
           <div className={ui.spacer} />
 
-          <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
-            조회
-          </button>
-          {activeCount > 0 ? (
-            <button type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={onReset}>
-              조건 해제 ({activeCount})
+          {/* 검색 옆에 늘 [초기화] — PO 목록과 같게 (팀장님 2026-12-01). */}
+          <div className={ui.poSearchActions}>
+            <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
+              검색
             </button>
-          ) : null}
+            <button
+              type="button"
+              className={`${ui.btn} ${ui.btnGhost}`}
+              onClick={onReset}
+              title={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'}
+            >
+              초기화
+            </button>
+          </div>
         </form>
 
         <div className={`${ui.cardBodyFlush} ${ui.tableWrap}`}>
           <table className={ui.table}>
             <thead>
               <tr>
-                <th>코드</th>
+                {/* 열 순서 (팀장님 2026-12-01): 작업코드 / 작업명 / 프로젝트 / 고객사 / 종류 / 담당PM / 출발어 / 도착어 / 물량 / 단가 / 총액. 끝 칸은 수정·삭제 단추. */}
+                <th>작업코드</th>
                 <th>작업명</th>
-                <th>프로젝트 · 고객사</th>
-                {/*
-                 * 담당 PM. The column was missing while the data was not: every job already
-                 * carried `job_pm_id`, the reports grouped revenue by it, and no screen that
-                 * lists jobs said whose it was.
-                 */}
-                <th>담당 PM</th>
-                {/*
-                 * 작업 종류 열.
-                 *
-                 * 걸러내기에는 있었는데 표에는 없던 값이다. 그 조합은 쓸 수 없다 — '감수' 로
-                 * 걸러낸 목록과 '번역' 으로 걸러낸 목록이 화면에서 똑같이 생겼으므로, 담당자는
-                 * 자기가 무엇을 보고 있는지 걸러내기 칸을 다시 봐야 확인할 수 있었다.
-                 */}
+                <th>프로젝트</th>
+                <th>고객사</th>
                 <th>종류</th>
-                {/*
-                 * 한 열이 업무 구분에 따라 언어쌍 또는 업무 분류를 보여 준다.
-                 *
-                 * 열을 둘로 나누지 않는 이유: 어느 행이든 둘 중 하나만 값이 있으므로, 나누면
-                 * 목록 전체에 반드시 빈 열이 하나 생긴다. 표가 넓어지는 대가로 얻는 것이 없다.
-                 */}
-                <th>언어 페어 · 업무 분류</th>
-                <th>물량 · 단가</th>
-                <th>매출(원화)</th>
-                <th>마감일</th>
-                <th>상태</th>
-                <th>수정</th>
+                <th>담당PM</th>
+                <th>출발어</th>
+                <th>도착어</th>
+                <th>물량</th>
+                <th>단가</th>
+                <th>총액</th>
+                <th />
               </tr>
             </thead>
             <tbody>
@@ -400,24 +433,22 @@ export function JobsView() {
                     ? '조건에 맞는 작업이 없습니다.'
                     : '등록된 작업이 없습니다. 프로젝트를 먼저 만든 뒤 작업을 추가합니다.'
                 }
-                colSpan={11}
+                colSpan={12}
               />
               {rows.map((row) => (
                 <tr key={row.id}>
                   <td className={ui.cellMono}>{row.jobCode}</td>
                   <td>{row.jobName || '(이름 없음)'}</td>
-                  <td className={ui.cellMuted}>
-                    <div>
-                      <Link className={ui.btnLink} to={`/projects/${row.projectId}`}>
-                        {row.prjName || row.prjCode || '프로젝트'}
-                      </Link>
-                    </div>
-                    {row.cusCodeName ? <div>{row.cusCodeName}</div> : null}
+                  <td>
+                    <Link className={ui.btnLink} to={`/projects/${row.projectId}`} title={row.prjCode ?? undefined}>
+                      {row.prjName || row.prjCode || '프로젝트'}
+                    </Link>
                   </td>
-                  {/*
-                   * Double-click to reassign. Both what the cell draws and the dialog it opens live
-                   * in `JobPmSwapModal`, because 프로젝트 상세 draws the same cell - see that file.
-                   */}
+                  <td className={ui.cellMuted}>{row.cusCodeName || '-'}</td>
+                  <td>
+                    <KindTag value={row.workCode} />
+                  </td>
+                  {/* 두 번 눌러 담당 PM 변경 — 그리는 것과 창은 `JobPmSwapModal` 에. */}
                   <InlinePickerCell
                     editable={mayUpdate}
                     title="두 번 눌러 담당 PM 변경"
@@ -425,63 +456,36 @@ export function JobsView() {
                   >
                     <JobPmName job={row} />
                   </InlinePickerCell>
-                  <td>
-                    <KindTag value={row.workCode} />
-                  </td>
                   {/*
-                   * 두 번 눌러 업무 구분을 바꾼다. 칸 안의 드롭다운이 아닌 이유와, 언어 작업에서
-                   * 떠날 때 물량·단가가 함께 지워지는 사정은 `JobTypeSwapModal` 머리말에 있다.
-                   *
-                   * 칸에 그리는 한 줄도 그 파일(`jobTypeSummary`)에서 온다. 프로젝트 상세가 같은
-                   * 칸을 그리므로, 여기에 삼항 연산자를 두면 한쪽만 고쳐지는 날이 온다.
+                   * 출발어·도착어 (팀장님 2026-12-01 — 예전 '언어 페어 · 업무 분류' 한 칸을 나눔, jobLangCells).
+                   * 두 번 누르면 예전처럼 업무 구분·언어를 바꾸는 창(`JobTypeSwapModal`).
                    */}
-                  <InlinePickerCell
-                    editable={mayUpdate}
-                    title="두 번 눌러 업무 구분 변경"
-                    className={ui.cellMuted}
-                    onOpen={() => setSwappingType(row)}
-                  >
-                    {jobTypeSummary(row, categoryName)}
-                  </InlinePickerCell>
-                  {/*
-                   * 물량/단가. **비언어 작업에서는 두 줄이 모두 `-` 가 되고, 그게 의도한
-                   * 모습이다.** 분기가 없는 것은 빠뜨린 것이 아니다 — 네 값 모두
-                   * `job_detail_linguistic` 의 컬럼이므로(db/012_job_pricing.sql) MICE·IMC 작업은
-                   * 언어 상세 행 자체가 없고, 서버가 null 을 돌려주므로 아래 두 폴백이 그대로
-                   * 답이 된다.
-                   *
-                   * 비언어 작업의 업무량을 무엇으로 셀지는 아직 정해지지 않았다. 정해지면 그때
-                   * 이 칸에 분기가 생긴다. 그 전까지 `-` 는 "이 작업은 단위로 팔지 않는다" 라는
-                   * 정확한 진술이다.
-                   */}
+                  {jobLangCells(row, categoryName).map((text, i) => (
+                    <InlinePickerCell
+                      key={i}
+                      editable={mayUpdate}
+                      title="두 번 눌러 업무 구분·언어 변경"
+                      className={ui.cellMuted}
+                      onOpen={() => setSwappingType(row)}
+                    >
+                      {text}
+                    </InlinePickerCell>
+                  ))}
+                  {/* 물량·단가: 비언어 작업은 서버가 null 을 주므로 '-' (db/012_job_pricing.sql). */}
                   <td className={ui.cellMuted}>
-                    <div>
-                      {row.jobVolume ?? '-'} {row.unitCode ?? ''}
-                    </div>
-                    {/*
-                     * 단가에는 통화를 붙인다. 원화 환산 매출(다음 열)에는 붙이지 않는다 —
-                     * 환산액은 언제나 원화이고, 두 열에 모두 코드가 있으면 어느 쪽이 외화인지
-                     * 구분이 사라진다.
-                     */}
-                    <div>
-                      <Amount value={row.jobPrice} coinCode={row.coinCode} />
-                    </div>
+                    {row.jobVolume ? `${groupDigits(tidyWordVolume(row.jobVolume, row.unitCode ?? ''))} ${row.unitCode ?? ''}` : '-'}
                   </td>
+                  <td className={ui.cellMuted}>
+                    <Amount value={row.jobPrice} coinCode={row.coinCode} />
+                  </td>
+                  {/* 총액: 원화 매출(위 합계와 같은 값). 외화 작업이면 그 통화 합계를 아래 작게. */}
                   <td>
                     <Amount value={krwToShow(row.jobPriceKrw, row.jobPriceKsum)} kind="revenue" />
-                  </td>
-                  <td
-                    className={
-                      isOverdue(row.jobEday) && row.jobState !== '완료' && row.jobState !== '취소'
-                        ? ui.amountNeg
-                        : ui.cellMuted
-                    }
-                  >
-                    {formatDate(row.jobEday)}
-                    {row.jobEdayTime ? <div>{formatTime(row.jobEdayTime)}</div> : null}
-                  </td>
-                  <td>
-                    <StatusChip value={row.jobState} />
+                    {row.coinCode && row.coinCode !== 'KRW' && row.jobPriceSum ? (
+                      <div className={ui.cellMuted}>
+                        <Amount value={row.jobPriceSum} coinCode={row.coinCode} />
+                      </div>
+                    ) : null}
                   </td>
                   <td>
                     <div className={ui.rowActions}>

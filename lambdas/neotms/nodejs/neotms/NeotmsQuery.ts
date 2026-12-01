@@ -284,6 +284,28 @@ export function rangeClause(
   return { fragment: parts.join("\n      "), parameters };
 }
 
+/**
+ * `AND <column> ILIKE '%term%'` for one whitelisted search field (팀장님 2026-11-30 PO, 2026-12-01 jobs/projects).
+ *
+ * `columns` maps the field names a screen may send to SQL columns - a whitelist, so the field name
+ * never reaches the SQL. An unknown field (including `constructor` and other prototype keys) or a
+ * blank term adds nothing. `%`, `_` and `\` in the term are matched literally.
+ */
+export function fieldSearchClauseFor(
+  columns: Readonly<Record<string, string>>,
+  field: string | undefined,
+  term: string | undefined,
+): SqlClause {
+  const column = field && Object.hasOwn(columns, field) ? columns[field] : undefined;
+  const text = term?.trim();
+  if (!column || !text) return EMPTY_CLAUSE;
+  const escaped = text.replace(/[\\%_]/g, (c) => `\\${c}`);
+  return {
+    fragment: `AND ${column} ILIKE :f_field_term`,
+    parameters: [param("f_field_term", `%${escaped}%`, "text")],
+  };
+}
+
 /* -------------------------------------------------------------------------- */
 /* Row-level scope (the fine tier of authorization)                           */
 /* -------------------------------------------------------------------------- */

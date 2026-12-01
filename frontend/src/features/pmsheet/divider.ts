@@ -13,19 +13,21 @@
 import type { LabelSpan } from './labels'
 import { isFreeRowId } from './freeRows'
 
-export type DividerStyle = 'rainbow' | 'sea' | 'wind'
+export type DividerStyle = 'rainbow' | 'sea' | 'wind' | 'rain'
 
 export const DIVIDER_STYLES: readonly { value: DividerStyle; name: string }[] = [
   { value: 'rainbow', name: '무지개' },
   { value: 'sea', name: '바다' },
   { value: 'wind', name: '바람' },
+  { value: 'rain', name: '빗줄기' },
 ]
 
 /** 정렬·필터 중 구역 행 테두리 색 — 무늬의 대표 색. */
 export const DIVIDER_COLOR: Record<DividerStyle, string> = {
-  rainbow: '#f4511e',
+  rainbow: '#ff1744',
   sea: '#1e88e5',
   wind: '#7cb342',
+  rain: '#5c84ad',
 }
 
 /** 무늬 그림의 높이(px) — 아래 SVG 들의 viewBox 높이. */
@@ -49,9 +51,11 @@ const svgUrl = (w: number, h: number, body: string) =>
  * 무늬. 바다·바람은 가로로 이어 붙여도 끊기지 않게(양 끝의 높이·기울기가 같게) 그렸다.
  *   무지개: 일곱 색 가는 줄무늬.
  *   바다  : 둥글게 출렁이는 파란 물결선 세 줄(같은 색·같은 시작, 나란히).
- *   바람  : 흐르는 연두색 선 끝이 돌돌 말리는 무늬.
+ *   바람  : 끝이 돌돌 말리는 연두색 바람 세 줄 — 말리는 자리가 줄마다 엇갈리며 끝없이 이어진다.
+ *   빗줄기: 사선으로 내리는 가는 빗줄기.
  */
-const RAINBOW = ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#3949ab', '#8e24aa']
+// 채도를 끝까지 올린 선명한 일곱 색 — 예전 색은 빛바래 보였다 (팀장님 2026-12-01).
+const RAINBOW = ['#ff1744', '#ff8000', '#ffe100', '#00d14a', '#0094ff', '#2f3dff', '#b000ff']
 const rainbowBg = `linear-gradient(to bottom, ${RAINBOW.map((c, i) => `${c} ${((i / 7) * 100).toFixed(2)}% ${(((i + 1) / 7) * 100).toFixed(2)}%`).join(', ')})`
 
 const wave = (y: number, amp: number, shift: number, color: string, width: number) => {
@@ -67,15 +71,47 @@ const seaBg = svgUrl(
   wave(3.5, 2.2, 0, '#1e88e5', 1.2) + wave(7, 2.2, 0, '#1e88e5', 1.2) + wave(10.5, 2.2, 0, '#1e88e5', 1.2),
 )
 
+/**
+ * 바람 한 줄 (팀장님 2026-12-01): x=`from` 에서 시작해 살짝 출렁이며 흐르다 x=`to` 에서 위로 돌돌 말린다.
+ * 120px 칸을 넘어가는 부분은 한 칸 왼쪽에 한 번 더 그려(잘려 보이는 곳이 맞물려) 이어 붙여도 끊기지 않는다.
+ */
+const gust = (from: number, to: number, y: number, r: number, color: string) => {
+  const pts: string[] = []
+  for (let x = from; x <= to; x += 4) pts.push(`${x.toFixed(1)} ${(y + 0.45 * Math.sin(((x - from) / (to - from)) * Math.PI * 2)).toFixed(2)}`)
+  pts.push(`${to.toFixed(1)} ${y.toFixed(2)}`)
+  const f = (n: number) => n.toFixed(2)
+  const curl =
+    // 바깥 반 바퀴(오른쪽으로 돌아 위로) → 안쪽 반 바퀴(왼쪽으로 돌아 아래로) → 끝을 살짝 안으로.
+    ` A ${f(r)} ${f(r)} 0 0 0 ${f(to)} ${f(y - 2 * r)}` +
+    ` A ${f(r * 0.62)} ${f(r * 0.62)} 0 0 0 ${f(to)} ${f(y - 2 * r + 1.24 * r)}` +
+    ` A ${f(r * 0.3)} ${f(r * 0.3)} 0 0 0 ${f(to + 0.3 * r)} ${f(y - 2 * r + 0.95 * r)}`
+  const d = `M${pts.join(' L')}${curl}`
+  const path = (dx: number) =>
+    `<path transform='translate(${String(dx)} 0)' d='${d}' fill='none' stroke='${color}' stroke-width='1.15' stroke-linecap='round' stroke-linejoin='round'/>`
+  return path(0) + (to + r > 120 ? path(-120) : '')
+}
 const windBg = svgUrl(
   120,
   PATTERN_H,
-  [
-    // 낮게 흐르다 위로 돌돌 말리는 바람 하나, 높게 흐르다 아래로 말리는 바람 하나 — 한 칸(120px)에 반복.
-    `<path d='M2 11.2 C16 11.6 30 12.2 42 10.8 C50 9.9 53 6.4 50.6 3.6 C48.4 1.2 44 2 43.8 5 C43.6 7.4 46.8 8.2 48 6.2' fill='none' stroke='#8bc34a' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/>`,
-    `<path d='M60 3.4 C74 2.8 88 4.4 100 4.2 C108 4.1 112 7.4 110.2 10.4 C108.4 13.2 103.8 12.8 103.4 9.8 C103.1 7.6 106 6.6 107.4 8.4' fill='none' stroke='#9ccc3c' stroke-width='1.3' stroke-linecap='round' stroke-linejoin='round'/>`,
-    `<path d='M62 11.6 C72 12.4 82 11.8 90 12.2' fill='none' stroke='#aed581' stroke-width='1.1' stroke-linecap='round'/>`,
-  ].join(''),
+  // 세 줄이 계단처럼 엇갈려 말린다 — 아래 줄은 바로 윗줄이 끊긴 틈으로 말려 올라가 서로 닿지 않는다.
+  // 말리는 자리 x = 30 · 52 · 74, 각 줄은 거기서 끊겼다가 다음 칸 같은 자리까지 이어진다.
+  gust(56.8, 150, 4.5, 1.8, '#8bc34a') + gust(78.8, 172, 8, 1.8, '#7cb342') + gust(86, 194, 11.5, 1.8, '#9ccc3c'),
+)
+
+/** 빗줄기 (팀장님 2026-12-01): 오른쪽 위에서 왼쪽 아래로 비스듬히 내리는 가는 줄 — 길이·자리를 조금씩 달리해 자연스럽게. */
+const RAIN: readonly [number, number, number][] = [
+  // [x, y, 길이]
+  [6, 1, 5], [17, 6, 6], [27, 2, 4.5], [37, 7.5, 5], [46, 1.5, 6], [56, 5.5, 4.5], [66, 1, 5.5], [75, 7, 5],
+  [85, 2.5, 5], [95, 6.5, 5.5], [104, 1, 4.5], [113, 5, 6],
+]
+const rainBg = svgUrl(
+  120,
+  PATTERN_H,
+  RAIN.map(([x, y, len]) => {
+    const dx = len * 0.45
+    const dy = len
+    return `<line x1='${String(x + dx)}' y1='${String(y)}' x2='${String(x)}' y2='${String(Math.min(y + dy, PATTERN_H - 0.6))}' stroke='#5c84ad' stroke-width='1.1' stroke-linecap='round'/>`
+  }).join(''),
 )
 
 /**
@@ -91,7 +127,7 @@ export function dividerBackground(style: DividerStyle, x: number, z = 1): { back
   const pattern =
     style === 'rainbow'
       ? { img: rainbowBg, size: `100% ${String(ph)}px`, pos: `0 ${String(pad)}px`, rep: 'no-repeat' }
-      : { img: style === 'sea' ? seaBg : windBg, size: `${String(120 * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
+      : { img: style === 'sea' ? seaBg : style === 'wind' ? windBg : rainBg, size: `${String(120 * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
   return {
     backgroundImage: [solid(BAND_EDGE), pattern.img].join(', '),
     backgroundSize: [`100% ${String(line)}px`, pattern.size].join(', '),

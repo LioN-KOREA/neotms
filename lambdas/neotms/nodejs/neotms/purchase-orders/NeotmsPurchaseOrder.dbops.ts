@@ -66,6 +66,7 @@ import { isLinguistic, poDetailTable, type PoDetailTable } from "../NeotmsJobTyp
 import { PO_KRW, PO_KRW_JOIN } from "../NeotmsMoney.js";
 import {
   cursorClause,
+  fieldSearchClauseFor,
   filterClause,
   limitClause,
   mergeClauses,
@@ -562,17 +563,9 @@ const PO_FIELD_SEARCH: Record<string, string> = {
   translator: "po.po_tran_name",
 };
 
-/** `AND <column> ILIKE '%term%'` for a whitelisted field; `%`, `_` and `\` in the term are literal. */
-export const fieldSearchClause = (field: string | undefined, term: string | undefined): SqlClause => {
-  const column = field && Object.hasOwn(PO_FIELD_SEARCH, field) ? PO_FIELD_SEARCH[field] : undefined;
-  const text = term?.trim();
-  if (!column || !text) return EMPTY_CLAUSE;
-  const escaped = text.replace(/[\\%_]/g, (c) => `\\${c}`);
-  return {
-    fragment: `AND ${column} ILIKE :f_field_term`,
-    parameters: [param("f_field_term", `%${escaped}%`, "text")],
-  };
-};
+/** `AND <column> ILIKE '%term%'` for a whitelisted field — `fieldSearchClauseFor` (NeotmsQuery). */
+export const fieldSearchClause = (field: string | undefined, term: string | undefined): SqlClause =>
+  fieldSearchClauseFor(PO_FIELD_SEARCH, field, term);
 
 /** `AND po.invoice_translator_id IS NULL` when asked. See `PoFilters.uninvoiced`. */
 const uninvoicedClause = (value: string | undefined): SqlClause =>

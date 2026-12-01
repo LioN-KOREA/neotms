@@ -38,6 +38,7 @@ import { PROJECT_CODE, codeExpression } from "../NeotmsCodes.js";
 import { JOB_KRW, JOB_KRW_JOIN, PO_KRW, PO_KRW_JOIN } from "../NeotmsMoney.js";
 import {
   cursorClause,
+  fieldSearchClauseFor,
   filterClause,
   limitClause,
   mergeClauses,
@@ -299,6 +300,18 @@ export type ProjectFilters = Partial<Record<keyof typeof PROJECT_FILTERS, string
    */
   startFrom?: string;
   startTo?: string;
+  /** One-field search - a key of `PROJECT_FIELD_SEARCH` and the words to look for (팀장님 2026-12-01). */
+  searchField?: string;
+  searchTerm?: string;
+};
+
+/** The column each project-list `searchField` reads. A whitelist - see `fieldSearchClauseFor`. */
+export const PROJECT_FIELD_SEARCH: Readonly<Record<string, string>> = {
+  prjCode: "p.prj_code",
+  prjName: "p.prj_name",
+  customer: "p.cus_code_name",
+  sales: "p.prj_mgr_name",
+  pm: "p.prj_pm_name",
 };
 
 /**
@@ -330,6 +343,7 @@ export const ProjectListOps: (
     // binding overwrite the first in the parameter map, and the query would silently filter on one
     // range twice - no error, just wrong rows.
     rangeClause("start", "p.prj_sday", filters.startFrom, filters.startTo),
+    fieldSearchClauseFor(PROJECT_FIELD_SEARCH, filters.searchField, filters.searchTerm),
   );
   const limit = limitClause(query);
   return {

@@ -27,6 +27,18 @@ export function jobTypeSummary(
   return [job.jobType, categoryName(job.jobCategory)].filter(Boolean).join(' · ') || '-'
 }
 
+/**
+ * 작업 목록의 출발어·도착어 두 칸 (팀장님 2026-12-01 — 예전 한 칸을 나눔). 언어 작업이면 [출발어, 도착어],
+ * 비언어(MICE·IMC) 작업이면 출발어 칸에 업무 구분·분류, 도착어 칸은 '-'. 분기는 여기 한 곳에만 둔다.
+ */
+export function jobLangCells(
+  job: Pick<JobRow, 'jobType' | 'jobSlang' | 'jobElang' | 'jobCategory'>,
+  categoryName: (code: string | null | undefined) => string,
+): [string, string] {
+  if (isLinguistic(job.jobType)) return [job.jobSlang || '-', job.jobElang || '-']
+  return [jobTypeSummary(job, categoryName), '-']
+}
+
 interface Props {
   job: JobRow
   onClose: () => void

@@ -11,10 +11,11 @@ import { useProfile } from '@/apis/queries/neotms.query'
 import type { PrepaymentDetail, PrepaymentInput, PrepaymentRow } from '@/apis/neotms.types'
 import { CustomerPicker } from '@/features/customers/CustomerPicker'
 import { mayWritePrepayment } from '@/shared/permissions'
-import { DateTextInput } from '@/shared/ui/DateField'
+import { DateField } from '@/shared/ui/DateField'
 import { ErrorNotice, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { Icon } from '@/shared/ui/Icon'
 import { Modal } from '@/shared/ui/Modal'
+import { NumberInput } from '@/shared/ui/NumberInput'
 import type { PickerOption } from '@/shared/ui/RecordPicker'
 import ui from '@/shared/ui/ui.module.css'
 import { formatDateFull } from '@/shared/utils/format'
@@ -278,13 +279,13 @@ function PrepaymentFormModal({
             <label className={ui.label} htmlFor="pp-supply">
               공급가 (원)
             </label>
-            <input
+            {/* 세 자리 쉼표 (팀장님 2026-12-01) — 화면엔 12,000, 저장은 쉼표 없이. */}
+            <NumberInput
               id="pp-supply"
-              className={`${ui.input} ${css.numInput}`}
-              inputMode="decimal"
+              className={css.numInput}
               value={supply}
-              onChange={(e) => {
-                const v = digits(e.target.value)
+              onValueChange={(raw) => {
+                const v = digits(raw)
                 setSupply(v)
                 if (!vatTouched) setVat(vatOf(v))
               }}
@@ -295,14 +296,13 @@ function PrepaymentFormModal({
             <label className={ui.label} htmlFor="pp-vat">
               세액 (원)
             </label>
-            <input
+            <NumberInput
               id="pp-vat"
-              className={`${ui.input} ${css.numInput}`}
-              inputMode="decimal"
+              className={css.numInput}
               value={vat}
-              onChange={(e) => {
+              onValueChange={(raw) => {
                 setVatTouched(true)
-                setVat(digits(e.target.value))
+                setVat(digits(raw))
               }}
               disabled={pending}
             />
@@ -312,12 +312,17 @@ function PrepaymentFormModal({
             <div className={css.totalBox}>{won(total)}</div>
           </div>
         </div>
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="pp-paid">
-            선결제액 입금일
-          </label>
-          <DateTextInput id="pp-paid" value={paidDay} onChange={(v) => { setDirty(true); setPaidDay(v) }} disabled={pending} />
-        </div>
+        {/* 다른 창의 날짜 칸과 같은 모양 — 글자칸 + 달력 아이콘 + 오늘·+N (팀장님 2026-12-01). */}
+        <DateField
+          id="pp-paid"
+          label="선결제액 입금일"
+          value={paidDay}
+          onChange={(v) => {
+            setDirty(true)
+            setPaidDay(v)
+          }}
+          disabled={pending}
+        />
         <div className={`${ui.field} ${ui.fieldWide}`}>
           <label className={ui.label} htmlFor="pp-memo">
             비고

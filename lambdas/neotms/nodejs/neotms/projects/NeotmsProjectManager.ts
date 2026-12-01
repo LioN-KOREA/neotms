@@ -67,6 +67,8 @@ function readFilters(request: RequestData): ProjectFilters {
     dueTo: read("dueTo"),
     startFrom: read("startFrom"),
     startTo: read("startTo"),
+    searchField: read("searchField"),
+    searchTerm: read("searchTerm"),
     acceptanceStatus: readAcceptanceStatus(request),
   };
 }

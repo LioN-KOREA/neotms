@@ -111,7 +111,7 @@ describe("PM sheet labels (2026-11-30)", () => {
     expect(sumText(["1,000", "250.5", "", "abc"])).toBe("1,250.5");
     expect(sumText(["", "-"])).toBe("");
     expect(labelOptionText({ id: "x", place: "group", gather: { kind: "project", at: "t" } }, () => "11/30 14:20")).toBe(
-      "배치: 동일 그룹 · 취합: 동일 프로젝트 11/30 14:20",
+      "배치: 동일 그룹",
     );
     expect(labelOptionText({ id: "x" }, () => "")).toBe("배치 없음");
   });
@@ -122,9 +122,9 @@ describe("sheet wiring for labels (2026-11-30)", () => {
   test("row menu, old states hidden, drag expands, free-row PO, undo", () => {
     expect(sheet).toContain("<TagIcon color=\"#d93025\" /> 별도 관리 프로젝트 라벨링");
     expect(sheet).toContain("background: '#fde4e4'");
-    expect(sheet).toContain("↗ 라벨에서 빼기");
-    expect(sheet).toContain("✖ 라벨링 해제");
-    expect(sheet).toContain("↘ 라벨링 이동");
+    expect(sheet).toContain('<MenuGlyph kind="pullOut">↗</MenuGlyph> 라벨에서 빼기');
+    expect(sheet).toContain('<MenuGlyph kind="remove">✖</MenuGlyph> 라벨링 해제');
+    expect(sheet).toContain('<MenuGlyph kind="move">↘</MenuGlyph> 라벨링 이동');
     expect(sheet).toContain("selectableStates(stateDefs).filter((n) => !n.startsWith('별도 관리'))");
     expect(sheet).toContain("expandToLabels(slots,");
     expect(sheet).toContain("mode: 'pick'");
@@ -184,7 +184,9 @@ describe("PO screen search row (2026-11-30)", () => {
     expect(v).toContain("profile?.roleCode === 'NEOTMS_SYSADMIN'");
     expect(v).toContain("pmId: mineOnly ? profile?.staffId : undefined");
     expect(v).toContain("const approvedDefault = isFinance ? 'true' : 'false'");
-    expect(v).toContain("{isPmUser ? null : <th>지급</th>}");
+    // 열 순서 (2026-12-01) — 지급 열은 아무에게도 없다.
+    expect(v).not.toContain("<th>지급</th>");
+    expect(v).toMatch(/<th>PO코드<\/th>\s*<th>작업코드<\/th>\s*<th>담당PM<\/th>\s*<th>번역가<\/th>\s*<th>프로젝트명<\/th>\s*<th>시작일<\/th>\s*<th>마감일<\/th>\s*<th>물량<\/th>\s*<th>단가<\/th>\s*<th>총액<\/th>\s*<th>상태<\/th>\s*<th>승인 날짜<\/th>/);
     expect(v).toContain("PO 전체 보기");
     expect(v).toContain("DATE_KIND_COLOR");
   });

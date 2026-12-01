@@ -26,7 +26,8 @@ import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
 import ui from '@/shared/ui/ui.module.css'
 import { JobHandoverFlow } from './JobHandoverFlow'
 import { ProjectFormModal } from './ProjectFormModal'
-import { DateTextInput } from '@/shared/ui/DateField'
+import { DateField } from '@/shared/ui/DateField'
+import { DateKindToggle, SearchFieldPick } from '@/shared/ui/SearchFieldPick'
 
 /**
  * 프로젝트 목록.
@@ -64,7 +65,22 @@ import { DateTextInput } from '@/shared/ui/DateField'
  * 화면을 어지럽히지 않는다는 쪽을 골랐다.
  */
 
-const FILTER_KEYS = ['q', 'state', 'moneyState', 'acceptance', 'basis', 'from', 'to'] as const
+/*
+ * 검색 줄 (팀장님 2026-12-01 — PO 목록 검색 줄을 따라):
+ *   [시작일|마감일] [날짜 ~ 날짜] [‹ PRCODE ▾ ›] [찾을 말] [진행 상태·입금·수락] [검색] [초기화]
+ * 기준 토글은 누르면 바로(주소의 `basis`), 나머지는 [검색] 으로. 기준 기본값은 예전처럼 시작일.
+ */
+const FILTER_KEYS = ['field', 'term', 'state', 'moneyState', 'acceptance', 'basis', 'from', 'to'] as const
+
+type SearchField = 'prjCode' | 'prjName' | 'customer' | 'sales' | 'pm'
+const SEARCH_FIELDS: { value: SearchField; label: string }[] = [
+  { value: 'prjCode', label: 'PRCODE' },
+  { value: 'prjName', label: '프로젝트명' },
+  { value: 'customer', label: '고객사' },
+  { value: 'sales', label: '영업담당' },
+  { value: 'pm', label: '총괄PM' },
+]
+const asField = (v: string): SearchField => SEARCH_FIELDS.find((f) => f.value === v)?.value ?? 'prjCode'
 
 /**
  * The acceptance filter's three answers, plus "all".
@@ -81,18 +97,10 @@ const ACCEPTANCE_FILTERS = [
   { value: String(PROJECT_ACCEPTANCE_REJECTED), label: '거절' },
 ] as const
 
-/**
- * 기간 검색의 기준. 주소에 적히는 값이므로 **짧고 안 바뀌어야** 한다.
- *
- * `'start'` 가 기본값이고, 주소에 `basis` 가 없을 때도 그렇게 읽는다. 기본값을 납기일로 두지
- * 않은 이유는, 이 화면에서 납기일에는 이미 '지난 납기 붉게' 라는 별도 신호가 있어서 납기 중심의
- * 질문은 눈으로도 답이 나오는 반면, "이 기간에 시작한 일" 은 목록을 훑어서는 알 수 없기
- * 때문이다.
+/*
+ * 기간 검색의 기준 기본값은 시작일 — 납기는 '지난 납기 붉게' 로 이미 눈에 띄고, "이 기간에 시작한 일" 은
+ * 목록을 훑어서는 알 수 없기 때문이다. 화면에서는 [시작일|마감일] 토글(DateKindToggle).
  */
-const PERIOD_BASES = [
-  { value: 'start', label: '시작일' },
-  { value: 'due', label: '마감일' },
-] as const
 
 export function ProjectsView() {
   const { data: profile } = useProfile()
@@ -100,11 +108,11 @@ export function ProjectsView() {
 
   /** 입력 중인 값. 주소로 옮기는 것은 '조회' 를 누를 때만 한다. */
   const [draft, setDraft] = useState({
-    q: filters.q,
+    field: asField(filters.field),
+    term: filters.term,
     state: filters.state,
     moneyState: filters.moneyState,
     acceptance: filters.acceptance,
-    basis: filters.basis || 'start',
     from: filters.from,
     to: filters.to,
   })
@@ -135,7 +143,8 @@ export function ProjectsView() {
 
   const projectsQuery = useProjects({
     limit: LIST_PAGE_SIZE,
-    q: filters.q || undefined,
+    searchField: filters.term ? asField(filters.field) : undefined,
+    searchTerm: filters.term || undefined,
     state: filters.state || undefined,
     moneyState: filters.moneyState || undefined,
     acceptanceStatus: filters.acceptance || undefined,
@@ -171,31 +180,12 @@ export function ProjectsView() {
     e.preventDefault()
     // 제출이 곧 '이 말로 검색하겠다' 다. 입력 중에 기록하면 한 단어의 접두사들이
     // 다섯 칸을 모두 차지한다 — useRecentSearch 의 주석 참고.
-    recent.record(draft.q)
-    /*
-     * 기준은 **날짜가 하나라도 있을 때만** 주소에 적는다.
-     *
-     * 늘 적으면 `?basis=start` 가 조건이 하나도 없는 목록에도 남고, `activeCount` 가 그걸 세어
-     * '조건 해제 (1)' 버튼이 항상 떠 있게 된다. 해제할 조건이 없는데 해제 버튼이 보이는 화면은
-     * 사용자가 버튼을 눌러 보고 아무 일도 안 일어나는 것을 확인해야 하는 화면이다.
-     */
-    const hasPeriod = !!draft.from || !!draft.to
-    setFilters({ ...draft, basis: hasPeriod ? draft.basis : '' })
+    recent.record(draft.term)
+    setFilters({ ...draft, field: draft.field === 'prjCode' ? '' : draft.field })
   }
 
   const onReset = () => {
-    setDraft({
-      q: '',
-      state: '',
-      moneyState: '',
-      acceptance: '',
-      // 기준은 비우지 않고 기본값으로 되돌린다 — 드롭다운에 빈 항목이 없으므로 빈 문자열을
-      // 넣으면 `<select>` 의 value 가 어느 option 과도 안 맞아 브라우저가 첫 항목을 고른 척
-      // 보여 준다. 즉 화면에는 '시작일' 이 적혀 있는데 상태는 '' 인, 눈과 코드가 어긋난 상태.
-      basis: 'start',
-      from: '',
-      to: '',
-    })
+    setDraft({ field: 'prjCode', term: '', state: '', moneyState: '', acceptance: '', from: '', to: '' })
     resetFilters()
   }
 
@@ -249,30 +239,37 @@ export function ProjectsView() {
           <span>{rows.length}건 표시</span>
         </div>
 
-        <form className={ui.filterBar} onSubmit={onSearch}>
+        <form className={`${ui.filterBar} ${ui.poSearchBar}`} onSubmit={onSearch}>
+          <DateKindToggle value={useDueBasis ? 'due' : 'start'} onChange={(k) => setFilters({ basis: k === 'start' ? '' : k })} />
+
+          <div className={ui.poDateRange}>
+            <DateField id="pf-from" label={`${useDueBasis ? '마감일' : '시작일'} 부터`} value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
+            <DateField id="pf-to" label="까지" value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
+          </div>
+
+          <div className={ui.filterField}>
+            <label className={ui.label} htmlFor="pf-field">
+              찾을 칸
+            </label>
+            <SearchFieldPick id="pf-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v }))} />
+          </div>
+
           <div className={ui.filterField}>
             <label className={ui.label} htmlFor="pf-q">
               검색어
             </label>
-            {/*
-              * `autoComplete="off"` 가 있어야 최근 검색어가 보인다.
-              *
-              * 끄지 않으면 브라우저 자체의 입력 기록이 이 칸을 차지하고, `list` 로 붙인
-              * 제안은 그 뒤에 가려진다. 증상이 '제안이 안 뜬다' 가 아니라 '전에 친 엉뚱한
-              * 말들이 뜬다' 로 나타나서, 기능이 아예 없는 것처럼 보인다. 일곱 개 목록
-              * 화면의 검색창이 모두 같은 이유로 이 속성을 달고 있다.
-              */}
+            {/* `autoComplete="off"` 가 있어야 최근 검색어가 보인다 — 브라우저 입력 기록이 가리지 않게. */}
             <input
               id="pf-q"
               className={`${ui.input} ${ui.searchInput}`}
               type="search"
-              placeholder="프로젝트명 · 코드 · 고객사"
-              value={draft.q}
-              onChange={(e) => setDraft((p) => ({ ...p, q: e.target.value }))}
+              placeholder={`${SEARCH_FIELDS.find((f) => f.value === draft.field)?.label ?? ''} 일부`}
+              value={draft.term}
+              onChange={(e) => setDraft((p) => ({ ...p, term: e.target.value }))}
               list="pf-q-recent"
               autoComplete="off"
             />
-            <RecentSearchHints id="pf-q-recent" recent={recent} />
+            <RecentSearchHints id="pf-q-recent" recent={recent} clearable={false} />
           </div>
 
           <div className={ui.filterField}>
@@ -338,48 +335,22 @@ export function ProjectsView() {
             </select>
           </div>
 
-          <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="pf-basis">
-              기간 기준
-            </label>
-            <select
-              id="pf-basis"
-              className={ui.select}
-              value={draft.basis}
-              onChange={(e) => setDraft((p) => ({ ...p, basis: e.target.value }))}
-            >
-              {PERIOD_BASES.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="pf-from">
-              기간 시작
-            </label>
-            <DateTextInput id="pf-from" value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
-          </div>
-
-          <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="pf-to">
-              기간 종료
-            </label>
-            <DateTextInput id="pf-to" value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
-          </div>
-
           <div className={ui.spacer} />
 
-          <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
-            조회
-          </button>
-          {activeCount > 0 ? (
-            <button type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={onReset}>
-              조건 해제 ({activeCount})
+          {/* 검색 옆에 늘 [초기화] — PO 목록과 같게 (팀장님 2026-12-01). */}
+          <div className={ui.poSearchActions}>
+            <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
+              검색
             </button>
-          ) : null}
+            <button
+              type="button"
+              className={`${ui.btn} ${ui.btnGhost}`}
+              onClick={onReset}
+              title={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'}
+            >
+              초기화
+            </button>
+          </div>
 
           {rangeReversed ? (
             <p className={`${ui.filterNote} ${ui.hintWarn}`}>
@@ -395,7 +366,9 @@ export function ProjectsView() {
                 <th>코드</th>
                 <th>프로젝트명</th>
                 <th>고객사</th>
-                <th>담당</th>
+                {/* '담당' 한 칸을 영업담당·총괄PM 두 칸으로 (팀장님 2026-12-01). */}
+                <th>영업담당</th>
+                <th>총괄PM</th>
                 <th>기간</th>
                 <th>진행</th>
                 {/* Between state and payment on purpose: it belongs with the other two "where is this
@@ -418,7 +391,7 @@ export function ProjectsView() {
                     ? '조건에 맞는 프로젝트가 없습니다.'
                     : '등록된 프로젝트가 없습니다. 먼저 고객사를 등록한 뒤 프로젝트를 만듭니다.'
                 }
-                colSpan={9}
+                colSpan={10}
               />
               {rows.map((row) => (
                 <tr key={row.id}>
@@ -434,9 +407,8 @@ export function ProjectsView() {
                     </Link>
                   </td>
                   <td>{row.cusCodeName || '-'}</td>
-                  <td className={ui.cellMuted}>
-                    {[row.prjMgrName, row.prjPmName].filter(Boolean).join(' / ') || '-'}
-                  </td>
+                  <td className={ui.cellMuted}>{row.prjMgrName || '-'}</td>
+                  <td className={ui.cellMuted}>{row.prjPmName || '-'}</td>
                   {/*
                    * 지난 납기를 붉게 표시한다. 완료·취소된 프로젝트는 제외한다 — 끝난 일의
                    * 납기가 지난 것은 당연한 사실이고, 그걸 빨갛게 칠하면 목록의 절반이 빨개져서

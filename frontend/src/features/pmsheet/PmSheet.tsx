@@ -95,7 +95,7 @@ import { ACTIONS, comboOf, effectiveShortcuts } from './shortcuts'
 import { ColorPalette } from './ColorPalette'
 import { BorderMenu, type BorderKind } from './BorderMenu'
 import { FreezeMenu, IconMenu } from './IconMenus'
-import { ALIGN_ICONS, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS, TagIcon } from './menuIcons'
+import { ALIGN_ICONS, MenuGlyph, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS, TagIcon } from './menuIcons'
 import {
   DIVIDER_COLOR,
   DIVIDER_H,
@@ -1468,22 +1468,46 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   /* Undo / redo / shortcuts                                                 */
   /* ----------------------------------------------------------------------- */
 
-  const undo = async () => {
-    const entry = history.current.undo.pop()
-    if (!entry) return
-    history.current.redo.push(entry)
-    syncHistory()
-    await entry.undo()
-    onNotice(`실행취소: ${entry.label}`)
+  /**
+   * 실행취소·재실행은 한 줄로 세워 차례로 한다 (팀장님 2026-12-01).
+   * 빠르게 여러 번 누르면 앞의 저장이 끝나기 전에 다음 것이 예전 화면을 보고 돌아 하나가 빠졌다.
+   * 앞 것의 저장(자리 저장 포함)과 화면 갱신이 끝난 뒤에 다음 것을 한다 — 누른 횟수는 그대로 다 한다.
+   */
+  const historyQueue = useRef<Promise<void>>(Promise.resolve())
+  const settle = async () => {
+    const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
+    for (let i = 0; i < 200 && layoutBusy.current > 0; i++) await new Promise<void>((r) => setTimeout(r, 25))
+    // 다시 그려지고 latest ref 가 새 값으로 바뀔 때까지 (렌더 → 이펙트).
+    await frame()
+    await frame()
   }
-  const redo = async () => {
-    const entry = history.current.redo.pop()
-    if (!entry) return
-    history.current.undo.push(entry)
-    syncHistory()
-    await entry.redo()
-    onNotice(`재실행: ${entry.label}`)
+  const queueHistory = (step: () => Promise<void>) => {
+    historyQueue.current = historyQueue.current.then(async () => {
+      await settle()
+      await step()
+    }).catch((e: unknown) => {
+      onError(messageOf(e))
+    })
+    return historyQueue.current
   }
+  const undo = () =>
+    queueHistory(async () => {
+      const entry = history.current.undo.pop()
+      if (!entry) return
+      history.current.redo.push(entry)
+      syncHistory()
+      await entry.undo()
+      onNotice(`실행취소: ${entry.label}`)
+    })
+  const redo = () =>
+    queueHistory(async () => {
+      const entry = history.current.redo.pop()
+      if (!entry) return
+      history.current.undo.push(entry)
+      syncHistory()
+      await entry.redo()
+      onNotice(`재실행: ${entry.label}`)
+    })
 
   const insertToday = () => {
     if (!focus) return
@@ -1879,7 +1903,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     if (ci === optionCol) {
       return {
         ...plain,
-        text: `⚙ | ${labelOptionText(span.label, whenText)}`,
+        text: "⚙",
+        muted: labelOptionText(span.label, whenText),
+        inner: { justifyContent: "flex-start", textAlign: "left" },
         raw: '',
         nonEditable: true,
         colspan: mergeOk ? mTo - mFrom + 1 : undefined,
@@ -1980,7 +2006,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       }
     }
     const { row } = entry
-    const ctx = { columns, cells, merged: entry.merged, inGroup: entry.inGroup, rowNo: entry.rowNo, overrides }
+    const ctx = { columns, cells, merged: entry.merged, inGroup: entry.inGroup && entry.groupRole !== 'start', rowNo: entry.rowNo, overrides }
     const doneRow = isClosedState(row.pmState, stateDefs)
     const read = (key: string) => {
       const col = columnOf(key) ?? FIXED_COLUMNS.map((s) => ({ key: s.key, label: s.label, width: s.width, spec: s, style: {} })).find((c) => c.key === key)
@@ -3207,7 +3233,7 @@ function RowMenu(props: {
   const [pick, setPick] = useState<{ x: number; y: number } | null>(null)
   const openPick = (e: ReactMouseEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
-    setPick({ x: Math.min(r.right + 2, window.innerWidth - 200), y: Math.min(r.top - 4, window.innerHeight - 150) })
+    setPick({ x: Math.min(r.right + 2, window.innerWidth - 200), y: Math.min(r.top - 4, window.innerHeight - 190) })
   }
   const { onClose } = props
   useEffect(() => {
@@ -3229,8 +3255,8 @@ function RowMenu(props: {
   return (
     <div ref={box} className={css.stateMenu} style={{ left: Math.min(props.x, window.innerWidth - 220), top: Math.min(props.y + 2, window.innerHeight - 260), minWidth: 220 }}>
       {/* 아이콘: 열 메뉴의 ⇤ ⇥ 처럼 (팀장님 2026-11-30). */}
-      <button type="button" className={css.stateItem} onClick={() => props.onInsert(false)}>⤒ 위에 행 {ins}추가</button>
-      <button type="button" className={css.stateItem} onClick={() => props.onInsert(true)}>⤓ 아래에 행 {ins}추가</button>
+      <button type="button" className={css.stateItem} onClick={() => props.onInsert(false)}><MenuGlyph kind="add">⤒</MenuGlyph> 위에 행 {ins}추가</button>
+      <button type="button" className={css.stateItem} onClick={() => props.onInsert(true)}><MenuGlyph kind="add">⤓</MenuGlyph> 아래에 행 {ins}추가</button>
       <button
         type="button"
         className={css.stateItem}
@@ -3250,34 +3276,34 @@ function RowMenu(props: {
             <TagIcon color="#d93025" /> 별도 관리 프로젝트 라벨링
           </button>
           {props.labelTargets.length > 0 ? (
-            <button type="button" className={css.stateItem} onClick={() => setMoving((v) => !v)}>↘ 라벨링 이동 {moving ? '▴' : '▾'}</button>
+            <button type="button" className={css.stateItem} onClick={() => setMoving((v) => !v)}><MenuGlyph kind="move">↘</MenuGlyph> 라벨링 이동 {moving ? '▴' : '▾'}</button>
           ) : null}
           {moving
             ? props.labelTargets.map((t) => (
                 <button key={t.id} type="button" className={css.stateItem} style={{ paddingLeft: 24 }} onClick={() => props.onMoveInto(t.id)}>
-                  → {t.name}
+                  <MenuGlyph kind="move">→</MenuGlyph> {t.name}
                 </button>
               ))
             : null}
         </>
       ) : (
         <>
-          {props.labelRole === 'start' ? <button type="button" className={css.stateItem} onClick={props.onOptions}>⚙ 라벨 옵션 (배치·취합)</button> : null}
+          {props.labelRole === 'start' ? <button type="button" className={css.stateItem} onClick={props.onOptions}><MenuGlyph kind="settings">⚙</MenuGlyph> 라벨 옵션 (배치·취합)</button> : null}
           {props.labelRole === 'item' || props.labelRole === 'member' ? (
-            <button type="button" className={css.stateItem} onClick={props.onPullOut}>↗ 라벨에서 빼기</button>
+            <button type="button" className={css.stateItem} onClick={props.onPullOut}><MenuGlyph kind="pullOut">↗</MenuGlyph> 라벨에서 빼기</button>
           ) : null}
           {props.canMoveBelow ? (
-            <button type="button" className={css.stateItem} onClick={props.onMoveBelow} style={{ fontWeight: 700 }}>⤵ 구분선 아래로 이동</button>
+            <button type="button" className={css.stateItem} onClick={props.onMoveBelow} style={{ fontWeight: 700 }}><MenuGlyph kind="zone">⤵</MenuGlyph> 구분선 아래로 이동</button>
           ) : null}
-          <button type="button" className={css.stateItem} onClick={props.onUnlabel}>✖ 라벨링 해제</button>
+          <button type="button" className={css.stateItem} onClick={props.onUnlabel}><MenuGlyph kind="remove">✖</MenuGlyph> 라벨링 해제</button>
         </>
       )}
       <div style={{ borderTop: '1px solid #e3e6ea', margin: '4px 0' }} />
       <button type="button" className={css.stateItem} onMouseEnter={openPick} onClick={openPick}>
-        〰 {props.divider ? '구분선 무늬 바꾸기' : '구분선 추가'} ▸
+        <MenuGlyph kind="divider">〰</MenuGlyph> {props.divider ? '구분선 무늬 바꾸기' : '구분선 추가'} ▸
       </button>
       {props.divider ? (
-        <button type="button" className={css.stateItem} onMouseEnter={() => setPick(null)} onClick={props.onRemoveDivider}>✖ 구분선 삭제</button>
+        <button type="button" className={css.stateItem} onMouseEnter={() => setPick(null)} onClick={props.onRemoveDivider}><MenuGlyph kind="remove">✖</MenuGlyph> 구분선 삭제</button>
       ) : null}
       {pick ? (
         <div className={css.stateMenu} style={{ left: pick.x, top: pick.y, minWidth: 190, overflow: 'visible' }}>
@@ -3386,7 +3412,7 @@ function ZonePanel(props: {
       ) : null}
       <div style={{ ...head, borderTop: '1px solid #e3e6ea', marginTop: 4 }}>무늬</div>
       <DividerChoices current={props.style} onPick={props.onStyle} />
-      <button type="button" className={css.stateItem} style={{ color: '#b3261e' }} onClick={props.onRemove}>✖ 구분선 삭제</button>
+      <button type="button" className={css.stateItem} style={{ color: '#b3261e' }} onClick={props.onRemove}><MenuGlyph kind="remove">✖</MenuGlyph> 구분선 삭제</button>
     </div>
   )
 }
@@ -3599,9 +3625,9 @@ function ColumnMenu(props: {
       ) : null}
       {props.sortable ? (
         <>
-          <button type="button" className={`${css.ctxItem} ${props.sort === 'asc' ? css.ctxOn : ''}`} onClick={() => props.onSort('asc')}>▲ 오름차순 정렬</button>
-          <button type="button" className={`${css.ctxItem} ${props.sort === 'desc' ? css.ctxOn : ''}`} onClick={() => props.onSort('desc')}>▼ 내림차순 정렬</button>
-          <button type="button" className={css.ctxItem} disabled={!props.sort} onClick={() => props.onSort(null)}>↺ 원래 순서로</button>
+          <button type="button" className={`${css.ctxItem} ${props.sort === 'asc' ? css.ctxOn : ''}`} onClick={() => props.onSort('asc')}><MenuGlyph kind="sort">▲</MenuGlyph> 오름차순 정렬</button>
+          <button type="button" className={`${css.ctxItem} ${props.sort === 'desc' ? css.ctxOn : ''}`} onClick={() => props.onSort('desc')}><MenuGlyph kind="sort">▼</MenuGlyph> 내림차순 정렬</button>
+          <button type="button" className={css.ctxItem} disabled={!props.sort} onClick={() => props.onSort(null)}><MenuGlyph kind="reset">↺</MenuGlyph> 원래 순서로</button>
           <div className={css.ctxSep} />
         </>
       ) : null}
@@ -3615,8 +3641,8 @@ function ColumnMenu(props: {
       <button type="button" className={css.ctxItem} disabled={!props.filtered} onClick={props.onClearThis}>이 열 필터 해제</button>
       <button type="button" className={css.ctxItem} disabled={!props.anyFilter} onClick={props.onClearAll}>모든 필터 해제</button>
       <div className={css.ctxSep} />
-      <button type="button" className={css.ctxItem} onClick={() => props.onAdd('left')}>⇤ 왼쪽에 열 {props.addCount > 1 ? `${String(props.addCount)}개 ` : ''}추가</button>
-      <button type="button" className={css.ctxItem} onClick={() => props.onAdd('right')}>⇥ 오른쪽에 열 {props.addCount > 1 ? `${String(props.addCount)}개 ` : ''}추가</button>
+      <button type="button" className={css.ctxItem} onClick={() => props.onAdd('left')}><MenuGlyph kind="add">⇤</MenuGlyph> 왼쪽에 열 {props.addCount > 1 ? `${String(props.addCount)}개 ` : ''}추가</button>
+      <button type="button" className={css.ctxItem} onClick={() => props.onAdd('right')}><MenuGlyph kind="add">⇥</MenuGlyph> 오른쪽에 열 {props.addCount > 1 ? `${String(props.addCount)}개 ` : ''}추가</button>
       <button type="button" className={css.ctxItem} onClick={props.onHide}>
         👁 열 숨기기{props.colCount > 1 ? ` (${String(props.colCount)}개)` : ''}
       </button>

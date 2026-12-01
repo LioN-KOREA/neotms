@@ -71,6 +71,8 @@ export interface SheetCell extends Cell {
   onCopyText?: () => void
   /** 고칠 수 없는 열에 덧붙인 글 — 원래 글자 뒤에 파란색으로 (팀장님 2026-11-26). */
   extra?: string
+  /** 글자 뒤 회색 글 — 라벨 ⚙ 칸의 배치 노트 (팀장님 2026-11-30). */
+  muted?: string
   /**
    * 덧붙임 칸의 원래 글자 — 입력할 때 입력란 앞에 회색 고정 글자로 보인다(고칠 수 없음, 팀장님 2026-11-30).
    * 입력란에는 덧붙일 글만 친다.
@@ -176,6 +178,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
         >
           {cell.text || (cell.placeholder ? <i className={css.placeholder}>{cell.placeholder}</i> : '')}
           {cell.extra ? <span style={{ color: '#1a73e8' }}>{cell.text ? ' ' : ''}{cell.extra}</span> : null}
+          {cell.muted ? <span style={{ color: '#9aa0a6' }}>{cell.text ? ' ' : ''}{cell.muted}</span> : null}
         </span>
       )
       return (

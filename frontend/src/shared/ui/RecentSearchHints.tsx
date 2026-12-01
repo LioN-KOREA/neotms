@@ -5,6 +5,8 @@ interface Props {
   /** `<input list={...}>` 가 가리키는 id. 화면마다 유일해야 한다. */
   id: string
   recent: RecentSearch
+  /** false 면 '최근 검색어 지우기' 단추를 그리지 않는다 (PO 목록 — 팀장님 2026-12-01). */
+  clearable?: boolean
 }
 
 /**
@@ -30,8 +32,17 @@ interface Props {
  * 검색어가 하나도 없으면 아무것도 그리지 않는다. 늘 떠 있는 '지우기' 는 지울 것이 없을 때도
  * 눌러 봐야 하는 버튼이다.
  */
-export function RecentSearchHints({ id, recent }: Props) {
+export function RecentSearchHints({ id, recent, clearable = true }: Props) {
   if (recent.terms.length === 0) return <datalist id={id} />
+  if (!clearable) {
+    return (
+      <datalist id={id}>
+        {recent.terms.map((term) => (
+          <option value={term} key={term} />
+        ))}
+      </datalist>
+    )
+  }
 
   return (
     <>

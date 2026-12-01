@@ -488,6 +488,9 @@ export interface ProjectListQuery extends ListQuery {
   startTo?: string | null
   dueFrom?: string | null
   dueTo?: string | null
+  /** 한 칸만 찾기 — 서버의 PROJECT_FIELD_SEARCH 키와 찾을 말 (팀장님 2026-12-01). */
+  searchField?: 'prjCode' | 'prjName' | 'customer' | 'sales' | 'pm' | null
+  searchTerm?: string | null
 }
 
 export const fetchProjects = (query: ProjectListQuery, signal?: AbortSignal) =>
@@ -570,6 +573,14 @@ export interface JobListQuery extends ListQuery {
   pmId?: string | null
   customerId?: string | null
   corpId?: string | null
+  /** 마감일·시작일 범위 — 작업 목록의 기준 토글 (팀장님 2026-12-01). 한 쌍만 보낸다. */
+  dueFrom?: string | null
+  dueTo?: string | null
+  startFrom?: string | null
+  startTo?: string | null
+  /** 한 칸만 찾기 — 서버의 JOB_FIELD_SEARCH 키와 찾을 말 (부분 일치). */
+  searchField?: 'jobCode' | 'jobName' | 'prjName' | 'customer' | 'pm' | null
+  searchTerm?: string | null
 }
 
 /* -------------------------------------------------------------------------- */

@@ -57,6 +57,7 @@ import {
 } from "../NeotmsJobTypes.js";
 import {
   cursorClause,
+  fieldSearchClauseFor,
   filterClause,
   limitClause,
   mergeClauses,
@@ -378,6 +379,21 @@ const JOB_FILTERS = {
 export type JobFilters = Partial<Record<keyof typeof JOB_FILTERS, string>> & {
   dueFrom?: string;
   dueTo?: string;
+  /** Start-date range (`j.job_sday`) - the job list's 시작일 toggle (팀장님 2026-12-01, like the PO list). */
+  startFrom?: string;
+  startTo?: string;
+  /** One-field search - a key of `JOB_FIELD_SEARCH` and the words to look for (partial match). */
+  searchField?: string;
+  searchTerm?: string;
+};
+
+/** The column each job-list `searchField` reads (팀장님 2026-12-01). A whitelist - see `fieldSearchClauseFor`. */
+export const JOB_FIELD_SEARCH: Readonly<Record<string, string>> = {
+  jobCode: "j.job_code",
+  jobName: "j.job_name",
+  prjName: "p.prj_name",
+  customer: "p.cus_code_name",
+  pm: "j.job_pm_name",
 };
 
 /**
@@ -446,6 +462,9 @@ export const JobListOps: (
     searchClause(JOB_SEARCH_COLUMNS, query.search),
     filterClause(JOB_FILTERS, filters),
     rangeClause("due", "j.job_eday", filters.dueFrom, filters.dueTo),
+    // A different name from the deadline range's - see ProjectListOps.
+    rangeClause("start", "j.job_sday", filters.startFrom, filters.startTo),
+    fieldSearchClauseFor(JOB_FIELD_SEARCH, filters.searchField, filters.searchTerm),
   );
   const limit = limitClause(query);
   return {

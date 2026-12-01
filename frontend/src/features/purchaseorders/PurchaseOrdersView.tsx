@@ -289,13 +289,11 @@ export function PurchaseOrdersView() {
             <label className={ui.label} htmlFor="of-field">
               찾을 칸
             </label>
+            {/* ‹ › 는 드롭다운 칸 안에 — 업무 시트 진행 상태 칸처럼 (팀장님 2026-12-01). */}
             <span className={ui.poFieldPick}>
-              <button type="button" className={ui.poFieldStep} title="이전 칸" onClick={() => cycleField(-1)}>
-                ‹
-              </button>
               <select
                 id="of-field"
-                className={ui.select}
+                className={`${ui.select} ${ui.poFieldSelect}`}
                 value={draft.field}
                 onChange={(e) => setDraft((p) => ({ ...p, field: asField(e.target.value) }))}
               >
@@ -305,7 +303,10 @@ export function PurchaseOrdersView() {
                   </option>
                 ))}
               </select>
-              <button type="button" className={ui.poFieldStep} title="다음 칸" onClick={() => cycleField(1)}>
+              <button type="button" className={`${ui.poFieldStep} ${ui.poFieldPrev}`} title="이전 칸" aria-label="이전 칸" onClick={() => cycleField(-1)}>
+                ‹
+              </button>
+              <button type="button" className={`${ui.poFieldStep} ${ui.poFieldNext}`} title="다음 칸" aria-label="다음 칸" onClick={() => cycleField(1)}>
                 ›
               </button>
             </span>
@@ -325,7 +326,7 @@ export function PurchaseOrdersView() {
               list="of-q-recent"
               autoComplete="off"
             />
-            <RecentSearchHints id="of-q-recent" recent={recent} />
+            <RecentSearchHints id="of-q-recent" recent={recent} clearable={false} />
           </div>
 
           <div className={ui.filterField}>
@@ -391,31 +392,39 @@ export function PurchaseOrdersView() {
 
           <div className={ui.spacer} />
 
-          <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
-            검색
-          </button>
-          {activeCount > 0 ? (
-            <button type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={onReset}>
-              조건 해제 ({activeCount})
+          {/* 검색 옆에 늘 [초기화] (팀장님 2026-12-01) — 날짜·찾을 칸·검색어·상태와 토글을 기본값으로. */}
+          <div className={ui.poSearchActions}>
+            <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
+              검색
             </button>
-          ) : null}
+            <button
+              type="button"
+              className={`${ui.btn} ${ui.btnGhost}`}
+              onClick={onReset}
+              title={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'}
+            >
+              초기화
+            </button>
+          </div>
         </form>
 
         <div className={`${ui.cardBodyFlush} ${ui.tableWrap}`}>
           <table className={ui.table}>
             <thead>
               <tr>
-                <th>코드</th>
-                <th>작업 · 프로젝트</th>
+                {/* 열 순서 (팀장님 2026-12-01): PO코드 / 작업코드 / 담당PM / 번역가 / 프로젝트명 / 시작일 / 마감일 / 물량 / 단가 / 총액 / 상태 / 승인 날짜. 지급 열은 뺐다. */}
+                <th>PO코드</th>
+                <th>작업코드</th>
+                <th>담당PM</th>
                 <th>번역가</th>
-                {/* 물량·단가를 두 열로 (팀장님 2026-11-30). */}
+                <th>프로젝트명</th>
+                <th>시작일</th>
+                <th>마감일</th>
                 <th>물량</th>
                 <th>단가</th>
-                <th>원가(원화)</th>
-                <th>마감일</th>
-                <th>진행</th>
-                {/* 지급 여부는 PM 유저에게 숨긴다 (팀장님 2026-11-30). */}
-                {isPmUser ? null : <th>지급</th>}
+                <th>총액</th>
+                <th>상태</th>
+                <th>승인 날짜</th>
                 <th />
               </tr>
             </thead>
@@ -429,19 +438,13 @@ export function PurchaseOrdersView() {
                     ? '조건에 맞는 PO가 없습니다.'
                     : '등록된 PO가 없습니다.'
                 }
-                colSpan={isPmUser ? 9 : 10}
+                colSpan={13}
               />
               {rows.map((row) => (
                 <tr key={row.id}>
                   <td className={ui.cellMono}>{row.poCode}</td>
-                  <td className={ui.cellMuted}>
-                    <div>{row.jobName || row.jobCode || '-'}</div>
-                    <div>
-                      <Link className={ui.btnLink} to={`/projects/${row.projectId}`}>
-                        {row.prjName || row.prjCode || '프로젝트'}
-                      </Link>
-                    </div>
-                  </td>
+                  <td className={ui.cellMono} title={row.jobName ?? undefined}>{row.jobCode || '-'}</td>
+                  <td>{row.poPmName || '-'}</td>
                   {/*
                    * 두 번 눌러 번역가를 바꾼다. 비활성 조건과 그 이유는 `TranslatorSwapModal` 이
                    * 들고 있다 — 이 칸과 대화상자가 **같은 함수**로 판단해야 "눌리는데 저장이
@@ -459,6 +462,25 @@ export function PurchaseOrdersView() {
                       <span className={`${ui.badge} ${ui.badgeWarn}`}>미지정</span>
                     )}
                   </InlinePickerCell>
+                  <td>
+                    <Link className={ui.btnLink} to={`/projects/${row.projectId}`} title={row.prjCode ?? undefined}>
+                      {row.prjName || row.prjCode || '프로젝트'}
+                    </Link>
+                  </td>
+                  <td className={ui.cellMuted}>
+                    {formatDate(row.poSday)}
+                    {row.poSdayTime ? <div>{formatTime(row.poSdayTime)}</div> : null}
+                  </td>
+                  <td
+                    className={
+                      isOverdue(row.poEday) && row.poState !== '완료' && row.poState !== '취소'
+                        ? ui.amountNeg
+                        : ui.cellMuted
+                    }
+                  >
+                    {formatDate(row.poEday)}
+                    {row.poEdayTime ? <div>{formatTime(row.poEdayTime)}</div> : null}
+                  </td>
                   {/*
                    * 물량/단가. **비언어 발주에서는 두 줄 모두 `-` 다.** 분기를 쓰지 않은 것이
                    * 아니라, 분기가 필요 없다 — 네 값 모두 `po_detail_linguistic` 의 컬럼이므로
@@ -472,28 +494,21 @@ export function PurchaseOrdersView() {
                   <td className={ui.cellMuted}>
                     <Amount value={row.poPrice} coinCode={row.poCoinCode} />
                   </td>
+                  {/* 총액: 원화(위 합계와 같은 값). 외화 발주면 그 통화 합계를 아래 작게. */}
                   <td>
                     <Amount value={krwToShow(row.poPriceKrw, row.poPriceKsum)} kind="cost" />
-                  </td>
-                  <td
-                    className={
-                      isOverdue(row.poEday) && row.poState !== '완료' && row.poState !== '취소'
-                        ? ui.amountNeg
-                        : ui.cellMuted
-                    }
-                  >
-                    {formatDate(row.poEday)}
-                    {row.poEdayTime ? <div>{formatTime(row.poEdayTime)}</div> : null}
+                    {row.poCoinCode && row.poCoinCode !== 'KRW' && row.poPriceSum ? (
+                      <div className={ui.cellMuted}>
+                        <Amount value={row.poPriceSum} coinCode={row.poCoinCode} />
+                      </div>
+                    ) : null}
                   </td>
                   <td>
                     <StatusChip value={row.poState} />
                   </td>
-                  {isPmUser ? null : (
-                    <td>
-                      <StatusChip value={row.poMoneyState} />
-                      {row.poMoneyDay ? <div className={ui.cellMuted}>{formatDate(row.poMoneyDay)}</div> : null}
-                    </td>
-                  )}
+                  <td className={ui.cellMuted}>
+                    {row.poApproved ? formatDate(row.poApprovedAt) : <span className={`${ui.badge} ${ui.badgeWarn}`}>미승인</span>}
+                  </td>
                   <td>
                     <div className={ui.rowActions}>
                       {/*

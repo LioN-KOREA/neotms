@@ -319,8 +319,8 @@ describe("insert as many rows/columns as are selected, like Google Sheets (2026-
   test("rows: a header selection or a cell range spanning rows sets the count", () => {
     expect(sheet()).toContain("const ids = rowsForInsert(rowId)");
     expect(sheet()).toContain("insertCount={rowsForInsert(rowMenu.rowId).length}");
-    expect(sheet()).toContain("⤒ 위에 행 {ins}추가");
-    expect(sheet()).toContain("⤓ 아래에 행 {ins}추가");
+    expect(sheet()).toContain('<MenuGlyph kind="add">⤒</MenuGlyph> 위에 행 {ins}추가');
+    expect(sheet()).toContain(`<MenuGlyph kind="add">⤓</MenuGlyph> 아래에 행 {ins}추가`);
   });
 
   test("columns: one new column per selected column, and the add is undoable", () => {

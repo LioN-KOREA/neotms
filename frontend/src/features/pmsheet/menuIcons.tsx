@@ -79,3 +79,28 @@ export function TagIcon({ color = '#EC9820' }: { color?: string }) {
     </svg>
   )
 }
+
+/**
+ * 메뉴 글머리 아이콘(⤒ ⤓ ⚙ ✖ …)에 뜻에 맞는 색 (팀장님 2026-12-01).
+ * 추가=초록, 옮기기=주황, 빼기=진한 주황, 지우기·해제=빨강, 설정=회청, 구분선=파랑·보라, 정렬=파랑.
+ */
+const MENU_ICON_COLOR = {
+  add: '#188038',
+  move: '#EC9820',
+  pullOut: '#e37400',
+  remove: '#d93025',
+  settings: '#4a6fa5',
+  zone: '#1e88e5',
+  divider: '#8e24aa',
+  sort: '#1a73e8',
+  reset: '#5f6368',
+} as const
+
+export function MenuGlyph({ kind, children }: { kind: keyof typeof MENU_ICON_COLOR; children: ReactNode }) {
+  const color = MENU_ICON_COLOR[kind]
+  return (
+    <span aria-hidden="true" style={{ color, fontWeight: 700, display: 'inline-block', minWidth: '1.15em', textAlign: 'center' }}>
+      {children}
+    </span>
+  )
+}

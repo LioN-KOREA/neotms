@@ -54,6 +54,10 @@ function readFilters(request: RequestData): JobFilters {
     corpId: read("corpId"),
     dueFrom: read("dueFrom"),
     dueTo: read("dueTo"),
+    startFrom: read("startFrom"),
+    startTo: read("startTo"),
+    searchField: read("searchField"),
+    searchTerm: read("searchTerm"),
   };
 }
 

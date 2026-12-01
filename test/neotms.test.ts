@@ -5561,7 +5561,7 @@ describe("date defaults, bulk operations and in-place editing", () => {
     ] as const) {
       const view = frontendCode("features", feature, file);
       // 2026-11-25: 프로젝트 상세 shows the plain language pair (+ a 작업 종류 column) instead.
-      if (feature === "jobs") expect(view).toContain("jobTypeSummary(");
+      if (feature === "jobs") expect(view).toContain("jobLangCells(row, categoryName)"); // 2026-12-01: 출발어·도착어 두 칸
       else expect(view).toContain("{[job.jobSlang, job.jobElang].filter(Boolean).join(' → ') || '-'}");
       expect(view).toContain("<JobTypeSwapModal");
       // The cell only OPENS; the dialog owns the mutation. `InlinePickerCell` is that contract.
