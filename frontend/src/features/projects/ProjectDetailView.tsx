@@ -1556,7 +1556,7 @@ export function ProjectDetailView() {
       ) : null}
 
       {printing ? (
-        <PoPrintModal po={printing.po} lang={printing.lang} onClose={() => setPrinting(null)} />
+        <PoPrintModal po={printing.po} lang={printing.lang} onClose={() => setPrinting(null)} onMailSent={setNotice} />
       ) : null}
       {mailPick ? (
         <PoRequestPickModal

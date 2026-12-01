@@ -1,4 +1,6 @@
+import { useState } from 'react'
 import type { PurchaseOrderRow } from '@/apis/neotms.types'
+import { PoRequestMailFlow } from '@/features/purchaseorders/PoRequestMailFlow'
 import { pdfFileName } from './exportPdf'
 import { PoPrintDoc } from './PoPrintDoc'
 import { PrintDocModal, printLangOf, type PrintLang } from './PrintDocModal'
@@ -40,6 +42,7 @@ export function PoPrintModal({
   lang,
   onClose,
   onEdit,
+  onMailSent,
 }: {
   po: PurchaseOrderRow
   /** 열면서 고르는 서식. 생략하면 `po_lang` 을 따른다 — 위 1번 참고. */
@@ -47,7 +50,17 @@ export function PoPrintModal({
   onClose: () => void
   /** 주면 PDF저장 오른쪽에 [PO 수정] — 누르면 PO 수정 창으로 (팀장님 2026-12-01). */
   onEdit?: () => void
+  /** [의뢰메일] 로 보낸 뒤 알림 — 주지 않으면 창만 닫힌다. */
+  onMailSent?: (message: string) => void
 }) {
+  /*
+   * PDF저장 오른쪽 [의뢰메일] — 이 PO 가 골라진 PO 선택창으로 넘어간다 (팀장님 2026-12-01).
+   * 선택창·편집창을 닫으면 이 보기 창도 닫힌다(돌아오지 않는다).
+   */
+  const [mailing, setMailing] = useState(false)
+  if (mailing) {
+    return <PoRequestMailFlow poId={po.id} projectId={po.projectId} onClose={onClose} onSent={onMailSent} />
+  }
   return (
     <PrintDocModal
       title={`PO 문서 ${po.poCode}`}
@@ -55,7 +68,10 @@ export function PoPrintModal({
       initialLang={lang ?? printLangOf(po.poLang)}
       onClose={onClose}
       previewScale={0.6}
-      extraAction={onEdit ? { label: 'PO 수정', onClick: onEdit } : undefined}
+      extraActions={[
+        ...(po.projectId ? [{ label: '의뢰메일', onClick: () => setMailing(true) }] : []),
+        ...(onEdit ? [{ label: 'PO 수정', onClick: onEdit }] : []),
+      ]}
     >
       {(lang) => <PoPrintDoc po={po} lang={lang} />}
     </PrintDocModal>

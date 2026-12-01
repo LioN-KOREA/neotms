@@ -684,6 +684,7 @@ export function PoPaymentView() {
           po={printing.po}
           lang={printing.lang}
           onClose={() => setPrinting(null)}
+          onMailSent={setNotice}
         />
       ) : null}
     </div>

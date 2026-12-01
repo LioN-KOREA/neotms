@@ -558,6 +558,7 @@ export function PurchaseOrdersView() {
           po={printing.po}
           lang={printing.lang}
           onClose={() => setPrinting(null)}
+          onMailSent={setNotice}
         />
       ) : null}
 

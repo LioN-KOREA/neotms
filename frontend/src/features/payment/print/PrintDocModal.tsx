@@ -66,8 +66,10 @@ interface PrintDocModalProps {
    * PDF저장·출력은 줄이지 않은 원래 크기로 뜬다 (그동안만 배율을 푼다).
    */
   previewScale?: number
-  /** PDF저장 바로 오른쪽에 붙는 단추 하나 — 시트의 PO 보기에서 [PO 수정] (팀장님 2026-12-01). */
-  extraAction?: { label: string; onClick: () => void }
+  /**
+   * PDF저장 바로 오른쪽에 붙는 단추들 — PO 보기의 [의뢰메일] · 시트의 [PO 수정] (팀장님 2026-12-01).
+   */
+  extraActions?: readonly { label: string; onClick: () => void }[]
 }
 
 export function PrintDocModal({
@@ -77,7 +79,7 @@ export function PrintDocModal({
   onClose,
   children,
   previewScale = 1,
-  extraAction,
+  extraActions = [],
 }: PrintDocModalProps) {
   /**
    * 캡처 대상. 서식을 **딱 감싸는** 상자를 가리킨다(`styles.docFrame`).
@@ -127,11 +129,11 @@ export function PrintDocModal({
           >
             {busy === 'pdf' ? 'PDF 만드는 중…' : 'PDF저장'}
           </button>
-          {extraAction ? (
-            <button type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={extraAction.onClick} disabled={busy !== null}>
-              {extraAction.label}
+          {extraActions.map((a) => (
+            <button key={a.label} type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={a.onClick} disabled={busy !== null}>
+              {a.label}
             </button>
-          ) : null}
+          ))}
           <button
             type="button"
             className={`${ui.btn} ${ui.btnGhost}`}

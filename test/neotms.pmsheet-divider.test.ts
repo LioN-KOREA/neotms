@@ -211,10 +211,10 @@ describe("sheet PO [보기] opens the document view first (2026-12-01)", () => {
   test("view → PoPrintModal with [PO 수정] right of PDF저장", () => {
     const m = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/SheetPoModal.tsx"), "utf8");
     expect(m).toContain("useState(!(action.mode === 'edit' && !action.draft))");
-    expect(m).toContain("<PoPrintModal po={po.data} onClose={onClose} onEdit={() => setEditing(true)} />");
+    expect(m).toContain("<PoPrintModal po={po.data} onClose={onClose} onEdit={() => setEditing(true)} onMailSent={(m) => onSaved(m)} />");
     const d = readFileSync(join(__dirname, "../frontend/src/features/payment/print/PrintDocModal.tsx"), "utf8");
-    expect(d.indexOf("{extraAction ? (")).toBeGreaterThan(d.indexOf("'PDF저장'"));
-    expect(d.indexOf("{extraAction ? (")).toBeLessThan(d.indexOf("            출력"));
+    expect(d.indexOf("{extraActions.map(")).toBeGreaterThan(d.indexOf("'PDF저장'"));
+    expect(d.indexOf("{extraActions.map(")).toBeLessThan(d.indexOf("            출력"));
   });
 });
 
@@ -300,5 +300,26 @@ describe("job VAT setting row and prepayment 관리 (2026-12-01)", () => {
     const v = read("frontend/src/features/prepayments/PrepaymentsView.tsx");
     expect(v.indexOf("<th>장부</th>")).toBeLessThan(v.indexOf("<th>관리</th>"));
     expect(v).toContain('title="선결제 삭제"');
+  });
+});
+
+describe("의뢰메일 from PO view and sheet right-click (2026-12-01)", () => {
+  const read = (p: string) => readFileSync(join(__dirname, "../frontend/src/", p), "utf8");
+  test("PO view: [의뢰메일] first after PDF저장, opens the picker flow", () => {
+    const m = read("features/payment/print/PoPrintModal.tsx");
+    expect(m.indexOf("label: '의뢰메일'")).toBeLessThan(m.indexOf("label: 'PO 수정'"));
+    expect(m).toContain("<PoRequestMailFlow poId={po.id} projectId={po.projectId}");
+  });
+  test("flow: project POs, that PO pre-picked, then the editor", () => {
+    const f = read("features/purchaseorders/PoRequestMailFlow.tsx");
+    expect(f).toContain("usePurchaseOrders({ limit: DETAIL_PAGE_SIZE, projectId: props.projectId }");
+    expect(f).toContain("initial={[props.poId]}");
+    expect(f).toContain("<PoRequestMailModal");
+  });
+  test("sheet: translator/reviewer cell with an issued PO offers 의뢰메일 보내기", () => {
+    const s = read("features/pmsheet/PmSheet.tsx");
+    expect(s).toContain("if (!row || !column || column.spec.kind !== 'picker') return null");
+    expect(s).toContain("✉ 의뢰메일 보내기");
+    expect(s).toContain("<PoRequestMailFlow poId={sheetMail.poId}");
   });
 });

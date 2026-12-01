@@ -150,6 +150,7 @@ import {
 } from './labels'
 import css from './PmSheet.module.css'
 import { SheetPoModal } from './SheetPoModal'
+import { PoRequestMailFlow } from '@/features/purchaseorders/PoRequestMailFlow'
 import { useImeTyping } from './imeTyping'
 import { fetchProjects, updateProject } from '@/apis/neotms.api'
 
@@ -1035,6 +1036,17 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     if (next) writeFree([{ pos, colKey: 'pmState', text: next }])
   }
 
+  /** 번역가·감수자 칸 우클릭 "의뢰메일 보내기" — 그 PO 가 골라진 PO 선택창 (팀장님 2026-12-01). */
+  const [sheetMail, setSheetMail] = useState<{ poId: string; projectId: string } | null>(null)
+  /** 우클릭한 칸이 PO 가 발행된 번역가·감수자 칸이면 그 PO. */
+  const menuPo = (m: { key: string; jobId: string | null }): { poId: string; projectId: string } | null => {
+    if (!m.jobId) return null
+    const row = rowById.get(m.jobId)
+    const column = columnOf(m.key)
+    if (!row || !column || column.spec.kind !== 'picker') return null
+    const po = poOfGroup(row, column.spec.source === 'rv' ? 'rv' : 'tr')
+    return po ? { poId: po.poId, projectId: row.projectId } : null
+  }
   const [sheetPo, setSheetPo] = useState<{ action: PoAction; projectId: string; free?: { pos: number; group: PoGroup } } | null>(null)
   const openPoFor = (row: PmSheetRow, group: PoGroup) => {
     const action = personAction(row, group)
@@ -2818,6 +2830,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           }}
         />
       ) : null}
+      {sheetMail ? (
+        <PoRequestMailFlow poId={sheetMail.poId} projectId={sheetMail.projectId} onClose={() => setSheetMail(null)} onSent={onNotice} />
+      ) : null}
       {sheetPo ? (
         <SheetPoModal
           action={sheetPo.action}
@@ -2938,6 +2953,14 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             void deleteColumns(menuCols(colMenu.key))
             setColMenu(null)
           }}
+          onRequestMail={
+            menuPo(colMenu)
+              ? () => {
+                  setSheetMail(menuPo(colMenu))
+                  setColMenu(null)
+                }
+              : undefined
+          }
           copyPath={colMenu.key === 'path' && colMenu.jobId && menuValue(colMenu) !== BLANK ? menuValue(colMenu) : null}
           onCopyPath={() => {
             const v = menuValue(colMenu)
@@ -3621,6 +3644,8 @@ function ColumnMenu(props: {
   /** 경로 칸이면 그 경로 — [경로 복사] (팀장님 2026-11-25). */
   copyPath?: string | null
   onCopyPath?: () => void
+  /** PO 가 발행된 번역가·감수자 칸이면 [의뢰메일 보내기] (팀장님 2026-12-01). */
+  onRequestMail?: () => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const { onClose } = props
@@ -3644,6 +3669,12 @@ function ColumnMenu(props: {
   return (
     <div ref={box} className={css.ctxMenu} style={{ left, top }} onContextMenu={(e) => e.preventDefault()}>
       <div className={css.ctxHead}>{props.label}</div>
+      {props.onRequestMail ? (
+        <>
+          <button type="button" className={css.ctxItem} onClick={props.onRequestMail}>✉ 의뢰메일 보내기</button>
+          <div className={css.ctxSep} />
+        </>
+      ) : null}
       {props.copyPath ? (
         <>
           <button type="button" className={css.ctxItem} onClick={props.onCopyPath} title="탐색기 주소창에 붙여 넣으세요">📋 경로 복사</button>

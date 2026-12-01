@@ -37,7 +37,7 @@ export function SheetPoModal(props: { action: PoAction; projectId: string; onClo
     return <PurchaseOrderFormModal purchaseOrder={null} jobScopeProjectId={projectId} draft={action.draft} onClose={onClose} onSaved={onSaved} />
   }
   if (po.data && !editing) {
-    return <PoPrintModal po={po.data} onClose={onClose} onEdit={() => setEditing(true)} />
+    return <PoPrintModal po={po.data} onClose={onClose} onEdit={() => setEditing(true)} onMailSent={(m) => onSaved(m)} />
   }
   if (po.data) {
     return <PurchaseOrderFormModal purchaseOrder={po.data} jobScopeProjectId={projectId} draft={action.draft ?? null} onClose={onClose} onSaved={onSaved} />

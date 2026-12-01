@@ -2330,7 +2330,7 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  width: 220px;
+  width: 154px; /* 220px 의 70% (팀장님 2026-12-01) */
 }
 .searchStack > .poFieldPick,
 .searchStack > .poFieldPick > select,
