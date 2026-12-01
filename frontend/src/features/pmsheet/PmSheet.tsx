@@ -215,7 +215,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     setPrefs({ ...prefs, [kind]: data })
     try {
       await writePmPref(ownerId, kind, data)
-      void qc.invalidateQueries({ queryKey: pmKeys.sheet(ownerId ?? null) })
+      // 다시 읽기가 끝날 때까지 기다린다 — 실행취소·재실행을 연달아 할 때 늦게 온 예전 값이 새 값을 덮지 않게 (2026-12-01).
+      await qc.invalidateQueries({ queryKey: pmKeys.sheet(ownerId ?? null) })
     } catch (err) {
       setPrefs(before)
       onError(messageOf(err))
@@ -381,11 +382,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
 
   /** 빈 줄 글 고치기 (여러 칸 한꺼번에). */
-  const writeFree = (changes: { pos: number; colKey: string; text: string }[], record = true) => {
+  const writeFree = (changes: { pos: number; colKey: string; text: string }[], record = true): Promise<void> => {
     let next = freeRows
     const before = changes.map((c) => ({ ...c, text: freeRows.find((f) => f.pos === c.pos)?.values[c.colKey] ?? '' }))
     for (const c of changes) next = setFreeValue(next, c.pos, c.colKey, c.text)
-    void savePref('view', { ...(prefs.view ?? {}), freeRows: next })
+    const saved = savePref('view', { ...(prefs.view ?? {}), freeRows: next })
     // 직접 입력한 행도 실행취소 (2026-11-26). 되돌릴 때는 그때의 최신 화면 함수로(`latest`).
     if (record && before.some((b, i) => b.text !== changes[i]!.text)) {
       pushHistory({
@@ -394,6 +395,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         redo: async () => latest.current?.writeFree(changes, false),
       })
     }
+    return saved
   }
 
   if (edits.source !== sheet.rows) {
@@ -1476,7 +1478,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const historyQueue = useRef<Promise<void>>(Promise.resolve())
   const settle = async () => {
     const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
-    for (let i = 0; i < 200 && layoutBusy.current > 0; i++) await new Promise<void>((r) => setTimeout(r, 25))
+    // 자리 저장이 끝나고, 시트 다시 읽기도 끝날 때까지 (최대 약 8초).
+    const busy = () => layoutBusy.current > 0 || qc.isFetching({ queryKey: pmKeys.sheet(ownerId ?? null) }) > 0 || qc.isMutating() > 0
+    for (let i = 0; i < 320 && busy(); i++) await new Promise<void>((r) => setTimeout(r, 25))
     // 다시 그려지고 latest ref 가 새 값으로 바뀔 때까지 (렌더 → 이펙트).
     await frame()
     await frame()

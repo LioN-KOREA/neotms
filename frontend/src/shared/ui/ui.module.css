@@ -2281,7 +2281,8 @@
 
 /* 프로젝트 상세 작업 목록 탭 · [그룹] 탭 (팀장님 2026-11-30) */
 .jobTabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; background: #eef0f3; }
-.jobTab { border: 0; background: transparent; padding: 3px 12px; border-radius: 5px; font: inherit; font-size: 13px; cursor: pointer; color: #555; }
+/* 토글 글씨는 주변 입력란과 같은 크기로 (팀장님 2026-12-01 — 13px 은 커 보였다). */
+.jobTab { border: 0; background: transparent; padding: 3px 10px; border-radius: 5px; font: inherit; font-size: 12px; cursor: pointer; color: #555; }
 .jobTab:hover { color: #111; }
 .jobTabOn { background: #fff; color: #111; font-weight: 600; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
 /* PO 화면 검색 줄 (팀장님 2026-11-30) */
@@ -2296,7 +2297,7 @@
 .poSearchBar .filterField .input,
 .poSearchBar .filterField .select { height: var(--nt-ctl-h); font-size: 12.5px; }
 .poSearchBar .jobTabs { height: var(--nt-ctl-h); box-sizing: border-box; align-items: stretch; }
-.poSearchBar .jobTab { padding: 0 12px; }
+.poSearchBar .jobTab { padding: 0 10px; font-size: 12px; }
 .poSearchActions { display: flex; gap: 6px; margin-top: 18px; /* 이름표 15px + 사이 3px */ }
 .poSearchActions .btn { height: var(--nt-ctl-h); }
 .poDateRange { display: flex; gap: 8px; align-items: flex-start; }

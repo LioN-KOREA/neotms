@@ -96,7 +96,8 @@ describe("divider wiring (2026-11-30)", () => {
     expect(sheet).toContain("placeAboveDivider(order, dividerSlot, plain,");
     // 실행취소·재실행은 한 줄로 차례로 — 앞 저장이 끝난 뒤 (2026-12-01)
     expect(sheet).toContain("historyQueue.current = historyQueue.current.then(async () => {");
-    expect(sheet).toContain("for (let i = 0; i < 200 && layoutBusy.current > 0; i++)");
+    expect(sheet).toContain("for (let i = 0; i < 320 && busy(); i++)");
+    expect(sheet).toContain("await qc.invalidateQueries({ queryKey: pmKeys.sheet(ownerId ?? null) })");
   });
 });
 
