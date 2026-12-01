@@ -1869,7 +1869,6 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const mTo = columns.findIndex((c) => c.key === LABEL_MERGE_TO)
   const mergeOk = mFrom >= 0 && mTo >= mFrom
   const optionCol = mFrom >= 0 ? mFrom : mTo
-  const endTextCol = Math.max(0, columns.findIndex((c) => c.key === 'cusCodeName'))
   const spanById = new Map(spans.map((s) => [s.id, s]))
   const whenText = (iso: string) => {
     const d = new Date(iso)
@@ -2155,7 +2154,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           if (l.role === 'end') {
             out = {
               ...out,
-              text: ci === endTextCol ? '별도관리 프로젝트(끝)' : '',
+              // 글 없이 띠만 — 반 높이 경계선 (팀장님 2026-12-01). 이름은 마우스를 올리면.
+              text: '',
+              tooltip: '별도관리 프로젝트(끝)',
               raw: '',
               nonEditable: true,
               person: undefined,
@@ -2187,6 +2188,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     }
   })
 
+  const isLabelEndRow = (rowId: string) => labelOf.get(rowId)?.role === 'end' && isFreeRowId(rowId)
   const sizedRows: Row<GridCell>[] = labeledRows.map((r) => {
     let lines = 1
     r.cells.forEach((cell, ci) => {
@@ -2202,18 +2204,35 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       lines = Math.max(lines, total)
     })
     const h = lines > 1 ? Math.min(Math.round((lines * LINE_HEIGHT + 9) * z), 400) : rowH
+    // 별도관리 프로젝트(끝) 줄은 행이 아니라 두꺼운 경계선처럼 — 보통 행의 반 높이, 글 없이 띠만 (팀장님 2026-12-01).
+    if (isLabelEndRow(String(r.rowId))) return { ...r, height: Math.max(6, Math.round(rowH / 2)) }
     // 구분선 줄은 선 높이만큼 높인다 — 선은 그 줄 위 가장자리에 (팀장님 2026-11-30).
     return { ...r, height: String(r.rowId) === dividerSlot && dividerStyle ? h + Math.round(DIVIDER_H * z) : h }
   })
+  /** 행 머리 번호 — 끝 경계선 줄은 행이 아니므로 세지 않는다. */
+  const headNos: (number | null)[] = (() => {
+    let n = 0
+    return sizedRows.map((r) => (isLabelEndRow(String(r.rowId)) ? null : ++n))
+  })()
 
   /** 행 머리(1·2·3) — 화면 순서 번호. 행 고르기·끌어 옮기기, 우클릭으로 행 추가·삭제. */
   const gridRows: Row<GridCell>[] = sizedRows.map((r, i) => {
     const id = String(r.rowId)
     const data = rowById.get(id)
     const pending = data?.rehandoverId ? '재인계 확인 대기 — 바뀐 칸을 확인하면 재인계도 확인됩니다' : undefined
+    if (headNos[i] === null) {
+      const band: SheetCell = {
+        type: 'sheet',
+        text: '',
+        nonEditable: true,
+        tooltip: '별도관리 프로젝트(끝) — 우클릭: 라벨 메뉴',
+        style: { background: GROUP_COLOR },
+      }
+      return { ...r, cells: [band, ...r.cells] }
+    }
     const head: SheetCell = {
       type: 'sheet',
-      text: `${String(i + 1)}${data?.rehandoverId ? ' ↻' : ''}`,
+      text: `${String(headNos[i])}${data?.rehandoverId ? ' ↻' : ''}`,
       nonEditable: true,
       tooltip: pending ?? '우클릭: 행 추가·삭제',
       style: { background: data?.rehandoverId ? '#FCE8E6' : '#F8F9FA', color: '#5F6368' },

@@ -25,6 +25,8 @@ import { decimalSum, krwToShow } from '@/shared/utils/money'
 import { InlinePickerCell } from '@/shared/ui/InlineEditCell'
 import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
 import { DateField } from '@/shared/ui/DateField'
+import { SearchFieldPick } from '@/shared/ui/SearchFieldPick'
+import { searchHint } from '@/shared/utils/searchHint'
 import { PoRequestMailModal } from './PoRequestMailModal'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
 import ui from '@/shared/ui/ui.module.css'
@@ -75,13 +77,15 @@ import {
  */
 const FILTER_KEYS = ['field', 'term', 'dateKind', 'from', 'to', 'approved', 'scope', 'state', 'invoiceState', 'moneyState'] as const
 
-type SearchField = 'prjCode' | 'pm' | 'translator'
+// 검색 분류 — '전체' 가 기본(모든 칸에서 찾기, 팀장님 2026-12-01).
+type SearchField = 'all' | 'prjCode' | 'pm' | 'translator'
 const SEARCH_FIELDS: { value: SearchField; label: string }[] = [
+  { value: 'all', label: '전체' },
   { value: 'prjCode', label: 'PRCODE' },
   { value: 'pm', label: '담당PM' },
   { value: 'translator', label: '번역가' },
 ]
-const asField = (v: string): SearchField => (v === 'pm' || v === 'translator' ? v : 'prjCode')
+const asField = (v: string): SearchField => SEARCH_FIELDS.find((f) => f.value === v)?.value ?? 'all'
 /** 시작일·마감일 토글 색 — 서로 다르게 (팀장님 2026-11-30). */
 const DATE_KIND_COLOR = { start: '#1a73e8', due: '#EC9820' } as const
 
@@ -162,20 +166,14 @@ export function PurchaseOrdersView() {
     // 제출이 곧 '이 말로 검색하겠다' 다. 입력 중에 기록하면 한 단어의 접두사들이
     // 다섯 칸을 모두 차지한다 — useRecentSearch 의 주석 참고.
     recent.record(draft.term)
-    setFilters({ ...draft, field: draft.field === 'prjCode' ? '' : draft.field })
+    setFilters({ ...draft, field: draft.field === 'all' ? '' : draft.field })
   }
 
   const onReset = () => {
-    setDraft({ field: 'prjCode', term: '', from: '', to: '', state: '', invoiceState: '', moneyState: '' })
+    setDraft({ field: 'all', term: '', from: '', to: '', state: '', invoiceState: '', moneyState: '' })
     resetFilters()
   }
 
-  /** 찾을 칸 ‹ › — PRCODE → 담당PM → 번역가 → PRCODE. */
-  const cycleField = (dir: 1 | -1) =>
-    setDraft((p) => {
-      const i = SEARCH_FIELDS.findIndex((f) => f.value === p.field)
-      return { ...p, field: SEARCH_FIELDS[(i + dir + SEARCH_FIELDS.length) % SEARCH_FIELDS.length]!.value }
-    })
   /** 토글은 바로 적용한다 (날짜·찾을 말은 [검색] 으로). 기본값이면 주소에서 지운다. */
   const setToggle = (key: 'approved' | 'scope' | 'dateKind', value: string, fallback: string) =>
     setFilters({ [key]: value === fallback ? '' : value })
@@ -287,29 +285,9 @@ export function PurchaseOrdersView() {
 
           <div className={ui.filterField}>
             <label className={ui.label} htmlFor="of-field">
-              찾을 칸
+              검색 분류
             </label>
-            {/* ‹ › 는 드롭다운 칸 안에 — 업무 시트 진행 상태 칸처럼 (팀장님 2026-12-01). */}
-            <span className={ui.poFieldPick}>
-              <select
-                id="of-field"
-                className={`${ui.select} ${ui.poFieldSelect}`}
-                value={draft.field}
-                onChange={(e) => setDraft((p) => ({ ...p, field: asField(e.target.value) }))}
-              >
-                {SEARCH_FIELDS.map((f) => (
-                  <option key={f.value} value={f.value}>
-                    {f.label}
-                  </option>
-                ))}
-              </select>
-              <button type="button" className={`${ui.poFieldStep} ${ui.poFieldPrev}`} title="이전 칸" aria-label="이전 칸" onClick={() => cycleField(-1)}>
-                ‹
-              </button>
-              <button type="button" className={`${ui.poFieldStep} ${ui.poFieldNext}`} title="다음 칸" aria-label="다음 칸" onClick={() => cycleField(1)}>
-                ›
-              </button>
-            </span>
+            <SearchFieldPick id="of-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v }))} />
           </div>
 
           <div className={ui.filterField}>
@@ -320,7 +298,7 @@ export function PurchaseOrdersView() {
               id="of-q"
               className={`${ui.input} ${ui.searchInput}`}
               type="search"
-              placeholder={`${SEARCH_FIELDS.find((f) => f.value === draft.field)?.label ?? ''} 일부`}
+              placeholder={searchHint(SEARCH_FIELDS, draft.field)}
               value={draft.term}
               onChange={(e) => setDraft((p) => ({ ...p, term: e.target.value }))}
               list="of-q-recent"
@@ -392,7 +370,7 @@ export function PurchaseOrdersView() {
 
           <div className={ui.spacer} />
 
-          {/* 검색 옆에 늘 [초기화] (팀장님 2026-12-01) — 날짜·찾을 칸·검색어·상태와 토글을 기본값으로. */}
+          {/* 검색 옆에 늘 [초기화] (팀장님 2026-12-01) — 날짜·검색 분류·검색어·상태와 토글을 기본값으로. */}
           <div className={ui.poSearchActions}>
             <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
               검색

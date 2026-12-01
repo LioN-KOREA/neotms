@@ -75,12 +75,14 @@ describe("divider zone layout (2026-11-30)", () => {
 
   test("wind: three curled gusts that wrap across tiles; rain: slanted strokes (2026-12-01)", () => {
     const wind = decodeURIComponent(dividerBackground("wind", 0).backgroundImage);
-    // 세 줄 모두 칸을 넘어가므로 한 칸 왼쪽에 한 번 더 그린다 → path 6개, 각 끝에 말림(arc).
-    expect(wind.match(/<path /g)?.length).toBe(6);
-    expect(wind.match(/translate\(-120 0\)/g)?.length).toBe(3);
+    // 세 줄 × 60px 마다 하나 × 앞뒤 칸(-120·0·120) = path 18개, 각 끝에 말림(arc) (2026-12-01 다시).
+    expect(wind.match(/<path /g)?.length).toBe(18);
+    expect(wind.match(/translate\(-120 0\)/g)?.length).toBe(6);
     expect(wind).toContain(" A ");
     const rain = decodeURIComponent(dividerBackground("rain", 30).backgroundImage);
-    expect(rain.match(/<line /g)?.length).toBe(12);
+    // 길쭉한 물방울 26개, 크기가 서로 다르다 (2026-12-01).
+    expect(rain.match(/<path /g)?.length).toBeGreaterThanOrEqual(26);
+    expect(new Set(rain.match(/A\d+\.\d+/g)).size).toBeGreaterThan(10);
     expect(dividerBackground("rain", 30).backgroundPosition).toBe("0 36px, -30px 4px");
   });
 });
@@ -117,7 +119,7 @@ describe("PO list search bar (2026-12-01)", () => {
     expect(view).toContain('<RecentSearchHints id="of-q-recent" recent={recent} clearable={false} />');
     expect(view).toContain("초기화");
     expect(view).not.toContain("조건 해제 (");
-    expect(view).toContain("className={`${ui.poFieldStep} ${ui.poFieldPrev}`}");
+    expect(view).toContain('<SearchFieldPick id="of-field"');
     expect(css).toContain(".poSearchBar { flex-wrap: wrap; align-items: flex-start; row-gap: 10px; }");
   });
 });
@@ -165,5 +167,41 @@ describe("job & project search bars follow the PO list (2026-12-01)", () => {
     const sql = JobListOps(caller, { limit: 10, sort: "created", dir: "desc" } as never, { startFrom: "2026-12-01", searchField: "jobName", searchTerm: "감수" }).sql;
     expect(sql).toContain("j.job_sday >= :start_from");
     expect(sql).toContain("j.job_name ILIKE :f_field_term");
+  });
+});
+
+describe("검색 분류 with 전체 (2026-12-01)", () => {
+  test("all three lists offer 전체 first and the server ORs every whitelisted column", () => {
+    for (const f of ["purchaseorders/PurchaseOrdersView.tsx", "jobs/JobsView.tsx", "projects/ProjectsView.tsx"]) {
+      const v = readFileSync(join(__dirname, "../frontend/src/features", f), "utf8");
+      expect(v).toContain("{ value: 'all', label: '전체' },");
+      expect(v).toContain("검색 분류");
+      expect(v).not.toMatch(/>\s*찾을 칸\s*</);
+    }
+    const { fieldSearchClauseFor } = require("../lambdas/neotms/nodejs/neotms/NeotmsQuery");
+    const c = fieldSearchClauseFor({ a: "x.a", b: "x.b" }, "all", "k");
+    expect(c.fragment).toBe("AND (x.a ILIKE :f_field_term OR x.b ILIKE :f_field_term)");
+    expect(fieldSearchClauseFor({ a: "x.a" }, "a", "k").fragment).toBe("AND x.a ILIKE :f_field_term");
+    const { searchHint } = require("../frontend/src/shared/utils/searchHint");
+    expect(searchHint([{ value: "all", label: "전체" }, { value: "p", label: "PRCODE" }, { value: "m", label: "담당PM" }], "all")).toBe("PRCODE · 담당PM 일부");
+  });
+});
+
+describe("job list search conditions (2026-12-01)", () => {
+  const v = readFileSync(join(__dirname, "../frontend/src/features/jobs/JobsView.tsx"), "utf8");
+  test("no 진행 상태 / 작업 종류; 업무 분류 hidden from PM users", () => {
+    expect(v).not.toContain('htmlFor="jf-state"');
+    expect(v).not.toContain('htmlFor="jf-work"');
+    expect(v).toContain("const showCategoryFilter = !isPmUser && (typeFilter === '' || !isLinguistic(typeFilter))");
+    expect(v).toContain("jobCategory: isPmUser ? undefined : filters.jobCategory || undefined,");
+  });
+});
+
+describe("label end row is a half-height band (2026-12-01)", () => {
+  const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+  test("half the row height, no text, not counted in row numbers", () => {
+    expect(sheet).toContain("if (isLabelEndRow(String(r.rowId))) return { ...r, height: Math.max(6, Math.round(rowH / 2)) }");
+    expect(sheet).toContain("return sizedRows.map((r) => (isLabelEndRow(String(r.rowId)) ? null : ++n))");
+    expect(sheet).not.toContain("text: ci === endTextCol ? '별도관리 프로젝트(끝)' : '',");
   });
 });

@@ -1,8 +1,8 @@
 import ui from './ui.module.css'
 
 /**
- * 목록 검색 줄의 '찾을 칸' — 드롭다운 칸 안 양쪽의 ‹ › 로 한 칸씩 넘긴다 (팀장님 2026-12-01).
- * PO 목록의 찾을 칸과 같은 모양이고, 작업 목록·프로젝트 목록이 함께 쓴다.
+ * 목록 검색 줄의 '검색 분류' — 드롭다운 칸 안 양쪽의 ‹ › 로 한 칸씩 넘긴다 (팀장님 2026-12-01).
+ * PO·작업·프로젝트 목록이 함께 쓴다. 맨 앞 '전체' 는 모든 칸에서 찾는다.
  */
 export function SearchFieldPick<T extends string>({
   id,
@@ -68,3 +68,4 @@ export function DateKindToggle({ value, onChange }: { value: 'start' | 'due'; on
     </div>
   )
 }
+

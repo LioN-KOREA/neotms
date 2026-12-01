@@ -28,6 +28,7 @@ import { JobHandoverFlow } from './JobHandoverFlow'
 import { ProjectFormModal } from './ProjectFormModal'
 import { DateField } from '@/shared/ui/DateField'
 import { DateKindToggle, SearchFieldPick } from '@/shared/ui/SearchFieldPick'
+import { searchHint } from '@/shared/utils/searchHint'
 
 /**
  * 프로젝트 목록.
@@ -67,20 +68,22 @@ import { DateKindToggle, SearchFieldPick } from '@/shared/ui/SearchFieldPick'
 
 /*
  * 검색 줄 (팀장님 2026-12-01 — PO 목록 검색 줄을 따라):
- *   [시작일|마감일] [날짜 ~ 날짜] [‹ PRCODE ▾ ›] [찾을 말] [진행 상태·입금·수락] [검색] [초기화]
+ *   [시작일|마감일] [날짜 ~ 날짜] [‹ 검색 분류(전체) ▾ ›] [찾을 말] [진행 상태·입금·수락] [검색] [초기화]
  * 기준 토글은 누르면 바로(주소의 `basis`), 나머지는 [검색] 으로. 기준 기본값은 예전처럼 시작일.
  */
 const FILTER_KEYS = ['field', 'term', 'state', 'moneyState', 'acceptance', 'basis', 'from', 'to'] as const
 
-type SearchField = 'prjCode' | 'prjName' | 'customer' | 'sales' | 'pm'
+// 검색 분류 — '전체' 가 기본(모든 칸에서 찾기, 팀장님 2026-12-01).
+type SearchField = 'all' | 'prjCode' | 'prjName' | 'customer' | 'sales' | 'pm'
 const SEARCH_FIELDS: { value: SearchField; label: string }[] = [
+  { value: 'all', label: '전체' },
   { value: 'prjCode', label: 'PRCODE' },
   { value: 'prjName', label: '프로젝트명' },
   { value: 'customer', label: '고객사' },
   { value: 'sales', label: '영업담당' },
   { value: 'pm', label: '총괄PM' },
 ]
-const asField = (v: string): SearchField => SEARCH_FIELDS.find((f) => f.value === v)?.value ?? 'prjCode'
+const asField = (v: string): SearchField => SEARCH_FIELDS.find((f) => f.value === v)?.value ?? 'all'
 
 /**
  * The acceptance filter's three answers, plus "all".
@@ -181,11 +184,11 @@ export function ProjectsView() {
     // 제출이 곧 '이 말로 검색하겠다' 다. 입력 중에 기록하면 한 단어의 접두사들이
     // 다섯 칸을 모두 차지한다 — useRecentSearch 의 주석 참고.
     recent.record(draft.term)
-    setFilters({ ...draft, field: draft.field === 'prjCode' ? '' : draft.field })
+    setFilters({ ...draft, field: draft.field === 'all' ? '' : draft.field })
   }
 
   const onReset = () => {
-    setDraft({ field: 'prjCode', term: '', state: '', moneyState: '', acceptance: '', from: '', to: '' })
+    setDraft({ field: 'all', term: '', state: '', moneyState: '', acceptance: '', from: '', to: '' })
     resetFilters()
   }
 
@@ -249,7 +252,7 @@ export function ProjectsView() {
 
           <div className={ui.filterField}>
             <label className={ui.label} htmlFor="pf-field">
-              찾을 칸
+              검색 분류
             </label>
             <SearchFieldPick id="pf-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v }))} />
           </div>
@@ -263,7 +266,7 @@ export function ProjectsView() {
               id="pf-q"
               className={`${ui.input} ${ui.searchInput}`}
               type="search"
-              placeholder={`${SEARCH_FIELDS.find((f) => f.value === draft.field)?.label ?? ''} 일부`}
+              placeholder={searchHint(SEARCH_FIELDS, draft.field)}
               value={draft.term}
               onChange={(e) => setDraft((p) => ({ ...p, term: e.target.value }))}
               list="pf-q-recent"

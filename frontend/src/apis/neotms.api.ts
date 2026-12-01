@@ -489,7 +489,7 @@ export interface ProjectListQuery extends ListQuery {
   dueFrom?: string | null
   dueTo?: string | null
   /** 한 칸만 찾기 — 서버의 PROJECT_FIELD_SEARCH 키와 찾을 말 (팀장님 2026-12-01). */
-  searchField?: 'prjCode' | 'prjName' | 'customer' | 'sales' | 'pm' | null
+  searchField?: 'all' | 'prjCode' | 'prjName' | 'customer' | 'sales' | 'pm' | null
   searchTerm?: string | null
 }
 
@@ -579,7 +579,7 @@ export interface JobListQuery extends ListQuery {
   startFrom?: string | null
   startTo?: string | null
   /** 한 칸만 찾기 — 서버의 JOB_FIELD_SEARCH 키와 찾을 말 (부분 일치). */
-  searchField?: 'jobCode' | 'jobName' | 'prjName' | 'customer' | 'pm' | null
+  searchField?: 'all' | 'jobCode' | 'jobName' | 'prjName' | 'customer' | 'pm' | null
   searchTerm?: string | null
 }
 
@@ -726,7 +726,7 @@ export interface PurchaseOrderListQuery extends ListQuery {
   startFrom?: string | null
   startTo?: string | null
   /** 한 칸만 찾기 — `prjCode` · `pm` · `translator` 중 하나와 찾을 말 (부분 일치). */
-  searchField?: 'prjCode' | 'pm' | 'translator' | null
+  searchField?: 'all' | 'prjCode' | 'pm' | 'translator' | null
   searchTerm?: string | null
 }
 

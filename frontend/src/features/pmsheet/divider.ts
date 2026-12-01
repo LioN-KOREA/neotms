@@ -51,8 +51,8 @@ const svgUrl = (w: number, h: number, body: string) =>
  * 무늬. 바다·바람은 가로로 이어 붙여도 끊기지 않게(양 끝의 높이·기울기가 같게) 그렸다.
  *   무지개: 일곱 색 가는 줄무늬.
  *   바다  : 둥글게 출렁이는 파란 물결선 세 줄(같은 색·같은 시작, 나란히).
- *   바람  : 끝이 돌돌 말리는 연두색 바람 세 줄 — 말리는 자리가 줄마다 엇갈리며 끝없이 이어진다.
- *   빗줄기: 사선으로 내리는 가는 빗줄기.
+ *   바람  : 끝이 크게 돌돌 말리는 짧은 연두색 바람 — 세 줄이 엇갈리며 오른쪽으로 살짝 내려간다.
+ *   빗줄기: 비스듬히 떨어지는 길쭉한 물방울 — 크기가 조금씩 다르고 빽빽하게.
  */
 // 채도를 끝까지 올린 선명한 일곱 색 — 예전 색은 빛바래 보였다 (팀장님 2026-12-01).
 const RAINBOW = ['#ff1744', '#ff8000', '#ffe100', '#00d14a', '#0094ff', '#2f3dff', '#b000ff']
@@ -72,46 +72,82 @@ const seaBg = svgUrl(
 )
 
 /**
- * 바람 한 줄 (팀장님 2026-12-01): x=`from` 에서 시작해 살짝 출렁이며 흐르다 x=`to` 에서 위로 돌돌 말린다.
- * 120px 칸을 넘어가는 부분은 한 칸 왼쪽에 한 번 더 그려(잘려 보이는 곳이 맞물려) 이어 붙여도 끊기지 않는다.
+ * 바람 한 줄 (팀장님 2026-12-01): x=`from` 에서 시작해 오른쪽으로 살짝 내려가며(`fall`) 흐르다 x=`to` 에서 위로 돌돌 말린다.
+ * 칸(120px) 밖으로 나간 부분은 SVG 가 잘라 내고, 같은 바람을 한 칸 앞뒤에도 그려 이어 붙여도 끊기지 않는다.
  */
-const gust = (from: number, to: number, y: number, r: number, color: string) => {
-  const pts: string[] = []
-  for (let x = from; x <= to; x += 4) pts.push(`${x.toFixed(1)} ${(y + 0.45 * Math.sin(((x - from) / (to - from)) * Math.PI * 2)).toFixed(2)}`)
-  pts.push(`${to.toFixed(1)} ${y.toFixed(2)}`)
+const gust = (from: number, to: number, y: number, fall: number, r: number, color: string) => {
   const f = (n: number) => n.toFixed(2)
+  const yAt = (x: number) => y + (fall * (x - from)) / (to - from) + 0.3 * Math.sin(((x - from) / (to - from)) * Math.PI * 2)
+  const pts: string[] = []
+  for (let x = from; x < to; x += 3) pts.push(`${f(x)} ${f(yAt(x))}`)
+  const ye = y + fall
+  pts.push(`${f(to)} ${f(ye)}`)
   const curl =
     // 바깥 반 바퀴(오른쪽으로 돌아 위로) → 안쪽 반 바퀴(왼쪽으로 돌아 아래로) → 끝을 살짝 안으로.
-    ` A ${f(r)} ${f(r)} 0 0 0 ${f(to)} ${f(y - 2 * r)}` +
-    ` A ${f(r * 0.62)} ${f(r * 0.62)} 0 0 0 ${f(to)} ${f(y - 2 * r + 1.24 * r)}` +
-    ` A ${f(r * 0.3)} ${f(r * 0.3)} 0 0 0 ${f(to + 0.3 * r)} ${f(y - 2 * r + 0.95 * r)}`
+    ` A ${f(r)} ${f(r)} 0 0 0 ${f(to)} ${f(ye - 2 * r)}` +
+    ` A ${f(r * 0.62)} ${f(r * 0.62)} 0 0 0 ${f(to)} ${f(ye - 2 * r + 1.24 * r)}` +
+    ` A ${f(r * 0.3)} ${f(r * 0.3)} 0 0 0 ${f(to + 0.3 * r)} ${f(ye - 2 * r + 0.95 * r)}`
   const d = `M${pts.join(' L')}${curl}`
-  const path = (dx: number) =>
-    `<path transform='translate(${String(dx)} 0)' d='${d}' fill='none' stroke='${color}' stroke-width='1.15' stroke-linecap='round' stroke-linejoin='round'/>`
-  return path(0) + (to + r > 120 ? path(-120) : '')
+  return [-120, 0, 120]
+    .map((dx) => `<path transform='translate(${String(dx)} 0)' d='${d}' fill='none' stroke='${color}' stroke-width='1.15' stroke-linecap='round' stroke-linejoin='round'/>`)
+    .join('')
 }
+/*
+ * 바람 세 줄 (팀장님 2026-12-01 다시): 꼬리를 짧게(38px), 말림을 크게(반지름 2.3), 선은 왼쪽에서 오른쪽으로 2.5px 내려간다.
+ * 한 줄에 60px 마다 바람 하나. 세 줄의 말리는 자리를 10px 씩 엇갈려, 아래 줄은 바로 윗줄이 끊긴 틈으로 말려 올라간다.
+ */
+const WIND_TAIL = 38
+const WIND_LANES = [
+  { curlAt: 46, y: 2.8, color: '#8bc34a' },
+  { curlAt: 56, y: 6.2, color: '#7cb342' },
+  { curlAt: 66, y: 9.6, color: '#9ccc3c' },
+] as const
 const windBg = svgUrl(
   120,
   PATTERN_H,
-  // 세 줄이 계단처럼 엇갈려 말린다 — 아래 줄은 바로 윗줄이 끊긴 틈으로 말려 올라가 서로 닿지 않는다.
-  // 말리는 자리 x = 30 · 52 · 74, 각 줄은 거기서 끊겼다가 다음 칸 같은 자리까지 이어진다.
-  gust(56.8, 150, 4.5, 1.8, '#8bc34a') + gust(78.8, 172, 8, 1.8, '#7cb342') + gust(86, 194, 11.5, 1.8, '#9ccc3c'),
+  WIND_LANES.flatMap((lane) => [0, 60].map((k) => gust(lane.curlAt + k - WIND_TAIL, lane.curlAt + k, lane.y, 2.5, 2.3, lane.color))).join(''),
 )
 
-/** 빗줄기 (팀장님 2026-12-01): 오른쪽 위에서 왼쪽 아래로 비스듬히 내리는 가는 줄 — 길이·자리를 조금씩 달리해 자연스럽게. */
-const RAIN: readonly [number, number, number][] = [
-  // [x, y, 길이]
-  [6, 1, 5], [17, 6, 6], [27, 2, 4.5], [37, 7.5, 5], [46, 1.5, 6], [56, 5.5, 4.5], [66, 1, 5.5], [75, 7, 5],
-  [85, 2.5, 5], [95, 6.5, 5.5], [104, 1, 4.5], [113, 5, 6],
-]
+/**
+ * 빗줄기 (팀장님 2026-12-01): 오른쪽 위에서 왼쪽 아래로 비스듬히 떨어지는 길쭉한 물방울 — 크기를 조금씩 달리해 빽빽하게.
+ * 자리·크기는 고정된 씨앗의 의사난수로 정한다(매번 같은 그림). 칸 끝에 걸친 물방울은 반대쪽에 한 번 더 그려 이어 붙여도 끊기지 않는다.
+ */
+const RAIN_DROPS: readonly { x: number; y: number; len: number; r: number; o: number }[] = (() => {
+  let seed = 20261201
+  const rnd = () => {
+    seed = (seed * 16807) % 2147483647
+    return seed / 2147483647
+  }
+  const count = 26
+  const out: { x: number; y: number; len: number; r: number; o: number }[] = []
+  for (let i = 0; i < count; i++) {
+    const len = 3 + rnd() * 2.8 // 꼬리 끝 ~ 머리 가운데
+    const r = 0.7 + rnd() * 0.6 // 머리 반지름
+    const yMin = len * 0.93 + 0.5
+    const yMax = PATTERN_H - r - 0.4
+    out.push({
+      // 칸 경계를 넘어도 같은 간격 — 120/개수 씩, 조금씩 흔들어서.
+      x: 2 + (i * 120) / count + (rnd() - 0.5) * 2,
+      y: yMin + rnd() * (yMax - yMin),
+      len,
+      r,
+      o: 0.7 + rnd() * 0.3,
+    })
+  }
+  return out
+})()
+const drop = ({ x, y, len, r, o }: { x: number; y: number; len: number; r: number; o: number }) => {
+  const f = (n: number) => n.toFixed(2)
+  // 머리(둥근 아래)가 (0,0), 꼬리 끝이 (0,-len) 인 물방울을 22° 기울인다 — 꼬리가 오른쪽 위로.
+  const d =
+    `M0 ${f(-len)} C${f(r * 0.45)} ${f(-len * 0.55)} ${f(r)} ${f(-r * 0.9)} ${f(r)} 0 ` +
+    `A${f(r)} ${f(r)} 0 0 1 ${f(-r)} 0 C${f(-r)} ${f(-r * 0.9)} ${f(-r * 0.45)} ${f(-len * 0.55)} 0 ${f(-len)}Z`
+  return `<path transform='translate(${f(x)} ${f(y)}) rotate(22)' d='${d}' fill='#5c84ad' fill-opacity='${f(o)}'/>`
+}
 const rainBg = svgUrl(
   120,
   PATTERN_H,
-  RAIN.map(([x, y, len]) => {
-    const dx = len * 0.45
-    const dy = len
-    return `<line x1='${String(x + dx)}' y1='${String(y)}' x2='${String(x)}' y2='${String(Math.min(y + dy, PATTERN_H - 0.6))}' stroke='#5c84ad' stroke-width='1.1' stroke-linecap='round'/>`
-  }).join(''),
+  RAIN_DROPS.map((d) => drop(d) + (d.x > 114 ? drop({ ...d, x: d.x - 120 }) : '') + (d.x < 6 ? drop({ ...d, x: d.x + 120 }) : '')).join(''),
 )
 
 /**

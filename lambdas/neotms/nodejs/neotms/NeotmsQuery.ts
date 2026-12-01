@@ -296,12 +296,17 @@ export function fieldSearchClauseFor(
   field: string | undefined,
   term: string | undefined,
 ): SqlClause {
-  const column = field && Object.hasOwn(columns, field) ? columns[field] : undefined;
+  // `all` = every whitelisted column, OR-ed (검색 분류 '전체', 팀장님 2026-12-01).
+  const picked =
+    field === "all" ? Object.values(columns) : field && Object.hasOwn(columns, field) ? [columns[field]!] : [];
   const text = term?.trim();
-  if (!column || !text) return EMPTY_CLAUSE;
+  if (picked.length === 0 || !text) return EMPTY_CLAUSE;
   const escaped = text.replace(/[\\%_]/g, (c) => `\\${c}`);
   return {
-    fragment: `AND ${column} ILIKE :f_field_term`,
+    fragment:
+      picked.length === 1
+        ? `AND ${picked[0]} ILIKE :f_field_term`
+        : `AND (${picked.map((c) => `${c} ILIKE :f_field_term`).join(" OR ")})`,
     parameters: [param("f_field_term", `%${escaped}%`, "text")],
   };
 }

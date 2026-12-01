@@ -2,12 +2,15 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useCodeNames, useJobs, useProfile } from '@/apis/queries/neotms.query'
 import { useDeleteJob } from '@/apis/queries/neotms.mutation'
-import { CODE_DOMAIN, codeOptions, isLinguistic, JOB_STATES } from '@/apis/neotms.codes'
+import { CODE_DOMAIN, isLinguistic } from '@/apis/neotms.codes'
 import type { JobRow } from '@/apis/neotms.types'
 import { LIST_PAGE_SIZE } from '@/shared/config'
 import { useUrlFilters } from '@/shared/hooks/useUrlFilters'
-import { may } from '@/shared/permissions'
+import { hasAttribute, may } from '@/shared/permissions'
 import {
+  NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT,
+  NEOTMS_USER_ATTRIBUTE_PM,
+  NEOTMS_USER_ATTRIBUTE_SUPERUSER,
   NEOTMS_PERMISSION_JOB_CREATE,
   NEOTMS_PERMISSION_JOB_DELETE,
   NEOTMS_PERMISSION_JOB_UPDATE,
@@ -25,6 +28,7 @@ import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
 import { DateField } from '@/shared/ui/DateField'
 import { DateKindToggle, SearchFieldPick } from '@/shared/ui/SearchFieldPick'
+import { searchHint } from '@/shared/utils/searchHint'
 import ui from '@/shared/ui/ui.module.css'
 import { JobFormModal } from './JobFormModal'
 import { JobPmName, JobPmSwapModal } from './JobPmSwapModal'
@@ -59,23 +63,29 @@ import { tidyWordVolume } from './targetPricing'
  */
 /*
  * 검색 줄 (팀장님 2026-12-01 — PO 목록 검색 줄을 따라):
- *   [시작일|마감일] [날짜 ~ 날짜] [‹ 작업코드 ▾ ›] [찾을 말] [진행 상태·작업 종류·업무 구분·분류·언어] [검색] [초기화]
- * 기준 토글은 누르면 바로, 나머지는 [검색] 으로. 빈 값은 기본값(마감일 · 작업코드).
+ *   [시작일|마감일] [날짜 ~ 날짜] [‹ 검색 분류(전체) ▾ ›] [찾을 말] [진행 상태·작업 종류·업무 구분·분류·언어] [검색] [초기화]
+ * 기준 토글은 누르면 바로, 나머지는 [검색] 으로. 빈 값은 기본값(마감일 · 전체).
  */
-const FILTER_KEYS = ['field', 'term', 'dateKind', 'from', 'to', 'state', 'workCode', 'jobType', 'jobCategory', 'slang', 'elang'] as const
+// 진행 상태·작업 종류 조건은 뺐다 (팀장님 2026-12-01).
+const FILTER_KEYS = ['field', 'term', 'dateKind', 'from', 'to', 'jobType', 'jobCategory', 'slang', 'elang'] as const
 
-type SearchField = 'jobCode' | 'jobName' | 'prjName' | 'customer' | 'pm'
+// 검색 분류 — '전체' 가 기본(모든 칸에서 찾기, 팀장님 2026-12-01).
+type SearchField = 'all' | 'jobCode' | 'jobName' | 'prjName' | 'customer' | 'pm'
 const SEARCH_FIELDS: { value: SearchField; label: string }[] = [
+  { value: 'all', label: '전체' },
   { value: 'jobCode', label: '작업코드' },
   { value: 'jobName', label: '작업명' },
   { value: 'prjName', label: '프로젝트' },
   { value: 'customer', label: '고객사' },
   { value: 'pm', label: '담당PM' },
 ]
-const asField = (v: string): SearchField => SEARCH_FIELDS.find((f) => f.value === v)?.value ?? 'jobCode'
+const asField = (v: string): SearchField => SEARCH_FIELDS.find((f) => f.value === v)?.value ?? 'all'
 
 export function JobsView() {
   const { data: profile } = useProfile()
+  /** PM 유저 — 담당PM 속성이 있고 경영지원부·시스템관리자가 아닌 사람 (PO 목록과 같은 기준). 업무 분류 조건을 숨긴다 (팀장님 2026-12-01). */
+  const isFinance = hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT) || hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER)
+  const isPmUser = hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_PM) && !isFinance && profile?.roleCode !== 'NEOTMS_SYSADMIN'
   const { filters, setFilters, resetFilters, activeCount } = useUrlFilters(FILTER_KEYS)
 
   const dateKind = filters.dateKind === 'start' ? 'start' : 'due'
@@ -84,8 +94,6 @@ export function JobsView() {
     term: filters.term,
     from: filters.from,
     to: filters.to,
-    state: filters.state,
-    workCode: filters.workCode,
     jobType: filters.jobType,
     jobCategory: filters.jobCategory,
     slang: filters.slang,
@@ -109,10 +117,9 @@ export function JobsView() {
     ...(dateKind === 'start'
       ? { startFrom: filters.from || undefined, startTo: filters.to || undefined }
       : { dueFrom: filters.from || undefined, dueTo: filters.to || undefined }),
-    state: filters.state || undefined,
-    workCode: filters.workCode || undefined,
     jobType: filters.jobType || undefined,
-    jobCategory: filters.jobCategory || undefined,
+    // 숨긴 조건은 주소에 남아 있어도 보내지 않는다.
+    jobCategory: isPmUser ? undefined : filters.jobCategory || undefined,
     slang: filters.slang || undefined,
     elang: filters.elang || undefined,
   })
@@ -131,7 +138,7 @@ export function JobsView() {
    */
   const typeFilter = draft.jobType.trim()
   const showLangFilters = typeFilter === '' || isLinguistic(typeFilter)
-  const showCategoryFilter = typeFilter === '' || !isLinguistic(typeFilter)
+  const showCategoryFilter = !isPmUser && (typeFilter === '' || !isLinguistic(typeFilter))
 
   const rows = useMemo(() => jobsQuery.data?.pages.flatMap((p) => p.items) ?? [], [jobsQuery.data])
 
@@ -159,17 +166,15 @@ export function JobsView() {
     // 제출이 곧 '이 말로 검색하겠다' 다. 입력 중에 기록하면 한 단어의 접두사들이
     // 다섯 칸을 모두 차지한다 — useRecentSearch 의 주석 참고.
     recent.record(draft.term)
-    setFilters({ ...draft, field: draft.field === 'jobCode' ? '' : draft.field })
+    setFilters({ ...draft, field: draft.field === 'all' ? '' : draft.field })
   }
 
   const onReset = () => {
     setDraft({
-      field: 'jobCode',
+      field: 'all',
       term: '',
       from: '',
       to: '',
-      state: '',
-      workCode: '',
       jobType: '',
       jobCategory: '',
       slang: '',
@@ -255,7 +260,7 @@ export function JobsView() {
 
           <div className={ui.filterField}>
             <label className={ui.label} htmlFor="jf-field">
-              찾을 칸
+              검색 분류
             </label>
             <SearchFieldPick id="jf-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v }))} />
           </div>
@@ -268,50 +273,13 @@ export function JobsView() {
               id="jf-q"
               className={`${ui.input} ${ui.searchInput}`}
               type="search"
-              placeholder={`${SEARCH_FIELDS.find((f) => f.value === draft.field)?.label ?? ''} 일부`}
+              placeholder={searchHint(SEARCH_FIELDS, draft.field)}
               value={draft.term}
               onChange={(e) => setDraft((p) => ({ ...p, term: e.target.value }))}
               list="jf-q-recent"
               autoComplete="off"
             />
             <RecentSearchHints id="jf-q-recent" recent={recent} clearable={false} />
-          </div>
-
-          <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="jf-state">
-              진행 상태
-            </label>
-            <select
-              id="jf-state"
-              className={ui.select}
-              value={draft.state}
-              onChange={(e) => setDraft((p) => ({ ...p, state: e.target.value }))}
-            >
-              <option value="">전체</option>
-              {codeOptions(JOB_STATES, draft.state).map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="jf-work">
-              작업 종류
-            </label>
-            {/*
-             * 필터의 '전체' 는 빈 문자열이다. 등록 폼의 '선택 없음' 과 같은 값이지만 뜻이
-             * 다르다 — 폼에서는 "값 없음으로 저장", 여기서는 "이 조건으로 좁히지 않음".
-             */}
-            <CodeSelect
-              id="jf-work"
-              domain={CODE_DOMAIN.WORK}
-              value={draft.workCode}
-              onChange={(v) => setDraft((p) => ({ ...p, workCode: v }))}
-              placeholder="전체"
-              silent
-            />
           </div>
 
           <div className={ui.filterField}>
