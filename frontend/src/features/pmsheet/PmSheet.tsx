@@ -169,6 +169,14 @@ const HEADER = 'header'
 const CHANGED_BORDER = { color: '#D93025', width: '2px', style: 'solid' }
 const CHANGED_BG = '#FFF176'
 const GROUP_COLOR = '#990000'
+/** 칸 색 위의 글자색 — 밝은 색이면 검정, 어두우면 흰색 (라벨 색, 팀장님 2026-12-01). */
+function textOn(bg: string): string {
+  const m = /^#([0-9a-f]{6})$/i.exec(bg)
+  if (!m) return '#FFFFFF'
+  const n = parseInt(m[1]!, 16)
+  const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255
+  return lum > 0.6 ? '#000000' : '#FFFFFF'
+}
 const MONTH_COLOR = '#FF6D01'
 /** 머리글 색 (팀장님 2026-11-25, 모든 사람의 시트). */
 const HEADER_BG = '#FFD966'
@@ -1116,7 +1124,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
    *   * 완료 업무의 월 배치는 시작 행의 인계일 — 묶음의 모든 행에 그 인계일을 정렬 기준으로 준다.
    *     같은 인계일이면 보관 순서(id)로 놓이므로 묶음 순서가 그대로 이어진다.
    */
-  const LABEL_ARCHIVE_STYLE: PmStyle = { bg: '#990000', fg: '#ffffff', bold: true }
+  const labelArchiveStyle = (color: string): PmStyle => ({ bg: color, fg: textOn(color), bold: true })
   const inLabel = new Set(spans.flatMap((sp) => [sp.start, ...sp.members, sp.end]))
   const archiveSpans = spans.filter((sp) => labelStateOf.get(sp.id)?.shown === '완료')
   const archiveHeads = topJobs.filter((r) => (r.pmState ?? '') === DONE_STATE && !inLabel.has(r.jobId))
@@ -1164,7 +1172,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       const startFree = freeAt(sp.start)
       const when = startRow ? startRow.handoverAt : startFree ? freeHandover(startFree) : null
       ;[sp.start, ...sp.members].forEach((slot, i) => {
-        const style = i === 0 ? LABEL_ARCHIVE_STYLE : undefined
+        const style = i === 0 ? labelArchiveStyle(sp.label.color || GROUP_COLOR) : undefined
         const row = rowById.get(slot)
         if (row) {
           items.push(jobItem(row, when, style))
@@ -1926,6 +1934,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const mergeOk = mFrom >= 0 && mTo >= mFrom
   const optionCol = mFrom >= 0 ? mFrom : mTo
   const spanById = new Map(spans.map((s) => [s.id, s]))
+  /** 라벨 색 — ⚙ 에서 고른 색, 없으면 기본 (팀장님 2026-12-01). */
+  const labelColorOf = (id: string | undefined): string => (id ? spanById.get(id)?.label.color : null) || GROUP_COLOR
   const whenText = (iso: string) => {
     const d = new Date(iso)
     if (Number.isNaN(d.getTime())) return ''
@@ -2099,7 +2109,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           now,
         })
         let style = mergeStyle(cf, stateStyleFor(row.pmState, column.key, columnOrder, stateDefs), manual)
-        if (isGroupMarker) style = mergeStyle({ bg: GROUP_COLOR, fg: '#FFFFFF', bold: true }, style)
+        const groupColor = labelColorOf(entry.label?.id)
+        if (isGroupMarker) style = mergeStyle({ bg: groupColor, fg: textOn(groupColor), bold: true }, style)
         const appendable = APPEND_KEYS.has(column.key)
         const extra = appendable ? extraOf(row.jobId, column.key) : ''
         const editable = appendable || isEditable(column, row)
@@ -2108,6 +2119,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           groupEdge: entry.inGroup ? (ci === 0 ? 'l' : ci === columns.length - 1 ? 'r' : null) : null,
           groupTop: entry.groupRole === 'start',
           groupBottom: entry.groupRole === 'end',
+          color: groupColor,
         })
         if (highlighted) cellStyle.background = '#fff59d'
         const isChanged = changed.has(column.key)
@@ -2206,9 +2218,10 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         const key = columns[ci]?.key ?? ''
         if (free) {
           // 작업 행은 이미 묶음 테두리·색이 있다 — 직접 입력한 행에만 더한다.
-          out = { ...out, style: withGroupEdges(out.style, { l: ci === 0, r: ci === columns.length - 1, t: l.role === 'start', b: l.role === 'end' }) }
+          const lc = labelColorOf(l.id)
+          out = { ...out, style: withGroupEdges(out.style, { l: ci === 0, r: ci === columns.length - 1, t: l.role === 'start', b: l.role === 'end' }, lc) }
           if (l.role === 'start' || l.role === 'end') {
-            out = { ...out, style: { ...(out.style ?? {}), background: GROUP_COLOR, color: '#FFFFFF' }, inner: { ...(out.inner ?? {}), fontWeight: 700 } }
+            out = { ...out, style: { ...(out.style ?? {}), background: lc, color: textOn(lc) }, inner: { ...(out.inner ?? {}), fontWeight: 700 } }
           }
           if (l.role === 'end') {
             out = {
@@ -3100,6 +3113,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           onClose={() => setLabelOptions(null)}
           onPlace={(place) => void patchLabel(labelOptions.id, { place }, '라벨 배치')}
           onMonthly={(monthly) => void patchLabel(labelOptions.id, { monthly }, '라벨 월별 정리')}
+          onColor={(color) => void patchLabel(labelOptions.id, { color }, '라벨 색')}
           onGather={(kind) => void gatherInto(labelOptions.id, kind)}
         />
       ) : null}
@@ -3521,6 +3535,7 @@ function LabelOptions(props: {
   onPlace: (place: 'project' | 'group' | null) => void
   onMonthly: (monthly: boolean) => void
   onGather: (kind: 'project' | 'group') => void
+  onColor: (color: string | null) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const { onClose } = props
@@ -3571,6 +3586,17 @@ function LabelOptions(props: {
         <input type="checkbox" checked={!!props.label?.monthly} onChange={(e) => props.onMonthly(e.target.checked)} />
         월별 정리 (인계일 기준 월별 머리행)
       </label>
+      {/* 행 색깔 — 시작·끝 행과 테두리 (팀장님 2026-12-01). 팔레트는 도구모음 것 그대로. */}
+      <div className={css.stateItem} style={{ display: 'flex', alignItems: 'center', gap: 8, borderTop: '1px solid #e3e6ea', marginTop: 4, cursor: 'default' }}>
+        <span>행 색깔</span>
+        <ColorPalette
+          title="별도관리 프로젝트 시작·끝 행과 테두리 색"
+          value={props.label?.color ?? GROUP_COLOR}
+          noneLabel="기본 색 (진한 빨강)"
+          onPick={props.onColor}
+          button={<span style={{ display: 'inline-block', width: 28, height: 14, borderRadius: 3, border: '1px solid #c4c7cc', background: props.label?.color || GROUP_COLOR, verticalAlign: 'middle' }} />}
+        />
+      </div>
     </div>
   )
 }
@@ -3887,7 +3913,7 @@ function TaskMenu(props: {
 
 function toCellStyle(
   style: PmStyle,
-  group?: { groupEdge: 'l' | 'r' | null; groupTop: boolean; groupBottom: boolean },
+  group?: { groupEdge: 'l' | 'r' | null; groupTop: boolean; groupBottom: boolean; color?: string },
 ): CellStyle & { background?: string } {
   const out: Record<string, unknown> = {}
   if (style.bg) out.background = style.bg
@@ -3902,7 +3928,7 @@ function toCellStyle(
     out.border = border
   }
   if (group && (group.groupEdge || group.groupTop || group.groupBottom)) {
-    const g = { color: GROUP_COLOR, width: '3px', style: 'solid' }
+    const g = { color: group.color ?? GROUP_COLOR, width: '3px', style: 'solid' }
     const border = { ...((out.border as Record<string, unknown>) ?? {}) }
     if (group.groupEdge === 'l') border.left = g
     if (group.groupEdge === 'r') border.right = g

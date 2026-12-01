@@ -11,9 +11,10 @@
  *   * 정렬·필터 중에는 선을 숨기고, 구역 안 행들에 구분선 색 테두리를 두른다.
  */
 import type { LabelSpan } from './labels'
+import { CAT_STRIP_H, CAT_STRIP_PNG, CAT_STRIP_W } from './catDividerImage'
 import { isFreeRowId } from './freeRows'
 
-export type DividerStyle = 'rainbow' | 'sea' | 'wind' | 'rain' | 'animals'
+export type DividerStyle = 'rainbow' | 'sea' | 'wind' | 'rain' | 'animals' | 'peek'
 
 export const DIVIDER_STYLES: readonly { value: DividerStyle; name: string }[] = [
   { value: 'rainbow', name: '무지개' },
@@ -21,6 +22,7 @@ export const DIVIDER_STYLES: readonly { value: DividerStyle; name: string }[] = 
   { value: 'wind', name: '바람' },
   { value: 'rain', name: '빗줄기' },
   { value: 'animals', name: '동물 친구들' },
+  { value: 'peek', name: '빼꼼냥이' },
 ]
 
 /** 정렬·필터 중 구역 행 테두리 색 — 무늬의 대표 색. */
@@ -30,6 +32,7 @@ export const DIVIDER_COLOR: Record<DividerStyle, string> = {
   wind: '#7cb342',
   rain: '#5c84ad',
   animals: '#a99be0',
+  peek: '#f0a04b',
 }
 
 /** 무늬 그림의 높이(px) — 아래 SVG 들의 viewBox 높이. */
@@ -228,7 +231,10 @@ export function dividerBackground(style: DividerStyle, x: number, z = 1): { back
   const pattern =
     style === 'rainbow'
       ? { img: rainbowBg, size: `100% ${String(ph)}px`, pos: `0 ${String(pad)}px`, rep: 'no-repeat' }
-      : { img: { sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style], size: `${String((style === 'animals' ? ANIMALS_W : 120) * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
+      : style === 'peek'
+        ? // 빼꼼냥이 — 아래 선에 딱 붙여 앉힌다 (팀장님 2026-12-01).
+          { img: `url("${CAT_STRIP_PNG}")`, size: `${String(CAT_STRIP_W * z)}px ${String(CAT_STRIP_H * z)}px`, pos: `${String(-x)}px ${String(band - line - CAT_STRIP_H * z)}px`, rep: 'repeat-x' }
+        : { img: { sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style as Exclude<DividerStyle, 'rainbow' | 'peek'>], size: `${String((style === 'animals' ? ANIMALS_W : 120) * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
   return {
     backgroundImage: [solid(BAND_EDGE), pattern.img].join(', '),
     backgroundSize: [`100% ${String(line)}px`, pattern.size].join(', '),

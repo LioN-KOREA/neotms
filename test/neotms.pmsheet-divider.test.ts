@@ -65,7 +65,7 @@ describe("divider zone layout (2026-11-30)", () => {
   });
 
   test("three thin patterns that join across cells", () => {
-    expect(DIVIDER_STYLES.map((d) => d.name)).toEqual(["무지개", "바다", "바람", "빗줄기", "동물 친구들"]);
+    expect(DIVIDER_STYLES.map((d) => d.name)).toEqual(["무지개", "바다", "바람", "빗줄기", "동물 친구들", "빼꼼냥이"]);
     expect(DIVIDER_H).toBe(37); // 무늬 28px(처음의 두 배) + 여백 4·4 + 행 사이 선 1
     expect(dividerBackground("sea", 100).backgroundPosition).toBe("0 36px, -100px 4px");
     expect(dividerBackground("sea", 0).backgroundSize).toBe("100% 1px, 240px 28px");
@@ -334,7 +334,7 @@ test("animals divider: cat, fluffy dog, running rabbit — same stroke, pastel c
   const d = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/divider.ts"), "utf8");
   expect(d).toContain("{ value: 'animals', name: '동물 친구들' }");
   expect(d).toContain("const ANIMAL_COLORS = { cat: '#a99be0', dog: '#f2a39b', rabbit: '#76c9a8' } as const");
-  expect(d).toContain("{ sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style]");
+  expect(d).toContain("{ sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style as Exclude<DividerStyle, 'rainbow' | 'peek'>]");
   // 강아지는 오른쪽으로 뛰는 모습, 셋을 더 붙여 한 벌 84 (2026-12-01 다시)
   expect(d).toContain("const ANIMALS_W = 84");
   expect(dividerBackground("animals", 0).backgroundSize).toBe("100% 1px, 168px 28px");
@@ -359,4 +359,25 @@ describe("label groups archive together (2026-12-01)", () => {
     expect(s).toContain("const when = startRow ? startRow.handoverAt : startFree ? freeHandover(startFree) : null");
     expect(s).toContain("groupSlots.push(sp.start, ...sp.members, sp.end)");
   });
+});
+
+test("peek divider: the given cat picture in five colors, sitting on the band's bottom line (2026-12-01)", () => {
+  expect(DIVIDER_STYLES.map((d) => d.value)).toContain("peek");
+  const bg = dividerBackground("peek", 10, 1);
+  expect(bg.backgroundImage).toContain("data:image/png;base64,");
+  expect(bg.backgroundSize).toBe("100% 1px, 287px 30px");
+  // 띠 37px, 아래 선 1px → 고양이 30px 는 6px 에서 시작해 선(36px) 바로 위에서 끝난다.
+  expect(bg.backgroundPosition).toBe("0 36px, -10px 6px");
+  expect(dividerBackground("peek", 0, 2).backgroundPosition).toBe("0 72px, 0px 12px");
+});
+
+test("label start row color: picked in ⚙ with the toolbar palette, used for start/end rows, edges and archive (2026-12-01)", () => {
+  const s = readFileSync(join(__dirname, "..", "frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+  expect(readFileSync(join(__dirname, "..", "frontend/src/apis/pmsheet.types.ts"), "utf8")).toContain("color?: string | null");
+  expect(s).toContain("onColor={(color) => void patchLabel(labelOptions.id, { color }, '라벨 색')}");
+  expect(s).toContain('noneLabel="기본 색 (진한 빨강)"');
+  expect(s).toContain("const labelColorOf = (id: string | undefined): string => (id ? spanById.get(id)?.label.color : null) || GROUP_COLOR");
+  expect(s).toContain("if (isGroupMarker) style = mergeStyle({ bg: groupColor, fg: textOn(groupColor), bold: true }, style)");
+  expect(s).toContain("labelArchiveStyle(sp.label.color || GROUP_COLOR)");
+  expect(s).toContain("color: group.color ?? GROUP_COLOR");
 });

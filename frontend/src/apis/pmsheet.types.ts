@@ -86,7 +86,7 @@ export interface PmFreeRow {
   /** 별도 관리 프로젝트 라벨의 행 (팀장님 2026-11-30) — 시작(빈 줄이 시작일 때)·추가 행·끝. */
   label?: { id: string; role: 'start' | 'item' | 'end' }
   /** 구분선 (팀장님 2026-11-30) — 이 빈 줄 위 가장자리에 선을 그린다. 시트에 하나. 무늬: 무지개·바다·바람. */
-  divider?: 'rainbow' | 'sea' | 'wind' | 'rain' | 'animals'
+  divider?: 'rainbow' | 'sea' | 'wind' | 'rain' | 'animals' | 'peek'
 }
 
 /** 시작 행 진행 상태 — 간략화한 네 가지 (팀장님 2026-11-30). */
@@ -113,4 +113,6 @@ export interface PmLabel {
   prjSynced?: string | null
   /** 월별 머리행 (예전 별도 관리 묶음의 기능). */
   monthly?: boolean
+  /** 시작·끝 행과 테두리 색 (팀장님 2026-12-01, ⚙ 에서 고름). 없으면 기본 진한 빨강. */
+  color?: string | null
 }
