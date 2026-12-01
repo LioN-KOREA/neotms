@@ -2319,7 +2319,6 @@
 .poFieldStep:hover { background: #e8f0fe; border-color: #1a73e8; color: #1a73e8; }
 .poFieldPrev { left: 3px; }
 .poFieldNext { right: 22px; /* 드롭다운 화살표 앞 */ }
-.groupTabBar { display: flex; align-items: center; gap: 6px; padding: 8px 12px; border-bottom: 1px solid #e5e7eb; }
 .groupRow { cursor: pointer; }
 .groupRow td { font-weight: 500; }
 .groupCaret { display: inline-block; width: 12px; color: #EC9820; }
@@ -2334,8 +2333,12 @@
 }
 .searchStack > .poFieldPick,
 .searchStack > .poFieldPick > select,
-.searchStack > input {
+.searchStack > input,
+.poSearchBar .filterField .searchStack .poFieldSelect,
+.searchStack > .searchInput {
   width: 100%;
+  /* 드롭다운과 검색어 칸을 같은 폭으로 — 각자의 최소 폭(140px·200px)을 풀어 묶음 폭을 따른다 (팀장님 2026-12-01). */
+  min-width: 0;
   box-sizing: border-box;
 }
 

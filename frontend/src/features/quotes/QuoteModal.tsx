@@ -1,0 +1,158 @@
+import { useRef, useState } from 'react'
+import { useQuote, useSaveQuote } from '@/apis/quote.api'
+import { ErrorNotice } from '@/shared/ui/Feedback'
+import { Icon } from '@/shared/ui/Icon'
+import { Modal } from '@/shared/ui/Modal'
+import ui from '@/shared/ui/ui.module.css'
+import { savePdfFromElement } from '../payment/print/exportPdf'
+import css from './quote.module.css'
+import { QuoteDocView } from './QuoteDocView'
+import { normalizeDoc, quoteFileBase, quoteTitle, quoteTotals, type QuoteDoc } from './quoteModel'
+
+/**
+ * 견적서 편집 창 (팀장님 2026-12-01).
+ *
+ *   작성 중: 칸을 고치고 [저장] 또는 [확정]. 확정하면 잠기고 [수정] [⤓ PDF] [⤓ XLSX] 가 나온다.
+ *   확정  : [수정] 을 누르면 다시 고칠 수 있다 (저장하면 '작성 중' 으로 돌아간다).
+ * 새 견적서(`seed`)는 처음 [저장]·[확정] 할 때 프로젝트에 남는다.
+ */
+export function QuoteModal(props: {
+  projectId: string
+  quoteId: string | null
+  seed?: QuoteDoc
+  onClose: () => void
+  onNotice: (message: string) => void
+}) {
+  const loaded = useQuote(props.quoteId)
+  if (props.quoteId && !loaded.data) {
+    return (
+      <Modal title="견적서" onClose={props.onClose} width={420}>
+        {loaded.error ? <ErrorNotice error={loaded.error} /> : <p>견적서를 불러오는 중…</p>}
+      </Modal>
+    )
+  }
+  const doc = loaded.data ? normalizeDoc(loaded.data.doc) : props.seed
+  if (!doc) return null
+  return (
+    <QuoteEditor
+      key={loaded.data?.id ?? 'new'}
+      projectId={props.projectId}
+      id={loaded.data?.id ?? null}
+      initial={doc}
+      confirmed={loaded.data?.confirmed ?? false}
+      onClose={props.onClose}
+      onNotice={props.onNotice}
+    />
+  )
+}
+
+function QuoteEditor(props: {
+  projectId: string
+  id: string | null
+  initial: QuoteDoc
+  confirmed: boolean
+  onClose: () => void
+  onNotice: (message: string) => void
+}) {
+  const save = useSaveQuote()
+  const [id, setId] = useState(props.id)
+  const [doc, setDoc] = useState(props.initial)
+  const [confirmed, setConfirmed] = useState(props.confirmed)
+  const [dirty, setDirty] = useState(props.id === null)
+  const [busy, setBusy] = useState<'pdf' | 'xlsx' | null>(null)
+  const [error, setError] = useState<unknown>(null)
+  const page = useRef<HTMLDivElement>(null)
+
+  const change = (next: QuoteDoc) => {
+    setDoc(next)
+    setDirty(true)
+  }
+
+  const persist = async (nextConfirmed: boolean) => {
+    setError(null)
+    try {
+      const row = await save.mutateAsync({
+        id,
+        projectId: props.projectId,
+        input: { title: quoteTitle(doc), doc, total: String(quoteTotals(doc).total), confirmed: nextConfirmed },
+      })
+      setId(row.id)
+      setConfirmed(row.confirmed)
+      setDirty(false)
+      props.onNotice(nextConfirmed ? '견적서를 확정했습니다. PDF·XLSX 로 내려받을 수 있습니다.' : '견적서를 저장했습니다.')
+    } catch (e) {
+      setError(e)
+    }
+  }
+
+  const download = async (kind: 'pdf' | 'xlsx') => {
+    setBusy(kind)
+    setError(null)
+    try {
+      const base = quoteFileBase(doc)
+      if (kind === 'pdf') {
+        if (!page.current) return
+        await savePdfFromElement(page.current, `${base}.pdf`)
+      } else {
+        const { buildQuoteXlsx, downloadBlob } = await import('./quoteXlsx')
+        downloadBlob(await buildQuoteXlsx(doc), `${base}.xlsx`)
+      }
+    } catch (e) {
+      setError(e)
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const editing = !confirmed
+  return (
+    <Modal
+      title={`견적서${confirmed ? ' — 확정' : id ? ' — 작성 중' : ' — 새로 만들기'}`}
+      onClose={props.onClose}
+      width={860}
+      isDirty={dirty}
+      footer={
+        editing ? (
+          <>
+            <button type="button" className={ui.btn} onClick={props.onClose}>
+              닫기
+            </button>
+            <button type="button" className={ui.btn} disabled={save.isPending} onClick={() => void persist(false)}>
+              저장
+            </button>
+            <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} disabled={save.isPending || doc.lines.length === 0} onClick={() => void persist(true)}>
+              확정
+            </button>
+          </>
+        ) : (
+          <>
+            <button type="button" className={ui.btn} onClick={props.onClose}>
+              닫기
+            </button>
+            <button type="button" className={ui.btn} onClick={() => setConfirmed(false)} title="다시 고칩니다 — 저장하면 '작성 중' 으로 돌아갑니다">
+              수정
+            </button>
+            <button type="button" className={ui.btn} disabled={busy !== null} onClick={() => void download('pdf')}>
+              <Icon name="download" size={14} /> {busy === 'pdf' ? 'PDF 만드는 중…' : 'PDF'}
+            </button>
+            <button type="button" className={ui.btn} disabled={busy !== null} onClick={() => void download('xlsx')}>
+              <Icon name="download" size={14} /> {busy === 'xlsx' ? 'XLSX 만드는 중…' : 'XLSX'}
+            </button>
+          </>
+        )
+      }
+    >
+      {error ? <ErrorNotice error={error} /> : null}
+      {editing ? (
+        <p className={css.hint}>
+          파란 칸을 눌러 고치세요. 금액·합계·절사·공급가액·부가세·총합계는 자동 계산되며, 직접 적으면 그 값을 씁니다(노란 칸, ↺ 로 자동). 서비스 항목·언어·마감일은 윗줄과 같으면 칸이 합쳐집니다.
+        </p>
+      ) : null}
+      <div className={css.scroll}>
+        <div ref={page}>
+          <QuoteDocView doc={doc} editing={editing} onChange={change} />
+        </div>
+      </div>
+    </Modal>
+  )
+}

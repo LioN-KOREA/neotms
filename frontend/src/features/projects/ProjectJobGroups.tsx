@@ -11,6 +11,7 @@
  *   - 줄마다 [수정] (작업 등록창 모양으로 그룹 전체를 고친다) · [삭제] (그룹의 작업 전부).
  */
 import { Fragment, useMemo, useState } from 'react'
+import { createPortal } from 'react-dom'
 import type { JobRow } from '@/apis/neotms.types'
 import type { PmHandover } from '@/apis/pmsheet.api'
 import { Amount } from '@/shared/ui/Amount'
@@ -36,10 +37,14 @@ export function ProjectJobGroups(props: {
   onSplit: (jobIds: string[]) => Promise<string>
   onOpenGroupModal: () => void
   onHandover: (jobIds: string[]) => void
+  /** [견적서 생성] — 고른 그룹의 작업을 미리 고른 채로 견적서 고르기 창 (팀장님 2026-12-01). */
+  onQuote: (jobIds: string[]) => void
   onEditGroup: (jobs: JobRow[]) => void
   onDeleteGroup: (jobs: JobRow[]) => void
   onEditJob: (job: JobRow) => void
   onNotice: (message: string) => void
+  /** 작업 카드 머리글의 단추 자리 — 안내·[인계]·[작업 그룹] 을 여기에 그린다 (팀장님 2026-12-01: 탭을 바꿔도 단추가 제자리). */
+  barEl: HTMLElement | null
 }) {
   const groups = useMemo(() => groupJobs(props.jobs), [props.jobs])
   const [open, setOpen] = useState<Set<string>>(new Set())
@@ -139,31 +144,38 @@ export function ProjectJobGroups(props: {
 
   return (
     <>
-      <div className={ui.groupTabBar}>
-        <span className={ui.hint}>
-          그룹 {String(groups.filter((g) => g.code).length)}개
-          {selGroups.length + selJobs.length > 0
-            ? ` · ${selGroups.length > 0 ? `그룹 ${String(selGroups.length)}개` : ''}${selGroups.length > 0 && selJobs.length > 0 ? ' + ' : ''}${selJobs.length > 0 ? `작업 ${String(selJobs.length)}건` : ''} 선택`
-            : ' · 줄을 누르면 그룹의 작업이 펼쳐집니다'}
-        </span>
-        <span className={ui.spacer} />
-        {props.mayHandover ? (
-          <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => props.onHandover(pickedIds())} title="고른 그룹의 작업을 각 담당PM 에게 인계합니다">
-            인계
-          </button>
-        ) : null}
-        {props.mayUpdateJob ? (
-          <button
-            type="button"
-            className={`${ui.btn} ${ui.btnSm}`}
-            disabled={props.busy}
-            onClick={onGroupButton}
-            title="그룹을 둘 이상 고르면 통합, 펼친 그룹 안에서 작업을 고르면 분리합니다"
-          >
-            작업 그룹
-          </button>
-        ) : null}
-      </div>
+      {props.barEl
+        ? createPortal(
+            <>
+              <span className={ui.hint} style={{ fontWeight: 400 }}>
+                그룹 {String(groups.filter((g) => g.code).length)}개
+                {selGroups.length + selJobs.length > 0
+                  ? ` · ${selGroups.length > 0 ? `그룹 ${String(selGroups.length)}개` : ''}${selGroups.length > 0 && selJobs.length > 0 ? ' + ' : ''}${selJobs.length > 0 ? `작업 ${String(selJobs.length)}건` : ''} 선택`
+                  : ' · 줄을 누르면 그룹의 작업이 펼쳐집니다'}
+              </span>
+              {props.mayHandover ? (
+                <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => props.onHandover(pickedIds())} title="고른 그룹의 작업을 각 담당PM 에게 인계합니다">
+                  인계
+                </button>
+              ) : null}
+              <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => props.onQuote(pickedIds())} title="작업이나 그룹을 골라 견적서를 만듭니다 · 저장된 견적서 열기">
+                견적서 생성
+              </button>
+              {props.mayUpdateJob ? (
+                <button
+                  type="button"
+                  className={`${ui.btn} ${ui.btnSm}`}
+                  disabled={props.busy}
+                  onClick={onGroupButton}
+                  title="그룹을 둘 이상 고르면 통합, 펼친 그룹 안에서 작업을 고르면 분리합니다"
+                >
+                  작업 그룹
+                </button>
+              ) : null}
+            </>,
+            props.barEl,
+          )
+        : null}
       <div className={`${ui.cardBodyFlush} ${ui.tableWrap}`}>
         <table className={ui.table}>
           <thead>

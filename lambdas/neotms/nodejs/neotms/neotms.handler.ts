@@ -173,6 +173,15 @@ import {
   listPrepayments,
   updatePrepayment,
 } from "./prepayments/NeotmsPrepayment.js";
+import {
+  QuoteCreateSchema,
+  QuoteUpdateSchema,
+  createQuote,
+  deleteQuote,
+  getQuote,
+  listQuotes,
+  updateQuote,
+} from "./quotes/NeotmsQuote.js";
 import { getDashboard } from "./dashboard/NeotmsDashboardManager.js";
 import {
   createWorkspaceColumn,
@@ -846,6 +855,32 @@ const handleListProjectHandovers: RRHandler = async (request) => {
   const id = recordId(request);
   return id ? listProjectHandovers(id) : NOT_A_RECORD_ID;
 };
+// 견적서 (팀장님 2026-12-01, db/020).
+const QUOTES = "/api/v0/quotes";
+const handleListQuotes: RRHandler = async (request) => {
+  const id = recordId(request);
+  return id ? listQuotes(id) : NOT_A_RECORD_ID;
+};
+const handleCreateQuote: RRHandler = async (request) => {
+  const id = recordId(request);
+  if (!id) return NOT_A_RECORD_ID;
+  const parsed = parseBody(QuoteCreateSchema, request.body);
+  return parsed.ok ? createQuote(id, parsed.value, writeContext(request)) : parsed.response;
+};
+const handleGetQuote: RRHandler = async (request) => {
+  const id = recordId(request);
+  return id ? getQuote(id) : NOT_A_RECORD_ID;
+};
+const handleUpdateQuote: RRHandler = async (request) => {
+  const id = recordId(request);
+  if (!id) return NOT_A_RECORD_ID;
+  const parsed = parseBody(QuoteUpdateSchema, request.body);
+  return parsed.ok ? updateQuote(id, parsed.value, writeContext(request)) : parsed.response;
+};
+const handleDeleteQuote: RRHandler = async (request) => {
+  const id = recordId(request);
+  return id ? deleteQuote(id, writeContext(request)) : NOT_A_RECORD_ID;
+};
 const handleListNotices: RRHandler = async (request) => listNotices(callerOf(request));
 const handleReadNotices: RRHandler = async (request) => {
   const parsed = parseBody(PmNoticesReadSchema, request.body);
@@ -1412,6 +1447,12 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: "/api/v0/pm-sheet/last-price", method: "GET", handler: handleLastPoPrice, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: "/api/v0/pm-sheet/translator-suggestions", method: "GET", handler: handleTranslatorSuggestions, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: `${PROJECTS}/:id/job-handovers`, method: "GET", handler: handleListProjectHandovers, permission: NEOTMS_PERMISSION_PROJECT_READ },
+  // 견적서 — 읽기는 프로젝트 읽기, 만들기·고치기·지우기는 프로젝트 수정 (팀장님 2026-12-01).
+  { path: `${PROJECTS}/:id/quotes`, method: "GET", handler: handleListQuotes, permission: NEOTMS_PERMISSION_PROJECT_READ },
+  { path: `${PROJECTS}/:id/quotes`, method: "POST", handler: handleCreateQuote, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
+  { path: `${QUOTES}/:id`, method: "GET", handler: handleGetQuote, permission: NEOTMS_PERMISSION_PROJECT_READ },
+  { path: `${QUOTES}/:id`, method: "PATCH", handler: handleUpdateQuote, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
+  { path: `${QUOTES}/:id`, method: "DELETE", handler: handleDeleteQuote, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
   { path: "/api/v0/me/notices", method: "GET", handler: handleListNotices, anyStaff: true },
   { path: "/api/v0/me/notices/read", method: "POST", handler: handleReadNotices, anyStaff: true },
 

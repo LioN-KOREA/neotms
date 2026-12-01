@@ -1,0 +1,240 @@
+/**
+ * 견적서 내용과 계산 (팀장님 2026-12-01) — 화면·PDF·XLSX 가 함께 쓴다. React 없는 순수 함수.
+ *
+ * 양식은 `LioNKOREA_견적서_샘플.xlsx` 그대로다.
+ *   - 품목 줄: 서비스 항목 · 언어 · 마감일 · 페이지 · 단가 · 금액(= 페이지 × 단가).
+ *   - 아래: 합계(금액 합) → 절사(작업 할인액 합) → 공급가액(합계 − 절사) → 부가세(공급가액의 10%, 원화만)
+ *     → 총합계(공급가액 + 부가세).
+ *   - 자동 칸(금액·합계·절사·공급가액·부가세·총합계)은 손으로 적을 수도 있다. 적으면 그 값을 쓰고(override),
+ *     그 아래 칸들은 그 값으로 다시 계산한다. 비우면 다시 자동.
+ *   - 서비스 항목 · 언어 · 마감일은 바로 윗줄과 같으면 칸을 합친다.
+ */
+import type { JobRow } from '../../apis/neotms.types'
+
+export interface QuoteLine {
+  item: string
+  lang: string
+  deadline: string
+  volume: string
+  price: string
+  /** 손으로 적은 금액. null 이면 페이지 × 단가. */
+  amount: string | null
+}
+
+/** 손으로 적은 아래 칸들 — 없으면 자동. */
+export interface QuoteOverrides {
+  volume?: string
+  sum?: string
+  discount?: string
+  supply?: string
+  vat?: string
+  total?: string
+}
+
+export interface QuoteDoc {
+  v: 1
+  issueDay: string
+  delivery: string
+  payMethod: string
+  terms: string
+  company: string
+  customer: string
+  customerPhone: string
+  customerEmail: string
+  staff: string
+  staffPhone: string
+  staffEmail: string
+  /** 통화 — 원화(KRW)만 부가세가 붙는다. */
+  coin: string
+  lines: QuoteLine[]
+  /** 절사 자동값 — 고른 작업들의 할인액 합 (만들 때 정해진다). */
+  discountAuto: string
+  overrides: QuoteOverrides
+  payInfo: string
+  note: string
+  /** 만들 때 고른 작업 (참고용). */
+  jobIds: string[]
+}
+
+/** 회사 고정 정보 — 샘플 그대로. */
+export const COMPANY = {
+  bizNo: '119-86-74800',
+  name: '㈜라이온코리아',
+  ceo: '이 경 민',
+  address: '서울특별시 금천구 디지털로9길 68,\n대륭포스트타워5차 508호',
+  fax: '02-861-8440',
+} as const
+
+export const DEFAULT_PAY_INFO = '은행명       기업은행 (Industrial Bank of Korea)\n계좌정보:    943-002444-01-019\n예금주       ㈜ 라이온코리아'
+export const DEFAULT_NOTE =
+  '※ 견적 산출 기준\n한국어 > 다국어 800자(공백포함) = 1페이지\n다국어 > 한/다국어 250단어 = 1페이지\n중국/일본어 > 한/다국어 700자(공백포함) = 1페이지'
+
+/* -------------------------------------------------------------------------- */
+/* 숫자                                                                        */
+/* -------------------------------------------------------------------------- */
+
+/** 칸 글자 → 수. 쉼표·공백은 무시, 비었거나 수가 아니면 null. */
+export function num(text: string | null | undefined): number | null {
+  const t = (text ?? '').replace(/[,\s]/g, '')
+  if (!t) return null
+  const n = Number(t)
+  return Number.isFinite(n) ? n : null
+}
+const round2 = (n: number) => Math.round(n * 100) / 100
+/** 보이는 모양 — 천 단위 쉼표, 소수는 둘째 자리까지 (0 이면 '-' 아닌 '0'). */
+export function money(n: number | null): string {
+  if (n === null) return ''
+  return n.toLocaleString('en-US', { maximumFractionDigits: 2 })
+}
+
+const WEEK_KO = ['일', '월', '화', '수', '목', '금', '토'] as const
+/** 마감일: `12/05(금)`, 비었으면 '추후 협의'. 날짜에는 시간대가 없다 — UTC 로 요일을 구한다. */
+export function deadlineText(day: string | null | undefined): string {
+  const [y, m, d] = (day ?? '').slice(0, 10).split('-').map(Number)
+  if (!y || !m || !d) return '추후 협의'
+  const w = new Date(Date.UTC(y, m - 1, d)).getUTCDay()
+  return `${String(m).padStart(2, '0')}/${String(d).padStart(2, '0')}(${WEEK_KO[w] ?? ''})`
+}
+
+/* -------------------------------------------------------------------------- */
+/* 계산                                                                        */
+/* -------------------------------------------------------------------------- */
+
+export interface QuoteTotals {
+  amounts: number[]
+  volume: number
+  sum: number
+  discount: number
+  supply: number
+  vat: number
+  total: number
+}
+
+export const lineAuto = (l: QuoteLine): number => round2((num(l.volume) ?? 0) * (num(l.price) ?? 0))
+export const lineAmount = (l: QuoteLine): number => (l.amount !== null && num(l.amount) !== null ? num(l.amount)! : lineAuto(l))
+
+export function quoteTotals(doc: QuoteDoc): QuoteTotals {
+  const o = doc.overrides
+  const pick = (v: string | undefined, auto: number) => (v !== undefined && num(v) !== null ? num(v)! : auto)
+  const amounts = doc.lines.map(lineAmount)
+  const volume = pick(o.volume, round2(doc.lines.reduce((s, l) => s + (num(l.volume) ?? 0), 0)))
+  const sum = pick(o.sum, round2(amounts.reduce((s, a) => s + a, 0)))
+  const discount = pick(o.discount, num(doc.discountAuto) ?? 0)
+  const supply = pick(o.supply, round2(sum - discount))
+  // 홈택스 방식 — 공급가액의 10% 원 미만 반올림 (작업 부가세와 같은 규칙, jobs/vat.ts). 외화는 영세율.
+  const vat = pick(o.vat, doc.coin === 'KRW' ? Math.round(supply * 0.1) : 0)
+  const total = pick(o.total, round2(supply + vat))
+  return { amounts, volume, sum, discount, supply, vat, total }
+}
+
+/* -------------------------------------------------------------------------- */
+/* 칸 합치기                                                                   */
+/* -------------------------------------------------------------------------- */
+
+export const MERGE_KEYS = ['item', 'lang', 'deadline'] as const
+export type MergeKey = (typeof MERGE_KEYS)[number]
+
+/**
+ * 열마다 줄별 rowSpan — 바로 윗줄과 글이 같으면(빈 칸은 제외) 위 칸에 합친다.
+ * 값: 0 = 위 칸에 합쳐져 그리지 않음, n ≥ 1 = 그 칸이 n 줄을 차지.
+ */
+export function mergeSpans(lines: readonly QuoteLine[], key: MergeKey): number[] {
+  const out = lines.map(() => 1)
+  let head = 0
+  for (let i = 1; i < lines.length; i++) {
+    const v = lines[i]![key].trim()
+    if (v && v === lines[head]![key].trim()) {
+      out[head]! += 1
+      out[i] = 0
+    } else head = i
+  }
+  return out
+}
+
+/* -------------------------------------------------------------------------- */
+/* 만들기                                                                      */
+/* -------------------------------------------------------------------------- */
+
+export interface QuoteSeed {
+  project: { cusCodeName: string | null; cusMgrName: string | null; prjName: string | null }
+  jobs: readonly JobRow[]
+  me: { name: string | null; position: string | null; phone: string | null; email: string | null } | null
+  today: string
+}
+
+/** 작업 한 줄 — 물량·단가가 없고 합계만 있는 작업(비언어 등)은 금액을 그 합계로. */
+export function lineOfJob(j: JobRow, prjName: string | null): QuoteLine {
+  const lang = j.jobSlang || j.jobElang ? `${j.jobSlang ?? '?'} → ${j.jobElang ?? '?'}` : (j.jobCategory ?? '')
+  const vol = num(j.jobVolume)
+  const price = num(j.jobPrice)
+  const plain = (n: number | null) => (n === null ? '' : String(round2(n)))
+  const sum = num(j.jobPriceSum)
+  return {
+    item: j.jobName?.trim() || prjName?.trim() || '',
+    lang,
+    deadline: deadlineText(j.jobEday),
+    volume: plain(vol),
+    price: plain(price),
+    // 물량 × 단가에 할인이 섞이지 않은 '금액' 이 원칙 — 둘 다 없을 때만 작업 합계를 그대로 쓴다.
+    amount: vol === null || price === null ? (sum === null ? null : String(round2(sum + (num(j.jobPriceDis) ?? 0)))) : null,
+  }
+}
+
+/** 고른 작업 순서 — 작업 그룹, 그 안에서 작업 코드 순. */
+export function sortJobs(jobs: readonly JobRow[]): JobRow[] {
+  return [...jobs].sort((a, b) => (a.jobGroup ?? '~').localeCompare(b.jobGroup ?? '~') || a.jobCode.localeCompare(b.jobCode))
+}
+
+export function newQuoteDoc(seed: QuoteSeed): QuoteDoc {
+  const jobs = sortJobs(seed.jobs)
+  const coins = new Set(jobs.map((j) => j.coinCode || 'KRW'))
+  const me = seed.me
+  return {
+    v: 1,
+    issueDay: seed.today,
+    delivery: 'E-Mail',
+    payMethod: '세금계산서',
+    terms: 'N/A',
+    company: seed.project.cusCodeName?.trim() ?? '',
+    customer: seed.project.cusMgrName?.trim() ?? '',
+    customerPhone: '',
+    customerEmail: '',
+    staff: [me?.name?.trim(), me?.position?.trim()].filter(Boolean).join(' '),
+    staffPhone: me?.phone?.trim() ?? '',
+    staffEmail: me?.email?.trim() ?? '',
+    coin: coins.size === 1 ? [...coins][0]! : 'KRW',
+    lines: jobs.map((j) => lineOfJob(j, seed.project.prjName)),
+    discountAuto: String(round2(jobs.reduce((s, j) => s + (num(j.jobPriceDis) ?? 0), 0))),
+    overrides: {},
+    payInfo: DEFAULT_PAY_INFO,
+    note: DEFAULT_NOTE,
+    jobIds: jobs.map((j) => j.id),
+  }
+}
+
+/** 목록에 보일 이름 — 첫 서비스 항목(+ 외 n건). */
+export function quoteTitle(doc: QuoteDoc): string {
+  const items = [...new Set(doc.lines.map((l) => l.item.trim()).filter(Boolean))]
+  if (items.length === 0) return '견적서'
+  return items.length === 1 ? items[0]! : `${items[0]!} 외 ${String(items.length - 1)}건`
+}
+
+/** 저장해 둔 doc 을 읽을 때 빠진 칸을 채운다 (앞으로 칸이 늘어도 옛 견적서가 열리게). */
+export function normalizeDoc(raw: Partial<QuoteDoc> | null | undefined): QuoteDoc {
+  const base = newQuoteDoc({ project: { cusCodeName: null, cusMgrName: null, prjName: null }, jobs: [], me: null, today: '' })
+  const r = raw ?? {}
+  return {
+    ...base,
+    ...r,
+    lines: Array.isArray(r.lines) ? r.lines.map((l) => ({ ...lineOfBlank(), ...l })) : [],
+    overrides: { ...(r.overrides ?? {}) },
+    jobIds: Array.isArray(r.jobIds) ? r.jobIds : [],
+    v: 1,
+  }
+}
+export const lineOfBlank = (): QuoteLine => ({ item: '', lang: '', deadline: '', volume: '', price: '', amount: null })
+
+/** 파일 이름 — `견적서_고객사_발행일`. */
+export function quoteFileBase(doc: QuoteDoc): string {
+  return ['견적서', doc.company, doc.issueDay].map((p) => p.replace(/[\\/:*?"<>|]/g, '').trim().replace(/\s+/g, '_')).filter(Boolean).join('_')
+}

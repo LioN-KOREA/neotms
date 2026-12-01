@@ -1,0 +1,115 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  deadlineText,
+  lineOfJob,
+  mergeSpans,
+  newQuoteDoc,
+  normalizeDoc,
+  quoteFileBase,
+  quoteTitle,
+  quoteTotals,
+} from "../frontend/src/features/quotes/quoteModel";
+
+/* 견적서 (팀장님 2026-12-01, db/020_quote.sql). */
+const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+const job = (o: Record<string, unknown>) =>
+  ({
+    id: "1",
+    jobCode: "J1",
+    jobGroup: null,
+    jobName: "CHUNHYANG 공연 대본",
+    jobSlang: "한국어",
+    jobElang: "영어",
+    jobCategory: null,
+    jobVolume: "10",
+    jobPrice: "30000",
+    jobPriceDis: null,
+    jobPriceSum: "300000",
+    jobEday: "2026-12-05",
+    coinCode: "KRW",
+    ...o,
+  }) as never;
+const seed = (jobs: unknown[]) =>
+  newQuoteDoc({
+    project: { cusCodeName: "고객사", cusMgrName: "홍길동", prjName: "프로젝트" },
+    jobs: jobs as never,
+    me: { name: "김재윤", position: "팀장", phone: "010-0000-0000", email: "pm@example.com" },
+    today: "2026-12-01",
+  });
+
+describe("quote model", () => {
+  test("deadline: mm/dd(요일), blank → 추후 협의", () => {
+    expect(deadlineText("2026-12-05")).toBe("12/05(토)");
+    expect(deadlineText(null)).toBe("추후 협의");
+  });
+
+  test("prefill from project, me and jobs (group then code order)", () => {
+    const d = seed([job({ id: "2", jobCode: "J2", jobGroup: "B2", jobElang: "일본어" }), job({ id: "1", jobGroup: "B1", jobPriceDis: "5000" })]);
+    expect([d.company, d.customer, d.staff, d.staffPhone, d.staffEmail, d.issueDay]).toEqual(["고객사", "홍길동", "김재윤 팀장", "010-0000-0000", "pm@example.com", "2026-12-01"]);
+    expect(d.lines.map((l) => l.lang)).toEqual(["한국어 → 영어", "한국어 → 일본어"]);
+    expect(d.lines[0]).toMatchObject({ item: "CHUNHYANG 공연 대본", deadline: "12/05(토)", volume: "10", price: "30000", amount: null });
+    expect(d.discountAuto).toBe("5000");
+    expect(d.jobIds).toEqual(["1", "2"]);
+  });
+
+  test("a job with only a total keeps that total (plus its discount) as the amount", () => {
+    expect(lineOfJob(job({ jobVolume: null, jobPrice: null, jobPriceSum: "95000", jobPriceDis: "5000", jobSlang: null, jobElang: null, jobCategory: "통역" }), null)).toMatchObject({
+      lang: "통역",
+      amount: "100000",
+    });
+  });
+
+  test("totals: sum → discount → supply → VAT 10% (KRW only) → total; overrides flow down", () => {
+    const d = seed([job({ jobPriceDis: "1000" }), job({ id: "2", jobVolume: "2.5", jobPrice: "1000" })]);
+    expect(quoteTotals(d)).toMatchObject({ amounts: [300000, 2500], volume: 12.5, sum: 302500, discount: 1000, supply: 301500, vat: 30150, total: 331650 });
+    const typed = { ...d, overrides: { sum: "400,000" } };
+    expect(quoteTotals(typed)).toMatchObject({ sum: 400000, supply: 399000, vat: 39900, total: 438900 });
+    const line = { ...d, lines: d.lines.map((l, i) => (i === 1 ? { ...l, amount: "7000" } : l)) };
+    expect(quoteTotals(line).sum).toBe(307000);
+    expect(quoteTotals({ ...d, coin: "USD" }).vat).toBe(0);
+  });
+
+  test("merge: same text as the line above joins (item, language, deadline), blanks never join", () => {
+    const l = (item: string) => ({ item, lang: "", deadline: "", volume: "", price: "", amount: null });
+    expect(mergeSpans([l("A"), l("A"), l("B"), l("A"), l(""), l("")], "item")).toEqual([2, 0, 1, 1, 1, 1]);
+  });
+
+  test("title, file name and normalizing an old doc", () => {
+    const d = seed([job({}), job({ id: "2", jobName: "다른 문서" })]);
+    expect(quoteTitle(d)).toBe("CHUNHYANG 공연 대본 외 1건");
+    expect(quoteFileBase(d)).toBe("견적서_고객사_2026-12-01");
+    const n = normalizeDoc({ lines: [{ item: "x" }] } as never);
+    expect(n.lines[0]).toEqual({ item: "x", lang: "", deadline: "", volume: "", price: "", amount: null });
+    expect(n.overrides).toEqual({});
+  });
+});
+
+describe("quote wiring", () => {
+  test("db/020 table and server routes", () => {
+    const sql = read("db/020_quote.sql");
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS quote (");
+    expect(sql).toContain("project_id  bigint NOT NULL REFERENCES project(id)");
+    const h = read("lambdas/neotms/nodejs/neotms/neotms.handler.ts");
+    expect(h).toContain('{ path: `${PROJECTS}/:id/quotes`, method: "POST", handler: handleCreateQuote, permission: NEOTMS_PERMISSION_PROJECT_UPDATE }');
+    expect(h).toContain('{ path: `${QUOTES}/:id`, method: "GET", handler: handleGetQuote, permission: NEOTMS_PERMISSION_PROJECT_READ }');
+  });
+
+  test("견적서 생성 sits right of 인계 in both tabs; confirm shows 수정 · PDF · XLSX", () => {
+    const v = read("frontend/src/features/projects/ProjectDetailView.tsx");
+    expect(v.indexOf("견적서 생성")).toBeGreaterThan(v.indexOf("onClick={() => setHandingOver(jobSel.selected.map((j) => j.id))}"));
+    expect(v.indexOf("견적서 생성")).toBeLessThan(v.indexOf("작업 그룹 (팀장님 2026-11-25)"));
+    const g = read("frontend/src/features/projects/ProjectJobGroups.tsx");
+    expect(g.indexOf("props.onQuote(pickedIds())")).toBeGreaterThan(g.indexOf("props.onHandover(pickedIds())"));
+    const m = read("frontend/src/features/quotes/QuoteModal.tsx");
+    expect(m).toContain("void persist(true)");
+    expect(m).toContain("onClick={() => setConfirmed(false)}");
+    expect(m).toContain("void download('pdf')");
+    expect(m).toContain("void download('xlsx')");
+    expect(m).toContain("await import('./quoteXlsx')");
+  });
+
+  test("search field and term are the same width (2026-12-01)", () => {
+    expect(read("frontend/src/shared/ui/ui.module.css")).toMatch(/\.searchStack > \.searchInput \{\s*width: 100%;[\s\S]*?min-width: 0;/);
+  });
+});

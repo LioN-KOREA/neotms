@@ -88,6 +88,11 @@ import {
   TranslatorSwapModal,
 } from '@/features/purchaseorders/TranslatorSwapModal'
 import { ProjectFormModal } from './ProjectFormModal'
+import { useMailSignature } from '@/apis/queries/neotms.query'
+import { todayKst } from '@/shared/utils/format'
+import { QuoteModal } from '@/features/quotes/QuoteModal'
+import { QuotePickModal } from '@/features/quotes/QuotePickModal'
+import { newQuoteDoc, type QuoteDoc } from '@/features/quotes/quoteModel'
 
 /**
  * 프로젝트 한 건.
@@ -223,6 +228,10 @@ export function ProjectDetailView() {
   const [bulkError, setBulkError] = useState<unknown>(null)
   /** 인계 창 — 열려 있으면 미리 고른 작업 번호들(빈 배열이면 작업 선택 창부터). */
   const [handingOver, setHandingOver] = useState<string[] | null>(null)
+  /** 견적서 (팀장님 2026-12-01): 고르기 창(미리 고른 작업) → 편집 창(저장된 것 또는 새것). */
+  const [quotePick, setQuotePick] = useState<string[] | null>(null)
+  const [quoteOpen, setQuoteOpen] = useState<{ id: string | null; seed?: QuoteDoc } | null>(null)
+  const mailSig = useMailSignature()
   const [groupingOpen, setGroupingOpen] = useState(false)
   const [splitting, setSplitting] = useState<JobRow | null>(null)
   /** 작업 목록 탭 — 작업 / 그룹 (팀장님 2026-11-30). */
@@ -306,6 +315,7 @@ export function ProjectDetailView() {
     setNotice(`작업 ${picked.length}건을 작업 그룹 ${res.code} 으로 합쳤습니다.`)
     jobSel.clear()
   }
+  const [groupBarEl, setGroupBarEl] = useState<HTMLElement | null>(null)
   const handoversQuery = useProjectHandovers(id ?? '')
   const handoverOf = useMemo(() => latestHandoverByJob(handoversQuery.data), [handoversQuery.data])
   const poSel = useRowSelection(pos)
@@ -875,6 +885,8 @@ export function ProjectDetailView() {
            * 인계 (팀장님 2026-11-25) — 늘 보인다. 고른 작업이 없으면 작업 선택 창부터, 있으면 바로
            * 인계정보 입력으로 (담당PM 이 빈 작업이 섞여 있으면 작업 선택 창부터).
            */}
+          {/* [그룹] 탭: 안내·[인계]·[작업 그룹] 을 ProjectJobGroups 가 이 자리에 그린다 — 단추가 제자리 (팀장님 2026-12-01). */}
+          {jobTab === 'groups' && mayReadJob && project ? <span ref={setGroupBarEl} style={{ display: 'contents' }} /> : null}
           {jobTab === 'jobs' && mayUpdateProject && project ? (
             <button
               type="button"
@@ -883,6 +895,11 @@ export function ProjectDetailView() {
               title="작업을 각 담당PM 에게 인계합니다"
             >
               인계
+            </button>
+          ) : null}
+          {jobTab === 'jobs' && mayReadJob && project ? (
+            <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => setQuotePick(jobSel.selected.map((j) => j.id))} title="작업이나 그룹을 골라 견적서를 만듭니다 · 저장된 견적서 열기">
+              견적서 생성
             </button>
           ) : null}
           {/* 작업 그룹 (팀장님 2026-11-25) — 여럿: 합치기, 하나: 분리 또는 조정 창, 없음: 조정 창. */}
@@ -926,6 +943,7 @@ export function ProjectDetailView() {
               onSplit={async (jobIds) => (await applyGroup.mutateAsync({ projectId: project.id, mode: 'new', jobIds })).code}
               onOpenGroupModal={() => setGroupingOpen(true)}
               onHandover={(ids) => setHandingOver(ids)}
+              onQuote={(ids) => setQuotePick(ids)}
               onEditGroup={(list) => {
                 // 언어·비언어 작업이 섞인 그룹은 한 창에 담을 수 없다 — 작업별로.
                 if (new Set(list.map((j) => isLinguistic(j.jobType))).size > 1) {
@@ -948,6 +966,7 @@ export function ProjectDetailView() {
               }
               onEditJob={(j) => setEditingJob(j)}
               onNotice={setNotice}
+              barEl={groupBarEl}
             />
             <LoadMore
               hasNextPage={!!jobsQuery.hasNextPage}
@@ -1212,6 +1231,31 @@ export function ProjectDetailView() {
 
       {groupingOpen && project ? (
         <JobGroupModal projectId={project.id} jobs={jobs} onClose={() => setGroupingOpen(false)} onNotice={setNotice} />
+      ) : null}
+
+      {quotePick && project ? (
+        <QuotePickModal
+          projectId={project.id}
+          jobs={jobs}
+          initial={quotePick}
+          mayWrite={mayUpdateProject}
+          onClose={() => setQuotePick(null)}
+          onNotice={setNotice}
+          onOpen={(id) => {
+            setQuotePick(null)
+            setQuoteOpen({ id })
+          }}
+          onCreate={(picked) => {
+            setQuotePick(null)
+            setQuoteOpen({
+              id: null,
+              seed: newQuoteDoc({ project, jobs: picked, me: mailSig.data ?? null, today: todayKst() }),
+            })
+          }}
+        />
+      ) : null}
+      {quoteOpen && project ? (
+        <QuoteModal projectId={project.id} quoteId={quoteOpen.id} seed={quoteOpen.seed} onClose={() => setQuoteOpen(null)} onNotice={setNotice} />
       ) : null}
 
       {handingOver && project ? (

@@ -102,3 +102,16 @@ describe("job/group tab switch does not move the page (2026-11-30)", () => {
     expect(read("frontend/src/NeotmsApp.module.css")).toContain("scrollbar-gutter: stable;");
   });
 });
+
+describe("group tab keeps the header buttons in place (2026-12-01)", () => {
+  const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+  test("the group bar renders into the job card header, hint left of 인계", () => {
+    const v = read("frontend/src/features/projects/ProjectDetailView.tsx");
+    expect(v).toContain("<span ref={setGroupBarEl} style={{ display: 'contents' }} />");
+    expect(v).toContain("barEl={groupBarEl}");
+    const g = read("frontend/src/features/projects/ProjectJobGroups.tsx");
+    expect(g).toContain("createPortal(");
+    expect(g).not.toContain("ui.groupTabBar");
+    expect(g.indexOf("줄을 누르면 그룹의 작업이 펼쳐집니다")).toBeLessThan(g.indexOf("            인계\n"));
+  });
+});
