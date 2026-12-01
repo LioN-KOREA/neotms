@@ -251,28 +251,26 @@ export function ProjectsView() {
           </div>
 
           <div className={ui.filterField}>
+            {/* 검색 분류 위, 검색어 아래로 한 칸에 쌓는다 (팀장님 2026-12-01). */}
             <label className={ui.label} htmlFor="pf-field">
-              검색 분류
+              검색분류·검색어
             </label>
-            <SearchFieldPick id="pf-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v }))} />
-          </div>
-
-          <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="pf-q">
-              검색어
-            </label>
-            {/* `autoComplete="off"` 가 있어야 최근 검색어가 보인다 — 브라우저 입력 기록이 가리지 않게. */}
-            <input
-              id="pf-q"
-              className={`${ui.input} ${ui.searchInput}`}
-              type="search"
-              placeholder={searchHint(SEARCH_FIELDS, draft.field)}
-              value={draft.term}
-              onChange={(e) => setDraft((p) => ({ ...p, term: e.target.value }))}
-              list="pf-q-recent"
-              autoComplete="off"
-            />
-            <RecentSearchHints id="pf-q-recent" recent={recent} clearable={false} />
+            <div className={ui.searchStack}>
+              <SearchFieldPick id="pf-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v }))} />
+              {/* `autoComplete="off"` 가 있어야 최근 검색어가 보인다 — 브라우저 입력 기록이 가리지 않게. */}
+              <input
+                id="pf-q"
+                aria-label="검색어"
+                className={`${ui.input} ${ui.searchInput}`}
+                type="search"
+                placeholder={searchHint(SEARCH_FIELDS, draft.field)}
+                value={draft.term}
+                onChange={(e) => setDraft((p) => ({ ...p, term: e.target.value }))}
+                list="pf-q-recent"
+                autoComplete="off"
+              />
+              <RecentSearchHints id="pf-q-recent" recent={recent} clearable={false} />
+            </div>
           </div>
 
           <div className={ui.filterField}>

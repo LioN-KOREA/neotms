@@ -175,7 +175,8 @@ describe("검색 분류 with 전체 (2026-12-01)", () => {
     for (const f of ["purchaseorders/PurchaseOrdersView.tsx", "jobs/JobsView.tsx", "projects/ProjectsView.tsx"]) {
       const v = readFileSync(join(__dirname, "../frontend/src/features", f), "utf8");
       expect(v).toContain("{ value: 'all', label: '전체' },");
-      expect(v).toContain("검색 분류");
+      expect(v).toContain("검색분류·검색어");
+      expect(v).toContain("<div className={ui.searchStack}>");
       expect(v).not.toMatch(/>\s*찾을 칸\s*</);
     }
     const { fieldSearchClauseFor } = require("../lambdas/neotms/nodejs/neotms/NeotmsQuery");

@@ -259,27 +259,25 @@ export function JobsView() {
           </div>
 
           <div className={ui.filterField}>
+            {/* 검색 분류 위, 검색어 아래로 한 칸에 쌓는다 (팀장님 2026-12-01). */}
             <label className={ui.label} htmlFor="jf-field">
-              검색 분류
+              검색분류·검색어
             </label>
-            <SearchFieldPick id="jf-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v }))} />
-          </div>
-
-          <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="jf-q">
-              검색어
-            </label>
-            <input
-              id="jf-q"
-              className={`${ui.input} ${ui.searchInput}`}
-              type="search"
-              placeholder={searchHint(SEARCH_FIELDS, draft.field)}
-              value={draft.term}
-              onChange={(e) => setDraft((p) => ({ ...p, term: e.target.value }))}
-              list="jf-q-recent"
-              autoComplete="off"
-            />
-            <RecentSearchHints id="jf-q-recent" recent={recent} clearable={false} />
+            <div className={ui.searchStack}>
+              <SearchFieldPick id="jf-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v }))} />
+              <input
+                id="jf-q"
+                aria-label="검색어"
+                className={`${ui.input} ${ui.searchInput}`}
+                type="search"
+                placeholder={searchHint(SEARCH_FIELDS, draft.field)}
+                value={draft.term}
+                onChange={(e) => setDraft((p) => ({ ...p, term: e.target.value }))}
+                list="jf-q-recent"
+                autoComplete="off"
+              />
+              <RecentSearchHints id="jf-q-recent" recent={recent} clearable={false} />
+            </div>
           </div>
 
           <div className={ui.filterField}>

@@ -284,27 +284,25 @@ export function PurchaseOrdersView() {
           </div>
 
           <div className={ui.filterField}>
+            {/* 검색 분류 위, 검색어 아래로 한 칸에 쌓는다 (팀장님 2026-12-01). */}
             <label className={ui.label} htmlFor="of-field">
-              검색 분류
+              검색분류·검색어
             </label>
-            <SearchFieldPick id="of-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v }))} />
-          </div>
-
-          <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="of-q">
-              검색어
-            </label>
-            <input
-              id="of-q"
-              className={`${ui.input} ${ui.searchInput}`}
-              type="search"
-              placeholder={searchHint(SEARCH_FIELDS, draft.field)}
-              value={draft.term}
-              onChange={(e) => setDraft((p) => ({ ...p, term: e.target.value }))}
-              list="of-q-recent"
-              autoComplete="off"
-            />
-            <RecentSearchHints id="of-q-recent" recent={recent} clearable={false} />
+            <div className={ui.searchStack}>
+              <SearchFieldPick id="of-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v }))} />
+              <input
+                id="of-q"
+                aria-label="검색어"
+                className={`${ui.input} ${ui.searchInput}`}
+                type="search"
+                placeholder={searchHint(SEARCH_FIELDS, draft.field)}
+                value={draft.term}
+                onChange={(e) => setDraft((p) => ({ ...p, term: e.target.value }))}
+                list="of-q-recent"
+                autoComplete="off"
+              />
+              <RecentSearchHints id="of-q-recent" recent={recent} clearable={false} />
+            </div>
           </div>
 
           <div className={ui.filterField}>
