@@ -13,13 +13,14 @@
 import type { LabelSpan } from './labels'
 import { isFreeRowId } from './freeRows'
 
-export type DividerStyle = 'rainbow' | 'sea' | 'wind' | 'rain'
+export type DividerStyle = 'rainbow' | 'sea' | 'wind' | 'rain' | 'animals'
 
 export const DIVIDER_STYLES: readonly { value: DividerStyle; name: string }[] = [
   { value: 'rainbow', name: '무지개' },
   { value: 'sea', name: '바다' },
   { value: 'wind', name: '바람' },
   { value: 'rain', name: '빗줄기' },
+  { value: 'animals', name: '동물 친구들' },
 ]
 
 /** 정렬·필터 중 구역 행 테두리 색 — 무늬의 대표 색. */
@@ -28,6 +29,7 @@ export const DIVIDER_COLOR: Record<DividerStyle, string> = {
   sea: '#1e88e5',
   wind: '#7cb342',
   rain: '#5c84ad',
+  animals: '#a99be0',
 }
 
 /** 무늬 그림의 높이(px) — 아래 SVG 들의 viewBox 높이. */
@@ -151,6 +153,65 @@ const rainBg = svgUrl(
 )
 
 /**
+ * 동물 친구들 (팀장님 2026-12-01): 고양이 · 몽글몽글 강아지 · 달리는 토끼가 오른쪽을 보고 줄지어 간다.
+ * 팀장님이 주신 그림 셋을 같은 굵기의 둥근 선(띠에서 2.8px)으로 다시 그렸고, 동물마다 파스텔 색이 다르다.
+ * 그림은 2배 크기 좌표(가로 ~50, 세로 28)로 그려 0.5 배로 줄여 놓는다 — 셋의 선 굵기가 같도록 같은 배율.
+ */
+const ANIMAL_SW = 2.8
+const animalStroke = (c: string, fill = '#fff') =>
+  `fill='${fill}' stroke='${c}' stroke-width='${String(ANIMAL_SW)}' stroke-linecap='round' stroke-linejoin='round'`
+const ANIMAL_COLORS = { cat: '#a99be0', dog: '#f2a39b', rabbit: '#76c9a8' } as const
+const catSvg = (c: string) =>
+  [
+    `<path d='M9 15 C3 14 2 8 5.5 4.5' ${animalStroke(c, 'none')}/>`,
+    `<path d='M12 21 L11.5 25 M17 21 L17 25 M26 21 L26.5 25 M30.5 20.5 L31.5 25' ${animalStroke(c, 'none')}/>`,
+    `<path d='M31 12.5 Q20 10.5 11.5 12.5 Q7.5 14 8 17.5 Q8.5 21 12.5 21 L29 21 Q33 21 33 16.5 Z' ${animalStroke(c)}/>`,
+    `<path d='M32.5 6.5 L33.2 2.2 L36.8 4.6 M39 4.4 L42.3 2.2 L42.8 6.6' ${animalStroke(c)}/>`,
+    `<circle cx='37.5' cy='10.5' r='6.6' ${animalStroke(c)}/>`,
+    `<circle cx='35.4' cy='10.2' r='1.15' fill='${c}'/><circle cx='40' cy='10.2' r='1.15' fill='${c}'/>`,
+  ].join('')
+/** 몽글몽글한 윤곽 — 타원 둘레를 n 개의 바깥으로 부푼 호로 잇는다. */
+const fluff = (cx: number, cy: number, rx: number, ry: number, n: number, bulge = 0.62, from = 0) => {
+  const f = (v: number) => v.toFixed(2)
+  const at = (k: number): [number, number] => {
+    const a = from + (k / n) * Math.PI * 2
+    return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)]
+  }
+  const [sx, sy] = at(0)
+  let d = `M${f(sx)} ${f(sy)}`
+  for (let k = 1; k <= n; k++) {
+    const [x0, y0] = at(k - 1)
+    const [x1, y1] = at(k)
+    const r = f(Math.hypot(x1 - x0, y1 - y0) * bulge)
+    d += ` A${r} ${r} 0 0 1 ${f(x1)} ${f(y1)}`
+  }
+  return `${d}Z`
+}
+const dogSvg = (c: string) =>
+  [
+    `<path d='${fluff(20, 17.5, 15.5, 7, 11)}' ${animalStroke(c)}/>`,
+    `<path d='M36 23.5 q2.5 1.8 5 0' ${animalStroke(c, 'none')}/>`,
+    `<path d='${fluff(39.5, 14.5, 7, 6.6, 7, 0.75, -Math.PI / 2)}' ${animalStroke(c)}/>`,
+    `<path d='M36.5 11 Q34.5 14.5 36.2 18' ${animalStroke(c, 'none')}/>`,
+    `<circle cx='41.5' cy='13' r='1.15' fill='${c}'/><circle cx='45.6' cy='15.4' r='1.05' fill='${c}'/>`,
+  ].join('')
+const rabbitSvg = (c: string) =>
+  [
+    `<path d='M14 19.5 Q7 22.5 2.5 21.5 M37 18.5 Q43 21 48.5 20' ${animalStroke(c, 'none')}/>`,
+    `<circle cx='8.8' cy='14' r='2.2' ${animalStroke(c)}/>`,
+    `<path d='M10.5 18.5 Q8.5 12 18 11 Q28 9.5 35 12 Q38.5 13.5 38 16.5 Q37 20 30 20 L14 20 Q11.5 20 10.5 18.5 Z' ${animalStroke(c)}/>`,
+    `<path d='M38 10 Q33 4.5 26.5 4.5 Q31 8 37 12 M40.5 9 Q37.5 3 31.5 2 Q35 6 39.5 10.5' ${animalStroke(c)}/>`,
+    `<ellipse cx='41.5' cy='13.2' rx='5.4' ry='4.3' ${animalStroke(c)}/>`,
+    `<circle cx='43.3' cy='12.3' r='1.1' fill='${c}'/>`,
+  ].join('')
+const animalAt = (x: number, body: string) => `<g transform='translate(${String(x)} 0) scale(0.5)'>${body}</g>`
+const animalsBg = svgUrl(
+  120,
+  PATTERN_H,
+  animalAt(6, catSvg(ANIMAL_COLORS.cat)) + animalAt(42, dogSvg(ANIMAL_COLORS.dog)) + animalAt(82, rabbitSvg(ANIMAL_COLORS.rabbit)),
+)
+
+/**
  * 칸 하나에 그릴 띠 — `x` 는 시트 왼쪽 끝에서 이 칸까지의 거리(px). 칸마다 그 만큼 밀어 그려 선이 이어진다.
  * `z` 는 확대 배율. 겹: 아래 얇은 선 → 무늬.
  */
@@ -163,7 +224,7 @@ export function dividerBackground(style: DividerStyle, x: number, z = 1): { back
   const pattern =
     style === 'rainbow'
       ? { img: rainbowBg, size: `100% ${String(ph)}px`, pos: `0 ${String(pad)}px`, rep: 'no-repeat' }
-      : { img: style === 'sea' ? seaBg : style === 'wind' ? windBg : rainBg, size: `${String(120 * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
+      : { img: { sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style], size: `${String(120 * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
   return {
     backgroundImage: [solid(BAND_EDGE), pattern.img].join(', '),
     backgroundSize: [`100% ${String(line)}px`, pattern.size].join(', '),

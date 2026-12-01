@@ -65,7 +65,7 @@ describe("divider zone layout (2026-11-30)", () => {
   });
 
   test("three thin patterns that join across cells", () => {
-    expect(DIVIDER_STYLES.map((d) => d.name)).toEqual(["무지개", "바다", "바람", "빗줄기"]);
+    expect(DIVIDER_STYLES.map((d) => d.name)).toEqual(["무지개", "바다", "바람", "빗줄기", "동물 친구들"]);
     expect(DIVIDER_H).toBe(37); // 무늬 28px(처음의 두 배) + 여백 4·4 + 행 사이 선 1
     expect(dividerBackground("sea", 100).backgroundPosition).toBe("0 36px, -100px 4px");
     expect(dividerBackground("sea", 0).backgroundSize).toBe("100% 1px, 240px 28px");
@@ -322,4 +322,17 @@ describe("의뢰메일 from PO view and sheet right-click (2026-12-01)", () => {
     expect(s).toContain("✉ 의뢰메일 보내기");
     expect(s).toContain("<PoRequestMailFlow poId={sheetMail.poId}");
   });
+});
+
+test("label end band really is half height — grid row floor lowered (2026-12-01)", () => {
+  const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+  expect(sheet).toContain("minRowHeight={6}");
+  expect(sheet).toContain("const rowH = Math.max(ROW_H, Math.round(ROW_H * z))");
+});
+
+test("animals divider: cat, fluffy dog, running rabbit — same stroke, pastel colors (2026-12-01)", () => {
+  const d = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/divider.ts"), "utf8");
+  expect(d).toContain("{ value: 'animals', name: '동물 친구들' }");
+  expect(d).toContain("const ANIMAL_COLORS = { cat: '#a99be0', dog: '#f2a39b', rabbit: '#76c9a8' } as const");
+  expect(d).toContain("{ sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style]");
 });
