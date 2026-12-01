@@ -39,11 +39,14 @@ export function PoPrintModal({
   po,
   lang,
   onClose,
+  onEdit,
 }: {
   po: PurchaseOrderRow
   /** 열면서 고르는 서식. 생략하면 `po_lang` 을 따른다 — 위 1번 참고. */
   lang?: PrintLang
   onClose: () => void
+  /** 주면 PDF저장 오른쪽에 [PO 수정] — 누르면 PO 수정 창으로 (팀장님 2026-12-01). */
+  onEdit?: () => void
 }) {
   return (
     <PrintDocModal
@@ -52,6 +55,7 @@ export function PoPrintModal({
       initialLang={lang ?? printLangOf(po.poLang)}
       onClose={onClose}
       previewScale={0.6}
+      extraAction={onEdit ? { label: 'PO 수정', onClick: onEdit } : undefined}
     >
       {(lang) => <PoPrintDoc po={po} lang={lang} />}
     </PrintDocModal>

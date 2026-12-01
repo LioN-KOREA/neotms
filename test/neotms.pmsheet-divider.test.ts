@@ -205,3 +205,14 @@ describe("label end row is a half-height band (2026-12-01)", () => {
     expect(sheet).not.toContain("text: ci === endTextCol ? '별도관리 프로젝트(끝)' : '',");
   });
 });
+
+describe("sheet PO [보기] opens the document view first (2026-12-01)", () => {
+  test("view → PoPrintModal with [PO 수정] right of PDF저장", () => {
+    const m = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/SheetPoModal.tsx"), "utf8");
+    expect(m).toContain("useState(!(action.mode === 'edit' && !action.draft))");
+    expect(m).toContain("<PoPrintModal po={po.data} onClose={onClose} onEdit={() => setEditing(true)} />");
+    const d = readFileSync(join(__dirname, "../frontend/src/features/payment/print/PrintDocModal.tsx"), "utf8");
+    expect(d.indexOf("{extraAction ? (")).toBeGreaterThan(d.indexOf("'PDF저장'"));
+    expect(d.indexOf("{extraAction ? (")).toBeLessThan(d.indexOf("            출력"));
+  });
+});
