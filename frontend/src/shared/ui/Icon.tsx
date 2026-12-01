@@ -28,6 +28,7 @@ import type { SVGProps } from 'react'
 export type IconName =
   | 'grid'
   | 'copy'
+  | 'mail'
   | 'table'
   | 'folder'
   | 'doc'
@@ -108,6 +109,7 @@ const PATHS: Record<IconName, readonly string[]> = {
   x: ['M6 6l12 12M18 6L6 18'],
   logout: ['M9.5 20H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h3.5', 'M15.5 15.5L20 12l-4.5-3.5', 'M20 12H9.5'],
   refresh: ['M20 11.5A8 8 0 1 0 18 17', 'M20 5v6.5h-6.5'],
+  mail: ['M3.5 6.5h17v11h-17z', 'M4 7l8 6 8-6'],
   copy: ['M9 9h10a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1V10a1 1 0 0 1 1-1z', 'M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1'],
 }
 

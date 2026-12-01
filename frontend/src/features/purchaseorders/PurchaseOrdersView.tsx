@@ -497,17 +497,8 @@ export function PurchaseOrdersView() {
                           type="button"
                           className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
                           onClick={() => setMailing(row)}
-                          /*
-                           * 미승인 PO 에서는 누를 수 없다. 출력 버튼과 같은 규칙이고
-                           * (`PoDocButtons`), 이유도 같다 — 승인이 금액을 확정하는 행위이고,
-                           * 이 메일은 그 금액의 일을 시작하라고 번역가에게 알리는 것이다.
-                           */
-                          disabled={!row.poApproved}
-                          title={
-                            row.poApproved
-                              ? '번역가에게 의뢰 메일을 보냅니다.'
-                              : '승인된 PO 만 의뢰 메일을 보낼 수 있습니다.'
-                          }
+                          // 미승인 PO 도 보낼 수 있다 (팀장님 2026-12-01).
+                          title="번역가에게 의뢰메일을 보냅니다."
                         >
                           의뢰메일
                         </button>
@@ -556,7 +547,7 @@ export function PurchaseOrdersView() {
 
       {mailing ? (
         <PoRequestMailModal
-          po={mailing}
+          pos={[mailing]}
           onClose={() => setMailing(null)}
           onSent={setNotice}
         />

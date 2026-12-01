@@ -62,6 +62,10 @@ const FORBIDDEN: ResponseData<string> = {
 const nullableText = (max: number) =>
   v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(max))));
 
+/** 결제 방식 (db/019, 팀장님 2026-12-01). */
+export const PAY_METHODS = ["세금계산서", "카드결제", "현금영수증"] as const;
+const PayMethodSchema = v.optional(v.nullable(v.picklist(PAY_METHODS)));
+
 export const PrepaymentCreateSchema = v.object({
   customerId: v.optional(v.nullable(IdSchema)),
   contactName: nullableText(200),
@@ -69,6 +73,9 @@ export const PrepaymentCreateSchema = v.object({
   supplyAmount: MoneySchema,
   vatAmount: MoneySchema,
   paidDay: v.optional(v.nullable(DateSchema)),
+  payMethod: PayMethodSchema,
+  taxInvoiceDay: v.optional(v.nullable(DateSchema)),
+  cashReceiptDay: v.optional(v.nullable(DateSchema)),
   memo: nullableText(5000),
 });
 export type PrepaymentCreate = v.InferOutput<typeof PrepaymentCreateSchema>;
@@ -80,6 +87,9 @@ export const PrepaymentUpdateSchema = v.object({
   supplyAmount: v.optional(MoneySchema),
   vatAmount: v.optional(MoneySchema),
   paidDay: v.optional(v.nullable(DateSchema)),
+  payMethod: PayMethodSchema,
+  taxInvoiceDay: v.optional(v.nullable(DateSchema)),
+  cashReceiptDay: v.optional(v.nullable(DateSchema)),
   memo: nullableText(5000),
 });
 export type PrepaymentUpdate = v.InferOutput<typeof PrepaymentUpdateSchema>;
@@ -96,6 +106,9 @@ export type PrepaymentRow = {
   /** 합계 = 공급가 + 세액. */
   totalAmount: string;
   paidDay: string | null;
+  payMethod: string | null;
+  taxInvoiceDay: string | null;
+  cashReceiptDay: string | null;
   memo: string | null;
   createdAt: string | null;
   /** 충당된 금액 합 (최대 합계). */
@@ -126,7 +139,9 @@ export type PrepayLedgerRow = {
 const PREPAY_SELECT = `
   SELECT pp.id, pp.prepay_code, pp.customer_id, c.cus_name AS customer_name, pp.contact_name, pp.prepay_name,
          pp.supply_amount, pp.vat_amount, pp.supply_amount + pp.vat_amount AS total_amount,
-         to_char(pp.paid_day, 'YYYY-MM-DD') AS paid_day, pp.memo, pp.created_at,
+         to_char(pp.paid_day, 'YYYY-MM-DD') AS paid_day, pp.pay_method,
+         to_char(pp.tax_invoice_day, 'YYYY-MM-DD') AS tax_invoice_day,
+         to_char(pp.cash_receipt_day, 'YYYY-MM-DD') AS cash_receipt_day, pp.memo, pp.created_at,
          COALESCE(u.used, 0) AS used_amount, COALESCE(u.over_sum, 0) AS over_amount, COALESCE(u.cnt, 0) AS job_count
     FROM prepayment pp
     LEFT JOIN customer c ON c.id = pp.customer_id
@@ -148,6 +163,9 @@ const toPrepaymentRow = (r: SqlRow): PrepaymentRow => ({
   vatAmount: readMoney(r, "vat_amount") ?? "0",
   totalAmount: readMoney(r, "total_amount") ?? "0",
   paidDay: readText(r, "paid_day"),
+  payMethod: readText(r, "pay_method"),
+  taxInvoiceDay: readText(r, "tax_invoice_day"),
+  cashReceiptDay: readText(r, "cash_receipt_day"),
   memo: readText(r, "memo"),
   createdAt: readText(r, "created_at"),
   usedAmount: readMoney(r, "used_amount") ?? "0",
@@ -210,6 +228,9 @@ const COLUMNS: readonly (readonly [keyof PrepaymentCreate, string, ColKind])[] =
   ["supplyAmount", "supply_amount", "money"],
   ["vatAmount", "vat_amount", "money"],
   ["paidDay", "paid_day", "date"],
+  ["payMethod", "pay_method", "text"],
+  ["taxInvoiceDay", "tax_invoice_day", "date"],
+  ["cashReceiptDay", "cash_receipt_day", "date"],
   ["memo", "memo", "text"],
 ];
 

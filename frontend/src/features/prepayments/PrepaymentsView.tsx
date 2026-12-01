@@ -2,7 +2,7 @@
  * 결제 > 선결제 (팀장님 2026-11-30, db/018).
  *
  * 미리 받은 돈을 작업 매출(공급가 + 세액)로 소진해 나간다. 선결제 연결은 작업 등록창·그룹 수정창에서 한다.
- *   * 목록: 코드 / 업체명 / 담당자명 / 선결제 이름 / 생성일 / 입금일 / 선결제액 / 소진액·소진율 / 비고 [보기] / 장부 [보기]
+ *   * 목록: 코드 / 업체명 / 담당자명 / 선결제 이름 / 생성일 / 입금일 / 선결제액 / 소진액·소진율 / 비고 [보기] / 장부 [보기] / 관리 [수정][삭제] (2026-12-01)
  *   * 소진액은 선결제액까지만, 넘친 만큼은 빨간 '초과' 로 따로 (그 금액은 프로젝트에서 추가 정산).
  *   * 생성·수정·삭제는 영업·경영지원부·MICE·IMC·관리자만 (mayWritePrepayment, 서버도 같은 기준).
  */
@@ -10,6 +10,7 @@ import { useState, type FormEvent } from 'react'
 import { useProfile } from '@/apis/queries/neotms.query'
 import type { PrepaymentDetail, PrepaymentInput, PrepaymentRow } from '@/apis/neotms.types'
 import { CustomerPicker } from '@/features/customers/CustomerPicker'
+import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { mayWritePrepayment } from '@/shared/permissions'
 import { DateField } from '@/shared/ui/DateField'
 import { ErrorNotice, SuccessNotice, TableState } from '@/shared/ui/Feedback'
@@ -25,6 +26,9 @@ import { prepayBalance, prepayRate, vatOf, won } from './prepayMath'
 import { LEDGER_HEADERS, ledgerFileName, ledgerSheet, ledgerTable } from './prepayLedger'
 import css from './Prepayments.module.css'
 
+/** 결제 방식 (서버 PAY_METHODS 와 같다). */
+const PAY_METHODS = ['세금계산서', '카드결제', '현금영수증'] as const
+
 export function PrepaymentsView() {
   const profileQuery = useProfile()
   const mayWrite = mayWritePrepayment(profileQuery.data)
@@ -36,6 +40,9 @@ export function PrepaymentsView() {
   const [memoOf, setMemoOf] = useState<PrepaymentRow | null>(null)
   const [ledgerOf, setLedgerOf] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /** 관리 열의 [삭제] — 확인 창을 거친다 (팀장님 2026-12-01). */
+  const [deleting, setDeleting] = useState<PrepaymentRow | null>(null)
+  const remove = useDeletePrepayment()
 
   const onSearch = (e: FormEvent) => {
     e.preventDefault()
@@ -58,6 +65,7 @@ export function PrepaymentsView() {
       </div>
 
       {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
+      {remove.error && !deleting ? <ErrorNotice error={remove.error} /> : null}
 
       <div className={ui.card}>
         <div className={ui.cardHeader}>
@@ -91,6 +99,7 @@ export function PrepaymentsView() {
                 <th>소진액 · 소진율</th>
                 <th>비고</th>
                 <th>장부</th>
+                {mayWrite ? <th>관리</th> : null}
               </tr>
             </thead>
             <tbody>
@@ -99,7 +108,7 @@ export function PrepaymentsView() {
                 error={listQuery.error}
                 isEmpty={rows.length === 0}
                 emptyText={q ? '조건에 맞는 선결제가 없습니다.' : '등록된 선결제가 없습니다.'}
-                colSpan={10}
+                colSpan={mayWrite ? 11 : 10}
               />
               {rows.map((r) => {
                 const rate = prepayRate(r)
@@ -145,6 +154,18 @@ export function PrepaymentsView() {
                         보기
                       </button>
                     </td>
+                    {mayWrite ? (
+                      <td onClick={(e) => e.stopPropagation()}>
+                        <div className={ui.rowActions}>
+                          <button type="button" className={`${ui.btn} ${ui.btnSm} ${ui.btnGhost}`} onClick={() => setEditing(r)}>
+                            수정
+                          </button>
+                          <button type="button" className={`${ui.btn} ${ui.btnSm} ${ui.btnDanger}`} onClick={() => setDeleting(r)}>
+                            삭제
+                          </button>
+                        </div>
+                      </td>
+                    ) : null}
                   </tr>
                 )
               })}
@@ -169,6 +190,25 @@ export function PrepaymentsView() {
         </Modal>
       ) : null}
       {ledgerOf ? <LedgerModal id={ledgerOf} onClose={() => setLedgerOf(null)} /> : null}
+      {deleting ? (
+        <ConfirmDialog
+          title="선결제 삭제"
+          message={`${deleting.prepayCode} ${deleting.prepayName} 선결제를 지울까요?`}
+          detail={Number(deleting.jobCount) > 0 ? `연결된 작업이 ${String(deleting.jobCount)}건 있습니다. 연결을 먼저 풀어야 지울 수 있습니다.` : undefined}
+          confirmLabel="삭제"
+          pending={remove.isPending}
+          onConfirm={() =>
+            remove.mutate(deleting.id, {
+              onSuccess: () => {
+                setNotice(`${deleting.prepayCode} 을(를) 지웠습니다.`)
+                setDeleting(null)
+              },
+              onError: () => setDeleting(null),
+            })
+          }
+          onCancel={() => setDeleting(null)}
+        />
+      ) : null}
     </div>
   )
 }
@@ -197,6 +237,10 @@ function PrepaymentFormModal({
   const [vatTouched, setVatTouched] = useState(!!row)
   const [paidDay, setPaidDay] = useState(row?.paidDay ?? '')
   const [memo, setMemo] = useState(row?.memo ?? '')
+  /** 결제 방식과 발행일 (팀장님 2026-12-01, db/019). */
+  const [payMethod, setPayMethod] = useState(row?.payMethod ?? '')
+  const [taxInvoiceDay, setTaxInvoiceDay] = useState(row?.taxInvoiceDay ?? '')
+  const [cashReceiptDay, setCashReceiptDay] = useState(row?.cashReceiptDay ?? '')
   const pending = save.isPending || remove.isPending
   const total = (Number(supply) || 0) + (Number(vat) || 0)
 
@@ -210,6 +254,10 @@ function PrepaymentFormModal({
       supplyAmount: supply || '0',
       vatAmount: vat || '0',
       paidDay: paidDay || null,
+      payMethod: payMethod || null,
+      // 결제 방식에 맞는 발행일만 남긴다 — 방식을 바꾸면 다른 쪽 날짜는 비운다.
+      taxInvoiceDay: payMethod === '세금계산서' ? taxInvoiceDay || null : null,
+      cashReceiptDay: payMethod === '현금영수증' ? cashReceiptDay || null : null,
       memo: memo.trim() || null,
     }
     save.mutate(
@@ -323,6 +371,42 @@ function PrepaymentFormModal({
           }}
           disabled={pending}
         />
+        <div className={ui.field}>
+          <label className={ui.label} htmlFor="pp-method">
+            결제 방식
+          </label>
+          <select id="pp-method" className={ui.select} value={payMethod} onChange={(e) => setPayMethod(e.target.value)} disabled={pending}>
+            <option value="">선택 안 함</option>
+            {PAY_METHODS.map((m) => (
+              <option key={m} value={m}>
+                {m}
+              </option>
+            ))}
+          </select>
+        </div>
+        {payMethod === '세금계산서' ? (
+          <DateField
+            id="pp-tax-invoice"
+            label="세금계산서 발행일"
+            value={taxInvoiceDay}
+            onChange={(v) => {
+              setDirty(true)
+              setTaxInvoiceDay(v)
+            }}
+            disabled={pending}
+          />
+        ) : payMethod === '현금영수증' ? (
+          <DateField
+            id="pp-cash-receipt"
+            label="현금영수증 발행일"
+            value={cashReceiptDay}
+            onChange={(v) => {
+              setDirty(true)
+              setCashReceiptDay(v)
+            }}
+            disabled={pending}
+          />
+        ) : null}
         <div className={`${ui.field} ${ui.fieldWide}`}>
           <label className={ui.label} htmlFor="pp-memo">
             비고

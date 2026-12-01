@@ -89,6 +89,9 @@ export function ledgerTable(d: PrepaymentDetail): LedgerTable {
       ['담당자', p.contactName ?? ''],
       ['선결제액', `${total.toLocaleString('ko-KR')}원 (공급가 ${Number(p.supplyAmount).toLocaleString('ko-KR')} + 세액 ${Number(p.vatAmount).toLocaleString('ko-KR')})`],
       ['입금일', p.paidDay ?? ''],
+      ['결제 방식', p.payMethod ?? ''],
+      ...(p.payMethod === '세금계산서' ? [['세금계산서 발행일', p.taxInvoiceDay ?? ''] as [string, string]] : []),
+      ...(p.payMethod === '현금영수증' ? [['현금영수증 발행일', p.cashReceiptDay ?? ''] as [string, string]] : []),
     ],
     rows,
   }

@@ -19,6 +19,7 @@ import {
   fetchPurchaseOrders,
   fetchReportSummary,
   fetchHiworksCredential,
+  fetchMailSignature,
   fetchRecentSearches,
   fetchRoleGrants,
   fetchRoles,
@@ -189,6 +190,16 @@ export function useRecentSearches(enabled = true) {
  * 응답에 비밀번호가 없고 아이디도 가려져 있으므로(`HiworksCredentialView`), 이 값이 캐시에
  * 남아 있는 것 자체는 위험하지 않다.
  */
+/** 메일 서명에 쓰는 내 정보 (의뢰메일, 2026-12-01). */
+export function useMailSignature(enabled = true) {
+  return useQuery({
+    queryKey: neotmsKeys.mailSignature,
+    queryFn: ({ signal }) => fetchMailSignature(signal),
+    enabled,
+    staleTime: 1000 * 60,
+  })
+}
+
 export function useHiworksCredential(enabled = true) {
   return useQuery({
     queryKey: neotmsKeys.hiworksCredential,

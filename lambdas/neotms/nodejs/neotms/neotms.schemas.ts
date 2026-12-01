@@ -36,10 +36,6 @@
 import * as v from "valibot";
 import { HANDOVER_FORMATS, HANDOVER_LAYOUTS } from "./handover/NeotmsHandoverMail.js";
 import {
-  PO_ORIGINAL_FORMATS,
-  PO_WORKSPACE_FORMATS,
-} from "./purchase-orders/NeotmsPORequestEmail.js";
-import {
   NEOTMS_PERMISSIONS,
   NEOTMS_USER_ATTRIBUTES,
 } from "../auth/NeotmsAuthorities.js";
@@ -918,54 +914,40 @@ export const AttachmentUploadSchema = v.object({
 });
 
 /**
- * Sending the mail.
+ * Sending the request mail (의뢰메일, 팀장님 2026-12-01).
  *
- * The formats are two separate lists because the form has two rows: 원본 (the source document) and
- * 작업파일 (the CAT package). Only the first is required - plenty of jobs have no workspace file,
- * and a form that demanded one would be asking the PM to lie.
+ * One or more POs of ONE translator go out in one mail. The PM edits the subject and the body on
+ * screen (the company form, filled in from the POs), so both arrive here as typed - the mail goes
+ * out from the sender's own Hiworks account, the same as if they had pasted it there.
  *
- * The attachments are TOKENS, not URLs. The client never sees an object key and never composes a
- * link: it uploads, gets a token back, and names the tokens here. The server turns each one into a
- * URL at send time, which is what keeps "which file may this mail link to" a server-side decision.
+ * The attachments are still TOKENS, not URLs: the server turns each one into a link at send time,
+ * which keeps "which file may this mail link to" a server-side decision.
  */
+const MailAddressList = (max: number) =>
+  v.pipe(v.array(v.pipe(v.string(), v.trim(), v.email("must be an email address"), v.maxLength(300))), v.maxLength(max));
+
+/** 내 정보: the English name printed in English mail signatures (팀장님 2026-12-01). */
+export const MailSignatureNameEngSchema = v.object({
+  nameEng: v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(300))),
+});
+
 export const PoRequestMailSchema = v.object({
-  originalFormats: v.pipe(
-    v.array(v.picklist(PO_ORIGINAL_FORMATS)),
-    v.minLength(1, "pick at least one"),
-  ),
-  /** May be empty: not every job has a workspace file. */
-  workspaceFormats: v.array(v.picklist(PO_WORKSPACE_FORMATS)),
-  /**
-   * The 요청사항 box, typed when sending. Optional, and optional means EMPTY rather than absent -
-   * the row is on the form either way, carrying its three standing requests.
-   */
-  note: v.optional(v.pipe(v.string(), v.maxLength(2000)), ""),
-  /**
-   * Up to ten files. The ceiling is about the mail rather than about storage: a table cell with
-   * thirty links in it is not a list anybody reads, and a translator given thirty files has been
-   * sent a folder, not an assignment.
-   */
+  /** Every PO the mail is about, including the one in the path. One translator, at most 20. */
+  poIds: v.pipe(v.array(IdSchema), v.minLength(1), v.maxLength(20)),
+  subject: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(500)),
+  /** The edited body. Generous, because the company form carries its own inline styles. */
+  html: v.pipe(v.string(), v.minLength(1), v.maxLength(400_000)),
+  recipients: v.pipe(MailAddressList(20), v.minLength(1, "at least one recipient")),
+  cc: v.optional(MailAddressList(30), []),
+  bcc: v.optional(MailAddressList(30), []),
+  /** Up to ten files, uploaded against any of the POs above. */
   attachments: v.pipe(
     v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200))),
     v.maxLength(10, "at most ten files"),
   ),
   /**
-   * Where it goes. Defaults to the translator's address on the PO, and is editable because a
-   * translator may ask for a different one - the same reasoning as the handover mail's recipient.
-   */
-  recipient: v.pipe(v.string(), v.trim(), v.email("must be an email address"), v.maxLength(300)),
-  /**
-   * The caller's own Hiworks sign-in - OPTIONAL since db/013_hiworks_credentials.sql.
-   *
-   * Empty, which is also what absent becomes, means "use the account I stored on 내 정보".
-   * Non-empty means "use this one for this send only, and leave what is stored alone" - a shared
-   * team account, or somebody covering for a colleague, without having to replace a saved
-   * credential to do it once.
-   *
-   * `minLength(1)` is gone from both, and the floor moved rather than disappeared: "both empty" is
-   * now the normal case, so the schema cannot be the thing that rejects a half-filled pair.
-   * `resolveHiworksCredentials` does that, and it is the ONLY place the precedence is decided -
-   * the rule must not be able to differ between the two mail screens.
+   * The caller's own Hiworks sign-in - optional; empty means "use the account stored on 내 정보".
+   * `resolveHiworksCredentials` is the only place that precedence is decided.
    */
   hiworksId: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(300)), ""),
   /** NOT trimmed. A leading or trailing space may be part of a password, and only Hiworks knows. */

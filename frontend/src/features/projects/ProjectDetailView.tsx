@@ -35,6 +35,7 @@ import {
   NEOTMS_PERMISSION_PO_APPROVE,
   NEOTMS_PERMISSION_PO_CREATE,
   NEOTMS_PERMISSION_PO_DELETE,
+  NEOTMS_PERMISSION_PO_EMAIL,
   NEOTMS_PERMISSION_PO_READ,
   NEOTMS_PERMISSION_PO_UPDATE,
   NEOTMS_PERMISSION_PROJECT_UPDATE,
@@ -76,6 +77,9 @@ import { JobPmName, JobPmSwapModal } from '@/features/jobs/JobPmSwapModal'
 import { JobTypeSwapModal } from '@/features/jobs/JobTypeSwapModal'
 import { PoDocButtons, type PoPrintRequest } from '@/features/payment/print/PoDocButtons'
 import { PoPrintModal } from '@/features/payment/print/PoPrintModal'
+import { PoRequestMailModal } from '@/features/purchaseorders/PoRequestMailModal'
+import { PoRequestPickModal } from '@/features/purchaseorders/PoRequestPickModal'
+import { sameTranslator } from '@/features/purchaseorders/requestMailTemplate'
 import { duplicatePurchaseOrderInput } from '@/features/purchaseorders/poDuplicate'
 import { PurchaseOrderFormModal } from '@/features/purchaseorders/PurchaseOrderFormModal'
 import {
@@ -330,6 +334,13 @@ export function ProjectDetailView() {
   const mayDeleteJob = may(profile, NEOTMS_PERMISSION_JOB_DELETE)
   const mayReadPo = may(profile, NEOTMS_PERMISSION_PO_READ)
   const mayCreatePo = may(profile, NEOTMS_PERMISSION_PO_CREATE)
+  const mayMailPo = may(profile, NEOTMS_PERMISSION_PO_EMAIL)
+  /*
+   * 의뢰메일 (팀장님 2026-12-01): 고른 PO 가 없거나 번역가가 섞여 있으면 PO 선택창부터. 같은 번역가의
+   * PO 하나 이상이 정해지면 편집창.
+   */
+  const [mailPick, setMailPick] = useState<{ initial: string[]; message: string | null } | null>(null)
+  const [mailPos, setMailPos] = useState<PurchaseOrderRow[] | null>(null)
   const mayUpdatePo = may(profile, NEOTMS_PERMISSION_PO_UPDATE)
   const mayDeletePo = may(profile, NEOTMS_PERMISSION_PO_DELETE)
   /*
@@ -1244,6 +1255,26 @@ export function ProjectDetailView() {
            * 않으면 다른 프로젝트의 작업을 고를 수 있고, 그러면 이 프로젝트의 원가가 저쪽 매출에
            * 붙는다 — `JobPicker` 주석에 그 사고가 적혀 있다.
            */}
+          {mayMailPo && pos.length > 0 ? (
+            <button
+              type="button"
+              className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+              title="번역가에게 의뢰메일 — 같은 번역가의 PO 여럿을 한 통으로 보낼 수 있습니다"
+              onClick={() => {
+                const picked = [...poSel.selected]
+                if (picked.length > 0 && sameTranslator(picked)) setMailPos(picked)
+                else
+                  setMailPick({
+                    initial: picked.map((p) => p.id),
+                    message: picked.length > 0 ? '번역가가 다른 PO 가 섞여 있습니다. 한 번역가의 PO 만 골라 주세요.' : null,
+                  })
+              }}
+              disabled={poBusy}
+            >
+              <Icon name="mail" size={13} />
+              의뢰메일
+            </button>
+          ) : null}
           {mayCreatePo ? (
             <button
               type="button"
@@ -1526,6 +1557,29 @@ export function ProjectDetailView() {
 
       {printing ? (
         <PoPrintModal po={printing.po} lang={printing.lang} onClose={() => setPrinting(null)} />
+      ) : null}
+      {mailPick ? (
+        <PoRequestPickModal
+          pos={pos}
+          initial={mailPick.initial}
+          message={mailPick.message}
+          onClose={() => setMailPick(null)}
+          onConfirm={(picked) => {
+            setMailPick(null)
+            setMailPos(picked)
+          }}
+        />
+      ) : null}
+      {mailPos ? (
+        <PoRequestMailModal
+          pos={mailPos}
+          customerName={project.cusCodeName ?? ''}
+          onClose={() => setMailPos(null)}
+          onSent={(message) => {
+            setNotice(message)
+            poSel.clear()
+          }}
+        />
       ) : null}
 
       {swapping ? (

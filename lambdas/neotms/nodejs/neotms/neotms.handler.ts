@@ -110,6 +110,7 @@ import {
   AttachmentUploadSchema,
   HiworksCredentialSaveSchema,
   PoRequestMailSchema,
+  MailSignatureNameEngSchema,
   RecentSearchForgetSchema,
   RecentSearchRecordSchema,
   RoleAdminCreateSchema,
@@ -232,6 +233,7 @@ import { listRoles, listStaff, updateStaff } from "./staff/NeotmsStaffAdminManag
 import { listAssignableStaff } from "./staff/NeotmsAssignableManager.js";
 import { createUpload, resolveDownload } from "./attachments/NeotmsAttachmentManager.js";
 import { sendPoRequestMail } from "./purchase-orders/NeotmsPoRequestMailManager.js";
+import { getMailSignature, setMailSignatureNameEng } from "./profile/NeotmsMailSignature.js";
 import {
   forgetSearch,
   listRecentSearches,
@@ -955,6 +957,14 @@ const handleForgetSearch: RRHandler = async (request) => {
  * is the primary key. Stamping an IP address would add a fact about somebody's location to the row
  * that holds their password, which is the opposite of what this table is for.
  */
+/* The caller's own mail signature facts, and their English name (의뢰메일, 2026-12-01). anyStaff. */
+const handleGetMailSignature: RRHandler = async (request) => getMailSignature(callerOf(request));
+
+const handleSetMailSignatureNameEng: RRHandler = async (request) => {
+  const parsed = parseBody(MailSignatureNameEngSchema, request.body);
+  return parsed.ok ? setMailSignatureNameEng(callerOf(request), parsed.value) : parsed.response;
+};
+
 const handleGetHiworksCredential: RRHandler = async (request) =>
   getHiworksCredential(callerOf(request));
 
@@ -1477,6 +1487,8 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   //
   // One path, three methods, no id in it anywhere. There is no route that names a staff id, which
   // is what makes reading a colleague's credential unexpressible rather than merely refused.
+  { path: "/api/v0/me/mail-signature", method: "GET", handler: handleGetMailSignature, anyStaff: true },
+  { path: "/api/v0/me/mail-signature", method: "PATCH", handler: handleSetMailSignatureNameEng, anyStaff: true },
   { path: HIWORKS_CREDENTIAL, method: "GET", handler: handleGetHiworksCredential, anyStaff: true },
   { path: HIWORKS_CREDENTIAL, method: "PUT", handler: handleSaveHiworksCredential, anyStaff: true },
   {

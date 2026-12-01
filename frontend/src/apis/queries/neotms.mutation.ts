@@ -39,6 +39,7 @@ import {
   saveHiworksCredential,
   sendPoRequestMail,
   uploadAttachmentBytes,
+  updateMailSignatureNameEng,
   deleteRole,
   setRolePermissions,
   setStaffAttributes,
@@ -969,5 +970,14 @@ export function useDeleteInvoice() {
   return useMutation({
     mutationFn: (id: string) => deleteInvoice(id),
     onSuccess: () => invalidateAll(qc, PAYMENT_AFFECTS),
+  })
+}
+
+/** 내 영문 이름 저장 (영문 메일 서명, 2026-12-01). */
+export function useSaveMailNameEng() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (nameEng: string | null) => updateMailSignatureNameEng(nameEng),
+    onSuccess: () => invalidateAll(qc, [neotmsKeys.mailSignature]),
   })
 }

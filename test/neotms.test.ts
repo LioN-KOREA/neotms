@@ -1954,7 +1954,8 @@ describe("the PO request mail and its attachments", () => {
     const manager = tsCode("purchase-orders/NeotmsPoRequestMailManager.ts");
     const resolve = /async function resolveAttachments[\s\S]*?\n}/.exec(manager);
     expect(resolve).not.toBeNull();
-    expect(resolve![0]).toMatch(/record\.poId !== poId/);
+    // The mail may cover several POs (2026-12-01); a token must belong to one of them.
+    expect(resolve![0]).toMatch(/!poIds\.has\(record\.poId\)/);
     expect(resolve![0]).toMatch(/record\.expiresAt <= Date\.now\(\)/);
     // One message for both refusals.
     const messages = [...resolve![0].matchAll(/no longer available/g)];
@@ -1973,12 +1974,14 @@ describe("the PO request mail and its attachments", () => {
     const manager = tsCode("purchase-orders/NeotmsPoRequestMailManager.ts");
     const send = /export async function sendPoRequestMail[\s\S]*?\n}/.exec(manager)![0];
 
+    // Unapproved POs may be mailed since 2026-12-01 (팀장님); one translator per mail instead.
     const read = send.indexOf("PoGetOps");
-    const approved = send.indexOf("row.poApproved");
+    const oneTranslator = send.indexOf("translatorOf");
     const login = send.indexOf("hiworksLogin");
     expect(read).toBeGreaterThan(-1);
-    expect(approved).toBeGreaterThan(read);
-    expect(login).toBeGreaterThan(approved);
+    expect(send).not.toContain("row.poApproved");
+    expect(oneTranslator).toBeGreaterThan(read);
+    expect(login).toBeGreaterThan(oneTranslator);
   });
 
   test("the mail escapes everything a person typed", () => {
@@ -2120,8 +2123,8 @@ describe("the PO request mail and its attachments", () => {
     // The screen asks the same question before showing the button.
     const view = src("features", "purchaseorders", "PurchaseOrdersView.tsx");
     expect(view).toContain("may(profile, NEOTMS_PERMISSION_PO_EMAIL)");
-    // And an unapproved PO cannot be mailed, matching the printable document's rule.
-    expect(view).toContain("disabled={!row.poApproved}");
+    // Unapproved POs may be mailed (팀장님 2026-12-01). The project screen asks the same question.
+    expect(src("features", "projects", "ProjectDetailView.tsx")).toContain("may(profile, NEOTMS_PERMISSION_PO_EMAIL)");
   });
 });
 

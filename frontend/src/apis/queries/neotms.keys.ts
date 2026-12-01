@@ -50,6 +50,7 @@ export const neotmsKeys = {
   recentSearches: ['recent-searches'] as const,
   /** 내 정보의 Hiworks 계정 상태. 비밀번호는 응답에 없으므로 캐시에도 없다. */
   hiworksCredential: ['hiworks-credential'] as const,
+  mailSignature: ['mail-signature'] as const,
 
   staff: ['staff'] as const,
   roles: ['roles'] as const,

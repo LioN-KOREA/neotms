@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useSendPoRequestMail, useUploadAttachment } from '@/apis/queries/neotms.mutation'
-import { useHiworksCredential } from '@/apis/queries/neotms.query'
+import { useCodes, useHiworksCredential, useMailSignature, useProject } from '@/apis/queries/neotms.query'
 import {
   PO_FORMAT_LABELS,
   PO_ORIGINAL_FORMATS,
@@ -9,247 +9,268 @@ import {
   type PoWorkspaceFormat,
   type PurchaseOrderRow,
 } from '@/apis/neotms.types'
+import { CcFavorites } from '@/features/projects/CcFavorites'
+import { EmailChips, type EmailChip } from '@/shared/ui/EmailChips'
+import { parseEmailChip } from '@/shared/ui/emailChipParse'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
+import koTemplate from './mail/requestMail.ko.html?raw'
+import enTemplate from './mail/requestMail.en.html?raw'
+import {
+  cleanForSend,
+  formatsText,
+  requestMailBody,
+  requestMailSubject,
+  type FormatField,
+  type MailLang,
+  type MailNames,
+} from './requestMailTemplate'
 
 /**
- * Send a translator the mail that commissions their job.
+ * 의뢰메일 편집창 (팀장님 2026-12-01) — 같은 번역가의 PO 하나 또는 여럿을 한 통으로.
  *
- * ## The server composes the body
+ * 진우 님이 만든 PO 하나용 창(서버가 본문을 짓는 방식)을 이 창으로 바꿨다. 살린 것: 원본·작업파일 형식
+ * 고르기(→ 메일의 문서형태 칸에 바로 들어간다), 파일을 올려 링크로 보내기, 하이웍스 계정 처리.
  *
- * This screen collects only what a PERSON has to decide - the two document-format rows, the
- * request note, the recipient, the files, and the Hiworks credentials. Languages, volume and the
- * delivery schedule are already on the PO, so the server reads them from there. Asking for them
- * again would put one fact in two places, and the copy that reached the translator would be the one
- * somebody typed in a hurry.
+ * - 제목·본문은 팀장님이 주신 양식에 PO 값을 채워 띄우고, 화면에서 그대로 고친다. [국문 | 영문] 으로
+ *   바꾸면 그 언어의 양식으로 다시 채운다(고친 내용은 사라진다).
+ * - 받는 사람은 번역가 주소, 참조·숨은 참조는 인계메일과 같은 칩 입력(자주쓰는 참조 메일 포함).
+ * - 서명은 보내는 사람의 정보(내 정보). 영문 서명은 내 정보의 영문 이름.
+ * - 파일 링크는 서버가 만들어 본문의 표 아래에 넣는다 — 화면은 토큰만 보낸다.
  *
- * ## Attachments go straight to S3
- *
- * Picking a file registers and uploads it on the spot (`useUploadAttachment`). What goes to the
- * server when the mail is sent is a LIST OF TOKENS; the links are built there. This screen never
- * touches an S3 key or a URL.
- *
- * The Hiworks mail API has no attachment parameter, so files travel as links. A link points at this
- * system rather than at S3, and resolves to a short-lived presigned URL at the moment the
- * translator clicks it - because an S3 signature cannot live for 21 days (seven at most, and only
- * hours when it is signed with the function's own credentials).
- *
- * ## The password lives in state and nowhere else
- *
- * Never written to `localStorage`, gone when the dialog closes, and absent from the success notice.
- * The server does the same: it signs in once and discards it. Autocomplete is deliberately NOT
- * blocked - a password manager belongs to the user, and blocking it is how people end up choosing
- * shorter passwords.
+ * 비밀번호는 이 컴포넌트 상태에만 있다(localStorage·sessionStorage 를 쓰지 않는다). 저장된 하이웍스
+ * 계정이 있으면 두 칸을 감춘다 — useStored.
  */
 
 interface Props {
-  po: PurchaseOrderRow
+  /** 같은 번역가의 PO. 하나 이상. */
+  pos: PurchaseOrderRow[]
+  /** 고객사 이름 — 제목에 들어간다. 주지 않으면 PO 의 프로젝트에서 읽는다(PO 목록). */
+  customerName?: string
   onClose: () => void
   onSent: (message: string) => void
 }
 
-/** Flip one checkbox. Held as an array because the request body is one. */
 function toggle<T>(list: readonly T[], value: T): T[] {
   return list.includes(value) ? list.filter((v) => v !== value) : [...list, value]
 }
 
-/** An uploaded file. All this screen holds is the token and the name. */
 interface Attached {
   token: string
   fileName: string
 }
 
-export function PoRequestMailModal({ po, onClose, onSent }: Props) {
+const WORK_EN: Record<string, string> = { 번역: 'Translation', 감수: 'Review' }
+
+export function PoRequestMailModal({ pos, customerName, onClose, onSent }: Props) {
   const upload = useUploadAttachment()
   const sendMail = useSendPoRequestMail()
+  const signature = useMailSignature()
+  const codes = useCodes()
+  const credential = useHiworksCredential()
 
-  /*
-   * PDF is the default original; nothing is ticked for the workspace file.
-   *
-   * The same judgement the handover-mail dialog makes by defaulting to WORD: lean towards the
-   * overwhelmingly common answer, but do not invent a default with nothing behind it. Jobs with no
-   * workspace file are common, so leaving it empty is closer to the truth.
-   */
+  const first = pos[0]!
+  const project = useProject(customerName === undefined ? first.projectId : null)
+  const customer = customerName ?? project.data?.cusCodeName ?? ''
+  const [lang, setLang] = useState<MailLang>(first.poLang?.trim().toUpperCase() === 'ENG' ? 'en' : 'ko')
   const [originalFormats, setOriginalFormats] = useState<PoOriginalFormat[]>(['PDF'])
   const [workspaceFormats, setWorkspaceFormats] = useState<PoWorkspaceFormat[]>([])
-  const [note, setNote] = useState('')
-  const [recipient, setRecipient] = useState(po.poTranEmail ?? '')
+  const [to, setTo] = useState<EmailChip[]>(() =>
+    [...new Set(pos.map((p) => p.poTranEmail?.trim() ?? '').filter(Boolean))].map((m) => parseEmailChip(m)!).filter(Boolean),
+  )
+  const [cc, setCc] = useState<EmailChip[]>([])
+  const [bcc, setBcc] = useState<EmailChip[]>([])
+  const [subject, setSubject] = useState('')
+  const [edited, setEdited] = useState(false)
   const [attached, setAttached] = useState<Attached[]>([])
+  const [uploadError, setUploadError] = useState<string | null>(null)
   const [hiworksId, setHiworksId] = useState('')
   const [hiworksPassword, setHiworksPassword] = useState('')
 
-  /*
-   * 저장된 하이웍스 계정이 있으면 두 칸을 감춘다 — 인계메일 대화상자와 같은 규칙이고, 같은
-   * 이유다(HandoverMailModal 의 주석). 아직 읽는 중이면 전처럼 묻는다.
-   */
-  const credential = useHiworksCredential()
-  /*
-   * `registered && vaultConfigured`, not `registered` alone.
-   *
-   * 비생산 배포들이 한 데이터베이스를 공유하므로, 내 배포가 열 수 없는 행이 보일 수 있다 —
-   * 자세한 이유는 HandoverMailModal 의 같은 자리에 적어 두었다. 요약하면, `registered` 만 보고
-   * 칸을 감추면 지킬 수 없는 약속을 하게 된다.
-   */
-  const hasStoredCredential =
-    (credential.data?.registered ?? false) && (credential.data?.vaultConfigured ?? false)
+  const hasStoredCredential = (credential.data?.registered ?? false) && (credential.data?.vaultConfigured ?? false)
   const [manual, setManual] = useState(false)
   const useStored = hasStoredCredential && !manual
-  const [uploadError, setUploadError] = useState<string | null>(null)
 
-  /*
-   * The real file input is hidden, and a visible button clicks it on the user's behalf.
-   *
-   * `<input type="file">` is drawn by the browser and barely styleable - its button sits INSIDE the
-   * field, in a font and colour that match nothing else in this dialog. So the field is hidden and
-   * the thing people see is an ordinary button, the same one as every other confirm action here.
-   */
+  const names: MailNames = useMemo(() => {
+    const items = codes.data?.items ?? []
+    const eng = (parent: string) => (code: string) =>
+      items.find((c) => c.codeParent === parent && c.code === code)?.codeEngName?.trim() || ''
+    return {
+      langEng: (code) => eng('LANG')(code) || code,
+      workEng: (code) => WORK_EN[code] ?? (eng('WORK')(code) || code),
+    }
+  }, [codes.data])
+
+  const sender = signature.data
+  const ready = !!sender && !codes.isLoading && (customerName !== undefined || !project.isLoading)
+  const facts = useMemo(
+    () => ({
+      pos,
+      customer,
+      sender: sender ?? { name: null, nameEng: null, position: null, phone: null, email: null },
+      originalFormats,
+      workspaceFormats,
+      logoUrl: `${window.location.origin}/mail-logo.png`,
+    }),
+    // 형식은 칸만 바꾸므로(아래 effect) 본문 전체를 다시 채우는 이유가 되지 않는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [pos, customer, sender],
+  )
+
+  /* 본문 편집기 — 언어를 바꾸거나 처음 준비되면 양식으로 다시 채운다. */
+  const editor = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!ready || !editor.current) return
+    const f = { ...facts, originalFormats, workspaceFormats }
+    editor.current.innerHTML = requestMailBody(lang, lang === 'en' ? enTemplate : koTemplate, f, names)
+    setSubject(requestMailSubject(lang, f, names))
+    setEdited(false)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, lang, facts, names])
+
+  /* 원본·작업파일 형식 → 본문의 문서형태 칸 (진우 님 창에서 살린 것, 팀장님 2026-12-01). */
+  const setFormatCell = (field: FormatField, formats: readonly string[]) => {
+    editor.current?.querySelectorAll<HTMLElement>(`[data-neotms-field="${field}"]`).forEach((el) => {
+      el.textContent = formatsText(lang, formats)
+    })
+  }
+  useEffect(() => setFormatCell('originalFormats', originalFormats), [originalFormats]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setFormatCell('workspaceFormats', workspaceFormats), [workspaceFormats]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const fileInput = useRef<HTMLInputElement>(null)
-
   const pending = sendMail.isPending || upload.isPending
-
-  /*
-   * The selection, summarised in one line.
-   *
-   * The badges below already list every file and let one be taken back out, so there is no reason
-   * for this field to repeat the same list. It says what the hidden file input would have said -
-   * one file's name, or the first name and how many others.
-   */
-  const pickedLabel =
-    attached.length === 0
-      ? ''
-      : attached.length === 1
-        ? attached[0].fileName
-        : `${attached[0].fileName} 외 ${String(attached.length - 1)}건`
 
   const onPickFiles = async (files: File[]) => {
     if (files.length === 0) return
     setUploadError(null)
-    /*
-     * One at a time. Five 100MB files sharing one connection make all five slow, and when one of
-     * them fails it becomes hard for the screen to say WHICH one.
-     */
     for (const file of files) {
       try {
         const done = await upload.mutateAsync({
-          input: {
-            poId: po.id,
-            fileName: file.name,
-            contentType: file.type || 'application/octet-stream',
-            sizeBytes: file.size,
-          },
+          input: { poId: first.id, fileName: file.name, contentType: file.type || 'application/octet-stream', sizeBytes: file.size },
           file,
         })
         setAttached((prev) => [...prev, { token: done.token, fileName: done.fileName }])
       } catch (err) {
-        setUploadError(
-          err instanceof Error ? err.message : `${file.name} 을(를) 올리지 못했습니다.`,
-        )
+        setUploadError(err instanceof Error ? err.message : `${file.name} 을(를) 올리지 못했습니다.`)
         break
       }
     }
   }
 
+  const badChips = [...to, ...cc, ...bcc].some((c) => !c.valid)
   const canSend =
+    ready &&
     !pending &&
-    originalFormats.length > 0 &&
-    recipient.trim().length > 0 &&
-    // 저장된 계정으로 보낼 때는 두 칸이 비어 있는 것이 정상이다.
+    !badChips &&
+    to.length > 0 &&
+    subject.trim().length > 0 &&
     (useStored || (hiworksId.trim().length > 0 && hiworksPassword.length > 0))
 
   const onSubmit = async () => {
-    if (!canSend) return
+    if (!canSend || !editor.current) return
     const sent = await sendMail.mutateAsync({
-      poId: po.id,
+      poId: first.id,
       input: {
-        originalFormats,
-        workspaceFormats,
-        note: note.trim(),
+        poIds: pos.map((p) => p.id),
+        subject: subject.trim(),
+        html: cleanForSend(editor.current.innerHTML),
+        recipients: to.map((c) => c.email),
+        cc: cc.map((c) => c.email),
+        bcc: bcc.map((c) => c.email),
         attachments: attached.map((a) => a.token),
-        recipient: recipient.trim(),
-        // 쓰지 않는 값은 본문에 넣지 않는다 — HandoverMailModal 의 같은 자리 참고.
         hiworksId: useStored ? undefined : hiworksId.trim(),
         hiworksPassword: useStored ? undefined : hiworksPassword,
       },
     })
     onSent(
-      `${sent.recipient} 로 의뢰 메일을 보냈습니다. 제목: ${sent.subject}` +
-        (sent.attachments > 0 ? ` (첨부 ${String(sent.attachments)}건)` : ''),
+      `${sent.recipient} 로 의뢰메일을 보냈습니다 (${sent.poCodes.join(', ')}).` +
+        (sent.attachments > 0 ? ` 첨부 ${String(sent.attachments)}건.` : ''),
     )
     onClose()
   }
 
+  const formatChecks = <T extends string>(id: string, list: readonly T[], value: T[], set: (next: T[]) => void) => (
+    <div className={ui.checkGrid} id={id}>
+      {list.map((format) => (
+        <label className={ui.check} key={format}>
+          <input type="checkbox" checked={value.includes(format)} onChange={() => set(toggle(value, format))} disabled={pending} />
+          <span className={ui.checkText}>
+            <span className={ui.checkLabel}>{PO_FORMAT_LABELS[format] ?? format}</span>
+          </span>
+        </label>
+      ))}
+    </div>
+  )
+
   return (
     <Modal
-      title={`의뢰 메일 — ${po.poCode}`}
+      title={`의뢰메일 — ${pos.map((p) => p.poCode).join(', ')}`}
       onClose={onClose}
-      isDirty={!pending && (attached.length > 0 || note.trim().length > 0)}
-      width={620}
+      isDirty={!pending && (edited || attached.length > 0)}
+      width={880}
       footer={
         <>
           <button type="button" className={ui.btn} onClick={onClose} disabled={pending}>
             취소
           </button>
-          <button
-            type="button"
-            className={`${ui.btn} ${ui.btnPrimary}`}
-            onClick={() => void onSubmit()}
-            disabled={!canSend}
-          >
+          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => void onSubmit()} disabled={!canSend}>
             {sendMail.isPending ? '보내는 중…' : '보내기'}
           </button>
         </>
       }
     >
-      <ErrorNotice error={sendMail.error} />
+      <ErrorNotice error={sendMail.error ?? signature.error} />
       {uploadError ? <ErrorNotice error={new Error(uploadError)} /> : null}
-
-      <InfoNotice>
-        언어·분량·납품일정은 이 PO 에 저장된 값으로 서버가 채웁니다. 메일은
-        <strong>본인의 Hiworks 계정</strong>에서 발송되며, 보낸편지함에도 저장됩니다.
-        {useStored ? ' 내 정보에 저장한 계정으로 보냅니다.' : ''}
-      </InfoNotice>
 
       <div className={ui.formGrid}>
         <div className={ui.fieldWide}>
-          <span className={`${ui.label} ${ui.required}`}>원본 문서 형태</span>
-          <div className={ui.checkGrid}>
-            {PO_ORIGINAL_FORMATS.map((format) => (
-              <label className={ui.check} key={format}>
-                <input
-                  type="checkbox"
-                  checked={originalFormats.includes(format)}
-                  onChange={() => setOriginalFormats((prev) => toggle(prev, format))}
-                  disabled={pending}
-                />
-                <span className={ui.checkText}>
-                  <span className={ui.checkLabel}>{PO_FORMAT_LABELS[format] ?? format}</span>
-                </span>
-              </label>
+          <span className={ui.label}>메일 언어</span>
+          <span className={ui.jobTabs} role="group" aria-label="메일 언어">
+            {(['ko', 'en'] as const).map((k) => (
+              <button
+                key={k}
+                type="button"
+                className={`${ui.jobTab} ${lang === k ? ui.jobTabOn : ''}`}
+                aria-pressed={lang === k}
+                onClick={() => setLang(k)}
+                disabled={pending}
+              >
+                {k === 'ko' ? '국문' : '영문'}
+              </button>
             ))}
-          </div>
+          </span>
+          <span className={ui.hint}>언어를 바꾸면 제목·본문을 그 언어 양식으로 다시 채웁니다 (고친 내용은 사라집니다).</span>
         </div>
 
         <div className={ui.fieldWide}>
+          <label className={`${ui.label} ${ui.required}`} htmlFor="po-mail-to">
+            받는 사람
+          </label>
+          <EmailChips id="po-mail-to" value={to} onChange={setTo} disabled={pending} placeholder="이름 <주소> 또는 주소 — 쉼표·Enter 로 구분" />
+        </div>
+        <div className={ui.fieldWide}>
+          <label className={ui.label} htmlFor="po-mail-cc">
+            참조
+          </label>
+          <EmailChips id="po-mail-cc" value={cc} onChange={setCc} disabled={pending} placeholder="이름 <주소> 또는 주소 — 쉼표·Enter 로 구분" />
+          <CcFavorites value={cc} onChange={setCc} disabled={pending} />
+        </div>
+        <div className={ui.fieldWide}>
+          <label className={ui.label} htmlFor="po-mail-bcc">
+            숨은 참조
+          </label>
+          <EmailChips id="po-mail-bcc" value={bcc} onChange={setBcc} disabled={pending} placeholder="이름 <주소> 또는 주소" />
+        </div>
+
+        <div className={ui.field}>
+          <span className={ui.label}>원본 문서 형태</span>
+          {formatChecks('po-mail-orig', PO_ORIGINAL_FORMATS, originalFormats, setOriginalFormats)}
+        </div>
+        <div className={ui.field}>
           <span className={ui.label}>작업파일 형태</span>
-          <div className={ui.checkGrid}>
-            {PO_WORKSPACE_FORMATS.map((format) => (
-              <label className={ui.check} key={format}>
-                <input
-                  type="checkbox"
-                  checked={workspaceFormats.includes(format)}
-                  onChange={() => setWorkspaceFormats((prev) => toggle(prev, format))}
-                  disabled={pending}
-                />
-                <span className={ui.checkText}>
-                  <span className={ui.checkLabel}>{PO_FORMAT_LABELS[format] ?? format}</span>
-                </span>
-              </label>
-            ))}
-          </div>
-          <span className={ui.hint}>
-            작업파일이 없는 건이면 비워 두십시오. 메일에는 '-' 로 나갑니다.
-          </span>
+          {formatChecks('po-mail-work', PO_WORKSPACE_FORMATS, workspaceFormats, setWorkspaceFormats)}
+          <span className={ui.hint}>고르면 메일의 문서형태 칸에 바로 들어갑니다. 비우면 '-'.</span>
         </div>
 
         <div className={ui.fieldWide}>
@@ -260,22 +281,11 @@ export function PoRequestMailModal({ po, onClose, onSent }: Props) {
             <input
               id="po-mail-files"
               className={ui.input}
-              value={pickedLabel}
+              value={attached.length === 0 ? '' : attached.length === 1 ? attached[0]!.fileName : `${attached[0]!.fileName} 외 ${String(attached.length - 1)}건`}
               placeholder="선택된 파일 없음"
-              /*
-               * `readonly`, not `disabled`. A disabled input leaves the tab order and some screen
-               * readers skip it entirely - and what this field holds is the NAME OF THE FILE about
-               * to be mailed out, which is the thing to check before pressing send. Typing is the
-               * only thing worth preventing.
-               */
               readOnly
             />
-            <button
-              type="button"
-              className={`${ui.btn} ${ui.btnPrimary}`}
-              onClick={() => fileInput.current?.click()}
-              disabled={pending}
-            >
+            <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => fileInput.current?.click()} disabled={pending}>
               파일 선택
             </button>
           </div>
@@ -285,38 +295,22 @@ export function PoRequestMailModal({ po, onClose, onSent }: Props) {
             multiple
             hidden
             onChange={(e) => {
-              /*
-               * Copy the list into an array FIRST. `input.files` is live, so it becomes empty the
-               * moment the value is cleared below.
-               */
+              // 목록을 먼저 복사하고 값을 비운다 — 같은 파일을 다시 고를 수 있게.
               const picked = Array.from(e.target.files ?? [])
-              /*
-               * Then clear the field. Without this the same file cannot be picked twice: an
-               * unchanged value raises no `change` event, so taking a file back out and choosing it
-               * again does nothing at all and the button looks broken.
-               */
               e.target.value = ''
               void onPickFiles(picked)
             }}
             disabled={pending}
           />
           <span className={ui.hint}>
-            고르는 즉시 올라갑니다. 한 개당 100MB, 최대 10개까지. 메일에는 파일 이름이 적힌
-            링크로 나가며, <b>링크는 21일간 유효합니다.</b>
+            고르는 즉시 올라갑니다. 한 개당 100MB, 최대 10개. 메일 본문의 표 아래에 다운로드 링크로 들어가며, <b>링크는 21일간 유효합니다.</b>
           </span>
           {attached.length > 0 ? (
             <ul className={ui.badgeList}>
               {attached.map((file) => (
                 <li key={file.token}>
                   <span className={ui.badge}>{file.fileName}</span>
-                  <button
-                    type="button"
-                    className={ui.btnLink}
-                    onClick={() =>
-                      setAttached((prev) => prev.filter((f) => f.token !== file.token))
-                    }
-                    disabled={pending}
-                  >
+                  <button type="button" className={ui.btnLink} onClick={() => setAttached((prev) => prev.filter((f) => f.token !== file.token))} disabled={pending}>
                     빼기
                   </button>
                 </li>
@@ -327,40 +321,25 @@ export function PoRequestMailModal({ po, onClose, onSent }: Props) {
         </div>
 
         <div className={ui.fieldWide}>
-          <label className={ui.label} htmlFor="po-mail-note">
-            요청사항
+          <label className={`${ui.label} ${ui.required}`} htmlFor="po-mail-subject">
+            제목
           </label>
-          <textarea
-            id="po-mail-note"
-            className={ui.input}
-            rows={4}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            disabled={pending}
-          />
-          <span className={ui.hint}>
-            비워 두셔도 됩니다. 양식에 늘 들어가는 세 가지 요청(원본 참고, 태그 유지, 오탈자
-            확인)은 서버가 항상 넣습니다.
-          </span>
+          <input id="po-mail-subject" className={ui.input} value={subject} onChange={(e) => setSubject(e.target.value)} disabled={pending} />
         </div>
-
         <div className={ui.fieldWide}>
-          <label className={`${ui.label} ${ui.required}`} htmlFor="po-mail-to">
-            받는 사람
-          </label>
-          <input
-            id="po-mail-to"
-            className={ui.input}
-            type="email"
-            value={recipient}
-            onChange={(e) => setRecipient(e.target.value)}
-            disabled={pending}
+          <span className={ui.label}>본문</span>
+          {ready ? null : <span className={ui.hint}>내 정보(서명)를 불러오는 중…</span>}
+          <div
+            ref={editor}
+            className={ui.mailEditor}
+            contentEditable={!pending}
+            suppressContentEditableWarning
+            onInput={() => setEdited(true)}
+            aria-label="메일 본문"
           />
-          <span className={ui.hint}>
-            {po.poTranEmail
-              ? '이 PO 의 번역가 주소입니다. 다른 주소로 보내려면 고쳐 주십시오.'
-              : '이 PO 에는 번역가 주소가 없습니다. 보낼 주소를 입력해 주십시오.'}
-          </span>
+          {sender && !sender.nameEng && lang === 'en' ? (
+            <span className={ui.hint}>영문 서명에 쓸 영문 이름이 없어 국문 이름이 들어갔습니다 — 내 정보에서 영문 이름을 넣어 주세요.</span>
+          ) : null}
         </div>
 
         {useStored ? (
@@ -368,12 +347,7 @@ export function PoRequestMailModal({ po, onClose, onSent }: Props) {
             <span className={ui.label}>보내는 계정</span>
             <div className={ui.filterNote}>
               저장된 계정: <strong>{credential.data?.hiworksIdHint ?? '-'}</strong>
-              <button
-                type="button"
-                className={ui.btnLink}
-                onClick={() => setManual(true)}
-                disabled={pending}
-              >
+              <button type="button" className={ui.btnLink} onClick={() => setManual(true)} disabled={pending}>
                 직접 입력
               </button>
             </div>
@@ -384,16 +358,8 @@ export function PoRequestMailModal({ po, onClose, onSent }: Props) {
               <label className={`${ui.label} ${ui.required}`} htmlFor="po-mail-id">
                 하이웍스 ID
               </label>
-              <input
-                id="po-mail-id"
-                className={ui.input}
-                value={hiworksId}
-                onChange={(e) => setHiworksId(e.target.value)}
-                autoComplete="username"
-                disabled={pending}
-              />
+              <input id="po-mail-id" className={ui.input} value={hiworksId} onChange={(e) => setHiworksId(e.target.value)} autoComplete="username" disabled={pending} />
             </div>
-
             <div className={ui.field}>
               <label className={`${ui.label} ${ui.required}`} htmlFor="po-mail-pw">
                 하이웍스 비밀번호
@@ -408,7 +374,6 @@ export function PoRequestMailModal({ po, onClose, onSent }: Props) {
                 disabled={pending}
               />
             </div>
-
             {hasStoredCredential ? (
               <div className={ui.fieldWide}>
                 <div className={ui.filterNote}>
@@ -430,6 +395,11 @@ export function PoRequestMailModal({ po, onClose, onSent }: Props) {
           </>
         )}
       </div>
+
+      <InfoNotice>
+        메일은 <strong>본인의 하이웍스 계정</strong>에서 발송되며 보낸메일함에도 저장됩니다.
+        {useStored ? ' 내 정보에 저장한 계정으로 보냅니다.' : ''}
+      </InfoNotice>
     </Modal>
   )
 }

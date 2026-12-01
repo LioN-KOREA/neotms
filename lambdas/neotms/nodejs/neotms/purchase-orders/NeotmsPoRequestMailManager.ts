@@ -2,6 +2,11 @@
 //
 // The PO request mail endpoint: tells a translator that work is waiting, with links to the files.
 //
+// 2026-12-01 (팀장님): one mail may cover several POs of ONE translator, the PM edits the subject and
+// body on screen (the company form, filled in by the console), unapproved POs may be sent, and the
+// mail takes cc/bcc. The server still owns the two things a client must not decide: which POs the
+// caller may see, and which uploaded files a mail may link to.
+//
 // A near-twin of `NeotmsHandoverManager`, and the parts that differ are the parts worth reading:
 //
 //   * It sends OUTSIDE the company. The handover mail goes to a colleague's address; this one goes
@@ -32,52 +37,9 @@ import { hiworksLogin, hiworksSendEmail } from "../handover/HiworksClient.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import { AttachmentGetOps } from "../attachments/NeotmsAttachment.dbops.js";
 import { PoGetOps, type PurchaseOrderRow } from "./NeotmsPurchaseOrder.dbops.js";
-import {
-  composePoRequestMail,
-  type PoAttachmentLink,
-  type PoRequestFacts,
-} from "./NeotmsPORequestEmail.js";
+import type { PoAttachmentLink } from "./NeotmsPORequestEmail.js";
 
-export type PoRequestMailSent = { subject: string; recipient: string; attachments: number };
-
-const WEEKDAYS = ["일", "월", "화", "수", "목", "금", "토"] as const;
-
-/**
- * `2026-12-01` + `12:00` becomes `12/1(월) 오후 12시`.
- *
- * Built through `Date.UTC` for the reason `NeotmsHandoverMail` gives at length: a date in this
- * schema has no timezone, and `new Date("2026-12-01")` is UTC midnight, so asking it for a LOCAL
- * weekday anywhere behind UTC answers with the previous day's name. That bug is green in Lambda
- * and in CI, both of which run in UTC, and wrong on the reviewer's machine.
- */
-function deadline(day: string | null, time: string | null): string {
-  if (!day) return "-";
-  const [y, m, d] = day.split("-").map(Number);
-  if (!y || !m || !d) return day;
-  const weekday = WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] ?? "";
-  const date = `${String(m)}/${String(d)}(${weekday})`;
-  if (!time) return date;
-
-  const [hh, mm] = time.split(":").map(Number);
-  if (hh === undefined || Number.isNaN(hh)) return date;
-  const half = hh < 12 ? "오전" : "오후";
-  const hour12 = hh % 12 === 0 ? 12 : hh % 12;
-  const minutes = mm ? `${String(mm)}분` : "";
-  return `${date} ${half} ${String(hour12)}시${minutes}`;
-}
-
-/** `영어 > 한국어`, or `-` for work that has no language pair at all (MICE, IMC). */
-const languagePair = (po: PurchaseOrderRow): string => {
-  if (!po.poSlang && !po.poElang) return "-";
-  return `${po.poSlang ?? "?"} > ${po.poElang ?? "?"}`;
-};
-
-/** `2500자`, or `-`. The unit code is the company's own label and goes out as written. */
-const volume = (po: PurchaseOrderRow): string => {
-  const amount = po.poVolume?.trim();
-  if (!amount) return "-";
-  return po.poUnitCode?.trim() ? `${amount}${po.poUnitCode.trim()}` : amount;
-};
+export type PoRequestMailSent = { subject: string; recipient: string; attachments: number; poCodes: string[] };
 
 /**
  * Turn the tokens the client named into links, refusing any it does not own.
@@ -89,7 +51,7 @@ const volume = (po: PurchaseOrderRow): string => {
  * against any PO by anyone who could reach this endpoint.
  */
 async function resolveAttachments(
-  poId: string,
+  poIds: ReadonlySet<string>,
   tokens: readonly string[],
   baseUrl: string,
 ): Promise<{ links: PoAttachmentLink[] } | { error: string }> {
@@ -101,7 +63,7 @@ async function resolveAttachments(
     if (!record) {
       return { error: "An uploaded file is no longer available. Upload it again and retry." };
     }
-    if (record.poId !== poId) {
+    if (!poIds.has(record.poId)) {
       /*
        * Deliberately the same message as "not found". Telling the two apart would confirm to the
        * caller that a token they hold is real but belongs elsewhere, which is more than a refusal
@@ -150,52 +112,30 @@ export async function sendPoRequestMail(
     };
   }
 
-  const po = await runDb("read purchase order for request mail", async () => {
-    const row = (await pgQuery(PoGetOps(caller, poId))).data;
-    return row ? ok(row) : notFound("purchase order");
-  });
-  if (po.status !== 200) return po as ResponseData<string>;
-  const row = po.body as PurchaseOrderRow;
-
   /*
-   * Approval, checked after the row is known to be visible. The rule is the printable PO's: the
-   * approval is what commits the company to the amount, and this mail tells a translator to start
-   * work on it.
+   * Every PO through its row scope first - one the caller cannot see ends the request with a 404
+   * before the attachments are resolved and before anything is signed in to.
    */
-  if (!row.poApproved) {
-    return {
-      status: 409,
-      body:
-        `${row.poCode} is not approved yet. A request mail tells the translator to start work on ` +
-        `an amount the company has not signed off, so it is sent after approval - the same rule ` +
-        `the printable purchase order follows.`,
-    };
+  const ids = [...new Set([poId, ...input.poIds])];
+  const rows: PurchaseOrderRow[] = [];
+  for (const id of ids) {
+    const po = await runDb("read purchase order for request mail", async () => {
+      const row = (await pgQuery(PoGetOps(caller, id))).data;
+      return row ? ok(row) : notFound("purchase order");
+    });
+    if (po.status !== 200) return po as ResponseData<string>;
+    rows.push(po.body as PurchaseOrderRow);
   }
 
-  const resolved = await resolveAttachments(poId, input.attachments, baseUrl);
+  /* One mail, one translator (팀장님 2026-12-01). Unapproved POs may go out. */
+  const translatorOf = (r: PurchaseOrderRow) => r.translatorId ?? `name:${r.poTranName?.trim() ?? ""}`;
+  if (new Set(rows.map(translatorOf)).size > 1) {
+    return badRequest("A request mail covers the POs of one translator. Pick POs with the same translator.");
+  }
+
+  const resolved = await resolveAttachments(new Set(ids), input.attachments, baseUrl);
   if ("error" in resolved) return badRequest(resolved.error);
 
-  const facts: PoRequestFacts = {
-    poCode: row.poCode,
-    projectName: row.prjName,
-    translatorName: row.poTranName?.trim() || "담당",
-    pmName: caller.name?.trim() || caller.mgrId,
-    languages: languagePair(row),
-    volume: volume(row),
-    deadline: deadline(row.poEday, row.poEdayTime),
-  };
-
-  const mail = composePoRequestMail(facts, {
-    originalFormats: input.originalFormats,
-    workspaceFormats: input.workspaceFormats,
-    note: input.note,
-    attachments: resolved.links,
-  });
-
-  /*
-   * Typed in the dialog, or stored on 내 정보. The same resolver the handover mail uses, so a
-   * person who stored an account has it work on both screens or neither (neotms/hiworks/).
-   */
   const credentials = await resolveHiworksCredentials(caller, input);
   if (!credentials.ok) return credentials.response;
 
@@ -209,19 +149,47 @@ export async function sendPoRequestMail(
 
   const sent = await hiworksSendEmail(
     signedIn.result,
-    [input.recipient],
-    [],
-    [],
-    mail.subject,
-    mail.body,
+    input.recipients,
+    input.bcc,
+    input.cc,
+    input.subject,
+    withAttachmentLinks(input.html, resolved.links),
   );
   if (sent.status >= 400) {
     return { status: 502, body: "Hiworks accepted the sign-in but refused to send the mail." };
   }
 
   return ok({
-    subject: mail.subject,
-    recipient: input.recipient,
+    subject: input.subject,
+    recipient: input.recipients.join(", "),
     attachments: resolved.links.length,
+    poCodes: rows.map((r) => r.poCode),
   });
+}
+
+const escHtml = (value: string): string =>
+  value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+/** Where the console asks for the file links to go - an HTML comment in the edited body. */
+export const ATTACHMENTS_MARK = "<!--neotms-attachments-->";
+
+/**
+ * The download links, built here from rows this server wrote and escaped (file names are typed by
+ * people). They go where the body's mark is, or at the end when the mark was edited away.
+ */
+export function withAttachmentLinks(html: string, links: readonly PoAttachmentLink[]): string {
+  if (links.length === 0) return html.replace(ATTACHMENTS_MARK, "");
+  const items = links
+    .map((l) => `<li style="margin:2px 0;"><a href="${escHtml(l.url)}">${escHtml(l.fileName)}</a></li>`)
+    .join("");
+  const block =
+    `<div style="font-family:'맑은 고딕';font-size:13px;margin:12px 0;">` +
+    `<b>첨부 파일 / Files</b> <span style="color:#666;">(21일간 받을 수 있습니다 · available for 21 days)</span>` +
+    `<ul style="margin:4px 0 0 18px;padding:0;">${items}</ul></div>`;
+  return html.includes(ATTACHMENTS_MARK) ? html.replace(ATTACHMENTS_MARK, block) : html + block;
 }

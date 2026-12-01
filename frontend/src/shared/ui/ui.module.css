@@ -2270,11 +2270,17 @@
 .hoAccountBtn { margin-left: auto; }
 
 /* 작업 등록 — 부가세 포함금액 세팅 아래 절사 단추 (팀장님 2026-11-30) */
-.truncRow { display: flex; align-items: center; gap: 4px; margin-top: 3px; }
+.truncRow { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; }
+/* 제목 줄: 왼쪽 '부가세 포함금액 세팅', 오른쪽 끝 절사 [백][천][만] (팀장님 2026-12-01) */
+.inclLabelRow { display: flex; align-items: center; gap: 6px; }
+/* 입력란(조금 좁게) + [초기화] */
+.inclInputRow { display: flex; align-items: center; gap: 6px; }
+.inclInputRow > input { flex: 1 1 auto; min-width: 0; }
+.inclInputRow > button { flex: 0 0 auto; }
 .truncLabel { font-size: 11px; color: var(--nt-ink2, #6b7280); margin-right: 2px; }
 .truncBtn {
-  padding: 1px 7px; border: 1px solid var(--nt-line2, #c6cbd2); border-radius: 4px; background: var(--nt-surface, #fff);
-  font: inherit; font-size: 11px; line-height: 1.5; cursor: pointer; color: var(--nt-ink, #1f2328);
+  padding: 0 5px; border: 1px solid var(--nt-line2, #c6cbd2); border-radius: 4px; background: var(--nt-surface, #fff);
+  font: inherit; font-size: 10.5px; line-height: 1.45; cursor: pointer; color: var(--nt-ink, #1f2328);
 }
 .truncBtn:hover:not(:disabled) { border-color: #EC9820; color: #b86d00; }
 .truncBtn:disabled { opacity: 0.45; cursor: default; }
@@ -2331,4 +2337,21 @@
 .searchStack > input {
   width: 100%;
   box-sizing: border-box;
+}
+
+/* 의뢰메일 본문 편집기 (팀장님 2026-12-01) — 양식 그대로 보이고 그 자리에서 고친다. */
+.mailEditor {
+  border: 1px solid #dadce0;
+  border-radius: 6px;
+  background: #fff;
+  padding: 12px 14px;
+  max-height: 460px;
+  min-height: 200px;
+  overflow: auto;
+  color: #000;
+  outline: none;
+}
+.mailEditor:focus {
+  border-color: #1a73e8;
+  box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.15);
 }

@@ -309,6 +309,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
    * (언어별 합산보다 크거나 비우면) 중간 값으로 맞춘 할인이 남지 않게 이 값으로 되돌린다 (2026-11-30 시험에서 발견).
    */
   const [inclBase, setInclBase] = useState<string | null>(null)
+  /** 세팅·절사를 처음 쓰기 전의 할인(언어)·합계(비언어) — [초기화] 로 되돌린다 (팀장님 2026-12-01). */
+  const [inclOrigin, setInclOrigin] = useState<string | null>(null)
   /**
    * 영세율 원화 작업 — 외화였다가 [원화로 환산] 한 작업. 통화는 KRW 지만 해외 건이라 세액이 없다.
    * 저장할 때 세액을 0 으로 남겨 두므로(외화는 null), 다시 열면 '원화 + 세액 0 + 금액 있음' 으로 알아본다.
@@ -665,6 +667,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   const applyInclusive = (text: string, fresh = false) => {
     setInclInput(text)
     const key = linguistic ? 'jobPriceDis' : 'jobPriceSum'
+    if (inclOrigin === null) setInclOrigin(form[key])
     const base = fresh ? form[key] : (inclBase ?? form[key])
     if (fresh) setInclBase(base)
     if (inclBase === null) setInclBase(base)
@@ -682,6 +685,15 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
    * 절사 (팀장님 2026-11-30): 지금 부가세 포함가에서 누른 자리와 그 아래를 0 으로 — 백 단위면 123,456 → 123,000,
    * 천 단위면 120,000, 만 단위면 100,000. 그 금액을 세팅 칸에 넣어 할인(비언어는 합계)을 맞춘다.
    */
+  /** [초기화] — 세팅 칸을 비우고, 처음 쓰기 전의 할인(비언어는 합계)으로 되돌려 원래 총 합산 금액으로. */
+  const resetInclusive = () => {
+    const key = linguistic ? 'jobPriceDis' : 'jobPriceSum'
+    if (inclOrigin !== null && form[key] !== inclOrigin) set(key, inclOrigin)
+    setInclInput('')
+    setInclBase(null)
+    setInclOrigin(null)
+  }
+
   const truncTo = (unit: bigint): string | null => {
     if (inclTotal === null) return null
     const won = inclTotal / 100n
@@ -1238,7 +1250,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
                 <NumberInput
                   id="job-dis"
                   className={ui.discountInput}
-                  value={form.jobPriceDis}
+                  // 끝의 .00 은 보이지 않게 (팀장님 2026-12-01).
+                  value={form.jobPriceDis.replace(/\.0+$/, '')}
                   onValueChange={(v) => set('jobPriceDis', v)}
                 />
                 <span className={ui.hint}>{isEdit || targets.length < 2 ? '합계에서 빼는 금액입니다.' : '전체에서 빼는 금액입니다. 저장할 때 언어별 합산 비율로 나눠 넣습니다.'}</span>
@@ -1297,34 +1310,13 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
           {isKrw ? (
             // 원화면 환율 칸 대신 '부가세 포함금액 세팅' (팀장님 2026-11-30).
             <div className={ui.field}>
-              <label className={ui.label} htmlFor="job-incl">
-                부가세 포함금액 세팅
-              </label>
-              {zeroRated ? (
-                <span className={ui.hint}>외화에서 원화로 환산한 작업입니다 — 영세율이라 세액이 없습니다.</span>
-              ) : (
-                <>
-                  <NumberInput
-                    id="job-incl"
-                    value={inclInput}
-                    // 비어 있으면 지금 부가세 포함가(공급가액 + 세액)를 회색으로 (팀장님 2026-11-30).
-                    placeholder={inclTotal !== null ? formatMoney(centsText(inclTotal)) : '부가세 포함 금액'}
-                    onValueChange={applyInclusive}
-                    onFocus={() => setInclBase(null)}
-                    disabled={pending}
-                  />
-                  <span className={inclTooBig ? ui.hintWarn : ui.hint}>
-                    {inclSplit === null
-                      ? linguistic
-                        ? '넣으면 부가세 포함가가 이 금액이 되도록 할인금액을 맞춥니다.'
-                        : '넣으면 부가세 포함가가 이 금액이 되도록 합계를 맞춥니다.'
-                      : inclTooBig
-                        ? `언어별 합산(${formatMoney(targetsSubtotal)})보다 큰 금액입니다 — 할인을 바꾸지 않았습니다.`
-                        : inclMatches
-                          ? `공급가액 ${formatMoney(centsText(inclSplit.supply))} + 세액 ${formatMoney(centsText(inclSplit.vat))} (홈택스 방식)`
-                          : '그 뒤에 금액이 바뀌어 지금 부가세 포함가와 다릅니다.'}
-                  </span>
-                  <div className={ui.truncRow}>
+              {/* 제목 오른쪽 끝에 절사 [백][천][만] (팀장님 2026-12-01). */}
+              <div className={ui.inclLabelRow}>
+                <label className={ui.label} htmlFor="job-incl">
+                  부가세 포함금액 세팅
+                </label>
+                {zeroRated ? null : (
+                  <span className={ui.truncRow}>
                     <span className={ui.truncLabel}>절사</span>
                     {([['백', 100n], ['천', 1000n], ['만', 10000n]] as const).map(([label, unit]) => {
                       const cut = truncTo(unit)
@@ -1337,11 +1329,49 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
                           title={cut ? `부가세 포함가를 ${formatMoney(cut)} 으로` : `${label} 단위 아래가 이미 0 입니다`}
                           onClick={() => cut && applyInclusive(cut, true)}
                         >
-                          {label} 단위
+                          {label}
                         </button>
                       )
                     })}
+                  </span>
+                )}
+              </div>
+              {zeroRated ? (
+                <span className={ui.hint}>외화에서 원화로 환산한 작업입니다 — 영세율이라 세액이 없습니다.</span>
+              ) : (
+                <>
+                  <div className={ui.inclInputRow}>
+                  <NumberInput
+                    id="job-incl"
+                    value={inclInput}
+                    // 비어 있으면 지금 부가세 포함가(공급가액 + 세액)를 회색으로 (팀장님 2026-11-30).
+                    placeholder={inclTotal !== null ? formatMoney(centsText(inclTotal)) : '부가세 포함 금액'}
+                    onValueChange={applyInclusive}
+                    onFocus={() => setInclBase(null)}
+                    disabled={pending}
+                  />
+                  {/* [초기화] — 원래의 총 합산 금액으로 (팀장님 2026-12-01). */}
+                  <button
+                    type="button"
+                    className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+                    onClick={resetInclusive}
+                    disabled={pending || (inclOrigin === null && inclInput === '')}
+                    title="세팅 칸을 비우고 원래의 총 합산 금액으로 되돌립니다"
+                  >
+                    초기화
+                  </button>
                   </div>
+                  <span className={inclTooBig ? ui.hintWarn : ui.hint}>
+                    {inclSplit === null
+                      ? linguistic
+                        ? '넣으면 부가세 포함가가 이 금액이 되도록 할인금액을 맞춥니다.'
+                        : '넣으면 부가세 포함가가 이 금액이 되도록 합계를 맞춥니다.'
+                      : inclTooBig
+                        ? `언어별 합산(${formatMoney(targetsSubtotal)})보다 큰 금액입니다 — 할인을 바꾸지 않았습니다.`
+                        : inclMatches
+                          ? `공급가액 ${formatMoney(centsText(inclSplit.supply))} + 세액 ${formatMoney(centsText(inclSplit.vat))} (홈택스 방식)`
+                          : '그 뒤에 금액이 바뀌어 지금 부가세 포함가와 다릅니다.'}
+                  </span>
                 </>
               )}
             </div>

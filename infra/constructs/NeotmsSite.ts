@@ -258,18 +258,25 @@ function handler(event) {
       );
     }
 
-    new s3deploy.BucketDeployment(this, "SiteDeployment", {
+    const siteSources = distExists
+      ? [s3deploy.Source.asset(distPath)]
+      : [
+          s3deploy.Source.data(
+            "index.html",
+            "<!doctype html><html lang=ko><meta charset=utf-8>" +
+              "<title>라이온코리아 TMS 시스템</title>" +
+              "<p>이 배포에는 콘솔 빌드가 포함되지 않았습니다. <code>npm run deploy</code> 로 다시 배포해 주세요.",
+          ),
+        ];
+
+    const siteDeployment = new s3deploy.BucketDeployment(this, "SiteDeployment", {
       destinationBucket: this.bucket,
-      sources: distExists
-        ? [s3deploy.Source.asset(distPath)]
-        : [
-            s3deploy.Source.data(
-              "index.html",
-              "<!doctype html><html lang=ko><meta charset=utf-8>" +
-                "<title>라이온코리아 TMS 시스템</title>" +
-                "<p>이 배포에는 콘솔 빌드가 포함되지 않았습니다. <code>npm run deploy</code> 로 다시 배포해 주세요.",
-            ),
-          ],
+      /*
+       * index.html goes up separately (IndexDeployment below) with `Cache-Control: no-cache`.
+       * Excluding it here also keeps `prune` from deleting it.
+       */
+      exclude: ["index.html"],
+      sources: siteSources,
       distribution: this.distribution,
       distributionPaths: ["/", "/index.html"],
       /*
@@ -287,6 +294,27 @@ function handler(event) {
        */
       memoryLimit: 512,
     });
+
+    /*
+     * index.html with `Cache-Control: no-cache` (2026-12-01).
+     *
+     * Without a header the browser caches index.html heuristically, so after a deploy people kept
+     * loading the previous build's entry script until a hard refresh. The hashed chunks under
+     * assets/ never change content, so only this one file needs revalidating on each load.
+     * Runs after SiteDeployment so the new chunks are in place before the page points at them.
+     */
+    const indexDeployment = new s3deploy.BucketDeployment(this, "IndexDeployment", {
+      destinationBucket: this.bucket,
+      sources: siteSources,
+      exclude: ["*"],
+      include: ["index.html"],
+      prune: false,
+      cacheControl: [s3deploy.CacheControl.noCache()],
+      distribution: this.distribution,
+      distributionPaths: ["/", "/index.html"],
+      memoryLimit: 512,
+    });
+    indexDeployment.node.addDependency(siteDeployment);
 
     this.allowOwnOriginOnApi(api);
     this.useOwnOriginForMailLinks(api);

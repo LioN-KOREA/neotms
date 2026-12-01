@@ -386,13 +386,20 @@ export interface AttachmentUpload {
   fileName: string
 }
 
+/**
+ * 의뢰메일 (팀장님 2026-12-01): 같은 번역가의 PO 여럿을 한 통으로. 제목·본문은 편집창에서 고친 그대로.
+ * 첨부 링크는 서버가 본문의 `<!--neotms-attachments-->` 자리에 넣는다.
+ */
 export interface PoRequestMailInput {
-  originalFormats: PoOriginalFormat[]
-  workspaceFormats: PoWorkspaceFormat[]
-  note?: string
+  /** 이 메일이 다루는 PO 전부 (주소의 PO 포함). */
+  poIds: string[]
+  subject: string
+  html: string
+  recipients: string[]
+  cc: string[]
+  bcc: string[]
   /** URL 이 아니라 토큰이다. 링크는 서버가 만든다. */
   attachments: string[]
-  recipient: string
   /** 선택이다. 비우면 내 정보에 저장한 계정으로 보낸다 — `HandoverMailInput` 의 같은 필드 참고. */
   hiworksId?: string
   hiworksPassword?: string
@@ -402,6 +409,16 @@ export interface PoRequestMailSent {
   subject: string
   recipient: string
   attachments: number
+  poCodes: string[]
+}
+
+/** `/api/v0/me/mail-signature` — 메일 서명에 쓰는 내 정보. 영문 이름만 내가 고친다. */
+export interface MailSignatureView {
+  name: string | null
+  nameEng: string | null
+  position: string | null
+  phone: string | null
+  email: string | null
 }
 
 export interface RecentSearchRow {
@@ -1647,6 +1664,12 @@ export interface PrepaymentRow {
   totalAmount: string
   /** 선결제액 입금일 (YYYY-MM-DD). */
   paidDay: string | null
+  /** 결제 방식 — 세금계산서 | 카드결제 | 현금영수증 (db/019). */
+  payMethod: string | null
+  /** 세금계산서 발행일 (결제 방식이 세금계산서일 때). */
+  taxInvoiceDay: string | null
+  /** 현금영수증 발행일 (결제 방식이 현금영수증일 때). */
+  cashReceiptDay: string | null
   memo: string | null
   createdAt: string | null
   /** 충당된 금액 합 — 최대 합계. */
@@ -1663,6 +1686,9 @@ export interface PrepaymentInput {
   supplyAmount: string
   vatAmount: string
   paidDay?: string | null
+  payMethod?: string | null
+  taxInvoiceDay?: string | null
+  cashReceiptDay?: string | null
   memo?: string | null
 }
 

@@ -227,3 +227,78 @@ test("project-linked rows show the 행ID text in blue", () => {
   const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
   expect(sheet).toContain("if (column.key === 'rowNo') baseInner.color = '#1a73e8'");
 });
+
+test("toolbar icon buttons carry their own colors", () => {
+  const icons = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/menuIcons.tsx"), "utf8");
+  expect(icons).toContain("const tool = (children: ReactNode, color: string) => (");
+  expect(icons.split("', '#").length + icons.split(">, '#").length - 2).toBe(14);
+});
+
+test("index.html is deployed with no-cache so a deploy shows up without a hard refresh", () => {
+  const site = readFileSync(join(__dirname, "../infra/constructs/NeotmsSite.ts"), "utf8");
+  expect(site).toContain('exclude: ["index.html"],');
+  expect(site).toContain("cacheControl: [s3deploy.CacheControl.noCache()],");
+  expect(site).toContain("indexDeployment.node.addDependency(siteDeployment);");
+});
+
+describe("의뢰메일 (2026-12-01)", () => {
+  const read = (f: string) => readFileSync(join(__dirname, "..", f), "utf8");
+  test("project detail: [의뢰메일] left of [PO 추가], picker when nothing or mixed translators", () => {
+    const v = read("frontend/src/features/projects/ProjectDetailView.tsx");
+    expect(v.indexOf('<Icon name="mail" size={13} />')).toBeLessThan(v.lastIndexOf('<Icon name="plus" size={13} />'));
+    expect(v.lastIndexOf('<Icon name="plus" size={13} />')).toBeGreaterThan(v.indexOf("{/* ── PO ──"));
+    expect(v).toContain("if (picked.length > 0 && sameTranslator(picked)) setMailPos(picked)");
+    const pick = read("frontend/src/features/purchaseorders/PoRequestPickModal.tsx");
+    expect(pick).toContain("if (!sameTranslator(picked)) return setError(");
+  });
+  test("template fill: multi-PO cells, subjects, sender signature, format cells", () => {
+    const t = read("frontend/src/features/purchaseorders/requestMailTemplate.ts");
+    expect(t).toContain(".join('<br>')");
+    expect(t).toContain("uniq(pos.map((p) => deadlineKoShort(p.poEday, p.poEdayTime))).join(', ')");
+    expect(t).toContain("pos.map((p) => p.poCode).join('/')");
+    expect(t).toContain('data-neotms-field="originalFormats"');
+    for (const lang of ["ko", "en"]) {
+      const html = read(`frontend/src/features/purchaseorders/mail/requestMail.${lang}.html`);
+      for (const k of ["translator", "pmName", "languages", "volume", "deadline", "originalFormats", "workspaceFormats", "sigName", "sigPhone", "sigEmail", "logoUrl"]) {
+        expect(html).toContain(`{{${k}}}`);
+      }
+      expect(html).toContain("<!--neotms-attachments-->");
+      expect(html).not.toContain("mail-api.office.hiworks.com");
+    }
+  });
+  test("server: several POs of one translator, cc/bcc, links at the mark", () => {
+    const m = read("lambdas/neotms/nodejs/neotms/purchase-orders/NeotmsPoRequestMailManager.ts");
+    expect(m).toMatch(/input\.recipients,\s+input\.bcc,\s+input\.cc,/);
+    expect(m).toContain("withAttachmentLinks(input.html, resolved.links)");
+    const { withAttachmentLinks } = require("../lambdas/neotms/nodejs/neotms/purchase-orders/NeotmsPoRequestMailManager");
+    const out = withAttachmentLinks("a<!--neotms-attachments-->b", [{ url: "https://x/y?\"z", fileName: "<b>.pdf" }]);
+    expect(out).toContain("&lt;b&gt;.pdf");
+    expect(out).toContain("&quot;z");
+    expect(out.startsWith("a<div")).toBe(true);
+  });
+  test("English name on 내 정보 via /me/mail-signature, own row only", () => {
+    const s = read("lambdas/neotms/nodejs/neotms/profile/NeotmsMailSignature.ts");
+    expect(s).toContain("WHERE id = :staff_id AND deleted = false");
+    expect(s).toContain("caller.staffId");
+    const h = read("lambdas/neotms/nodejs/neotms/neotms.handler.ts");
+    expect(h).toContain('{ path: "/api/v0/me/mail-signature", method: "PATCH", handler: handleSetMailSignatureNameEng, anyStaff: true },');
+  });
+});
+
+describe("job VAT setting row and prepayment 관리 (2026-12-01)", () => {
+  const read = (f: string) => readFileSync(join(__dirname, "..", f), "utf8");
+  test("절사 [백][천][만] on the title row, 초기화 restores the original total, discount without .00", () => {
+    const v = read("frontend/src/features/jobs/JobFormModal.tsx");
+    expect(v.indexOf("부가세 포함금액 세팅")).toBeLessThan(v.indexOf("<span className={ui.truncLabel}>절사</span>"));
+    expect(v.indexOf("<span className={ui.truncLabel}>절사</span>")).toBeLessThan(v.indexOf('id="job-incl"'));
+    expect(v).not.toContain("{label} 단위\n");
+    expect(v).toContain("onClick={resetInclusive}");
+    expect(v).toContain("if (inclOrigin !== null && form[key] !== inclOrigin) set(key, inclOrigin)");
+    expect(v).toContain("value={form.jobPriceDis.replace(");
+  });
+  test("prepayment list has a 관리 column with 수정/삭제 (confirm dialog, no browser confirm)", () => {
+    const v = read("frontend/src/features/prepayments/PrepaymentsView.tsx");
+    expect(v.indexOf("<th>장부</th>")).toBeLessThan(v.indexOf("<th>관리</th>"));
+    expect(v).toContain('title="선결제 삭제"');
+  });
+});

@@ -28,6 +28,7 @@ import type {
   PoApprovalInput,
   PoRequestMailInput,
   PoRequestMailSent,
+  MailSignatureView,
   PoSettlementInput,
   ProfileView,
   ProjectAcceptanceInput,
@@ -241,8 +242,7 @@ export async function uploadAttachmentBytes(
  * 첨부는 **토큰 목록**으로 보낸다. 화면은 S3 키도 링크도 만들지 않는다 — 어떤 파일을 이 메일이
  * 가리켜도 되는지는 서버가 정하고, 서버는 자기가 쓴 행만 믿는다.
  *
- * 서버는 승인되지 않은 PO 를 409 로 거절한다. 금액을 결재한 뒤에 번역가에게 착수를 알리는
- * 순서이고, 출력용 발주서가 따르는 규칙과 같다.
+ * 같은 번역가의 PO 여럿을 한 통으로 보낼 수 있고, 미승인 PO 도 보낼 수 있다 (팀장님 2026-12-01).
  */
 export const sendPoRequestMail = (poId: string, input: PoRequestMailInput) =>
   neotmsApi<PoRequestMailSent>(
@@ -296,6 +296,14 @@ export const forgetSearch = (input: RecentSearchForgetInput) =>
 // 것은 아래 `HiworksCredentialView` 뿐이다.
 
 /** 저장된 Hiworks 계정이 있는지, 있다면 어느 계정인지(가린 형태). */
+/** 메일 서명에 쓰는 내 정보 (의뢰메일, 2026-12-01). */
+export const fetchMailSignature = (signal?: AbortSignal) =>
+  neotmsApi<MailSignatureView>('/api/v0/me/mail-signature', { signal })
+
+/** 내 영문 이름 — 영문 메일 서명에 찍힌다. */
+export const updateMailSignatureNameEng = (nameEng: string | null) =>
+  neotmsApi<MailSignatureView>('/api/v0/me/mail-signature', { method: 'PATCH', body: { nameEng } })
+
 export const fetchHiworksCredential = (signal?: AbortSignal) =>
   neotmsApi<HiworksCredentialView>('/api/v0/me/hiworks-credential', { signal })
 

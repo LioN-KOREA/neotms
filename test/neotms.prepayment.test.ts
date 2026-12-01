@@ -37,6 +37,9 @@ const detail: PrepaymentDetail = {
     vatAmount: "10000.00",
     totalAmount: "110000.00",
     paidDay: "2026-11-01",
+    payMethod: "세금계산서",
+    taxInvoiceDay: "2026-11-02",
+    cashReceiptDay: null,
     memo: "메모",
     createdAt: "2026-11-01T00:00:00Z",
     usedAmount: "110000.00",
@@ -146,5 +149,35 @@ describe("prepayment wiring (2026-11-30)", () => {
     const c = read("frontend/src/apis/neotms.codes.ts");
     expect(c).toContain("export const PROJECT_MONEY_STATES");
     expect(read("frontend/src/features/payment/PoPaymentView.tsx")).toContain("codeOptions(MONEY_STATES,");
+  });
+});
+
+describe("선결제 결제 방식 (db/019, 2026-12-01)", () => {
+  test("migration adds method + two issue dates, re-runnable, method limited to three values", () => {
+    const sql = read("db/019_prepay_payment_method.sql");
+    for (const c of ["pay_method text", "tax_invoice_day date", "cash_receipt_day date"]) {
+      expect(sql).toContain(`ADD COLUMN IF NOT EXISTS ${c}`);
+    }
+    expect(sql).toContain("pay_method IN ('세금계산서', '카드결제', '현금영수증')");
+  });
+  test("server reads and writes the three columns; schema accepts only the three methods", () => {
+    const m = read("lambdas/neotms/nodejs/neotms/prepayments/NeotmsPrepayment.ts");
+    expect(m).toContain('["payMethod", "pay_method", "text"]');
+    expect(m).toContain('["taxInvoiceDay", "tax_invoice_day", "date"]');
+    expect(m).toContain('["cashReceiptDay", "cash_receipt_day", "date"]');
+    const { PrepaymentCreateSchema } = require("../lambdas/neotms/nodejs/neotms/prepayments/NeotmsPrepayment");
+    const v = require("valibot");
+    const base = { prepayName: "x", supplyAmount: "1", vatAmount: "0" };
+    expect(v.safeParse(PrepaymentCreateSchema, { ...base, payMethod: "카드결제" }).success).toBe(true);
+    expect(v.safeParse(PrepaymentCreateSchema, { ...base, payMethod: "계좌이체" }).success).toBe(false);
+  });
+  test("form shows the matching issue date and keeps only that one; ledger lists it", () => {
+    const f = read("frontend/src/features/prepayments/PrepaymentsView.tsx");
+    expect(f).toContain('label="세금계산서 발행일"');
+    expect(f).toContain('label="현금영수증 발행일"');
+    expect(f).toContain("taxInvoiceDay: payMethod === '세금계산서' ? taxInvoiceDay || null : null");
+    const info = ledgerTable(detail).info.map(([k]) => k);
+    expect(info).toContain("세금계산서 발행일");
+    expect(info).not.toContain("현금영수증 발행일");
   });
 });

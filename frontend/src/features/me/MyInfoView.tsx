@@ -7,6 +7,7 @@ import {
 import { ErrorNotice, InfoNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { formatDateTime } from '@/shared/utils/format'
 import ui from '@/shared/ui/ui.module.css'
+import { MailNameEngField } from './MailNameEngField'
 
 /**
  * 내 정보 — 보는 사람 자신의 설정. 지금은 항목이 하나다(Hiworks 계정).
@@ -105,6 +106,7 @@ export function MyInfoView() {
               <span className={ui.detailLabel}>이름</span>
               <span className={ui.detailValue}>{profile?.name ?? '-'}</span>
             </div>
+            <MailNameEngField />
             <div className={ui.detailItem}>
               <span className={ui.detailLabel}>이메일</span>
               <span className={ui.detailValue}>{profile?.email ?? '-'}</span>
