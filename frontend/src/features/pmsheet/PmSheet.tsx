@@ -2059,14 +2059,17 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           cellStyle.background = CHANGED_BG
           ;(cellStyle as { border?: unknown }).border = { left: CHANGED_BORDER, right: CHANGED_BORDER, top: CHANGED_BORDER, bottom: CHANGED_BORDER }
         }
+        const baseInner = innerStyle(style)
+        // 프로젝트와 연동된 행: 행ID 글자를 파란색으로 — 직접 입력한 행과 구별 (팀장님 2026-12-01).
+        if (column.key === 'rowNo') baseInner.color = '#1a73e8'
         const inner = isChanged
           ? {
-              ...innerStyle(style),
+              ...baseInner,
               fontWeight: 700,
               textDecoration: 'underline',
               fontSize: `calc(${String((style.size ?? DEFAULT_SIZE) + 3)}px * var(--pm-zoom, 1))`,
             }
-          : innerStyle(style)
+          : baseInner
         return {
           type: 'sheet',
           text: v.shown,
@@ -2226,7 +2229,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         text: '',
         nonEditable: true,
         tooltip: '별도관리 프로젝트(끝) — 우클릭: 라벨 메뉴',
-        style: { background: GROUP_COLOR },
+        // 행 머리 칸은 칠하지 않는다 — 띠는 시트 칸에만 (팀장님 2026-12-01).
+        style: { background: '#F8F9FA' },
       }
       return { ...r, cells: [band, ...r.cells] }
     }

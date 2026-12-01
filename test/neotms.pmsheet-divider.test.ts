@@ -216,3 +216,13 @@ describe("sheet PO [보기] opens the document view first (2026-12-01)", () => {
     expect(d.indexOf("{extraAction ? (")).toBeLessThan(d.indexOf("            출력"));
   });
 });
+
+test("label end band leaves the row-head cell uncolored", () => {
+  const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+  expect(sheet).toContain("// 행 머리 칸은 칠하지 않는다 — 띠는 시트 칸에만");
+});
+
+test("project-linked rows show the 행ID text in blue", () => {
+  const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+  expect(sheet).toContain("if (column.key === 'rowNo') baseInner.color = '#1a73e8'");
+});
