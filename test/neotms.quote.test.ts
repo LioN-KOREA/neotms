@@ -113,3 +113,22 @@ describe("quote wiring", () => {
     expect(read("frontend/src/shared/ui/ui.module.css")).toMatch(/\.searchStack > \.searchInput \{\s*width: 100%;[\s\S]*?min-width: 0;/);
   });
 });
+
+describe("quote: jobs changed after the quote was made (2026-12-01)", () => {
+  test("a changed or deleted job is reported; untouched jobs are not", async () => {
+    const { changedJobs } = await import("../frontend/src/features/quotes/quoteModel");
+    const a = job({ id: "1", jobCode: "J1" });
+    const b = job({ id: "2", jobCode: "J2" });
+    const d = seed([a, b]);
+    expect(changedJobs(d, [a, b] as never, true)).toEqual([]);
+    expect(changedJobs(d, [{ ...(a as object), jobPrice: "35000" }, b] as never, true)).toEqual(["J1"]);
+    expect(changedJobs(d, [a] as never, true)).toEqual(["(삭제된 작업)"]);
+    expect(changedJobs(d, [a] as never, false)).toEqual([]);
+    expect(changedJobs({ ...d, jobKeys: undefined }, [] as never, true)).toEqual([]);
+  });
+  test("the editor shows the notice with a regenerate button", () => {
+    const m = read("frontend/src/features/quotes/QuoteModal.tsx");
+    expect(m).toContain("이 견적서를 만든 뒤 작업이 업데이트되었습니다");
+    expect(m).toContain("onClick={props.onRegenerate}");
+  });
+});

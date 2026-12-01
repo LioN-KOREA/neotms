@@ -1255,7 +1255,19 @@ export function ProjectDetailView() {
         />
       ) : null}
       {quoteOpen && project ? (
-        <QuoteModal projectId={project.id} quoteId={quoteOpen.id} seed={quoteOpen.seed} onClose={() => setQuoteOpen(null)} onNotice={setNotice} />
+        <QuoteModal
+          projectId={project.id}
+          quoteId={quoteOpen.id}
+          seed={quoteOpen.seed}
+          jobs={jobs}
+          jobsComplete={!jobsQuery.hasNextPage}
+          onRegenerate={(ids) => {
+            setQuoteOpen(null)
+            setQuotePick(ids.filter((jid) => jobs.some((j) => j.id === jid)))
+          }}
+          onClose={() => setQuoteOpen(null)}
+          onNotice={setNotice}
+        />
       ) : null}
 
       {handingOver && project ? (

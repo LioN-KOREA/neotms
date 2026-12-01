@@ -54,6 +54,8 @@ export interface QuoteDoc {
   note: string
   /** 만들 때 고른 작업 (참고용). */
   jobIds: string[]
+  /** 만들 때 작업의 견적 관련 값 — 다시 열 때 작업이 바뀌었는지 본다 (팀장님 2026-12-01). */
+  jobKeys?: Record<string, string>
 }
 
 /** 회사 고정 정보 — 샘플 그대로. */
@@ -185,6 +187,29 @@ export function sortJobs(jobs: readonly JobRow[]): JobRow[] {
   return [...jobs].sort((a, b) => (a.jobGroup ?? '~').localeCompare(b.jobGroup ?? '~') || a.jobCode.localeCompare(b.jobCode))
 }
 
+/** 견적서에 들어가는 작업 값 — 이 값이 바뀌면 '작업이 바뀌었다' 고 본다. */
+export function jobKey(j: JobRow): string {
+  return JSON.stringify([j.jobName, j.jobSlang, j.jobElang, j.jobCategory, j.jobVolume, j.jobPrice, j.jobPriceDis, j.jobPriceSum, j.jobEday, j.coinCode])
+}
+
+/**
+ * 견적서를 만든 뒤 바뀐 작업 — 값이 달라졌거나 지워진 작업의 코드 (팀장님 2026-12-01: 다시 열 때 재생성 안내).
+ * `complete` 가 거짓이면(작업 목록을 다 불러오지 않음) 목록에 없는 작업은 지운 것으로 치지 않는다.
+ */
+export function changedJobs(doc: QuoteDoc, jobs: readonly JobRow[], complete: boolean): string[] {
+  const keys = doc.jobKeys
+  if (!keys) return []
+  const byId = new Map(jobs.map((j) => [j.id, j]))
+  const out: string[] = []
+  for (const [id, key] of Object.entries(keys)) {
+    const j = byId.get(id)
+    if (!j) {
+      if (complete) out.push('(삭제된 작업)')
+    } else if (jobKey(j) !== key) out.push(j.jobCode)
+  }
+  return out
+}
+
 export function newQuoteDoc(seed: QuoteSeed): QuoteDoc {
   const jobs = sortJobs(seed.jobs)
   const coins = new Set(jobs.map((j) => j.coinCode || 'KRW'))
@@ -209,6 +234,7 @@ export function newQuoteDoc(seed: QuoteSeed): QuoteDoc {
     payInfo: DEFAULT_PAY_INFO,
     note: DEFAULT_NOTE,
     jobIds: jobs.map((j) => j.id),
+    jobKeys: Object.fromEntries(jobs.map((j) => [j.id, jobKey(j)])),
   }
 }
 

@@ -7,7 +7,8 @@ import ui from '@/shared/ui/ui.module.css'
 import { savePdfFromElement } from '../payment/print/exportPdf'
 import css from './quote.module.css'
 import { QuoteDocView } from './QuoteDocView'
-import { normalizeDoc, quoteFileBase, quoteTitle, quoteTotals, type QuoteDoc } from './quoteModel'
+import type { JobRow } from '@/apis/neotms.types'
+import { changedJobs, normalizeDoc, quoteFileBase, quoteTitle, quoteTotals, type QuoteDoc } from './quoteModel'
 
 /**
  * 견적서 편집 창 (팀장님 2026-12-01).
@@ -20,6 +21,11 @@ export function QuoteModal(props: {
   projectId: string
   quoteId: string | null
   seed?: QuoteDoc
+  /** 프로젝트의 작업 — 저장된 견적서의 작업이 바뀌었는지 본다. `jobsComplete`: 다 불러왔는가. */
+  jobs: readonly JobRow[]
+  jobsComplete: boolean
+  /** [새 견적서 만들기] — 같은 작업을 고른 채 고르기 창으로. */
+  onRegenerate: (jobIds: string[]) => void
   onClose: () => void
   onNotice: (message: string) => void
 }) {
@@ -40,6 +46,8 @@ export function QuoteModal(props: {
       id={loaded.data?.id ?? null}
       initial={doc}
       confirmed={loaded.data?.confirmed ?? false}
+      changed={loaded.data ? changedJobs(doc, props.jobs, props.jobsComplete) : []}
+      onRegenerate={() => props.onRegenerate(doc.jobIds)}
       onClose={props.onClose}
       onNotice={props.onNotice}
     />
@@ -51,6 +59,8 @@ function QuoteEditor(props: {
   id: string | null
   initial: QuoteDoc
   confirmed: boolean
+  changed: string[]
+  onRegenerate: () => void
   onClose: () => void
   onNotice: (message: string) => void
 }) {
@@ -143,6 +153,16 @@ function QuoteEditor(props: {
       }
     >
       {error ? <ErrorNotice error={error} /> : null}
+      {props.changed.length > 0 ? (
+        <div className={css.stale} role="alert">
+          <span>
+            ⚠ 이 견적서를 만든 뒤 작업이 업데이트되었습니다 ({props.changed.join(', ')}). 견적서를 다시 만들어 주세요.
+          </span>
+          <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={props.onRegenerate}>
+            새 견적서 만들기
+          </button>
+        </div>
+      ) : null}
       {editing ? (
         <p className={css.hint}>
           파란 칸을 눌러 고치세요. 금액·합계·절사·공급가액·부가세·총합계는 자동 계산되며, 직접 적으면 그 값을 씁니다(노란 칸, ↺ 로 자동). 서비스 항목·언어·마감일은 윗줄과 같으면 칸이 합쳐집니다.
