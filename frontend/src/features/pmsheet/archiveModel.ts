@@ -31,11 +31,22 @@ export function kstYearMonth(iso: string): { year: number; month: number } | nul
 export const halfId = (year: number, month: number) => `h:${String(year)}-${month <= 6 ? '1' : '2'}`
 export const monthId = (year: number, month: number) => `m:${String(year)}-${String(month).padStart(2, '0')}`
 
+/**
+ * 같은 인계일이면 보관 순서(id) — 숫자로 비교한다('99' 다음 '100'). 별도관리 프로젝트 묶음은 한 번에 차례로
+ * 보관되므로 이 순서가 곧 묶음 안의 순서다 (팀장님 2026-12-01).
+ */
+const byId = (a: string, b: string): number => {
+  const x = Number(a)
+  const y = Number(b)
+  if (Number.isFinite(x) && Number.isFinite(y) && x !== y) return x - y
+  return a < b ? -1 : a > b ? 1 : 0
+}
+
 /** 줄 목록을 만든다. `thisYear` 보다 앞선 해만 반기 줄이 생긴다. */
 export function archiveLines<T extends ArchiveLike>(rows: readonly T[], thisYear: number): ArchiveLine<T>[] {
   const dated = rows
     .map((row) => ({ row, ym: kstYearMonth(row.handoverAt ?? row.archivedAt) ?? { year: thisYear, month: 1 }, at: row.handoverAt ?? row.archivedAt }))
-    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : a.row.id < b.row.id ? -1 : 1))
+    .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : byId(a.row.id, b.row.id)))
   const out: ArchiveLine<T>[] = []
   const counts = new Map<string, number>()
   for (const { ym } of dated) {

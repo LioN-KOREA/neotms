@@ -339,3 +339,24 @@ test("animals divider: cat, fluffy dog, running rabbit — same stroke, pastel c
   expect(d).toContain("const ANIMALS_W = 84");
   expect(dividerBackground("animals", 0).backgroundSize).toBe("100% 1px, 168px 28px");
 });
+
+describe("label groups archive together (2026-12-01)", () => {
+  test("same handover date keeps archive order by numeric id", async () => {
+    const { archiveLines } = await import("../frontend/src/features/pmsheet/archiveModel");
+    const at = "2026-11-24T00:00:00+09:00";
+    const rows = [
+      { id: "100", handoverAt: at, archivedAt: at },
+      { id: "99", handoverAt: at, archivedAt: at },
+      { id: "101", handoverAt: at, archivedAt: at },
+    ];
+    const ids = archiveLines(rows, 2026).filter((l) => l.kind === "row").map((l) => l.id);
+    expect(ids).toEqual(["99", "100", "101"]);
+  });
+  test("labelled rows never archive one by one; a 완료 label goes whole, dated by its start row", () => {
+    const s = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+    expect(s).toContain("(r.pmState ?? '') === DONE_STATE && !inLabel.has(r.jobId)");
+    expect(s).toContain("const archiveSpans = spans.filter((sp) => labelStateOf.get(sp.id)?.shown === '완료')");
+    expect(s).toContain("const when = startRow ? startRow.handoverAt : startFree ? freeHandover(startFree) : null");
+    expect(s).toContain("groupSlots.push(sp.start, ...sp.members, sp.end)");
+  });
+});

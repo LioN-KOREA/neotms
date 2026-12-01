@@ -1109,16 +1109,29 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   /* ----------------------------------------------------------------------- */
 
   const DONE_STATE = '납품 완료'
-  const archiveHeads = topJobs.filter((r) => (r.pmState ?? '') === DONE_STATE)
-  const archiveFrees = freeRows.filter((f) => (f.values.pmState ?? '').trim() === DONE_STATE)
-  const archiveCount = archiveHeads.length + archiveFrees.length
+  /*
+   * 별도관리 프로젝트(라벨) — 묶음 전체가 함께 넘어간다 (팀장님 2026-12-01).
+   *   * 라벨에 속한 행(시작·소속·끝)은 낱개로는 아카이빙하지 않는다 — 소속 행이 '납품 완료' 여도 남는다.
+   *   * 시작 행 상태가 '완료' 인 라벨은 시작 행부터 끝 행까지 통째로 옮긴다(끝 띠는 자리만 지운다).
+   *   * 완료 업무의 월 배치는 시작 행의 인계일 — 묶음의 모든 행에 그 인계일을 정렬 기준으로 준다.
+   *     같은 인계일이면 보관 순서(id)로 놓이므로 묶음 순서가 그대로 이어진다.
+   */
+  const LABEL_ARCHIVE_STYLE: PmStyle = { bg: '#990000', fg: '#ffffff', bold: true }
+  const inLabel = new Set(spans.flatMap((sp) => [sp.start, ...sp.members, sp.end]))
+  const archiveSpans = spans.filter((sp) => labelStateOf.get(sp.id)?.shown === '완료')
+  const archiveHeads = topJobs.filter((r) => (r.pmState ?? '') === DONE_STATE && !inLabel.has(r.jobId))
+  const archiveFrees = freeRows.filter((f) => (f.values.pmState ?? '').trim() === DONE_STATE && !inLabel.has(freeRowId(f.pos)))
+  const archiveGroupRows = archiveSpans.reduce((n, sp) => n + 1 + sp.members.length, 0)
+  const archiveCount = archiveHeads.length + archiveFrees.length + archiveGroupRows
 
   const runArchive = async () => {
     // 숨긴 열까지 — 완료 업무 시트는 나의 업무와 같은 열 구성이다. 행ID 는 그 시트에서 다시 매긴다.
     const all = buildColumns({ ...(prefs.columns ?? {}), hidden: [] }).filter((c) => c.key !== 'rowNo')
     const items: PmArchiveItem[] = []
     const alsoHide: string[] = []
-    for (const row of archiveHeads) {
+    const groupJobs: string[] = []
+    const groupSlots: string[] = []
+    const jobItem = (row: PmSheetRow, handoverAt: string | null, rowStyle?: PmStyle): PmArchiveItem => {
       const merged = sheet.rows.filter((r) => r.mergedInto === row.jobId)
       alsoHide.push(...merged.map((m) => m.jobId))
       const ctx = { columns: all, cells, merged, inGroup: false, rowNo: 0, overrides }
@@ -1131,24 +1144,51 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         const hasStyle = !!own && Object.keys(own).length > 0
         if (shown || hasStyle) out[column.key] = hasStyle ? { t: shown, s: own } : { t: shown }
       }
-      items.push({ jobId: row.jobId, handoverAt: row.handoverAt, cells: out, rowStyle: row.rowStyle as PmStyle })
+      return { jobId: row.jobId, handoverAt, cells: out, rowStyle: rowStyle ?? (row.rowStyle as PmStyle) }
     }
-    for (const f of archiveFrees) {
+    const freeHandover = (f: PmFreeRow): string | null => {
+      const h = (f.values.handoverAt ?? '').trim()
+      return isYmd(h) ? `${h}T00:00:00+09:00` : null
+    }
+    const freeItem = (f: PmFreeRow, handoverAt: string | null, rowStyle?: PmStyle): PmArchiveItem | null => {
       const out: Record<string, PmArchiveCell> = {}
       for (const column of all) {
         const raw = f.values[column.key] ?? ''
         if (raw.trim()) out[column.key] = { t: shownOf(column, raw, null) }
       }
-      const h = (f.values.handoverAt ?? '').trim()
-      items.push({ jobId: null, handoverAt: isYmd(h) ? `${h}T00:00:00+09:00` : null, cells: out })
+      if (Object.keys(out).length === 0 && !rowStyle) return null
+      return { jobId: null, handoverAt, cells: out, ...(rowStyle ? { rowStyle } : {}) }
+    }
+    for (const sp of archiveSpans) {
+      const startRow = rowById.get(sp.start)
+      const startFree = freeAt(sp.start)
+      const when = startRow ? startRow.handoverAt : startFree ? freeHandover(startFree) : null
+      ;[sp.start, ...sp.members].forEach((slot, i) => {
+        const style = i === 0 ? LABEL_ARCHIVE_STYLE : undefined
+        const row = rowById.get(slot)
+        if (row) {
+          items.push(jobItem(row, when, style))
+          groupJobs.push(row.jobId)
+          return
+        }
+        const f = freeAt(slot)
+        const item = f ? freeItem(f, when, style) : null
+        if (item) items.push(item)
+      })
+      groupSlots.push(sp.start, ...sp.members, sp.end)
+    }
+    for (const row of archiveHeads) items.push(jobItem(row, row.handoverAt))
+    for (const f of archiveFrees) {
+      const item = freeItem(f, freeHandover(f))
+      if (item) items.push(item)
     }
     if (items.length === 0) return
     // 옮긴 행이 있던 자리는 지운다 — 아래 행이 올라와 빈 줄이 남지 않게 (팀장님 2026-11-26).
     // 직접 만든 행도 이 자리 목록에서 빠지면서 개인 설정의 빈 줄 목록에서 지워진다.
     const before = slotsOf(layout.posOf, freeRows)
     const baseFree = freeRows
-    const jobIds = [...archiveHeads.map((r) => r.jobId), ...alsoHide]
-    const after = removeSlots(before, [...jobIds, ...archiveFrees.map((f) => freeRowId(f.pos))])
+    const jobIds = [...groupJobs, ...archiveHeads.map((r) => r.jobId), ...alsoHide]
+    const after = removeSlots(before, [...jobIds, ...groupSlots, ...archiveFrees.map((f) => freeRowId(f.pos))])
     const doArchive = async () => {
       const r = await archivePmRows(ownerId, items, alsoHide)
       await saveSlots(after, baseFree, true)
@@ -1159,7 +1199,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     setArchiving(true)
     try {
       let made = await doArchive()
-      onNotice(`납품 완료 ${String(items.length)}행을 '완료 업무' 시트로 옮겼습니다. (실행취소로 되돌릴 수 있습니다)`)
+      onNotice(`${String(items.length)}행을 '완료 업무' 시트로 옮겼습니다${archiveSpans.length > 0 ? ` (별도관리 프로젝트 ${String(archiveSpans.length)}묶음 포함)` : ''}. (실행취소로 되돌릴 수 있습니다)`)
       setArchiveAsk(false)
       // 실행취소: 그때 만든 보관 행을 지우고, 작업 행을 다시 보이게 한 뒤 자리·빈 줄을 옮기기 전으로.
       pushHistory({
@@ -2678,7 +2718,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             type="button"
             className={css.iconTool}
             title="진행 상태가 '납품 완료' 인 행을 모두 '완료 업무' 시트로 옮깁니다"
-            onClick={() => (archiveCount > 0 ? setArchiveAsk(true) : onNotice("진행 상태가 '납품 완료' 인 행이 없습니다."))}
+            onClick={() => (archiveCount > 0 ? setArchiveAsk(true) : onNotice("진행 상태가 '납품 완료' 인 행(별도관리 프로젝트는 시작 행이 '완료' 인 묶음)이 없습니다."))}
           >
             {TOOL_ICONS.archive}아카이빙
           </button>
@@ -2857,7 +2897,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         <ConfirmDialog
           title="아카이빙"
           message="완료된 업무를 완료 업무 시트로 보내시겠습니까?"
-          detail={`진행 상태가 '납품 완료' 인 ${String(archiveCount)}행(프로젝트 행 ${String(archiveHeads.length)} · 직접 만든 행 ${String(archiveFrees.length)})이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다.`}
+          detail={`진행 상태가 '납품 완료' 인 ${String(archiveHeads.length + archiveFrees.length)}행(프로젝트 행 ${String(archiveHeads.length)} · 직접 만든 행 ${String(archiveFrees.length)})${archiveSpans.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpans.length)}묶음(${String(archiveGroupRows)}행 — 묶음 통째로, 시작 행 인계일의 달에)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. 별도관리 프로젝트에 속한 행은 낱개로 옮기지 않습니다.`}
           confirmLabel="보내기"
           pending={archiving}
           onConfirm={() => void runArchive()}

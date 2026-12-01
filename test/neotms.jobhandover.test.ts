@@ -519,7 +519,7 @@ describe("work sheet: translator group, PO buttons, task menu, archive (2026-11-
   it("archiving asks with a custom dialog and moves 납품 완료 rows (job and free rows)", () => {
     const s = sheet();
     expect(s).toContain('message="완료된 업무를 완료 업무 시트로 보내시겠습니까?"');
-    expect(s).toContain("const archiveFrees = freeRows.filter((f) => (f.values.pmState ?? '').trim() === DONE_STATE)");
+    expect(s).toContain("const archiveFrees = freeRows.filter((f) => (f.values.pmState ?? '').trim() === DONE_STATE && !inLabel.has(freeRowId(f.pos)))");
     expect(read("frontend/src/features/pmsheet/PmSheetView.tsx")).toContain("['archive', '완료 업무']");
   });
   it("project page opens the PO form from the sheet's state", () => {
@@ -591,7 +591,7 @@ describe("sheet undo + archive undo/compaction + past-year month colour (2026-11
   });
   it("archive removes the emptied slots and can be undone", () => {
     const s = sheet();
-    expect(s).toContain("const after = removeSlots(before, [...jobIds, ...archiveFrees.map((f) => freeRowId(f.pos))])");
+    expect(s).toContain("const after = removeSlots(before, [...jobIds, ...groupSlots, ...archiveFrees.map((f) => freeRowId(f.pos))])");
     expect(s).toContain("await undoArchivePmRows(ownerId, made, jobIds)");
     const h = read("lambdas/neotms/nodejs/neotms/neotms.handler.ts");
     expect(h).toContain('path: "/api/v0/pm-sheet/archive/undo"');
