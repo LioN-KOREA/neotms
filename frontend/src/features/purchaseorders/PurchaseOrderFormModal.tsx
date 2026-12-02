@@ -43,6 +43,7 @@ import { LanguagePickers } from '@/features/jobs/TargetLanguages'
 import { CatTable } from './CatTable'
 import { catDetail, catWeightsFor, CAT_BANDS, DEFAULT_CAT_WEIGHTS } from './catMath'
 import { PoJobPicker, PoTranslatorPicker } from './PoPickers'
+import { NumberInput } from '@/shared/ui/NumberInput'
 
 /**
  * 금액을 바꾸는 칸. 바뀌면 저장된 원화 금액은 더 이상 그 금액에 대한 사실이 아니다 —
@@ -724,12 +725,10 @@ export function PurchaseOrderFormModal({
               </label>
               {/* 숫자 칸을 넓게, 단위 드롭다운은 좁게 (팀장님 2026-11-26). */}
               <div className={`${ui.inputRow} ${ui.volRow}`}>
-                <input
+                <NumberInput
                   id="po-volume"
-                  className={`${ui.input} ${ui.inputNum}`}
-                  inputMode="decimal"
                   value={form.poVolume}
-                  onChange={(e) => set('poVolume', e.target.value)}
+                  onValueChange={(v) => set('poVolume', v)}
                 />
                 <CodeSelect
                   ariaLabel="단위"
@@ -758,12 +757,10 @@ export function PurchaseOrderFormModal({
               <label className={ui.label} htmlFor="po-price">
                 단가
               </label>
-              <input
+              <NumberInput
                 id="po-price"
-                className={`${ui.input} ${ui.inputNum}`}
-                inputMode="decimal"
                 value={form.poPrice}
-                onChange={(e) => set('poPrice', e.target.value)}
+                onValueChange={(v) => set('poPrice', v)}
               />
             </div>
           ) : null}
@@ -839,14 +836,12 @@ export function PurchaseOrderFormModal({
           <label className={ui.label} htmlFor="po-sum">
             합계 ({form.poCoinCode || '외화'})
           </label>
-          <input
+          <NumberInput
             id="po-sum"
-            className={`${ui.input} ${ui.inputNum}`}
-            inputMode="decimal"
             value={form.poPriceSum}
-            onChange={(e) => {
+            onValueChange={(v) => {
               if (linguistic) setSumEdited(true)
-              set('poPriceSum', e.target.value)
+              set('poPriceSum', v)
             }}
           />
           {linguistic ? null : (
@@ -915,12 +910,10 @@ export function PurchaseOrderFormModal({
           <label className={ui.label} htmlFor="po-tax-price">
             세액
           </label>
-          <input
+          <NumberInput
             id="po-tax-price"
-            className={`${ui.input} ${ui.inputNum}`}
-            inputMode="decimal"
             value={form.poTaxPrice}
-            onChange={(e) => set('poTaxPrice', e.target.value)}
+            onValueChange={(v) => set('poTaxPrice', v)}
           />
         </div>
 
@@ -928,12 +921,10 @@ export function PurchaseOrderFormModal({
           <label className={ui.label} htmlFor="po-tax-sum">
             세금 포함 합계
           </label>
-          <input
+          <NumberInput
             id="po-tax-sum"
-            className={`${ui.input} ${ui.inputNum}`}
-            inputMode="decimal"
             value={form.poTaxSum}
-            onChange={(e) => set('poTaxSum', e.target.value)}
+            onValueChange={(v) => set('poTaxSum', v)}
           />
         </div>
 
@@ -981,12 +972,10 @@ export function PurchaseOrderFormModal({
           <label className={ui.label} htmlFor="po-money-price">
             지급액
           </label>
-          <input
+          <NumberInput
             id="po-money-price"
-            className={`${ui.input} ${ui.inputNum}`}
-            inputMode="decimal"
             value={form.poMoneyPrice}
-            onChange={(e) => set('poMoneyPrice', e.target.value)}
+            onValueChange={(v) => set('poMoneyPrice', v)}
           />
           <span className={ui.hint}>실제 지급한 금액입니다. 원가와 다를 수 있습니다.</span>
         </div>

@@ -2218,7 +2218,9 @@
 .confirmBody { display: flex; gap: 14px; align-items: flex-start; padding: 4px 2px 2px; }
 .confirmIcon { flex: none; width: 36px; height: 36px; border-radius: 50%; background: #fdf3e3; color: #EC9820; font-weight: 800; font-size: 19px; display: flex; align-items: center; justify-content: center; border: 2px solid #f6d29b; }
 .confirmMsg { margin: 6px 0 8px; font-size: 14.5px; font-weight: 700; color: var(--nt-ink, #1f2328); line-height: 1.45; }
-.confirmDetail { font-size: 12.5px; color: var(--nt-ink2, #555); background: #f7f8fa; border: 1px solid #e6e8ec; border-radius: 6px; padding: 8px 10px; line-height: 1.6; }
+.confirmDetail { white-space: pre-line; font-size: 12.5px; color: var(--nt-ink2, #555); background: #f7f8fa; border: 1px solid #e6e8ec; border-radius: 6px; padding: 8px 10px; line-height: 1.6; }
+.confirmIconDanger { background: #fdecea; color: #d93025; border-color: #f5b5ae; }
+.confirmIconInfo { background: #e8f0fe; color: #1a73e8; border-color: #aecbfa; font-family: Georgia, serif; }
 
 /* NAS 경로 + 복사 (팀장님 2026-11-25) */
 .pathCopy { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; }
@@ -2305,6 +2307,19 @@
 .poSearchBar .jobTabs { height: var(--nt-ctl-h); box-sizing: border-box; align-items: stretch; }
 .poSearchBar .jobTab { padding: 0 10px; font-size: 12px; }
 .poSearchActions { display: flex; gap: 6px; margin-top: 18px; /* 이름표 15px + 사이 3px */ }
+/* 검색·초기화 아래 승인·미승인 (팀장님 2026-12-02) — 두 줄 폭을 맞춘다. */
+.poSearchActionsCol { display: flex; flex-direction: column; gap: 6px; }
+.poApproveActions { display: flex; gap: 6px; }
+.poApproveActions > .btn { flex: 1; }
+/* 검색분류 드롭다운 60% + [내 PO] — 합친 폭 = 아래 검색어 칸 폭 (팀장님 2026-12-02) */
+.searchPickRow { display: flex; gap: 4px; align-items: stretch; width: 100%; box-sizing: border-box; }
+.searchStack > .searchPickRow > .poFieldPick { flex: 0 0 60%; width: 60%; min-width: 0; }
+.searchStack > .searchPickRow > .poFieldPick > select,
+.poSearchBar .filterField .searchStack .searchPickRow .poFieldSelect { width: 100%; min-width: 0; box-sizing: border-box; padding-left: 19px; padding-right: 32px; font-size: 12.5px; }
+/* 좁아진 드롭다운 안의 ‹ › 를 바짝 붙여 글자 자리를 넓힌다. */
+.searchPickRow .poFieldPrev { left: 1px; width: 16px; }
+.searchPickRow .poFieldNext { right: 16px; width: 16px; }
+.searchStack > .searchPickRow > .myPoBtn { flex: 1 1 0; min-width: 0; padding: 0 4px; white-space: nowrap; height: auto; }
 .poSearchActions .btn { height: var(--nt-ctl-h); }
 .poDateRange { display: flex; gap: 8px; align-items: flex-start; }
 .poDateRange > * { width: 190px; }

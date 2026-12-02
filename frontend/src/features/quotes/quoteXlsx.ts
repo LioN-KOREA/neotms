@@ -85,7 +85,8 @@ export async function buildQuoteXlsx(doc: QuoteDoc): Promise<Blob> {
   right(8, '대표자:', COMPANY.ceo)
   pair(9, '협의사항:', doc.terms, true)
   right(9, '', COMPANY.address, { size: 9, wrap: true })
-  ws.getRow(9).height = 30.75
+  // 협의사항이 여러 줄이면 줄 수만큼 높게 (팀장님 2026-12-02).
+  ws.getRow(9).height = Math.max(30.75, 15 * doc.terms.split('\n').length)
   ws.mergeCells('A10:H10')
 
   // 11~14: 고객 · 담당자

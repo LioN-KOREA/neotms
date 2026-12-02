@@ -143,7 +143,7 @@ describe("PO list volume, print preview, handover label (2026-11-30)", () => {
     expect(groupDigits("12345")).toBe("12,345");
     expect(groupDigits("1234567.25")).toBe("1,234,567.25");
     expect(groupDigits("abc")).toBe("abc");
-    expect(read("frontend/src/features/purchaseorders/PurchaseOrdersView.tsx")).toContain("groupDigits(tidyWordVolume(");
+    expect(read("frontend/src/features/purchaseorders/PurchaseOrdersView.tsx")).toContain("tidyNumber(row.poVolume)");
   });
   test("PO view is shown at 60% with a KOR/ENG toggle; capture is unscaled", () => {
     expect(read("frontend/src/features/payment/print/PoPrintModal.tsx")).toContain("previewScale={0.6}");

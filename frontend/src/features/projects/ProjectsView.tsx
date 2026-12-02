@@ -29,6 +29,7 @@ import { ProjectFormModal } from './ProjectFormModal'
 import { DateField } from '@/shared/ui/DateField'
 import { DateKindToggle, SearchFieldPick } from '@/shared/ui/SearchFieldPick'
 import { searchHint } from '@/shared/utils/searchHint'
+import { askConfirmText } from '@/shared/ui/dialogs'
 
 /**
  * 프로젝트 목록.
@@ -202,9 +203,10 @@ export function ProjectsView() {
   const onDelete = async (row: ProjectRow) => {
     const label = row.prjName || row.prjCode
     if (
-      !window.confirm(
+      !(await askConfirmText(
         `${label} 프로젝트를 삭제할까요?\n소속 작업이 있으면 삭제할 수 없습니다. 먼저 작업을 정리해 주세요.`,
-      )
+        { title: '프로젝트 삭제', confirmLabel: '삭제', tone: 'danger' },
+      ))
     ) {
       return
     }

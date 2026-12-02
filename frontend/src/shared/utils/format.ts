@@ -181,6 +181,15 @@ export function todayKst(): string {
   return toDateInputValue(new Date().toISOString())
 }
 
+/** 이번 달(한국 날짜 기준)의 `day` 일 — `'last'` 면 말일 (팀장님 2026-12-02 PO 목록 날짜 단추). */
+export function dayOfThisMonthKst(day: number | 'last', today: string = todayKst()): string {
+  const y = Number(today.slice(0, 4))
+  const m = Number(today.slice(5, 7))
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate()
+  const d = day === 'last' ? last : Math.min(Math.max(1, day), last)
+  return `${today.slice(0, 8)}${String(d).padStart(2, '0')}`
+}
+
 /** 오늘로부터 n일 뒤(KST)를 `YYYY-MM-DD` 로. 음수면 과거. */
 export function dateKstOffsetDays(days: number): string {
   const d = new Date(Date.now() + days * 86_400_000)

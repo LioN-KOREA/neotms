@@ -8,6 +8,7 @@ import { ActiveChip } from '@/shared/ui/StatusChip'
 import ui from '@/shared/ui/ui.module.css'
 import { RoleFormModal } from './RoleFormModal'
 import { RolePermissionsModal } from './RolePermissionsModal'
+import { askConfirmText } from '@/shared/ui/dialogs'
 
 /**
  * 역할 관리 — 역할과 그 역할이 가진 권한.
@@ -94,12 +95,13 @@ export function RolesView() {
      * 않겠다" 이고, 그 목적에 맞는 수단은 대개 삭제가 아니다. 보유자가 있으면 서버가 409 로
      * 막아 주지만, 그 전에 한 번 알려 주는 쪽이 낫다 — CodeFormModal 의 삭제와 같은 판단이다.
      */
-    const confirmed = window.confirm(
+    const confirmed = await askConfirmText(
       `'${label}' 역할을 삭제합니다.\n\n` +
         `이 역할에 부여된 권한 ${String(role.permissions.length)}개도 함께 사라집니다. ` +
         `되돌릴 수 없습니다.\n\n` +
         `더 쓰지 않을 역할이라면 삭제보다 '사용 중지' 가 맞습니다 — 드롭다운에서는 사라지고, ` +
         `이미 가진 사람은 그대로 유지됩니다.\n\n계속하시겠습니까?`,
+      { title: '역할 삭제', confirmLabel: '삭제', tone: 'danger' },
     )
     if (!confirmed) return
     await deleteRole.mutateAsync(role.id)

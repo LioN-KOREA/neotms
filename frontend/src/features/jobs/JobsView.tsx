@@ -22,7 +22,7 @@ import { ErrorNotice, LoadMore, SuccessNotice, TableState } from '@/shared/ui/Fe
 import { Icon } from '@/shared/ui/Icon'
 import { InlinePickerCell } from '@/shared/ui/InlineEditCell'
 import { KindTag } from '@/shared/ui/StatusChip'
-import { groupDigits } from '@/shared/utils/format'
+import { tidyNumber } from '@/features/projects/handoverState'
 import { decimalSum, krwToShow } from '@/shared/utils/money'
 import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
@@ -33,7 +33,7 @@ import ui from '@/shared/ui/ui.module.css'
 import { JobFormModal } from './JobFormModal'
 import { JobPmName, JobPmSwapModal } from './JobPmSwapModal'
 import { JobTypeSwapModal, jobLangCells } from './JobTypeSwapModal'
-import { tidyWordVolume } from './targetPricing'
+import { askConfirmText } from '@/shared/ui/dialogs'
 
 /**
  * 작업 목록. **이 화면의 금액이 매출이다.**
@@ -207,9 +207,10 @@ export function JobsView() {
   const onDelete = async (row: JobRow) => {
     const label = row.jobName || row.jobCode
     if (
-      !window.confirm(
+      !(await askConfirmText(
         `${label} 작업을 삭제할까요?\n이 작업의 매출이 집계에서 빠집니다. PO 가 달려 있으면 삭제할 수 없습니다.`,
-      )
+        { title: '작업 삭제', confirmLabel: '삭제', tone: 'danger' },
+      ))
     ) {
       return
     }
@@ -439,7 +440,7 @@ export function JobsView() {
                   ))}
                   {/* 물량·단가: 비언어 작업은 서버가 null 을 주므로 '-' (db/012_job_pricing.sql). */}
                   <td className={ui.cellMuted}>
-                    {row.jobVolume ? `${groupDigits(tidyWordVolume(row.jobVolume, row.unitCode ?? ''))} ${row.unitCode ?? ''}` : '-'}
+                    {row.jobVolume ? `${tidyNumber(row.jobVolume)} ${row.unitCode ?? ''}` : '-'}
                   </td>
                   <td className={ui.cellMuted}>
                     <Amount value={row.jobPrice} coinCode={row.coinCode} />

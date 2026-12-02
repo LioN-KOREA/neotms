@@ -173,10 +173,15 @@ export function lineOfJob(j: JobRow, prjName: string | null): QuoteLine {
   const price = num(j.jobPrice)
   const plain = (n: number | null) => (n === null ? '' : String(round2(n)))
   const sum = num(j.jobPriceSum)
+  // 고정가격 작업 (팀장님 2026-12-02): 페이지 = 액면 물량, 단가는 비우고, 금액 = 고정가격(단가 칸에 적힌 금액).
+  if (j.jobPriceMode === 'fixed') {
+    return { item: j.jobName?.trim() || prjName?.trim() || '', lang, deadline: deadlineText(j.jobEday), volume: plain(vol), price: '', amount: price === null ? null : String(round2(price)) }
+  }
   return {
     item: j.jobName?.trim() || prjName?.trim() || '',
     lang,
     deadline: deadlineText(j.jobEday),
+    // 페이지 = 작업의 액면 물량(jobVolume).
     volume: plain(vol),
     price: plain(price),
     // 물량 × 단가에 할인이 섞이지 않은 '금액' 이 원칙 — 둘 다 없을 때만 작업 합계를 그대로 쓴다.

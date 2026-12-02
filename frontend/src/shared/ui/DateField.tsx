@@ -461,6 +461,11 @@ interface Props {
   disabled?: boolean
   /** 입력칸 아래 한 줄. 서식마다 다른 업무 설명("시각을 비워 두면 '그날 중'")이 온다. */
   children?: React.ReactNode
+  /**
+   * 아래 줄 단추를 바꾼다 (기본: 오늘 +1 +3 +7). `pick` 은 지금 값(빈 문자열일 수 있음)을 받아 새 날짜를 돌려준다
+   * — 예: PO 목록 '부터' 는 오늘 · +1 · 1일 · 16일 (팀장님 2026-12-02).
+   */
+  quick?: readonly { label: string; pick: (current: string) => string }[]
   /** 시각 칸. 주면 날짜 줄 오른쪽에 붙는다 — 아래 주석 참고. */
   time?: {
     value: string
@@ -522,7 +527,7 @@ const DAY_STEPS = [1, 3, 7] as const
  * 높이에 선다. 넘치지도 겹치지도 않아 오류로는 안 보이고 그냥 어수선해 보인다 — 줄을 마크업이
  * 정하면 두 칸은 모달 폭과 상관없이 같은 모양이 된다.
  */
-export function DateField({ value, onChange, id, label, disabled = false, children, time }: Props) {
+export function DateField({ value, onChange, id, label, disabled = false, children, time, quick }: Props) {
   const [open, setOpen] = useState(false)
   const iconRef = useRef<HTMLButtonElement>(null)
 
@@ -571,6 +576,14 @@ export function DateField({ value, onChange, id, label, disabled = false, childr
         ) : null}
 
         <div className={ui.dateBtns}>
+          {quick ? (
+            quick.map((q) => (
+              <button key={q.label} type="button" className={small} disabled={disabled} onClick={() => onChange(q.pick(value))}>
+                {q.label}
+              </button>
+            ))
+          ) : (
+          <>
           <button type="button" className={small} disabled={disabled} onClick={() => onChange(todayKst())}>
             오늘
           </button>
@@ -580,6 +593,8 @@ export function DateField({ value, onChange, id, label, disabled = false, childr
               +{days}
             </button>
           ))}
+          </>
+          )}
         </div>
 
         {time ? (

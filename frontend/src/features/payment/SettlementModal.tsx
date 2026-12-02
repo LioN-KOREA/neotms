@@ -20,6 +20,7 @@ import { toDateInputValue } from '@/shared/utils/format'
 import { decimalCompare, formatMoney, krwToShow, toDecimalInput } from '@/shared/utils/money'
 import ui from '@/shared/ui/ui.module.css'
 import { DateTextInput } from '@/shared/ui/DateField'
+import { NumberInput } from '@/shared/ui/NumberInput'
 
 interface Props {
   purchaseOrder: PurchaseOrderRow
@@ -224,12 +225,10 @@ export function SettlementModal({ purchaseOrder: po, onClose, onSaved }: Props) 
           <label className={ui.label} htmlFor="st-money-price">
             지급액
           </label>
-          <input
+          <NumberInput
             id="st-money-price"
-            className={`${ui.input} ${ui.inputNum}`}
-            inputMode="decimal"
             value={form.poMoneyPrice}
-            onChange={(e) => set('poMoneyPrice', e.target.value)}
+            onValueChange={(v) => set('poMoneyPrice', v)}
           />
           <span className={ui.hint}>
             원가 {formatMoney(owed)} 원. 원천징수·수수료 때문에 다를 수 있습니다.

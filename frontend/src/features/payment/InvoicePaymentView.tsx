@@ -23,6 +23,7 @@ import ui from '@/shared/ui/ui.module.css'
 import { InvoiceFormModal } from './InvoiceFormModal'
 import { InvoicePrintModal } from './print/InvoicePrintModal'
 import { DateTextInput } from '@/shared/ui/DateField'
+import { askConfirmText } from '@/shared/ui/dialogs'
 
 /**
  * 결제 — 번역가 인보이스. 청구서 한 장이 한 행이다.
@@ -171,11 +172,12 @@ export function InvoicePaymentView() {
 
   const onDelete = async (row: InvoiceRow) => {
     if (
-      !window.confirm(
+      !(await askConfirmText(
         `인보이스 ${row.invTranCode} 를 삭제할까요?\n\n` +
           `이 인보이스에 묶인 PO ${row.poCount}건은 다시 청구 가능한 상태로 돌아갑니다. ` +
           'PO 자체는 지워지지 않습니다.',
-      )
+        { title: '인보이스 삭제', confirmLabel: '삭제', tone: 'danger' },
+      ))
     ) {
       return
     }

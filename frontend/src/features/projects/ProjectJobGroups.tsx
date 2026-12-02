@@ -191,7 +191,7 @@ export function ProjectJobGroups(props: {
               <th>마감일</th>
               <th>상태</th>
               <th>인계</th>
-              <th />
+              <th>관리</th>
             </tr>
           </thead>
           <tbody>

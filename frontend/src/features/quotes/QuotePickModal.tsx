@@ -7,8 +7,8 @@ import { Modal } from '@/shared/ui/Modal'
 import { formatDate, formatDateTime } from '@/shared/utils/format'
 import { formatMoney } from '@/shared/utils/money'
 import ui from '@/shared/ui/ui.module.css'
+import { tidyNumber } from '../projects/handoverState'
 import { groupJobs } from '../projects/jobGroupSummary'
-import { deadlineText } from './quoteModel'
 
 /**
  * [견적서 생성] (팀장님 2026-12-01) — 작업(하나·여럿) 또는 그룹(하나·여럿)을 골라 새 견적서를 만든다.
@@ -48,7 +48,7 @@ export function QuotePickModal(props: {
     <Modal
       title="견적서"
       onClose={props.onClose}
-      width={820}
+      width={920}
       footer={
         <>
           <button type="button" className={ui.btn} onClick={props.onClose}>
@@ -132,14 +132,17 @@ export function QuotePickModal(props: {
                     <th>작업명</th>
                     <th>언어</th>
                     <th>물량</th>
-                    <th>마감일</th>
+                    <th>시작일 → 마감일</th>
                   </tr>
                 ) : (
                   <tr>
                     <th />
                     <th>그룹</th>
-                    <th>작업</th>
+                    <th>작업코드</th>
                     <th>작업명</th>
+                    <th>언어</th>
+                    <th>물량</th>
+                    <th>시작일 → 마감일</th>
                   </tr>
                 )}
               </thead>
@@ -153,9 +156,9 @@ export function QuotePickModal(props: {
                         <td>{j.jobCode}</td>
                         <td>{j.jobGroup || '-'}</td>
                         <td>{j.jobName || '-'}</td>
-                        <td>{j.jobSlang || j.jobElang ? `${j.jobSlang ?? '?'} → ${j.jobElang ?? '?'}` : (j.jobCategory ?? '-')}</td>
-                        <td>{j.jobVolume ?? '-'}</td>
-                        <td>{j.jobEday ? `${formatDate(j.jobEday)} ${deadlineText(j.jobEday).slice(5)}` : '-'}</td>
+                        <td>{langOf(j)}</td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{volumeOf(j)}</td>
+                        <td style={{ whiteSpace: 'nowrap' }}>{periodOf(j)}</td>
                       </tr>
                     ))
                   : groups.map((g) => {
@@ -177,8 +180,12 @@ export function QuotePickModal(props: {
                             />
                           </td>
                           <td>{g.code || '그룹 없음'}</td>
-                          <td>{g.jobs.length}건</td>
-                          <td>{[...new Set(g.jobs.map((j) => j.jobName).filter(Boolean))].join(', ') || '-'}</td>
+                          {/* 작업이 여럿이면 작업코드별로 줄을 나눈다. 작업코드·물량은 작업마다, 나머지는 겹치면 한 번만 (팀장님 2026-12-02). */}
+                          <td>{lines(g.jobs.map((j) => j.jobCode), false)}</td>
+                          <td>{lines(g.jobs.map((j) => j.jobName || '-'), true)}</td>
+                          <td>{lines(g.jobs.map(langOf), true)}</td>
+                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{lines(g.jobs.map(volumeOf), false)}</td>
+                          <td style={{ whiteSpace: 'nowrap' }}>{lines(g.jobs.map(periodOf), true)}</td>
                         </tr>
                       )
                     })}
@@ -206,4 +213,17 @@ export function QuotePickModal(props: {
       ) : null}
     </Modal>
   )
+}
+
+/** 언어 — 출발어 → 도착어, 비언어 작업은 업무 분류. */
+const langOf = (j: JobRow): string => (j.jobSlang || j.jobElang ? `${j.jobSlang ?? '?'} → ${j.jobElang ?? '?'}` : (j.jobCategory ?? '-'))
+/** 물량 — 세 자리 쉼표, 소수는 0 이 아닐 때만 + 단위. */
+const volumeOf = (j: JobRow): string => (j.jobVolume ? `${tidyNumber(j.jobVolume)} ${j.unitCode ?? ''}`.trim() : '-')
+/** 시작일 → 마감일 — `12. 01(월) → 12. 05(금)`, 없는 쪽은 '-'. */
+const periodOf = (j: JobRow): string => (j.jobSday || j.jobEday ? `${formatDate(j.jobSday)} → ${formatDate(j.jobEday)}` : '-')
+
+/** 칸 안 여러 줄 — `unique` 면 같은 글은 한 번만. */
+function lines(values: readonly string[], unique: boolean) {
+  const list = unique ? [...new Set(values)] : values
+  return list.map((v, i) => <div key={i}>{v}</div>)
 }

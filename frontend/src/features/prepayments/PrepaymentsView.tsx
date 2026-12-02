@@ -25,6 +25,7 @@ import { useDeletePrepayment, usePrepayment, usePrepayments, useSavePrepayment }
 import { prepayBalance, prepayRate, vatOf, won } from './prepayMath'
 import { LEDGER_HEADERS, ledgerFileName, ledgerSheet, ledgerTable } from './prepayLedger'
 import css from './Prepayments.module.css'
+import { askConfirm } from '@/shared/ui/dialogs'
 
 /** 결제 방식 (서버 PAY_METHODS 와 같다). */
 const PAY_METHODS = ['세금계산서', '카드결제', '현금영수증'] as const
@@ -266,9 +267,9 @@ function PrepaymentFormModal({
     )
   }
 
-  const onDelete = () => {
+  const onDelete = async () => {
     if (!row) return
-    if (!window.confirm(`${row.prepayCode} ${row.prepayName} 선결제를 지울까요?`)) return
+    if (!(await askConfirm({ title: '선결제 삭제', message: `${row.prepayCode} ${row.prepayName} 선결제를 지울까요?`, confirmLabel: '삭제', tone: 'danger' }))) return
     remove.mutate(row.id, { onSuccess: () => onSaved(`${row.prepayCode} 을(를) 지웠습니다.`) })
   }
 

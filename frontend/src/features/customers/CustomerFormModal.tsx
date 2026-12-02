@@ -8,6 +8,7 @@ import { Modal } from '@/shared/ui/Modal'
 import { toDecimalInput } from '@/shared/utils/money'
 import ui from '@/shared/ui/ui.module.css'
 import css from './customer.module.css'
+import { NumberInput } from '@/shared/ui/NumberInput'
 
 interface Props {
   /** null 이면 신규. */
@@ -333,12 +334,10 @@ export function CustomerFormModal({ customer, onClose, onSaved, focusContacts = 
           <label className={ui.label} htmlFor="cus-mincost">
             최소 수주 금액
           </label>
-          <input
+          <NumberInput
             id="cus-mincost"
-            className={`${ui.input} ${ui.inputNum}`}
-            inputMode="decimal"
             value={form.cusMincost}
-            onChange={(e) => set('cusMincost', e.target.value)}
+            onValueChange={(v) => set('cusMincost', v)}
           />
         </div>
 

@@ -29,6 +29,7 @@ import { PoDocButtons, type PoPrintRequest } from './print/PoDocButtons'
 import { PoPrintModal } from './print/PoPrintModal'
 import { SettlementModal } from './SettlementModal'
 import { DateTextInput } from '@/shared/ui/DateField'
+import { askConfirmText } from '@/shared/ui/dialogs'
 
 /**
  * 결제 — PO 승인·정산. **승인된 PO가, 마감일 오늘 ±30일로, 조회된 채 열린다.**
@@ -242,11 +243,12 @@ export function PoPaymentView() {
     const label = row.poCode
     if (
       !next &&
-      !window.confirm(
+      !(await askConfirmText(
         `${label} PO의 승인을 해제할까요?\n\n` +
           '이미 번역가에게 발송된 PO 문서라면, 해제한 사실을 따로 알려야 합니다. ' +
           '해제된 PO는 출력도 정산도 할 수 없습니다.',
-      )
+        { title: '승인 해제', confirmLabel: '승인 해제', tone: 'warn' },
+      ))
     ) {
       return
     }
@@ -278,7 +280,7 @@ export function PoPaymentView() {
     run: (row: T) => Promise<unknown>,
   ) => {
     if (chosen.length === 0) return
-    if (!window.confirm(confirmText)) return
+    if (!(await askConfirmText(confirmText, { title: `선택한 PO ${verb}`, confirmLabel: verb, tone: verb === '삭제' ? 'danger' : 'question' }))) return
     setBulkError(null)
     const result = await runSequential(chosen, run)
     setBulkError(result.firstError)

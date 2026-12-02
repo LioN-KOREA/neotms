@@ -41,6 +41,7 @@ import { ProjectPicker } from '@/features/projects/ProjectPicker'
 import { StaffPicker } from '@/features/staff/StaffPicker'
 import { PrepayField } from '@/features/prepayments/PrepayPicker'
 import { prepayShortNotice, type PrepayPick } from '@/features/prepayments/prepayMath'
+import { askConfirmText } from '@/shared/ui/dialogs'
 
 /** Index 1 of the shared list is the PM attribute. See `ASSIGNABLE_ATTRIBUTES`. */
 const PM_ATTRIBUTE = ASSIGNABLE_ATTRIBUTES[1]
@@ -707,7 +708,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
     if (prepay && prepayTouched) {
       const amountCents = inclTotal ?? toCents(ksum) ?? 0n
       const notice = prepayShortNotice(prepay.balance, Number(amountCents) / 100)
-      if (notice && !window.confirm(notice)) return
+      if (notice && !(await askConfirmText(notice, { title: '선결제 잔액 부족', confirmLabel: '그래도 연결', tone: 'warn' }))) return
     }
     if (linguistic) {
       await submitTargets()

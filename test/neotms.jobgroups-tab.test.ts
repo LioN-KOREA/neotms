@@ -74,7 +74,7 @@ describe("PO list: volume and unit price in their own columns, no seconds (2026-
     const v = read("frontend/src/features/purchaseorders/PurchaseOrdersView.tsx");
     expect(v).toContain("<th>물량</th>");
     expect(v).toContain("<th>단가</th>");
-    expect(v).toContain("tidyWordVolume(row.poVolume, row.poUnitCode ?? '')");
+    expect(v).toContain("tidyNumber(row.poVolume)");
     expect(v).toContain("formatTime(row.poEdayTime)");
     expect(read("frontend/src/features/payment/print/PoPrintDoc.tsx")).toContain("formatTime(po.poEdayTime)");
   });

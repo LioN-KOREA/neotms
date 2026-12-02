@@ -1,7 +1,10 @@
 import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useProfile, usePurchaseOrders } from '@/apis/queries/neotms.query'
-import { useDeletePurchaseOrder } from '@/apis/queries/neotms.mutation'
+import { useApprovePurchaseOrder, useDeletePurchaseOrder } from '@/apis/queries/neotms.mutation'
+import { useRowSelection } from '@/shared/hooks/useRowSelection'
+import { describeBulk, runSequential } from '@/shared/utils/bulk'
+import { ALL_ALREADY_APPROVED, approvalPrompt, unapprovedOf } from '@/features/payment/poBulkApprove'
 import { codeOptions, INVOICE_STATES, MONEY_STATES, PO_STATES } from '@/apis/neotms.codes'
 import type { PurchaseOrderRow } from '@/apis/neotms.types'
 import { LIST_PAGE_SIZE } from '@/shared/config'
@@ -11,6 +14,7 @@ import {
   NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT,
   NEOTMS_USER_ATTRIBUTE_PM,
   NEOTMS_USER_ATTRIBUTE_SUPERUSER,
+  NEOTMS_PERMISSION_PO_APPROVE,
   NEOTMS_PERMISSION_PO_CREATE,
   NEOTMS_PERMISSION_PO_DELETE,
   NEOTMS_PERMISSION_PO_EMAIL,
@@ -20,7 +24,8 @@ import { Amount } from '@/shared/ui/Amount'
 import { ErrorNotice, LoadMore, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { Icon } from '@/shared/ui/Icon'
 import { StatusChip } from '@/shared/ui/StatusChip'
-import { formatDate, formatTime, groupDigits, isOverdue } from '@/shared/utils/format'
+import { addDays, dayOfThisMonthKst, formatDate, formatTime, isOverdue, todayKst } from '@/shared/utils/format'
+import { tidyNumber } from '@/features/projects/handoverState'
 import { decimalSum, krwToShow } from '@/shared/utils/money'
 import { InlinePickerCell } from '@/shared/ui/InlineEditCell'
 import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
@@ -33,7 +38,7 @@ import ui from '@/shared/ui/ui.module.css'
 import { PoDocButtons, type PoPrintRequest } from '@/features/payment/print/PoDocButtons'
 import { PoPrintModal } from '@/features/payment/print/PoPrintModal'
 import { PurchaseOrderFormModal } from './PurchaseOrderFormModal'
-import { tidyWordVolume } from '@/features/jobs/targetPricing'
+import { askConfirm, askConfirmText, showAlert } from '@/shared/ui/dialogs'
 import {
   mayChangeTranslator,
   translatorLockReason,
@@ -89,6 +94,21 @@ const asField = (v: string): SearchField => SEARCH_FIELDS.find((f) => f.value ==
 /** 시작일·마감일 토글 색 — 서로 다르게 (팀장님 2026-11-30). */
 const DATE_KIND_COLOR = { start: '#1a73e8', due: '#EC9820' } as const
 
+/** 날짜 칸 아래 단추 (팀장님 2026-12-02) — 부터: 오늘 · +1 · 1일 · 16일 / 까지: 오늘 · +1 · 15일 · 말일. n일은 이번 달. */
+const plusOne = (v: string) => addDays(v || todayKst(), 1)
+const FROM_QUICK = [
+  { label: '오늘', pick: () => todayKst() },
+  { label: '+1', pick: plusOne },
+  { label: '1일', pick: () => dayOfThisMonthKst(1) },
+  { label: '16일', pick: () => dayOfThisMonthKst(16) },
+] as const
+const TO_QUICK = [
+  { label: '오늘', pick: () => todayKst() },
+  { label: '+1', pick: plusOne },
+  { label: '15일', pick: () => dayOfThisMonthKst(15) },
+  { label: '말일', pick: () => dayOfThisMonthKst('last') },
+] as const
+
 export function PurchaseOrdersView() {
   const { data: profile } = useProfile()
   const { filters, setFilters, resetFilters, activeCount } = useUrlFilters(FILTER_KEYS)
@@ -134,8 +154,12 @@ export function PurchaseOrdersView() {
     moneyState: isPmUser ? undefined : filters.moneyState || undefined,
   })
   const deletePo = useDeletePurchaseOrder()
+  const approve = useApprovePurchaseOrder()
 
   const rows = useMemo(() => posQuery.data?.pages.flatMap((p) => p.items) ?? [], [posQuery.data])
+  /** 선택 열 (팀장님 2026-12-02) — 하나 또는 여럿. 승인/미승인 단추가 이것을 쓴다. */
+  const sel = useRowSelection(rows)
+  const [bulkError, setBulkError] = useState<unknown>(null)
 
   /**
    * 화면에 올라온 행들의 원화 환산 원가 합계. 전체 합계가 아니라는 사실을 라벨에 쓴다.
@@ -150,6 +174,8 @@ export function PurchaseOrdersView() {
   const mayCreate = may(profile, NEOTMS_PERMISSION_PO_CREATE)
   const mayUpdate = may(profile, NEOTMS_PERMISSION_PO_UPDATE)
   const mayDelete = may(profile, NEOTMS_PERMISSION_PO_DELETE)
+  /** 금액 승인 권한 — 승인·정산 화면과 같은 권한. */
+  const mayApprove = may(profile, NEOTMS_PERMISSION_PO_APPROVE)
 
   // 이 화면의 최근 검색어. scope 는 이 화면의 라우트 경로다.
   const recent = useRecentSearch('purchase-orders')
@@ -174,6 +200,52 @@ export function PurchaseOrdersView() {
     resetFilters()
   }
 
+  /** [내 PO] — 검색분류 '담당PM', 검색어 = 내 이름으로 바로 검색 (팀장님 2026-12-02). */
+  const myName = profile?.name?.trim() ?? ''
+  const onMine = () => {
+    if (!myName) return
+    const next = { ...draft, field: 'pm' as SearchField, term: myName }
+    setDraft(next)
+    setFilters({ ...next })
+  }
+
+  /*
+   * 선택한 PO 승인 / 미승인 (팀장님 2026-12-02). 고른 것이 없으면 안내 창.
+   * 이미 그 상태인 PO 는 건너뛴다 — 확인 창의 건수가 실제로 바뀌는 건수다.
+   * 미승인은 이미 번역가에게 보낸 PO 문서를 무효로 만들 수 있어 경고 창으로 한 번 더 묻는다.
+   */
+  const onBulkApproval = async (next: boolean) => {
+    const verb = next ? '승인' : '미승인'
+    if (sel.selected.length === 0) {
+      await showAlert({ title: verb, message: `${verb}할 PO 를 먼저 선택해 주세요.`, detail: '목록 왼쪽의 선택 칸에서 하나 또는 여러 개를 고를 수 있습니다.' })
+      return
+    }
+    const chosen = next ? unapprovedOf(sel.selected) : sel.selected.filter((r) => r.poApproved)
+    if (chosen.length === 0) {
+      setNotice(next ? ALL_ALREADY_APPROVED : '선택한 PO 는 모두 이미 미승인 상태입니다.')
+      return
+    }
+    const skipped = sel.selected.length - chosen.length
+    const ok = next
+      ? await askConfirmText(approvalPrompt(chosen, sel.selected.length), { title: '선택 승인', confirmLabel: '승인' })
+      : await askConfirmText(
+          [
+            `선택한 PO ${String(chosen.length)}건의 승인을 해제할까요?`,
+            skipped > 0 ? `이미 미승인인 ${String(skipped)}건은 그대로 둡니다.` : '',
+            '이미 번역가에게 발송된 PO 문서라면, 해제한 사실을 따로 알려야 합니다. 해제된 PO는 출력도 정산도 할 수 없습니다.',
+          ]
+            .filter(Boolean)
+            .join('\n'),
+          { title: '선택 미승인', confirmLabel: '미승인', tone: 'warn' },
+        )
+    if (!ok) return
+    setBulkError(null)
+    const result = await runSequential(chosen, (row) => approve.mutateAsync({ id: row.id, input: { approved: next } }))
+    setBulkError(result.firstError)
+    setNotice(describeBulk(result, chosen.length, verb))
+    sel.clear()
+  }
+
   /** 토글은 바로 적용한다 (날짜·찾을 말은 [검색] 으로). 기본값이면 주소에서 지운다. */
   const setToggle = (key: 'approved' | 'scope' | 'dateKind', value: string, fallback: string) =>
     setFilters({ [key]: value === fallback ? '' : value })
@@ -182,9 +254,7 @@ export function PurchaseOrdersView() {
     // PO명 은 화면에서 빠졌으므로 코드가 그 PO를 가리키는 유일한 이름이다.
     const label = row.poCode
     if (
-      !window.confirm(
-        `${label} PO를 삭제할까요?`,
-      )
+      !(await askConfirm({ title: 'PO 삭제', message: `${label} PO를 삭제할까요?`, confirmLabel: '삭제', tone: 'danger' }))
     ) {
       return
     }
@@ -213,6 +283,7 @@ export function PurchaseOrdersView() {
 
       {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
       <ErrorNotice error={deletePo.error} />
+      <ErrorNotice error={bulkError} />
 
       <div className={ui.card}>
         <div className={ui.cardHeader}>
@@ -256,8 +327,8 @@ export function PurchaseOrdersView() {
           </div>
 
           <div className={ui.poDateRange}>
-            <DateField id="of-from" label={`${dateKind === 'start' ? '시작일' : '마감일'} 부터`} value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
-            <DateField id="of-to" label="까지" value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
+            <DateField id="of-from" label={`${dateKind === 'start' ? '시작일' : '마감일'} 부터`} value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} quick={FROM_QUICK} />
+            <DateField id="of-to" label="까지" value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} quick={TO_QUICK} />
           </div>
 
           <div className={ui.filterField}>
@@ -289,7 +360,13 @@ export function PurchaseOrdersView() {
               검색분류·검색어
             </label>
             <div className={ui.searchStack}>
-              <SearchFieldPick id="of-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v }))} />
+              {/* 분류 드롭다운 60% + [내 PO] — 둘을 합친 폭 = 검색어 칸 폭 (팀장님 2026-12-02) */}
+              <div className={ui.searchPickRow}>
+                <SearchFieldPick id="of-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v }))} />
+                <button type="button" className={`${ui.btn} ${ui.btnSm} ${ui.myPoBtn}`} onClick={onMine} disabled={!myName} title={myName ? `담당PM '${myName}' 으로 검색합니다` : '내 이름을 알 수 없습니다'}>
+                  내 PO
+                </button>
+              </div>
               <input
                 id="of-q"
                 aria-label="검색어"
@@ -369,6 +446,7 @@ export function PurchaseOrdersView() {
           <div className={ui.spacer} />
 
           {/* 검색 옆에 늘 [초기화] (팀장님 2026-12-01) — 날짜·검색 분류·검색어·상태와 토글을 기본값으로. */}
+          <div className={ui.poSearchActionsCol}>
           <div className={ui.poSearchActions}>
             <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
               검색
@@ -382,6 +460,18 @@ export function PurchaseOrdersView() {
               초기화
             </button>
           </div>
+          {/* 선택한 PO 승인 / 미승인 (팀장님 2026-12-02) — 금액 승인 권한이 있을 때. */}
+          {mayApprove ? (
+            <div className={ui.poApproveActions}>
+              <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={approve.isPending} onClick={() => void onBulkApproval(true)} title="선택한 PO 를 모두 승인합니다">
+                승인{sel.selected.length > 0 ? ` (${String(sel.selected.length)})` : ''}
+              </button>
+              <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={approve.isPending} onClick={() => void onBulkApproval(false)} title="선택한 PO 의 승인을 모두 해제합니다">
+                미승인{sel.selected.length > 0 ? ` (${String(sel.selected.length)})` : ''}
+              </button>
+            </div>
+          ) : null}
+          </div>
         </form>
 
         <div className={`${ui.cardBodyFlush} ${ui.tableWrap}`}>
@@ -389,6 +479,17 @@ export function PurchaseOrdersView() {
             <thead>
               <tr>
                 {/* 열 순서 (팀장님 2026-12-01): PO코드 / 작업코드 / 담당PM / 번역가 / 프로젝트명 / 시작일 / 마감일 / 물량 / 단가 / 총액 / 상태 / 승인 날짜. 지급 열은 뺐다. */}
+                <th className={ui.cellCheck}>
+                  <input
+                    type="checkbox"
+                    aria-label="PO 전체 선택"
+                    checked={sel.allSelected}
+                    ref={(el) => {
+                      if (el) el.indeterminate = sel.someSelected
+                    }}
+                    onChange={sel.toggleAll}
+                  />
+                </th>
                 <th>PO코드</th>
                 <th>작업코드</th>
                 <th>담당PM</th>
@@ -414,10 +515,13 @@ export function PurchaseOrdersView() {
                     ? '조건에 맞는 PO가 없습니다.'
                     : '등록된 PO가 없습니다.'
                 }
-                colSpan={13}
+                colSpan={14}
               />
               {rows.map((row) => (
-                <tr key={row.id}>
+                <tr key={row.id} className={sel.isSelected(row.id) ? ui.rowSelected : ''}>
+                  <td className={ui.cellCheck}>
+                    <input type="checkbox" aria-label={`${row.poCode} 선택`} checked={sel.isSelected(row.id)} onChange={() => sel.toggle(row.id)} />
+                  </td>
                   <td className={ui.cellMono}>{row.poCode}</td>
                   <td className={ui.cellMono} title={row.jobName ?? undefined}>{row.jobCode || '-'}</td>
                   <td>{row.poPmName || '-'}</td>
@@ -465,7 +569,7 @@ export function PurchaseOrdersView() {
                    */}
                   <td className={ui.cellMuted}>
                     {/* 단위가 단어면 끝자리 .00 을 뺀다 (팀장님 2026-11-30). */}
-                    {row.poVolume ? `${groupDigits(tidyWordVolume(row.poVolume, row.poUnitCode ?? ''))} ${row.poUnitCode ?? ''}` : '-'}
+                    {row.poVolume ? `${tidyNumber(row.poVolume)} ${row.poUnitCode ?? ''}` : '-'}
                   </td>
                   <td className={ui.cellMuted}>
                     <Amount value={row.poPrice} coinCode={row.poCoinCode} />

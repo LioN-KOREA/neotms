@@ -19,6 +19,7 @@ import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
 import ui from '@/shared/ui/ui.module.css'
 import { TranslatorFormModal } from './TranslatorFormModal'
+import { askConfirmText } from '@/shared/ui/dialogs'
 
 /**
  * 번역가 목록.
@@ -99,7 +100,7 @@ export function TranslatorsView() {
 
   const onDelete = async (row: TranslatorRow) => {
     const label = row.tranName || row.tranCode
-    if (!window.confirm(`${label} 번역가를 삭제할까요?\n삭제 후에는 되돌릴 수 없습니다.`)) return
+    if (!(await askConfirmText(`${label} 번역가를 삭제할까요?\n삭제 후에는 되돌릴 수 없습니다.`, { title: '번역가 삭제', confirmLabel: '삭제', tone: 'danger' }))) return
     await deleteTranslator.mutateAsync(row.id)
     setNotice(`${label} 번역가를 삭제했습니다.`)
   }

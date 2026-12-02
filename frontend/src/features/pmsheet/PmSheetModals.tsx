@@ -11,6 +11,7 @@ import { ACTIONS, DEFAULT_SHORTCUTS, comboOf } from './shortcuts'
 import { ColorPalette } from './ColorPalette'
 import { DEFAULT_STATES } from './pmStates'
 import css from './PmSheet.module.css'
+import { showAlert } from '@/shared/ui/dialogs'
 
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
@@ -272,7 +273,7 @@ export function ColumnsModal(props: { pref: PmColumnsPref; onClose: () => void; 
   const add = () => {
     const name = label.trim()
     if (!name) return
-    if (all.some((c) => c.label === name)) return window.alert('같은 이름의 열이 이미 있습니다.')
+    if (all.some((c) => c.label === name)) return void showAlert({ title: '열 추가', message: '같은 이름의 열이 이미 있습니다.', detail: '다른 이름으로 적어 주세요.', tone: 'warn' })
     setPref({ ...pref, custom: [...custom, { id: newId(), label: name.slice(0, 30) }] })
     setLabel('')
   }

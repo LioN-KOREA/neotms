@@ -20,6 +20,7 @@ import { formatDate, todayKst, toDateInputValue } from '@/shared/utils/format'
 import { decimalSum, formatMoney, krwToShow, toDecimalInput } from '@/shared/utils/money'
 import ui from '@/shared/ui/ui.module.css'
 import { DateTextInput } from '@/shared/ui/DateField'
+import { NumberInput } from '@/shared/ui/NumberInput'
 
 /**
  * 한 번에 읽어 올 PO 수. 인쇄 양식의 칸이 열 개이므로 서른은 충분히 여유롭고, 그보다 많은
@@ -329,12 +330,10 @@ export function InvoiceFormModal({ invoice, onClose, onSaved }: Props) {
           <label className={ui.label} htmlFor="inv-sum">
             Sub Total ({coin})
           </label>
-          <input
+          <NumberInput
             id="inv-sum"
-            className={`${ui.input} ${ui.inputNum}`}
-            inputMode="decimal"
             value={form.invSum}
-            onChange={(e) => set('invSum', e.target.value)}
+            onValueChange={(v) => set('invSum', v)}
           />
           <span className={ui.hint}>
             번역가가 청구한 금액을 그대로 적습니다. 다시 계산하지 않습니다.
@@ -350,12 +349,10 @@ export function InvoiceFormModal({ invoice, onClose, onSaved }: Props) {
           <label className={ui.label} htmlFor="inv-tax">
             Tax ({coin})
           </label>
-          <input
+          <NumberInput
             id="inv-tax"
-            className={`${ui.input} ${ui.inputNum}`}
-            inputMode="decimal"
             value={form.invTax}
-            onChange={(e) => set('invTax', e.target.value)}
+            onValueChange={(v) => set('invTax', v)}
           />
           <span className={ui.hint}>세율이 아니라 금액입니다.</span>
         </div>
@@ -398,12 +395,10 @@ export function InvoiceFormModal({ invoice, onClose, onSaved }: Props) {
           <label className={ui.label} htmlFor="inv-mo-sum">
             지급액 ({coin})
           </label>
-          <input
+          <NumberInput
             id="inv-mo-sum"
-            className={`${ui.input} ${ui.inputNum}`}
-            inputMode="decimal"
             value={form.invMoSum}
-            onChange={(e) => set('invMoSum', e.target.value)}
+            onValueChange={(v) => set('invMoSum', v)}
           />
         </div>
 
@@ -411,12 +406,10 @@ export function InvoiceFormModal({ invoice, onClose, onSaved }: Props) {
           <label className={ui.label} htmlFor="inv-mo-tax">
             지급 세액 ({coin})
           </label>
-          <input
+          <NumberInput
             id="inv-mo-tax"
-            className={`${ui.input} ${ui.inputNum}`}
-            inputMode="decimal"
             value={form.invMoTax}
-            onChange={(e) => set('invMoTax', e.target.value)}
+            onValueChange={(v) => set('invMoTax', v)}
           />
         </div>
 

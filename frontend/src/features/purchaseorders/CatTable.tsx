@@ -6,6 +6,7 @@
  */
 import ui from '@/shared/ui/ui.module.css'
 import { CAT_BANDS, catSubtotal, catTotal, parseCatPaste, readWords } from './catMath'
+import { NumberInput } from '@/shared/ui/NumberInput'
 
 export function CatTable(props: {
   words: readonly string[]
@@ -38,13 +39,13 @@ export function CatTable(props: {
           <th>단어</th>
           {CAT_BANDS.map((b, i) => (
             <td key={b} className={ui.catInputCell}>
-              <input
+              <NumberInput
+                bare
                 className={ui.catInput}
-                inputMode="numeric"
                 aria-label={`CAT ${b} 단어`}
                 disabled={props.disabled}
                 value={props.words[i] ?? ''}
-                onChange={(e) => put(i, [e.target.value])}
+                onValueChange={(v) => put(i, [v])}
                 onPaste={(e) => {
                   const cells = parseCatPaste(e.clipboardData.getData('text'))
                   if (cells.length > 1) {

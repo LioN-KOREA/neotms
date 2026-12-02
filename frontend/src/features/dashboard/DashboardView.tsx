@@ -19,6 +19,7 @@ import { ShareBar } from '@/shared/ui/ShareBar'
 import { StatusChip } from '@/shared/ui/StatusChip'
 import { formatDate, formatTime, isOverdue } from '@/shared/utils/format'
 import ui from '@/shared/ui/ui.module.css'
+import { askConfirm } from '@/shared/ui/dialogs'
 
 /**
  * 내 프로젝트 현황.
@@ -364,7 +365,7 @@ export function DashboardView({ role }: DashboardViewProps) {
                                 type="button"
                                 className={`${ui.btn} ${ui.btnSm} ${ui.btnDanger}`}
                                 disabled={removeProject.isPending}
-                                onClick={() => {
+                                onClick={() => void (async () => {
                                   /*
                                    * The one destructive action on this screen, so it asks. The
                                    * server refuses while the project still has live jobs, and
@@ -372,9 +373,13 @@ export function DashboardView({ role }: DashboardViewProps) {
                                    * something this dialog can predict.
                                    */
                                   if (
-                                    !window.confirm(
-                                      `'${row.prjName || row.prjCode}' 프로젝트를 삭제하시겠습니까? 하위 작업이 있으면 삭제되지 않습니다.`,
-                                    )
+                                    !(await askConfirm({
+                                      title: '프로젝트 삭제',
+                                      message: `'${row.prjName || row.prjCode}' 프로젝트를 삭제하시겠습니까?`,
+                                      detail: '하위 작업이 있으면 삭제되지 않습니다.',
+                                      confirmLabel: '삭제',
+                                      tone: 'danger',
+                                    }))
                                   ) {
                                     return
                                   }
@@ -385,7 +390,7 @@ export function DashboardView({ role }: DashboardViewProps) {
                                         `'${row.prjName || row.prjCode}' 프로젝트를 삭제했습니다.`,
                                       ),
                                   })
-                                }}
+                                })()}
                               >
                                 삭제
                               </button>

@@ -53,3 +53,13 @@ export function groupNumberText(text: string): string {
   const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   return `${negative ? '-' : ''}${grouped}${frac === null ? '' : `.${frac}`}`
 }
+
+/**
+ * 소수점 아래가 모두 0 이면 지운다 — `1500.00` → `1500`, `12.50` → `12.5` (팀장님 2026-12-02 숫자 칸 규칙).
+ * 숫자 모양이 아니면 그대로.
+ */
+export function trimZeroFraction(text: string): string {
+  const t = text.trim()
+  if (!/^-?[\d,]*\.\d*$/.test(t)) return text
+  return t.replace(/0+$/, '').replace(/\.$/, '')
+}

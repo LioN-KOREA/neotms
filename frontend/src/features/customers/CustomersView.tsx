@@ -19,6 +19,7 @@ import ui from '@/shared/ui/ui.module.css'
 import css from './customer.module.css'
 import { CustomerFormModal } from './CustomerFormModal'
 import { CustomerPickModal } from './CustomerPickModal'
+import { askConfirmText } from '@/shared/ui/dialogs'
 
 /**
  * 고객사 목록.
@@ -105,7 +106,7 @@ export function CustomersView() {
      * (neotms.api.ts 주석), 화면에 복구 수단이 없으므로 사용자 입장에서는 영구 삭제다.
      * "복구할 수 있습니다" 라고 쓰면 가볍게 누르고, 복구를 요청할 곳이 없다.
      */
-    if (!window.confirm(`${label} 고객사를 삭제할까요?\n이 화면에서는 되돌릴 수 없습니다.`)) return
+    if (!(await askConfirmText(`${label} 고객사를 삭제할까요?\n이 화면에서는 되돌릴 수 없습니다.`, { title: '고객사 삭제', confirmLabel: '삭제', tone: 'danger' }))) return
     await deleteCustomer.mutateAsync(row.id)
     setNotice(`${label} 고객사를 삭제했습니다.`)
   }

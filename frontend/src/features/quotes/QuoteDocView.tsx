@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { NumberInput } from '../../shared/ui/NumberInput'
 import css from './quote.module.css'
 import certs from './quote_certs.png'
 import logo from './quote_logo.png'
@@ -36,10 +37,10 @@ export function QuoteDocView(props: { doc: QuoteDoc; editing: boolean; onChange:
   const spans = Object.fromEntries(MERGE_KEYS.map((k) => [k, mergeSpans(doc.lines, k)])) as Record<MergeKey, number[]>
 
   /** 글 칸 — 편집 중이면 입력칸, 아니면 글. */
-  const text = (value: string, onChange: (v: string) => void, opts: { align?: 'c' | 'r'; multi?: boolean; label: string }): ReactNode =>
+  const text = (value: string, onChange: (v: string) => void, opts: { align?: 'c' | 'r'; multi?: boolean; minRows?: number; label: string }): ReactNode =>
     editing ? (
       opts.multi ? (
-        <textarea className={css.area} aria-label={opts.label} value={value} rows={Math.max(2, value.split('\n').length)} onChange={(e) => onChange(e.target.value)} />
+        <textarea className={css.area} aria-label={opts.label} value={value} rows={Math.max(opts.minRows ?? 2, value.split('\n').length)} onChange={(e) => onChange(e.target.value)} />
       ) : (
         <input className={`${css.in} ${opts.align ? css[opts.align] : ''}`} aria-label={opts.label} value={value} onChange={(e) => onChange(e.target.value)} />
       )
@@ -47,18 +48,24 @@ export function QuoteDocView(props: { doc: QuoteDoc; editing: boolean; onChange:
       <span className={opts.multi ? css.pre : undefined}>{value}</span>
     )
 
+  /** 숫자 칸 — 세 자리 쉼표, 소수는 0 이 아닐 때만 (팀장님 2026-12-02). '추후 협의' 같은 글도 적을 수 있다. */
+  const numIn = (value: string, onChange: (v: string) => void, label: string): ReactNode => (
+    <NumberInput bare allowText className={`${css.in} ${css.r}`} aria-label={label} value={value} onValueChange={onChange} />
+  )
+
   /** 자동 계산 칸 — 적으면 그 값(노란 바탕, ↺ 로 자동으로), 비우면 자동. */
   const auto = (auto: number, manual: string | undefined | null, onChange: (v: string | undefined) => void, label: string): ReactNode => {
     const isManual = manual !== undefined && manual !== null
     if (!editing) return money(auto)
     return (
       <span className={css.autoWrap}>
-        <input
+        <NumberInput
+          bare
           className={`${css.in} ${css.r} ${isManual ? css.manual : ''}`}
           aria-label={label}
           title={isManual ? '손으로 적은 값 — ↺ 를 누르면 자동 계산으로' : '자동 계산 — 고쳐 적을 수 있습니다'}
-          value={isManual ? manual : money(auto)}
-          onChange={(e) => onChange(e.target.value.trim() === '' ? undefined : e.target.value)}
+          value={isManual ? manual : String(auto)}
+          onValueChange={(v) => onChange(v.trim() === '' ? undefined : v)}
         />
         {isManual ? (
           <button type="button" className={css.reset} title="자동 계산으로" onClick={() => onChange(undefined)}>
@@ -104,7 +111,8 @@ export function QuoteDocView(props: { doc: QuoteDoc; editing: boolean; onChange:
           {info('발행일:', text(doc.issueDay, (v) => set({ issueDay: v }), { label: '발행일' }))}
           {info('납품방식:', text(doc.delivery, (v) => set({ delivery: v }), { label: '납품방식' }))}
           {info('결제방식:', text(doc.payMethod, (v) => set({ payMethod: v }), { label: '결제방식' }))}
-          {info('협의사항:', text(doc.terms, (v) => set({ terms: v }), { label: '협의사항', multi: editing && doc.terms.includes('\n') }))}
+          {/* 협의사항 — 여러 줄, 위아래로 넓게 (팀장님 2026-12-02). */}
+          {info('협의사항:', text(doc.terms, (v) => set({ terms: v }), { label: '협의사항', multi: true, minRows: 4 }))}
         </div>
         <div className={css.infoBlock}>
           <img className={css.seal} src={seal} alt="직인" />
@@ -160,8 +168,8 @@ export function QuoteDocView(props: { doc: QuoteDoc; editing: boolean; onChange:
               {mergedCell(i, 'item', `${String(i + 1)}번 서비스 항목`)}
               {mergedCell(i, 'lang', `${String(i + 1)}번 언어`)}
               {mergedCell(i, 'deadline', `${String(i + 1)}번 마감일`)}
-              <td className={css.r}>{editing ? text(l.volume, (v) => setLine(i, { volume: v }), { align: 'r', label: `${String(i + 1)}번 페이지` }) : shown(l.volume)}</td>
-              <td className={css.r}>{editing ? text(l.price, (v) => setLine(i, { price: v }), { align: 'r', label: `${String(i + 1)}번 단가` }) : shown(l.price)}</td>
+              <td className={css.r}>{editing ? numIn(l.volume, (v) => setLine(i, { volume: v }), `${String(i + 1)}번 페이지`) : shown(l.volume)}</td>
+              <td className={css.r}>{editing ? numIn(l.price, (v) => setLine(i, { price: v }), `${String(i + 1)}번 단가`) : shown(l.price)}</td>
               <td className={css.r}>{auto(l.amount !== null && num(l.amount) !== null ? num(l.amount)! : lineAuto(l), l.amount, (v) => setLine(i, { amount: v ?? null }), `${String(i + 1)}번 금액`)}</td>
               {editing ? (
                 <td className={css.rowTool}>

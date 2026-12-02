@@ -93,6 +93,7 @@ import { todayKst } from '@/shared/utils/format'
 import { QuoteModal } from '@/features/quotes/QuoteModal'
 import { QuotePickModal } from '@/features/quotes/QuotePickModal'
 import { newQuoteDoc, type QuoteDoc } from '@/features/quotes/quoteModel'
+import { askConfirm, askConfirmText } from '@/shared/ui/dialogs'
 
 /**
  * 프로젝트 한 건.
@@ -374,9 +375,10 @@ export function ProjectDetailView() {
   const onDeleteJob = async (row: JobRow) => {
     const label = row.jobName || row.jobCode
     if (
-      !window.confirm(
+      !(await askConfirmText(
         `${label} 작업을 삭제할까요?\n이 작업의 매출이 집계에서 빠집니다. PO 가 달려 있으면 삭제할 수 없습니다.`,
-      )
+        { title: '작업 삭제', confirmLabel: '삭제', tone: 'danger' },
+      ))
     ) {
       return
     }
@@ -387,7 +389,7 @@ export function ProjectDetailView() {
   const onDeletePo = async (row: PurchaseOrderRow) => {
     // PO명 은 화면에서 빠졌으므로 코드가 그 PO를 가리키는 유일한 이름이다.
     const label = row.poCode
-    if (!window.confirm(`${label} PO를 삭제할까요?`)) return
+    if (!(await askConfirm({ title: 'PO 삭제', message: `${label} PO를 삭제할까요?`, confirmLabel: '삭제', tone: 'danger' }))) return
     await deletePo.mutateAsync(row.id)
     setNotice(`PO [${label}]를 삭제했습니다.`)
   }
@@ -414,7 +416,7 @@ export function ProjectDetailView() {
     run: (row: T) => Promise<unknown>,
   ) => {
     if (rows.length === 0) return
-    if (!window.confirm(confirmText)) return
+    if (!(await askConfirmText(confirmText, { title: `선택 ${verb}`, confirmLabel: verb, tone: verb.includes('삭제') ? 'danger' : 'question' }))) return
     setBulkError(null)
     const result = await runSequential(rows, run)
     setBulkError(result.firstError)
@@ -1017,9 +1019,8 @@ export function ProjectDetailView() {
                     <th>마감일</th>
                     <th>상태</th>
                     <th>인계 여부</th>
-                    {/* 머리글이 '수정' 이었다. 이 칸에 버튼이 셋(수정·PO 추가·삭제) 있으므로
-                        그중 하나의 이름을 머리글로 쓰면 나머지 둘을 가린다 — PO 표와 같이 비운다. */}
-                    <th />
+                    {/* 수정 · PO 추가 · 견적서 생성 · 삭제 — '관리' 열 (팀장님 2026-12-02). */}
+                    <th>관리</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -1173,6 +1174,17 @@ export function ProjectDetailView() {
                                 }}
                               >
                                 PO 추가
+                              </button>
+                            ) : null}
+                            {/* 이 작업을 고른 채로 견적서 창 (팀장님 2026-12-02). */}
+                            {mayReadJob && project ? (
+                              <button
+                                type="button"
+                                className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+                                onClick={() => setQuotePick([job.id])}
+                                title="이 작업으로 견적서를 만듭니다 · 저장된 견적서 열기"
+                              >
+                                견적서 생성
                               </button>
                             ) : null}
                             {mayDeleteJob ? (
@@ -1416,7 +1428,7 @@ export function ProjectDetailView() {
                      */}
                     <th>승인</th>
                     <th>지급</th>
-                    <th />
+                    <th>관리</th>
                   </tr>
                 </thead>
                 <tbody>

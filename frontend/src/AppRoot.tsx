@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RouterProvider } from 'react-router'
 import { AuthContextProvider } from './auth/AuthContextProvider'
 import { neotmsRouter } from './routes'
+import { DialogHost } from './shared/ui/DialogHost'
 import { shouldRetry } from './shared/utils/errors'
 
 /**
@@ -34,6 +35,7 @@ export default function AppRoot() {
     <QueryClientProvider client={queryClient}>
       <AuthContextProvider>
         <RouterProvider router={neotmsRouter} />
+        <DialogHost />
       </AuthContextProvider>
     </QueryClientProvider>
   )

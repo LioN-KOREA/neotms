@@ -153,6 +153,7 @@ import { SheetPoModal } from './SheetPoModal'
 import { PoRequestMailFlow } from '@/features/purchaseorders/PoRequestMailFlow'
 import { useImeTyping } from './imeTyping'
 import { fetchProjects, updateProject } from '@/apis/neotms.api'
+import { askConfirm, askText } from '@/shared/ui/dialogs'
 
 /** 새 열의 id — 시각 + 임의 글자 (렌더 밖에서 만든다). */
 const newColumnId = (i: number) => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}${String(i)}`
@@ -2597,7 +2598,16 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const hideRows = async () => {
     const ids = selectedRowIds()
     if (ids.length === 0) return
-    if (!window.confirm(`고른 ${String(ids.length)}개 행을 이 시트에서 뺄까요? (TMS 의 작업은 그대로이고, 다시 인계 받으면 돌아옵니다)`)) return
+    if (
+      !(await askConfirm({
+        title: '행 빼기',
+        message: `고른 ${String(ids.length)}개 행을 이 시트에서 뺄까요?`,
+        detail: 'TMS 의 작업은 그대로이고, 다시 인계 받으면 돌아옵니다. Ctrl+Z 로 되돌릴 수 있습니다.',
+        confirmLabel: '행 빼기',
+        tone: 'warn',
+      }))
+    )
+      return
     try {
       for (const jobId of ids) await patchPmRow({ staffId: ownerId, jobId, hidden: true })
       refresh()
@@ -2623,10 +2633,10 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
   const favorites = prefs.filters?.favorites ?? []
   const activeFav = favorites.find((f) => JSON.stringify(f.filters) === JSON.stringify(filters))
-  const saveFavorite = () => {
+  const saveFavorite = async () => {
     if (Object.values(filters).every((v) => v.length === 0)) return onError('먼저 필터를 걸어 주세요.')
     if (favorites.length >= 3) return onError('필터 즐겨찾기는 3개까지입니다. 하나를 지우고 다시 해 주세요.')
-    const label = window.prompt('즐겨찾기 버튼 이름', `필터 ${String(favorites.length + 1)}`)
+    const label = (await askText({ title: '필터 즐겨찾기', message: '즐겨찾기 버튼 이름을 적어 주세요.', initial: `필터 ${String(favorites.length + 1)}`, confirmLabel: '저장' }))?.trim()
     if (!label) return
     void savePref('filters', { favorites: [...favorites, { id: String(Date.now()), label: label.slice(0, 20), filters }] })
   }
