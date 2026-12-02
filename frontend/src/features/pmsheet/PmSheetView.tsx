@@ -67,9 +67,11 @@ export function PmSheetView() {
     setNotice(m)
     window.setTimeout(() => setNotice((n) => (n === m ? null : n)), 5000)
   }
-  const fail = (m: string) => {
+  /** `hideMs` 를 주면 그 뒤 저절로 사라진다 — 안내성 경고용 (팀장님 2026-12-02: 행 통합 안내 2초). */
+  const fail = (m: string, hideMs?: number) => {
     setNotice(null)
     setError(m)
+    if (hideMs) window.setTimeout(() => setError((e) => (e === m ? null : e)), hideMs)
   }
 
   const openPm = (id: string) => {

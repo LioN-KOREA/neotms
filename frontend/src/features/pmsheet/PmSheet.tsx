@@ -195,7 +195,7 @@ interface Props {
   /** 타PM 시트면 그 사람 id. 내 시트면 undefined. */
   ownerId?: string
   onNotice: (message: string) => void
-  onError: (message: string) => void
+  onError: (message: string, hideMs?: number) => void
   /** 도구막대 맨 왼쪽에 붙일 것 (타PM 업무의 PM 고르기). */
   toolbarStart?: ReactNode
   /** 시트 아래에 남길 높이 — 아래 탭 줄 자리 (px). */
@@ -2402,7 +2402,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const ids = selectedRowIds()
     const ordered = entries.filter((e): e is DataEntry => e.kind === 'data' && ids.includes(e.row.jobId)).map((e) => e.row)
     const problem = mergeProblem(ordered)
-    if (problem) return onError(problem)
+    // 통합 조건 안내는 2초 뒤 저절로 사라진다 (팀장님 2026-12-02).
+    if (problem) return onError(problem, 2000)
     const [head, ...rest] = ordered
     const before = slotsOf(layout.posOf, freeRows)
     const baseFree = freeRows

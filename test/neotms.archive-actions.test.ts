@@ -110,3 +110,10 @@ describe("승인된 PO 의 [보기] 는 옅은 파랑 (2026-12-02)", () => {
     expect(read("frontend/src/features/pmsheet/PmSheet.module.css")).toContain(".pickBtnApproved { background: #e3f0ff;");
   });
 });
+
+describe("행 통합 안내는 2초 뒤 사라짐 (2026-12-02)", () => {
+  test("mergeProblem → onError(problem, 2000), fail 이 hideMs 뒤 지움", () => {
+    expect(read("frontend/src/features/pmsheet/PmSheet.tsx")).toContain("if (problem) return onError(problem, 2000)");
+    expect(read("frontend/src/features/pmsheet/PmSheetView.tsx")).toContain("if (hideMs) window.setTimeout(() => setError((e) => (e === m ? null : e)), hideMs)");
+  });
+});
