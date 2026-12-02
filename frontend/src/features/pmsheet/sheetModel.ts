@@ -285,6 +285,8 @@ export function buildEntries(args: {
   labelOf?: ReadonlyMap<string, { id: string; role: LabelRole }>
   /** 월별 머리행을 넣는 라벨들. */
   monthlyLabels?: ReadonlySet<string>
+  /** 정렬하지 않는 행 — 구분선 아래 (팀장님 2026-12-02). 정렬 중에도 맨 아래에 자리 순서 그대로 둔다. */
+  unsorted?: ReadonlySet<string>
 }): Entry[] {
   const { rows, columns, cells, sort, filters, overrides, posOf } = args
   const ids = new Set(rows.map((r) => r.jobId))
@@ -337,13 +339,17 @@ export function buildEntries(args: {
   )
 
   if (sort) {
-    list = [...list].sort((a, b) => {
+    const fixed = args.unsorted
+    const tail = fixed ? list.filter((r) => fixed.has(r.jobId)) : []
+    list = [...(fixed ? list.filter((r) => !fixed.has(r.jobId)) : list)].sort((a, b) => {
       const va = shownFor(a, sort.key)
       const vb = shownFor(b, sort.key)
       // 날짜·숫자는 저장된 값으로, 글자는 보이는 글자로.
       const c = compareValues(isYmd(va.raw) || asNumber(va.raw) !== null ? va.raw : va.shown, isYmd(vb.raw) || asNumber(vb.raw) !== null ? vb.raw : vb.shown)
       return sort.dir === 'asc' ? c : -c
     })
+    // 구분선 아래 행은 정렬하지 않고 그 아래에 자리 순서 그대로 (팀장님 2026-12-02).
+    list.push(...tail)
   }
 
   const out: Entry[] = []

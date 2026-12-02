@@ -145,7 +145,7 @@ export function PmSheetView() {
             <HandoverSheet staffId={owner} onNotice={show} onError={fail} />
           </div>
         ) : null}
-        {view.kind === 'archive' ? <ArchiveSheet key={owner ?? 'me'} staffId={owner} /> : null}
+        {view.kind === 'archive' ? <ArchiveSheet key={owner ?? 'me'} staffId={owner} onNotice={show} onError={fail} /> : null}
       </div>
 
       {tabs}

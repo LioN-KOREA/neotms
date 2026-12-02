@@ -390,6 +390,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     blankTail: BLANK_TAIL,
     labelOf,
     monthlyLabels,
+    // 머리글 정렬은 구분선 위 행만 (팀장님 2026-12-02).
+    unsorted: zoneSlots,
   })
   const dataCount = entries.filter((e) => e.kind === 'data').length
 

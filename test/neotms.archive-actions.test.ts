@@ -1,0 +1,103 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { firstEmptySlots, freeRowOfArchive, rawOfShown } from "../frontend/src/features/pmsheet/archiveActions";
+
+/* 완료 업무 [내 업무 이동]·[추가 업무] (팀장님 2026-12-02). */
+const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+const cols = [
+  { key: "handoverAt", kind: "date", source: "readonly" },
+  { key: "cusCodeName", kind: "text", source: "readonly" },
+  { key: "task", kind: "combo", source: "row" },
+  { key: "translator", kind: "picker", source: "tr" },
+  { key: "trEday", kind: "date", source: "tr" },
+  { key: "trTime", kind: "hour", source: "tr" },
+  { key: "rvTime", kind: "hour", source: "rv" },
+  { key: "jobEday", kind: "date", source: "job" },
+  { key: "jobTime", kind: "hour", source: "job" },
+  { key: "pmState", kind: "dropdown", source: "row" },
+  { key: "prjCode", kind: "link", source: "readonly" },
+  { key: "c:1", kind: "text", source: "custom" },
+];
+const row = {
+  id: "9",
+  jobId: "77",
+  archivedAt: "2026-11-30T05:00:00Z",
+  rowStyle: { bg: "#fff2cc" },
+  cells: {
+    handoverAt: { t: "11/20(목)" },
+    cusCodeName: { t: "고객사", s: { bold: true } },
+    task: { t: "번역" },
+    translator: { t: "홍길동" },
+    trEday: { t: "25/12/31(수)" },
+    trTime: { t: "9:30" },
+    rvTime: { t: "24" },
+    jobEday: { t: "11/28(금)" },
+    jobTime: { t: "18" },
+    pmState: { t: "납품 완료" },
+    prjCode: { t: "PR_0001" },
+    "c:1": { t: "메모" },
+  },
+};
+
+describe("보이던 글자 → 빈 줄 값", () => {
+  test("날짜·시간", () => {
+    expect(rawOfShown(cols[0], "11/20(목)", "2026-11-30T05:00:00Z")).toBe("2026-11-20");
+    expect(rawOfShown(cols[4], "25/12/31(수)", "2026-11-30T05:00:00Z")).toBe("2025-12-31");
+    expect(rawOfShown(cols[5], "9:30", "")).toBe("09:30");
+    expect(rawOfShown(cols[5], "18", "")).toBe("18:00");
+    expect(rawOfShown(cols[5], "24", "")).toBe("23:59");
+    expect(rawOfShown(cols[1], "고객사", "")).toBe("고객사");
+  });
+});
+
+describe("보관 행 → 빈 줄", () => {
+  test("내 업무 이동(빈 줄): 값·서식 그대로, 행 서식은 칸마다", () => {
+    const f = freeRowOfArchive({ ...row, jobId: null }, cols, 3, null);
+    expect(f.pos).toBe(3);
+    expect(f.values).toMatchObject({ handoverAt: "2026-11-20", translator: "홍길동", trTime: "09:30", jobTime: "18:00", pmState: "납품 완료", prjCode: "PR_0001", "c:1": "메모" });
+    expect(f.styles?.cusCodeName).toEqual({ bg: "#fff2cc", bold: true });
+    expect(f.styles?.task).toEqual({ bg: "#fff2cc" });
+  });
+  test("추가 업무: 인계일 오늘, 업무·번역가~E·시간 빈칸, 진행 상태 인계 수령, 나머지·서식 그대로", () => {
+    const f = freeRowOfArchive(row, cols, 0, { today: "2026-12-02" });
+    expect(f.values.handoverAt).toBe("2026-12-02");
+    expect(f.values.pmState).toBe("인계 수령");
+    for (const k of ["task", "translator", "trEday", "trTime", "rvTime"]) expect(f.values[k]).toBeUndefined();
+    expect(f.values).toMatchObject({ cusCodeName: "고객사", jobEday: "2026-11-28", jobTime: "18:00", prjCode: "PR_0001", "c:1": "메모" });
+    expect(f.styles?.translator).toEqual({ bg: "#fff2cc" });
+  });
+});
+
+describe("비어 있는 첫 자리", () => {
+  test("작업 행·글 있는 빈 줄을 건너뛰고 앞에서부터", () => {
+    const jobs = [
+      { jobId: "1", ordNo: 0 },
+      { jobId: "2", ordNo: 2 },
+      { jobId: "3", ordNo: null },
+    ];
+    // 0=작업1, 1=빈 줄(글), 2=작업2, 3=작업3(자리 없음 → 첫 빈 자리 3)
+    expect(firstEmptySlots(jobs, [{ pos: 1, values: { remark: "x" } }, { pos: 5, values: {} }], 3)).toEqual([4, 5, 6]);
+  });
+});
+
+describe("머리글 정렬은 구분선 위만 (2026-12-02)", () => {
+  // sheetModel 은 화면 경로(@/)를 가져와 서버 tsc 에 넣을 수 없다 — 글자로 확인한다.
+  test("unsorted 행은 정렬하지 않고 정렬한 행 아래에 자리 순서대로", () => {
+    const m = read("frontend/src/features/pmsheet/sheetModel.ts");
+    expect(m).toContain("const tail = fixed ? list.filter((r) => fixed.has(r.jobId)) : []");
+    expect(m).toContain("list = [...(fixed ? list.filter((r) => !fixed.has(r.jobId)) : list)].sort(");
+    expect(m).toContain("list.push(...tail)");
+  });
+});
+
+describe("화면 연결", () => {
+  test("완료 업무: 선택 열·이동 열·위 단추·확인 창(옮김/복사)", () => {
+    const a = read("frontend/src/features/pmsheet/ArchiveSheet.tsx");
+    expect(a).toContain('aria-label="모두 선택"');
+    expect(a).toContain("i === moveAfter ? <th key=\"__move\">이동</th> : null");
+    expect(a).toContain("onClick={() => void run('move', selected)}");
+    expect(a).toContain("message: `${n}건을 내 업무에 복사합니다.`");
+    expect(a).toContain("await orderPmRows(owner, jobs.map((j) => ({ jobId: j.jobId, ordNo: j.pos })))");
+    expect(read("frontend/src/features/pmsheet/PmSheet.tsx")).toContain("unsorted: zoneSlots,");
+  });
+});

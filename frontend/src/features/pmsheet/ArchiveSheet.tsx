@@ -2,14 +2,34 @@
  * '완료 업무' 시트 (팀장님 2026-11-26, db/016) — 내 업무에서 [아카이빙] 으로 보낸 납품 완료 행의 보관함.
  *
  * 열 구성은 내 업무와 같다(추가한 열·순서·폭·숨김 포함). 행은 인계일 순이고, 'yyyy년 mm월' 라벨 줄
- * (지난해는 그 위에 상·하반기 줄)로 묶여 [+]/[−] 로 접고 편다. 지금은 읽기만 한다 — 추가 기획 예정.
+ * (지난해는 그 위에 상·하반기 줄)로 묶여 [+]/[−] 로 접고 편다.
+ *
+ * 칸은 읽기만 한다. 행ID 왼쪽 '선택' 열로 고르고(하나·여럿, Shift 로 범위), 경로 오른쪽 '이동' 열 또는 위의
+ * 단추로 [내 업무 이동]·[추가 업무] (팀장님 2026-12-02, archiveActions.ts).
  */
 import { useState, type CSSProperties } from 'react'
-import { usePmArchive, usePmSheet, type PmArchiveRow, type PmStyle } from '@/apis/pmsheet.api'
+import { useQueryClient } from '@tanstack/react-query'
+import {
+  fetchPmSheet,
+  orderPmRows,
+  pmKeys,
+  undoArchivePmRows,
+  usePmArchive,
+  usePmSheet,
+  writePmPref,
+  type PmArchiveRow,
+  type PmFreeRow,
+  type PmStyle,
+} from '@/apis/pmsheet.api'
+import { askConfirm } from '@/shared/ui/dialogs'
 import { ErrorNotice } from '@/shared/ui/Feedback'
+import { todayKst } from '@/shared/utils/format'
+import { COPY_STATE, firstEmptySlots, freeRowOfArchive } from './archiveActions'
 import { archiveLines, defaultCollapsed, visibleLines } from './archiveModel'
 import { buildColumns, mergeStyle } from './sheetColumns'
 import css from './PmSheet.module.css'
+
+const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 const STORE = 'neotms.pmArchive.collapsed'
 const MONTH_COLOR = '#FF6D01'
@@ -39,8 +59,12 @@ function cellCss(style: PmStyle): CSSProperties {
   return out
 }
 
-export function ArchiveSheet(props: { staffId: string | null }) {
+export function ArchiveSheet(props: { staffId: string | null; onNotice?: (m: string) => void; onError?: (m: string) => void }) {
   const sheet = usePmSheet(props.staffId)
+  const qc = useQueryClient()
+  const [picked, setPicked] = useState<Set<string>>(() => new Set())
+  const [anchor, setAnchor] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   // 올해 — 반기 줄이 생기는 기준. 화면을 여는 동안 바뀌지 않는다.
   const [thisYear] = useState(() => new Date().getFullYear())
   const archive = usePmArchive(props.staffId)
@@ -74,14 +98,123 @@ export function ArchiveSheet(props: { staffId: string | null }) {
   const groupIds = lines.filter((l) => l.kind !== 'row').map((l) => l.id)
   const firstWidth = Math.max(columns[0]?.width ?? 56, 56)
 
+  /* 선택 (팀장님 2026-12-02) — 하나·여럿, Shift+클릭은 범위. 없어진 행은 저절로 빠진다. */
+  const shownRows = shown.flatMap((l) => (l.kind === 'row' ? [l.row] : []))
+  const live = new Set(rows.map((r) => r.id))
+  const selected = rows.filter((r) => picked.has(r.id))
+  const allOn = shownRows.length > 0 && shownRows.every((r) => picked.has(r.id))
+  const pick = (id: string, on: boolean, shift: boolean) => {
+    const next = new Set([...picked].filter((x) => live.has(x)))
+    const ids = shownRows.map((r) => r.id)
+    const a = anchor ? ids.indexOf(anchor) : -1
+    const b = ids.indexOf(id)
+    const range = shift && a >= 0 && b >= 0 ? ids.slice(Math.min(a, b), Math.max(a, b) + 1) : [id]
+    for (const x of range) {
+      if (on) next.add(x)
+      else next.delete(x)
+    }
+    setPicked(next)
+    setAnchor(id)
+  }
+  const pickAll = (on: boolean) => setPicked(on ? new Set(shownRows.map((r) => r.id)) : new Set())
+
+  /* [내 업무 이동]·[추가 업무] — 고른 행(줄 순서대로)을 내 업무의 비어 있는 첫 자리부터. */
+  const owner = props.staffId ?? undefined
+  const kinds = buildColumns({ ...(sheet.data?.prefs.columns ?? {}), hidden: [] }).map((c) => ({ key: c.key, kind: c.spec.kind, source: c.spec.source }))
+  const inOrder = (list: readonly PmArchiveRow[]) => {
+    const order = lines.flatMap((l) => (l.kind === 'row' ? [l.row.id] : []))
+    return [...list].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
+  }
+  const run = async (mode: 'move' | 'copy', list: readonly PmArchiveRow[]) => {
+    if (list.length === 0 || busy) return
+    const n = String(list.length)
+    const ok = await askConfirm(
+      mode === 'move'
+        ? {
+            title: '내 업무 이동',
+            message: `${n}건을 내 업무로 옮깁니다.`,
+            detail: '완료 업무에서는 지워지고, 내 업무의 비어 있는 첫 줄부터 놓입니다. 진행 상태는 그대로(납품 완료)입니다.',
+            confirmLabel: '옮기기',
+          }
+        : {
+            title: '추가 업무',
+            message: `${n}건을 내 업무에 복사합니다.`,
+            detail: `완료 업무의 행은 그대로 남습니다. 인계일은 오늘, 업무·번역가 ~ E·시간은 빈칸, 진행 상태는 '${COPY_STATE}' 로 복사됩니다 (작업과 연결되지 않은 빈 줄 — PRCODE 로 프로젝트·PO 발행은 됩니다).`,
+            confirmLabel: '복사하기',
+          },
+    )
+    if (!ok) return
+    setBusy(true)
+    try {
+      const items = inOrder(list)
+      const fresh = await fetchPmSheet(props.staffId)
+      const slots = firstEmptySlots(fresh.rows, fresh.prefs.view?.freeRows, items.length)
+      const today = todayKst()
+      const made: PmFreeRow[] = []
+      const jobs: { id: string; jobId: string; pos: number }[] = []
+      const freeIds: string[] = []
+      items.forEach((r, i) => {
+        const pos = slots[i]!
+        if (mode === 'move' && r.jobId) jobs.push({ id: r.id, jobId: r.jobId, pos })
+        else {
+          made.push(freeRowOfArchive(r, kinds, pos, mode === 'copy' ? { today } : null))
+          if (mode === 'move') freeIds.push(r.id)
+        }
+      })
+      // 빈 줄을 먼저 쓰고 그다음 보관 행을 지운다 — 중간에 끊겨도 잃지 않게(두 군데 남을 뿐).
+      if (made.length > 0) {
+        await writePmPref(owner, 'view', { ...(fresh.prefs.view ?? {}), freeRows: [...(fresh.prefs.view?.freeRows ?? []), ...made] })
+      }
+      if (jobs.length > 0) {
+        await undoArchivePmRows(owner, jobs.map((j) => j.id), jobs.map((j) => j.jobId))
+        await orderPmRows(owner, jobs.map((j) => ({ jobId: j.jobId, ordNo: j.pos })))
+      }
+      if (freeIds.length > 0) await undoArchivePmRows(owner, freeIds, [])
+      if (mode === 'move') setPicked(new Set([...picked].filter((x) => !list.some((r) => r.id === x))))
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: pmKeys.sheet(props.staffId) }),
+        qc.invalidateQueries({ queryKey: pmKeys.archive(props.staffId) }),
+      ])
+      props.onNotice?.(mode === 'move' ? `${n}건을 내 업무로 옮겼습니다.` : `${n}건을 내 업무에 복사했습니다.`)
+    } catch (err) {
+      props.onError?.(messageOf(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  /* '이동' 열 — 경로 바로 오른쪽(경로가 숨겨져 있으면 맨 끝). */
+  const pathAt = columns.findIndex((c) => c.key === 'path')
+  const moveAfter = pathAt >= 0 ? pathAt : columns.length - 1
+  const MOVE_W = 150
+  const moveCell = (r: PmArchiveRow) => (
+    <td key="__move" className={css.archiveMoveCell}>
+      <button type="button" className={css.archiveMoveBtn} disabled={busy} onClick={() => void run('move', [r])} title="완료 업무에서 지우고 내 업무로 되돌립니다">
+        내 업무 이동
+      </button>
+      <button type="button" className={css.archiveMoveBtn} disabled={busy} onClick={() => void run('copy', [r])} title="이 행을 내 업무에 복사합니다 (완료 업무에는 그대로)">
+        추가 업무
+      </button>
+    </td>
+  )
+
   return (
     <div className={css.archivePane}>
       <div className={css.archiveBar}>
         <b>완료 업무</b>
         <span className={css.small}>
-          {rows.length}행 · 인계일 순 · 읽기 전용 (내 업무의 [아카이빙] 으로 보낸 납품 완료 행)
+          {rows.length}행 · 인계일 순 (내 업무의 [아카이빙] 으로 보낸 납품 완료 행)
         </span>
-        <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6 }}>
+        <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+          {/* 고른 행에 — [모두 펼치기] 왼쪽 (팀장님 2026-12-02). */}
+          <span className={css.small}>{selected.length > 0 ? `${String(selected.length)}건 선택` : '선택 없음'}</span>
+          <button type="button" className={css.tool} disabled={busy || selected.length === 0} onClick={() => void run('move', selected)} title="고른 행을 완료 업무에서 지우고 내 업무로 되돌립니다">
+            내 업무 이동
+          </button>
+          <button type="button" className={css.tool} disabled={busy || selected.length === 0} onClick={() => void run('copy', selected)} title="고른 행을 내 업무에 복사합니다 (완료 업무에는 그대로)">
+            추가 업무
+          </button>
+          <span className={css.archiveSep} />
           <button type="button" className={css.tool} onClick={() => save(new Set())}>
             모두 펼치기
           </button>
@@ -98,17 +231,23 @@ export function ArchiveSheet(props: { staffId: string | null }) {
         <div className={css.archiveScroll}>
           <table className={css.archiveTable}>
             <colgroup>
-              {columns.map((c, i) => (
-                <col key={c.key} style={{ width: i === 0 ? firstWidth : c.width }} />
-              ))}
+              <col style={{ width: 30 }} />
+              {columns.map((c, i) => [
+                <col key={c.key} style={{ width: i === 0 ? firstWidth : c.width }} />,
+                i === moveAfter ? <col key="__move" style={{ width: MOVE_W }} /> : null,
+              ])}
             </colgroup>
             <thead>
               <tr>
-                {columns.map((c) => (
+                <th title="모두 고르기 / 풀기 (펼쳐진 행)">
+                  <input type="checkbox" aria-label="모두 선택" checked={allOn} onChange={(e) => pickAll(e.target.checked)} />
+                </th>
+                {columns.map((c, i) => [
                   <th key={c.key} title={c.spec.hint}>
                     {c.label}
-                  </th>
-                ))}
+                  </th>,
+                  i === moveAfter ? <th key="__move">이동</th> : null,
+                ])}
               </tr>
             </thead>
             <tbody>
@@ -118,7 +257,7 @@ export function ArchiveSheet(props: { staffId: string | null }) {
                   const isHalf = line.kind === 'half'
                   return (
                     <tr key={line.id} className={css.archiveLabel}>
-                      <td colSpan={columns.length} style={{ background: isHalf ? HALF_COLOR : line.kind === 'month' && line.parent ? PAST_MONTH_COLOR : MONTH_COLOR }}>
+                      <td colSpan={columns.length + 2} style={{ background: isHalf ? HALF_COLOR : line.kind === 'month' && line.parent ? PAST_MONTH_COLOR : MONTH_COLOR }}>
                         <button
                           type="button"
                           className={css.archiveToggle}
@@ -136,12 +275,20 @@ export function ArchiveSheet(props: { staffId: string | null }) {
                 }
                 const { row } = line
                 return (
-                  <tr key={line.id}>
-                    {columns.map((c) => {
+                  <tr key={line.id} className={picked.has(row.id) ? css.archivePicked : undefined}>
+                    <td className={css.archiveCheck}>
+                      <input
+                        type="checkbox"
+                        aria-label={`${String(line.no)}행 선택`}
+                        checked={picked.has(row.id)}
+                        onChange={(e) => pick(row.id, e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)}
+                      />
+                    </td>
+                    {columns.flatMap((c, ci) => {
                       const cell = row.cells[c.key]
                       const style = mergeStyle(cell?.s, row.rowStyle, c.style)
                       const text = c.key === 'rowNo' ? String(line.no) : (cell?.t ?? '')
-                      return (
+                      const td = (
                         <td
                           key={c.key}
                           style={{ ...cellCss(style), ...(c.key === 'rowNo' ? { textAlign: 'center' } : {}) }}
@@ -150,6 +297,7 @@ export function ArchiveSheet(props: { staffId: string | null }) {
                           {text}
                         </td>
                       )
+                      return ci === moveAfter ? [td, moveCell(row)] : [td]
                     })}
                   </tr>
                 )
