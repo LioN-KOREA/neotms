@@ -343,6 +343,7 @@ because Supavisor routes on the tenant encoded in the username.
 | `008_workspace_text.sql` | **only for a database that already has data.** Italic, underline, strikethrough and alignment on the three 나의 업무 style tables. Additive and re-runnable; apply it **before** the deploy, for the same reason as `007`. See §6.7 |
 | `010_attributes_and_scope.sql` | **only for a database that already has data.** Adds 경영지원부 / IMC 매니저 / MICE 매니저 to the attribute CHECK, and restates two comments now that row-level scope is not enforced. Touches no data. Additive and re-runnable |
 | `013_hiworks_credentials.sql` | **only for a database that already has data.** Adds `staff_hiworks_credential` — one person's own Hiworks sign-in, envelope-encrypted under a KMS CMK — and the 내 정보 sidebar row. **Adds no permission and ends with no re-grant**, unlike every other menu file: the screen shows the caller their own settings, so its routes are `anyStaff`. Additive and re-runnable; apply it **before** the deploy. A database built from `001` + `002` has all of it already. Needs a CMK for storing to be offered at all — production creates its own, and non-production must be given the shared one with `-c hiworksEncKeyArn=<arn>`. With no key the feature is simply absent and the mail dialogs keep asking for credentials, exactly as they did before. See §6.8 |
+| `014_mail_notices.sql` | **only for a database that already has data.** Widens the `staff_notice.kind` CHECK with `mail_sent` / `mail_failed`, so the queue worker can report the result of a PO request mail. Touches no data; additive and re-runnable. Apply it **before** the deploy — until the CHECK accepts them the worker's INSERT fails with `23514`, and it fails *after* the mail has gone out, so a successful send would be reported to nobody. A database built from `001` + `002` + `009` has the values already. See §6.9 |
 | `verify_search.sql` | **asserts the search plan and fails loudly** — not part of the install, run it afterwards. See below |
 
 These two replace the sixteen numbered migrations that used to build the schema a step
@@ -555,6 +556,7 @@ of the symptom points away from the cause.
 | `007_workspace_styles.sql` | **on an existing database only** — layout and style columns | 나의 업무 answers 500 with `42703` on every read, so the screen is an error page. Same blast radius as `006`: nothing else reads these tables |
 | `008_workspace_text.sql` | **on an existing database only** — the four text-style columns | the same `42703`, same blast radius |
 | `010_attributes_and_scope.sql` | **on an existing database only** — the three new attributes in the CHECK | granting 경영지원부, IMC 매니저 or MICE 매니저 on 사용자 관리 fails with `23514` and the screen reports a constraint name. Everything else works: an attribute nobody holds affects nothing |
+| `014_mail_notices.sql` | **on an existing database only** — the two mail notice kinds | **the mail goes out and nobody is told.** The queue worker sends the mail, then writes its result notification and fails with `23514` on the CHECK — so the sender sees a 202, never hears back, and the only record is a CloudWatch line. Nothing else breaks: no other screen reads these kinds |
 | `013_hiworks_credentials.sql` | **on an existing database only** — `staff_hiworks_credential` and the 내 정보 menu row | 내 정보 answers 500 with `42P01` the moment it is opened, so the screen is an error page. **Nothing else breaks, and that is the point of the design**: both mail endpoints fall back to credentials typed in the dialog, which is how they worked before this file existed. The same is true with the table present but `NEOTMS_HIWORKS_KMS_KEY_ID` unset — the screen then says storing is not configured instead of offering a form |
 
 Both install files are `ON CONFLICT DO NOTHING` throughout, so re-applying either is harmless and
@@ -1035,7 +1037,7 @@ offline against a throwaway database:
 docker run -d --name neotms-sqlcheck -e POSTGRES_PASSWORD=pw -p 55432:5432 \
   groonga/pgroonga:latest-alpine-17
 docker cp db neotms-sqlcheck:/db
-for f in 001_schemas 002_initial_seeding 005_project_acceptance 006_workspace 007_workspace_styles 008_workspace_text 009_pm_sheet 010_attributes_and_scope 011_job_target_pricing 012_pm_sheet_seen 013_hiworks_credentials; do
+for f in 001_schemas 002_initial_seeding 005_project_acceptance 006_workspace 007_workspace_styles 008_workspace_text 009_pm_sheet 010_attributes_and_scope 011_job_target_pricing 012_pm_sheet_seen 013_hiworks_credentials 014_mail_notices; do
   docker exec -e PGPASSWORD=pw neotms-sqlcheck \
     psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 -f /db/$f.sql || echo "FAILED: $f"
 done
@@ -1678,6 +1680,61 @@ would need credentials and network (breaking `cdk synth` and the test suite), `D
 succeeding would not prove `Decrypt` will, and the deploying principal is not the Lambda role. The
 only principal and action that answer the question are the real ones, at runtime, where the failure
 is already handled — the credential is treated as unusable and the dialog asks.
+
+### 6.9 The PO request mail — Hiworks attachments, a queue, and a notification
+
+A PM asked for attachments to go through **Hiworks' own attachment APIs** rather than as links back
+to this system, so that large files are managed from the groupware mailbox like any other
+attachment. That one change pulled three others behind it.
+
+**S3 became staging, not hosting.** An object used to live 21 days because the mail linked to it;
+now the queue worker streams it to Hiworks and deletes it — successfully or not — so the row's TTL
+is one day and the bucket rule two (they must not be equal: lifecycle expiry runs on its own daily
+schedule, and a mail queued near the boundary would find its file gone). The day is really for the
+*abandoned* upload: files picked, dialog closed.
+
+**The send left the request path.** Five 100MB attachments is minutes of sequential upload; API
+Gateway gives up at 30 seconds. So `POST /api/v0/purchase-orders/:id/request-mail` now answers
+**202**: it authorizes every PO through its row scope, resolves the tokens, reads each object's size,
+signs in to Hiworks, and puts a job on SQS. Everything that can be *wrong* — a PO you cannot see, a
+file that never finished uploading, a bad password — is still reported in that response, while the
+dialog is open. Only what cannot be known yet moves to the queue.
+
+**Only the session is queued, never the password.** The API signs in synchronously and the message
+carries `PHPSESSID` + `h_officeId`. No password enters SQS (where it would be stored, readable by
+anything holding `sqs:ReceiveMessage`, and kept for days in a DLQ), and a wrong password is an
+immediate HTTP error instead of a notification minutes later. The cost is that a session can die if
+the queue stalls, which is handled rather than hoped about: a job older than an hour, or a 401/403
+from Hiworks, produces a notice that *names expiry as the cause* and says the credentials were fine.
+
+**Nothing is retried.** `maxReceiveCount: 1` with a dead-letter queue, because a duplicate PO
+request to a translator is a second instruction to start paid work. The worker therefore catches its
+own errors, writes a failure notification and returns normally; the DLQ collects only what killed the
+function outright, which is exactly the set of cases where no notification could have been written.
+
+**Every exit notifies** (`staff_notice`, kinds `mail_sent` / `mail_failed`, added by `014`). Moving
+the send off the request path took away the answer the sender used to get for free, so the
+notification bell is where it arrives now — and the console says "발송을 요청했습니다", not
+"보냈습니다".
+
+#### Why the attachment upload is hand-rolled multipart
+
+`FormData.append` requires a real `Blob`, and a `Blob` must be built from memory — so the working
+first version held each file: **measured at ~440MB of RSS for one 96MB attachment**, with
+`Promise.all` multiplying that by the number of files. Three documented escapes do not work on Node
+24: a duck-typed blob-like is rejected outright, `class LazyFile extends File` with `stream()`
+overridden passes the type check and then fails the request, and `Readable.from(generator)` reads
+ahead in object mode (164MB for the same file).
+
+So `utils/MultipartStream.ts` writes the body itself and feeds `fetch` a pull-based `ReadableStream`,
+with an exact `Content-Length` computed from the framing plus the size S3 reported. **V8 heap growth
+is flat at ~2MB for payloads of 96, 256 and 512MB.** The explicit length matters as much as the
+streaming: the working `FormData` version sent a fixed `Content-Length`, so going chunked would be
+new behaviour for an undocumented endpoint.
+
+The framing is **byte-identical to what `FormData` produces** — built both ways and compared in
+`test/neotms.mailsend.test.ts`, including a Korean filename with quotes in it, because `FormData`
+writes raw UTF-8 inside the quotes rather than RFC 2231 and that is what Hiworks parses.
 
 ### 6.3 `003_access_control.sql` — moving a live database to named permissions
 

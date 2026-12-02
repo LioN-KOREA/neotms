@@ -54,7 +54,7 @@ const UPLOAD_URL_TTL_SECONDS = 15 * 60;
 const DOWNLOAD_URL_TTL_SECONDS = 60;
 
 /** 100MB, the ceiling the bucket was sized for. */
-const MAX_UPLOAD_BYTES = 100 * 1024 * 1024;
+const MAX_UPLOAD_BYTES = 1500 * 1024 * 1024;
 
 let client: S3Client | null = null;
 const s3 = (): S3Client => (client ??= new S3Client({}));

@@ -123,22 +123,30 @@ export class NeotmsStorage extends Construct {
         },
         {
           /*
-           * Files mailed to a translator, which the PO request mail links to for 21 days.
+           * Files waiting to be attached to a PO request mail. TWO days, where this used to be 22.
            *
-           * The number has to match ATTACHMENT_TTL_DAYS in the Lambda, and the two are enforced at
-           * different layers for different failures: the DynamoDB TTL stops the LINK working, and
-           * this stops the FILE existing. Without this rule a revoked or expired link would leave
-           * the bytes in the bucket forever, which is the opposite of what a translator is told
-           * when they are given a link that expires.
+           * ## Why it dropped
            *
-           * Deliberately a day longer than the token. S3 lifecycle expiry runs once a day and
-           * DynamoDB TTL sweeps within ~48h of the timestamp, so making them equal would
-           * occasionally delete the object while a live token still pointed at it - and that
-           * failure reads as "the link is broken" rather than "the link has expired".
+           * These objects used to BE the delivery mechanism: the mail carried
+           * `/api/v0/attachments/<token>` links and this bucket served the bytes for 21 days.
+           * Attachments now go to Hiworks itself, so an object here is only ever a staging copy
+           * between the browser's upload and the queue worker reading it - a few minutes in the
+           * normal case. The worker deletes each object as it processes it, successfully or not
+           * (NeotmsMailSendWorker), so this rule is the BACKSTOP and no longer the mechanism.
+           *
+           * ## Why two days and not one
+           *
+           * The requirement was one day, and one day is what the token row gets
+           * (ATTACHMENT_TTL_DAYS). This stays a day longer for the reason the old pair of numbers
+           * did: S3 lifecycle expiry runs once a day on its own schedule, so an object whose
+           * nominal day is up can vanish a few hours before or after - and a mail queued just
+           * before that boundary would find its file missing. The cost of the extra day is a
+           * handful of abandoned uploads living one day longer than they need to; the cost of
+           * getting it the other way round is a send that fails for a reason nobody can see.
            */
           id: "expire-mailed-attachments",
           prefix: "po-request/",
-          expiration: cdk.Duration.days(22),
+          expiration: cdk.Duration.days(2),
         },
         ...(retain
           ? [
@@ -248,11 +256,15 @@ export class NeotmsStorage extends Construct {
     /*
      * Attachment tokens.
      *
-     * One row per file mailed to a translator: token -> object key, with a 21-day TTL. It exists
-     * because Hiworks cannot attach files and an S3 presigned URL cannot live 21 days - SigV4 caps
-     * one at 7, and a URL signed with the function's own temporary credentials dies within hours.
-     * The mail therefore links to this system, and a click turns a token into a short-lived
-     * presigned URL. See NeotmsAttachment.dbops.ts.
+     * One row per uploaded file: token -> object key, with a ONE-DAY TTL. The token is what the
+     * console names when it sends a mail, and what the server resolves into an S3 key it wrote
+     * itself - so a client can never name an arbitrary object.
+     *
+     * It used to hold 21 days of history, because the mail LINKED here: Hiworks could not attach
+     * files, so the body carried `/api/v0/attachments/<token>` and a click turned a token into a
+     * short-lived presigned URL. Hiworks attaches them now, which is what a PM asked for, so a row
+     * lives only from the upload until the queue worker has processed it. See
+     * NeotmsAttachment.dbops.ts.
      *
      * A SECOND table rather than a prefix in the session table, though the key shape is the same.
      * The two hold different things for different readers: a session row identifies a staff member

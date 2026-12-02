@@ -17,7 +17,20 @@ const KIND: Record<PmNotice['kind'], string> = {
   accept: '인계 받음',
   revision: '수정 요청',
   reject: '인계 거부',
+  mail_sent: '메일 발송 완료',
+  mail_failed: '메일 발송 실패',
 }
+
+/*
+ * 메일 알림은 작업 인계와 다른 곳으로 보낸다.
+ *
+ * 나머지 알림은 전부 인계에 관한 것이라 '나의 업무' 로 보내는 것이 맞지만, 발주 요청 메일의
+ * 결과는 PO 화면에서 확인할 일이다. 여기서 분기하지 않으면 메일 알림을 눌렀을 때 아무 관계
+ * 없는 시트가 열리고, 사용자는 자기가 무엇을 잘못 눌렀는지 생각하게 된다.
+ */
+const MAIL_KINDS = new Set<PmNotice['kind']>(['mail_sent', 'mail_failed'])
+const destinationOf = (kind: PmNotice['kind']) =>
+  MAIL_KINDS.has(kind) ? '/purchase-orders' : '/workspace'
 
 const SEEN_KEY = 'neotms.notice.lastSeen'
 
@@ -128,11 +141,11 @@ export function NoticeBell({ className }: { className?: string }) {
               onClick={() => {
                 if (!n.read) read.mutate([n.id])
                 setOpen(false)
-                void navigate('/workspace')
+                void navigate(destinationOf(n.kind))
               }}
             >
               <div>
-                <b style={{ color: n.kind === 'reject' ? '#d93025' : n.kind === 'revision' ? '#e37400' : '#1a73e8' }}>{KIND[n.kind]}</b>
+                <b style={{ color: n.kind === 'reject' || n.kind === 'mail_failed' ? '#d93025' : n.kind === 'revision' ? '#e37400' : n.kind === 'mail_sent' ? '#188038' : '#1a73e8' }}>{KIND[n.kind]}</b>
                 {' · '}
                 {n.fromName ?? ''}
                 <span style={{ float: 'right', color: '#9aa3ae' }}>{shortTime(n.createdAt)}</span>

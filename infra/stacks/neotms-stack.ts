@@ -30,6 +30,7 @@ import { Construct } from "constructs";
 import { NeotmsStageConfig } from "../config/NeotmsConfig.js";
 import { NeotmsApi } from "../constructs/NeotmsApi.js";
 import { NeotmsFxRate } from "../constructs/NeotmsFxRate.js";
+import { NeotmsMailSender } from "../constructs/NeotmsMailSender.js";
 import { NeotmsSite } from "../constructs/NeotmsSite.js";
 import { NeotmsStorage } from "../constructs/NeotmsStorage.js";
 import { NeotmsSupabase } from "../constructs/NeotmsSupabase.js";
@@ -44,6 +45,7 @@ export class NeotmsStack extends cdk.Stack {
   public readonly api: NeotmsApi;
   public readonly site: NeotmsSite;
   public readonly fxRate: NeotmsFxRate;
+  public readonly mailSender: NeotmsMailSender;
 
   constructor(scope: Construct, id: string, props: NeotmsStackProps) {
     super(scope, id, props);
@@ -53,10 +55,22 @@ export class NeotmsStack extends cdk.Stack {
 
     this.database = new NeotmsSupabase(this, "Database", { config });
 
+    /*
+     * Before the API, because the API needs the queue's URL and its send grant - and the queue
+     * needs nothing from the API. The worker is wired to storage and the database only, so the
+     * dependency runs one way: mail sender -> (storage, database), api -> mail sender.
+     */
+    this.mailSender = new NeotmsMailSender(this, "MailSender", {
+      config,
+      database: this.database,
+      storage: this.storage,
+    });
+
     this.api = new NeotmsApi(this, "Api", {
       config,
       database: this.database,
       storage: this.storage,
+      mailQueue: this.mailSender.queue,
     });
 
     this.site = new NeotmsSite(this, "Site", {

@@ -267,15 +267,75 @@ describe("의뢰메일 (2026-12-01)", () => {
       expect(html).not.toContain("mail-api.office.hiworks.com");
     }
   });
-  test("server: several POs of one translator, cc/bcc, links at the mark", () => {
+  test("server: several POs of one translator, cc/bcc, and the mark is now STRIPPED", () => {
+    /*
+     * The link block is gone, and that is the change rather than collateral.
+     *
+     * This used to assert that the server pasted `/api/v0/attachments/<token>` links into the
+     * body's marker, each good for 21 days. Attachments go to Hiworks now - a PM asked for them to
+     * be managed from the groupware mailbox - so there is nothing for this server to insert: files
+     * under 10MB become real mail attachments and larger ones get a download header that
+     * `hiworksSendEmail` prepends itself.
+     *
+     * So the marker is REMOVED instead of filled, because the alternative is a stray HTML comment
+     * travelling to a translator. The escaping assertions went with the links; there is no longer
+     * any server-built HTML in this path to escape.
+     */
     const m = read("lambdas/neotms/nodejs/neotms/purchase-orders/NeotmsPoRequestMailManager.ts");
-    expect(m).toMatch(/input\.recipients,\s+input\.bcc,\s+input\.cc,/);
-    expect(m).toContain("withAttachmentLinks(input.html, resolved.links)");
-    const { withAttachmentLinks } = require("../lambdas/neotms/nodejs/neotms/purchase-orders/NeotmsPoRequestMailManager");
-    const out = withAttachmentLinks("a<!--neotms-attachments-->b", [{ url: "https://x/y?\"z", fileName: "<b>.pdf" }]);
-    expect(out).toContain("&lt;b&gt;.pdf");
-    expect(out).toContain("&quot;z");
-    expect(out.startsWith("a<div")).toBe(true);
+    expect(m).toMatch(/recipients: input\.recipients,\s+cc: input\.cc,\s+bcc: input\.bcc,/);
+    expect(m).toContain("html: stripAttachmentMark(input.html)");
+    expect(m).not.toContain("withAttachmentLinks");
+
+    const { stripAttachmentMark } = require("../lambdas/neotms/nodejs/neotms/purchase-orders/NeotmsPoRequestMailManager");
+    expect(stripAttachmentMark("a<!--neotms-attachments-->b")).toBe("ab");
+    // Every occurrence, not just the first: the templates carry one, but a PM editing the body can
+    // paste a second, and a leftover marker is visible to the recipient.
+    expect(stripAttachmentMark("a<!--neotms-attachments-->b<!--neotms-attachments-->c")).toBe("abc");
+  });
+
+  test("server: the send is queued, not performed on the request path", () => {
+    /*
+     * The shape of the split, asserted because it is what makes the feature possible at all: a
+     * Hiworks upload of five 100MB files is minutes of sequential transfer and API Gateway gives up
+     * at 30 seconds.
+     *
+     * The division of labour is the part worth pinning. Everything that can be WRONG - a PO the
+     * caller cannot see, a file that was never uploaded, a bad Hiworks password - stays on the
+     * request path, where the person is still looking at the dialog. Only the one thing that cannot
+     * be known yet moves to the queue.
+     */
+    const m = read("lambdas/neotms/nodejs/neotms/purchase-orders/NeotmsPoRequestMailManager.ts");
+    // It signs in synchronously, so a wrong password is a response and not a notification...
+    expect(m).toContain("await hiworksLogin(credentials.credentials.id");
+    /*
+     * ...and only the SESSION is queued. The password must never reach SQS, where it would be
+     * stored, readable by anything holding `sqs:ReceiveMessage`, and kept for days in a DLQ.
+     *
+     * Checked against the enqueue CALL rather than the whole file, because the file legitimately
+     * discusses both values in prose - a file-wide search for "password" would pass only as long as
+     * nobody explained the design.
+     */
+    expect(m).toContain("session: signedIn.result");
+    const enqueueCall = /await enqueueMailJob\(\{[\s\S]*?\n  \}\);/.exec(m)?.[0] ?? "";
+    expect(enqueueCall).not.toBe("");
+    expect(enqueueCall).not.toMatch(/password|credentials\./i);
+    /*
+     * The send itself is gone from this file - checked with the comments stripped, because the
+     * remaining prose explains what `hiworksSendEmail` now does for the large-file header. An
+     * absence assertion against a file that documents what it no longer does will always fail.
+     */
+    const mCode = m.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^\n]*/g, " ");
+    expect(mCode).not.toContain("hiworksSendEmail");
+    expect(m).toContain("await enqueueMailJob(");
+    // 202, with a flag the console can branch on - see PoRequestMailSent.
+    expect(m).toContain("queued: true");
+    expect(m).toContain("202,");
+
+    // And the worker is what sends, with a notification on every exit.
+    const w = read("lambdas/neotms/nodejs/neotms/mailsend/NeotmsMailSendWorker.ts");
+    expect(w).toContain("await hiworksSendEmail(");
+    expect(w).toContain("NOTICE_MAIL_SENT");
+    expect(w).toContain("NOTICE_MAIL_FAILED");
   });
   test("English name on 내 정보 via /me/mail-signature, own row only", () => {
     const s = read("lambdas/neotms/nodejs/neotms/profile/NeotmsMailSignature.ts");

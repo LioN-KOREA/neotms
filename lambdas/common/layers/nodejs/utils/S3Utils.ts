@@ -186,7 +186,7 @@ export async function getS3ObjectAsFile(key: string, bucketName : string): Promi
     if (!response.Body) return null;
     const bytes = await response.Body.transformToByteArray();
     const type = response.ContentType ?? "application/octet-stream";
-    return new File([bytes] as BlobPart[], key, { type });
+    return new File([bytes], key, { type });
   } catch (error: any) {
     if (error?.name === "NoSuchKey") return null;
     throw error;
