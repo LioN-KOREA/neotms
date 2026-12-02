@@ -101,3 +101,12 @@ describe("화면 연결", () => {
     expect(read("frontend/src/features/pmsheet/PmSheet.tsx")).toContain("unsorted: zoneSlots,");
   });
 });
+
+describe("승인된 PO 의 [보기] 는 옅은 파랑 (2026-12-02)", () => {
+  test("번역가·감수자 칸 — 보기이고 PO 승인일 때만", () => {
+    const s = read("frontend/src/features/pmsheet/PmSheet.tsx");
+    expect(s).toContain("poOfGroup(row, column.spec.source === 'rv' ? 'rv' : 'tr')?.approved === true");
+    expect(read("frontend/src/features/pmsheet/sheetCells.tsx")).toContain("cell.openApproved ? `${css.pickBtn} ${css.pickBtnApproved}` : css.pickBtn");
+    expect(read("frontend/src/features/pmsheet/PmSheet.module.css")).toContain(".pickBtnApproved { background: #e3f0ff;");
+  });
+});

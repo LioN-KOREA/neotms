@@ -12,9 +12,10 @@
  */
 import type { LabelSpan } from './labels'
 import { CAT_STRIP_H, CAT_STRIP_PNG, CAT_STRIP_W } from './catDividerImage'
+import { YOGA_STRIP_H, YOGA_STRIP_PNG, YOGA_STRIP_W } from './yogaDividerImage'
 import { isFreeRowId } from './freeRows'
 
-export type DividerStyle = 'rainbow' | 'sea' | 'wind' | 'rain' | 'animals' | 'peek'
+export type DividerStyle = 'rainbow' | 'sea' | 'wind' | 'rain' | 'animals' | 'peek' | 'yoga'
 
 export const DIVIDER_STYLES: readonly { value: DividerStyle; name: string }[] = [
   { value: 'rainbow', name: '무지개' },
@@ -23,6 +24,7 @@ export const DIVIDER_STYLES: readonly { value: DividerStyle; name: string }[] = 
   { value: 'rain', name: '빗줄기' },
   { value: 'animals', name: '동물 친구들' },
   { value: 'peek', name: '빼꼼냥이' },
+  { value: 'yoga', name: '요가 친구들' },
 ]
 
 /** 정렬·필터 중 구역 행 테두리 색 — 무늬의 대표 색. */
@@ -33,6 +35,7 @@ export const DIVIDER_COLOR: Record<DividerStyle, string> = {
   rain: '#5c84ad',
   animals: '#a99be0',
   peek: '#f0a04b',
+  yoga: '#5f6368',
 }
 
 /** 무늬 그림의 높이(px) — 아래 SVG 들의 viewBox 높이. */
@@ -218,6 +221,7 @@ const animalsBg = svgUrl(
   animalAt(3, catSvg(ANIMAL_COLORS.cat)) + animalAt(28.5, dogSvg(ANIMAL_COLORS.dog)) + animalAt(55.5, rabbitSvg(ANIMAL_COLORS.rabbit)),
 )
 
+
 /**
  * 칸 하나에 그릴 띠 — `x` 는 시트 왼쪽 끝에서 이 칸까지의 거리(px). 칸마다 그 만큼 밀어 그려 선이 이어진다.
  * `z` 는 확대 배율. 겹: 아래 얇은 선 → 무늬.
@@ -234,7 +238,10 @@ export function dividerBackground(style: DividerStyle, x: number, z = 1): { back
       : style === 'peek'
         ? // 빼꼼냥이 — 아래 선에 딱 붙여 앉힌다 (팀장님 2026-12-01).
           { img: `url("${CAT_STRIP_PNG}")`, size: `${String(CAT_STRIP_W * z)}px ${String(CAT_STRIP_H * z)}px`, pos: `${String(-x)}px ${String(band - line - CAT_STRIP_H * z)}px`, rep: 'repeat-x' }
-        : { img: { sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style as Exclude<DividerStyle, 'rainbow' | 'peek'>], size: `${String((style === 'animals' ? ANIMALS_W : 120) * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
+        : style === 'yoga'
+          ? // 요가 친구들 (팀장님 2026-12-02) — 팀장님이 주신 그림 그대로, 발을 아래 선에 맞춰 앉힌다.
+            { img: `url("${YOGA_STRIP_PNG}")`, size: `${String(YOGA_STRIP_W * z)}px ${String(YOGA_STRIP_H * z)}px`, pos: `${String(-x)}px ${String(band - line - YOGA_STRIP_H * z)}px`, rep: 'repeat-x' }
+          : { img: { sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style as Exclude<DividerStyle, 'rainbow' | 'peek' | 'yoga'>], size: `${String((style === 'animals' ? ANIMALS_W : 120) * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
   return {
     backgroundImage: [solid(BAND_EDGE), pattern.img].join(', '),
     backgroundSize: [`100% ${String(line)}px`, pattern.size].join(', '),

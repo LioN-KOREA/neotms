@@ -45,6 +45,8 @@ export interface SheetCell extends Cell {
   /** 번역가 칸의 '변경' 단추. */
   onOpen?: () => void
   openLabel?: string
+  /** 승인된 PO 의 [보기] — 옅은 파랑 (팀장님 2026-12-02). */
+  openApproved?: boolean
   /** 칸 안 글꼴·정렬 — ReactGrid 의 CellStyle 이 받지 않는 것들. */
   inner?: CSSProperties
   placeholder?: string
@@ -273,7 +275,8 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           {cell.onOpen ? (
             <button
               type="button"
-              className={css.pickBtn}
+              className={cell.openApproved ? `${css.pickBtn} ${css.pickBtnApproved}` : css.pickBtn}
+              title={cell.openApproved ? '승인된 PO' : undefined}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation()

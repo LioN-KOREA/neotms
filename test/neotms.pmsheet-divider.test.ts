@@ -65,7 +65,7 @@ describe("divider zone layout (2026-11-30)", () => {
   });
 
   test("three thin patterns that join across cells", () => {
-    expect(DIVIDER_STYLES.map((d) => d.name)).toEqual(["무지개", "바다", "바람", "빗줄기", "동물 친구들", "빼꼼냥이"]);
+    expect(DIVIDER_STYLES.map((d) => d.name)).toEqual(["무지개", "바다", "바람", "빗줄기", "동물 친구들", "빼꼼냥이", "요가 친구들"]);
     expect(DIVIDER_H).toBe(37); // 무늬 28px(처음의 두 배) + 여백 4·4 + 행 사이 선 1
     expect(dividerBackground("sea", 100).backgroundPosition).toBe("0 36px, -100px 4px");
     expect(dividerBackground("sea", 0).backgroundSize).toBe("100% 1px, 240px 28px");
@@ -395,7 +395,7 @@ test("animals divider: cat, fluffy dog, running rabbit — same stroke, pastel c
   const d = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/divider.ts"), "utf8");
   expect(d).toContain("{ value: 'animals', name: '동물 친구들' }");
   expect(d).toContain("const ANIMAL_COLORS = { cat: '#a99be0', dog: '#f2a39b', rabbit: '#76c9a8' } as const");
-  expect(d).toContain("{ sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style as Exclude<DividerStyle, 'rainbow' | 'peek'>]");
+  expect(d).toContain("{ sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style as Exclude<DividerStyle, 'rainbow' | 'peek' | 'yoga'>]");
   // 강아지는 오른쪽으로 뛰는 모습, 셋을 더 붙여 한 벌 84 (2026-12-01 다시)
   expect(d).toContain("const ANIMALS_W = 84");
   expect(dividerBackground("animals", 0).backgroundSize).toBe("100% 1px, 168px 28px");
@@ -441,4 +441,12 @@ test("label start row color: picked in ⚙ with the toolbar palette, used for st
   expect(s).toContain("if (isGroupMarker) style = mergeStyle({ bg: groupColor, fg: textOn(groupColor), bold: true }, style)");
   expect(s).toContain("labelArchiveStyle(sp.label.color || GROUP_COLOR)");
   expect(s).toContain("color: group.color ?? GROUP_COLOR");
+});
+
+test("요가 친구들 구분선 (2026-12-02) — 팀장님 그림 열 마리 띠, 아래 선에 앉힘", () => {
+  expect(DIVIDER_STYLES.map((d) => d.value)).toContain("yoga");
+  const bg = dividerBackground("yoga", 0, 1);
+  expect(bg.backgroundImage).toContain("data:image/png;base64,");
+  expect(bg.backgroundRepeat).toBe("no-repeat, repeat-x");
+  expect(bg.backgroundSize.split(", ")[1]).toBe("344px 30px");
 });

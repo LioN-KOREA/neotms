@@ -139,7 +139,7 @@ export function ArchiveSheet(props: { staffId: string | null; onNotice?: (m: str
         : {
             title: '추가 업무',
             message: `${n}건을 내 업무에 복사합니다.`,
-            detail: `완료 업무의 행은 그대로 남습니다. 인계일은 오늘, 업무·번역가 ~ E·시간은 빈칸, 진행 상태는 '${COPY_STATE}' 로 복사됩니다 (작업과 연결되지 않은 빈 줄 — PRCODE 로 프로젝트·PO 발행은 됩니다).`,
+            detail: `완료 업무의 행은 그대로 남습니다. 인계일은 오늘, 업무·번역가 ~ E·시간은 빈칸, 진행 상태는 '${COPY_STATE}'으로 복사됩니다 (작업과 연결되지 않은 빈 줄 — PRCODE 로 프로젝트·PO 발행은 됩니다).`,
             confirmLabel: '복사하기',
           },
     )

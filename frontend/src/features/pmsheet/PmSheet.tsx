@@ -1960,7 +1960,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   /** 라벨 시작 행의 칸 — 상태(대기·진행·완료·취소), 분량 합계, ⚙ 통합 칸. 해당 없는 칸이면 null. */
   const labelStartCell = (span: LabelSpan, key: string, ci: number): Partial<SheetCell> | null => {
     const st = labelStateOf.get(span.id)
-    const plain = { person: undefined, onOpen: undefined, openLabel: undefined, step: undefined, placeholder: undefined, choices: undefined, badge: undefined }
+    const plain = { person: undefined, onOpen: undefined, openLabel: undefined, openApproved: undefined, step: undefined, placeholder: undefined, choices: undefined, badge: undefined }
     if (key === 'pmState') {
       return {
         ...plain,
@@ -2179,6 +2179,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             column.spec.kind === 'picker'
               ? { issue: '발행', change: '변경', view: '보기' }[personAction(row, column.spec.source === 'rv' ? 'rv' : 'tr')]
               : undefined,
+          // 승인된 PO 의 [보기] 는 옅은 파랑 (팀장님 2026-12-02).
+          openApproved:
+            column.spec.kind === 'picker' &&
+            personAction(row, column.spec.source === 'rv' ? 'rv' : 'tr') === 'view' &&
+            poOfGroup(row, column.spec.source === 'rv' ? 'rv' : 'tr')?.approved === true,
           style: cellStyle,
           inner,
           wrap: style.wrap === 'wrap' || style.wrap === 'clip' ? style.wrap : null,
