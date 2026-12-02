@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useSendHandoverMail } from '@/apis/queries/neotms.mutation'
+import { ReplyThreadPicker } from '@/features/mail/ReplyThreadPicker'
 import { useHiworksCredential } from '@/apis/queries/neotms.query'
 import {
   HANDOVER_FORMATS,
@@ -74,6 +75,15 @@ export function HandoverMailModal({ project, onClose, onSent }: Props) {
    * teach people to type a full stop to get past the button.
    */
   const [note, setNote] = useState('')
+
+  /*
+   * 스레드로 답장(2026-12-02). 고른 메일이 있으면 받는 사람·참조·제목·인용문을 들고 있는다.
+   *
+   * 고른 뒤에도 **지울 수 있어야** 한다 — 잘못 골랐을 때 모달을 닫고 다시 여는 것이 유일한
+   * 방법이면, 그때까지 입력한 기타요청이 사라진다.
+   */
+  const [thread, setThread] = useState<{ subject: string; cc: string[]; quotedHtml: string } | null>(null)
+  const [picking, setPicking] = useState(false)
   const [hiworksId, setHiworksId] = useState('')
   const [hiworksPassword, setHiworksPassword] = useState('')
 
@@ -127,6 +137,13 @@ export function HandoverMailModal({ project, onClose, onSent }: Props) {
         layouts,
         recipient: recipient.trim(),
         note: note.trim(),
+        /*
+         * 스레드를 고르지 않았으면 **보내지 않는다** — 서버는 빈 값을 "지금까지와 같이" 로 읽지만,
+         * 쓰지 않는 필드를 본문에 넣지 않는 쪽이 요청을 읽는 사람에게 정직하다.
+         */
+        cc: thread ? thread.cc : undefined,
+        quotedHtml: thread ? thread.quotedHtml : undefined,
+        subject: thread ? thread.subject : undefined,
         /*
          * 저장된 계정으로 보낼 때는 **보내지 않는다** — 빈 문자열이 아니라 아예 없는 필드다.
          * 서버의 규칙이 "입력한 값이 있으면 그것을 쓴다" 이므로 둘은 같은 뜻이지만, 쓰지 않는
@@ -256,6 +273,60 @@ export function HandoverMailModal({ project, onClose, onSent }: Props) {
           disabled={sendMail.isPending}
         />
       </div>
+
+      {/*
+       * 스레드로 답장.
+       *
+       * **저장된 계정이 있을 때만 보인다**(`useStored`). 직접 입력으로 바꾸면 사라지는데, 그게
+       * 맞다: 메일함은 저장된 계정으로 읽고 발송은 입력한 계정으로 나가므로, 둘이 다르면 받는
+       * 사람은 모르는 사람이 보낸, 자기 메일을 인용한 답장을 받는다.
+       */}
+      {useStored ? (
+        <div className={ui.filterNote}>
+          {thread ? (
+            <>
+              답장 대상: <strong>{thread.subject}</strong>
+              {thread.cc.length > 0 ? ` · 참조 ${String(thread.cc.length)}명` : ''}
+              <button
+                type="button"
+                className={ui.btnLink}
+                onClick={() => setThread(null)}
+                disabled={sendMail.isPending}
+              >
+                해제
+              </button>
+            </>
+          ) : (
+            <button
+              type="button"
+              className={ui.btnLink}
+              onClick={() => setPicking(true)}
+              disabled={sendMail.isPending}
+            >
+              답장으로 전송
+            </button>
+          )}
+        </div>
+      ) : null}
+
+      {picking ? (
+        <ReplyThreadPicker
+          onClose={() => setPicking(false)}
+          onPick={(reply) => {
+            /*
+             * 받는 사람은 **합친다**. 인계메일의 받는 사람은 한 명이므로, 원래 받는 사람이 이미
+             * 적혀 있지 않으면 그것으로 채우고, 나머지는 참조로 보낸다.
+             */
+            if (recipient.trim().length === 0 && reply.to[0]) setRecipient(reply.to[0])
+            const extraTo = reply.to.filter((address) => address !== recipient.trim())
+            setThread({
+              subject: reply.replySubject,
+              cc: [...new Set([...reply.cc, ...extraTo.slice(1)])],
+              quotedHtml: reply.quotedHtml,
+            })
+          }}
+        />
+      ) : null}
 
       {/*
        * The Hiworks credentials. They are kept apart from the other fields and sit under their own

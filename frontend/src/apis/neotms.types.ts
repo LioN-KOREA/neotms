@@ -473,6 +473,53 @@ export interface HiworksCredentialView {
   updatedAt: string | null
 }
 
+/* -------------------------------------------------------------------------- */
+/* 내 Hiworks 메일함 — 스레드로 답장 보내기 (2026-12-02)                        */
+/* -------------------------------------------------------------------------- */
+//
+// **저장된 계정이 있을 때만** 쓸 수 있다. 서버가 그렇게 막고 있고, 화면은 애초에 버튼을 숨긴다 —
+// 직접 입력한 계정으로 보내는 중이라면 읽히는 메일함과 보내는 계정이 달라지고, 그러면 모르는
+// 사람의 메일을 인용한 답장이 나간다.
+
+/** 목록 한 줄. 서버가 스팸 점수·발신 IP 같은 것은 내려주지 않는다 — 고를 때 쓸 것이 아니다. */
+export interface HiworksMailRow {
+  /** 문자열이다. URL 에 들어가고, 식별자는 계산할 수 있는 수가 아니다. */
+  mailNo: string
+  subject: string
+  sender: string
+  recipients: string[]
+  cc: string[]
+  receivedAt: string
+  hasAttachments: boolean
+  isNew: boolean
+}
+
+export interface HiworksMailListView {
+  total: number
+  offset: number
+  limit: number
+  items: HiworksMailRow[]
+}
+
+/**
+ * 고른 메일 하나를 **답장으로** 쓰기 위한 모든 것.
+ *
+ * 받는 사람과 제목을 서버가 계산한다. 규칙이기 때문이다 — 내가 보낸 메일(b0 는 전체 메일함이라
+ * 보낸 메일도 들어 있다)에 답장할 때는 원래 받는 사람을 그대로 써야 하고, 이미 `RE:` 가 붙은
+ * 제목에 또 붙이지 않아야 한다. 화면에서 다시 구현하면 답이 두 개가 된다.
+ */
+export interface HiworksMailReplyView {
+  mailNo: string
+  subject: string
+  /** 보낼 제목. `RE: ` 가 붙는다 — Hiworks API 에 `In-Reply-To` 가 없어서 제목이 유일한 단서다. */
+  replySubject: string
+  to: string[]
+  cc: string[]
+  /** 원문. 서버가 이미 감싼 HTML 이다(`WRAP_ORIGINAL_EMAIL`). 화면은 만들지 않고 그대로 붙인다. */
+  quotedHtml: string
+  receivedAt: string
+}
+
 export interface HiworksCredentialSaveInput {
   hiworksId: string
   hiworksPassword: string
@@ -904,6 +951,17 @@ export interface HandoverMailInput {
    * the row is part of the official form and is rendered blank when nothing was asked for.
    */
   note: string
+  /**
+   * 스레드로 답장할 때만 채워진다(2026-12-02). 비어 있으면 지금까지와 똑같이 동작한다.
+   *
+   * `quotedHtml` 은 서버가 감싼 원문이고 화면은 그대로 되돌려 보낸다 — 인용문을 화면이 만들지
+   * 않는다. `subject` 는 서버가 조립한 제목을 덮어쓴다: Hiworks API 에 `In-Reply-To` 가 없으므로
+   * 받는 사람 쪽에서 스레드로 묶이게 하는 것은 제목뿐이다.
+   */
+  cc?: string[]
+  bcc?: string[]
+  quotedHtml?: string
+  subject?: string
   /**
    * The caller's OWN Hiworks account. The mail goes out FROM THIS ACCOUNT.
    *

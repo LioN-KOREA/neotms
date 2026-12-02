@@ -12,6 +12,7 @@ import {
 import { CcFavorites } from '@/features/projects/CcFavorites'
 import { EmailChips, type EmailChip } from '@/shared/ui/EmailChips'
 import { parseEmailChip } from '@/shared/ui/emailChipParse'
+import { ReplyThreadPicker } from '@/features/mail/ReplyThreadPicker'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
@@ -90,6 +91,20 @@ export function PoRequestMailModal({ pos, customerName, onClose, onSent }: Props
 
   const hasStoredCredential = (credential.data?.registered ?? false) && (credential.data?.vaultConfigured ?? false)
   const [manual, setManual] = useState(false)
+
+  /*
+   * 스레드로 답장(2026-12-02).
+   *
+   * 고른 메일의 제목·받는 사람·참조는 **바로 상태에 합쳐 넣는다** — 이 화면은 그 세 가지를 모두
+   * 편집할 수 있으므로, 따로 들고 있다가 보낼 때 합치면 담당자가 화면에서 본 것과 나간 것이
+   * 달라진다. 인용문만 따로 들고 있는데, 본문은 contenteditable 이라서 상태가 아니라 DOM 이
+   * 진실이기 때문이다.
+   *
+   * `quotedHtml` 을 본문 DOM 에 직접 붙이지 않는 이유: 담당자가 그 안을 고칠 수 있게 되고,
+   * 인용문을 반쯤 지운 답장이 나간다. 보낼 때 본문 끝에 붙인다.
+   */
+  const [quoted, setQuoted] = useState<{ subject: string; quotedHtml: string } | null>(null)
+  const [picking, setPicking] = useState(false)
   const useStored = hasStoredCredential && !manual
 
   const names: MailNames = useMemo(() => {
@@ -174,7 +189,11 @@ export function PoRequestMailModal({ pos, customerName, onClose, onSent }: Props
       input: {
         poIds: pos.map((p) => p.id),
         subject: subject.trim(),
-        html: cleanForSend(editor.current.innerHTML),
+        /*
+         * 인용문은 **본문 뒤에** 붙는다 — 답장이 읽히는 순서다: 지금 하는 말, 그다음에 그것이
+         * 답하는 말. 서버가 감싼 HTML 이므로 여기서 다시 손대지 않는다.
+         */
+        html: cleanForSend(editor.current.innerHTML) + (quoted?.quotedHtml ?? ''),
         recipients: to.map((c) => c.email),
         cc: cc.map((c) => c.email),
         bcc: bcc.map((c) => c.email),
@@ -334,6 +353,66 @@ export function PoRequestMailModal({ pos, customerName, onClose, onSent }: Props
         </div>
 
         <div className={ui.fieldWide}>
+          {/*
+           * 스레드로 답장. **저장된 계정이 있을 때만 보인다**(`useStored`) — 메일함은 저장된
+           * 계정으로 읽고 발송은 입력한 계정으로 나가면, 받는 사람은 모르는 사람이 보낸, 자기
+           * 메일을 인용한 답장을 받는다.
+           */}
+          {useStored ? (
+            <div className={ui.fieldWide}>
+              <div className={ui.filterNote}>
+                {quoted ? (
+                  <>
+                    답장 대상: <strong>{quoted.subject}</strong>
+                    <button
+                      type="button"
+                      className={ui.btnLink}
+                      onClick={() => setQuoted(null)}
+                      disabled={pending}
+                    >
+                      해제
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className={ui.btnLink}
+                    onClick={() => setPicking(true)}
+                    disabled={pending}
+                  >
+                    답장으로 전송
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          {picking ? (
+            <ReplyThreadPicker
+              onClose={() => setPicking(false)}
+              onPick={(reply) => {
+                /*
+                 * 받는 사람은 **합친다**(지우지 않는다). 이 메일은 이미 PO 의 번역가에게 가도록
+                 * 채워져 있고, 스레드를 고른 것은 "여기에 더해서" 라는 뜻이다. 중복은 주소로
+                 * 지운다 — 같은 사람이 `이름 <주소>` 와 주소로 두 번 들어가면 두 번 받는다.
+                 */
+                const merge = (current: EmailChip[], incoming: string[]) => {
+                  const seen = new Set(current.map((c) => c.email.toLowerCase()))
+                  const added = incoming
+                    .map(parseEmailChip)
+                    .filter((c): c is EmailChip => !!c && !seen.has(c.email.toLowerCase()))
+                  return [...current, ...added]
+                }
+                setTo((current) => merge(current, reply.to))
+                setCc((current) => merge(current, reply.cc))
+                setSubject(reply.replySubject)
+                /* 제목을 바꿨으므로, 언어를 다시 고를 때 제목이 되돌아가지 않도록 '고쳤음' 으로 둔다. */
+                setEdited(true)
+                setQuoted({ subject: reply.subject, quotedHtml: reply.quotedHtml })
+              }}
+            />
+          ) : null}
+
           <label className={`${ui.label} ${ui.required}`} htmlFor="po-mail-subject">
             제목
           </label>

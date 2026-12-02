@@ -257,6 +257,10 @@ import {
   saveHiworksCredential,
 } from "./hiworks/NeotmsHiworksManager.js";
 import {
+  getHiworksMailForReply,
+  listHiworksMails,
+} from "./hiworks/NeotmsHiworksMailbox.js";
+import {
   createRole,
   deleteRole,
   listRolesForAdmin,
@@ -1023,6 +1027,25 @@ const handleForgetHiworksCredential: RRHandler = async (request) =>
   forgetHiworksCredential(callerOf(request));
 
 /*
+ * The caller's own Hiworks mailbox, for sending a mail into an existing thread.
+ *
+ * Reads, so no `writeContext`. Both require a STORED credential rather than accepting a typed one -
+ * these are GETs, and a password has nowhere to live in a GET that is not an access log. See
+ * NeotmsHiworksMailbox.
+ */
+const handleListHiworksMails: RRHandler = async (request) =>
+  listHiworksMails(
+    callerOf(request),
+    request.queryParams["limit"],
+    request.queryParams["offset"],
+  );
+
+const handleGetHiworksMail: RRHandler = async (request) => {
+  const mailNo = recordId(request);
+  return mailNo ? getHiworksMailForReply(callerOf(request), mailNo) : NOT_A_RECORD_ID;
+};
+
+/*
  * Role administration - what a role MEANS, and what a person may BE named as.
  *
  * Every one of these is `superuser: true` rather than permission-gated, and the reason is on
@@ -1296,6 +1319,14 @@ const RECENT_SEARCHES = "/api/v0/me/recent-searches";
  * names whose credential to read.
  */
 const HIWORKS_CREDENTIAL = "/api/v0/me/hiworks-credential";
+/**
+ * The caller's own Hiworks mailbox. Plural, because it is a collection, unlike the credential.
+ *
+ * Under `/me/` with the rest of the first-person resources, and the prefix is load-bearing in the
+ * same way: no handler on this path takes a staff id, so there is no request that names whose
+ * mailbox to read.
+ */
+const HIWORKS_MAILS = "/api/v0/me/hiworks-mails";
 const WORKSPACE = "/api/v0/workspace";
 const WORKSPACE_COLUMNS = "/api/v0/workspace/columns";
 const WORKSPACE_CELLS = "/api/v0/workspace/cells";
@@ -1544,6 +1575,19 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   // is what makes reading a colleague's credential unexpressible rather than merely refused.
   { path: "/api/v0/me/mail-signature", method: "GET", handler: handleGetMailSignature, anyStaff: true },
   { path: "/api/v0/me/mail-signature", method: "PATCH", handler: handleSetMailSignatureNameEng, anyStaff: true },
+  /*
+   * The caller's own mailbox, read to offer "send as a reply". `anyStaff`, like everything else
+   * under /me/ - this is one person's own mail, narrowed by identity, and no route here names a
+   * staff id.
+   *
+   * It is NOT gated on PO_EMAIL or PROJECT_EMAIL, although only the send dialogs use it. Those
+   * permissions answer "may this person mail a translator"; this answers "may this person read
+   * their own inbox", which needs no grant from anybody. What gates it instead is having
+   * registered a Hiworks account, which the person does to themselves and can undo.
+   */
+  { path: HIWORKS_MAILS, method: "GET", handler: handleListHiworksMails, anyStaff: true },
+  { path: `${HIWORKS_MAILS}/:id`, method: "GET", handler: handleGetHiworksMail, anyStaff: true },
+
   { path: HIWORKS_CREDENTIAL, method: "GET", handler: handleGetHiworksCredential, anyStaff: true },
   { path: HIWORKS_CREDENTIAL, method: "PUT", handler: handleSaveHiworksCredential, anyStaff: true },
   {

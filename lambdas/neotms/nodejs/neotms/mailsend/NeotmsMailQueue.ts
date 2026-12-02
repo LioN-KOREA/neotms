@@ -50,10 +50,18 @@ export async function enqueueMailJob(job: Omit<MailJob, "version" | "enqueuedAt"
   const body = JSON.stringify({ ...job, version: MAIL_JOB_VERSION, enqueuedAt: Date.now() });
   const bytes = Buffer.byteLength(body, "utf8");
   if (bytes > 250_000) {
+    /*
+     * Since 2026-12-02 the likely cause is a quoted thread rather than a long message: a reply
+     * carries the original mail's HTML, and a thread that has been round several times quotes every
+     * previous round inside itself. So the sentence names that first - telling somebody to shorten
+     * a three-line message they did not write much of is useless advice.
+     */
     return (
       "The mail is too large to queue (the body and the recipient list come to " +
       `${String(Math.round(bytes / 1024))}KB, and the limit is 250KB). ` +
-      "Shorten the message body - the attachments themselves are not counted."
+      "If you are replying to a long thread, the quoted original is usually what pushes it over - " +
+      "release the reply and send it as a new mail, or shorten the body. " +
+      "The attachments themselves are not counted."
     );
   }
 

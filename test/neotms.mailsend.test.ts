@@ -264,7 +264,8 @@ describe("streaming an attachment to Hiworks", () => {
      * dying rather than one attachment failing.
      */
     const client = lambda("neotms", "handover", "HiworksClient.ts");
-    expect(client).toContain("open : () => Promise<Readable>");
+    // Whitespace-tolerant: this file is hand-formatted and `open :` / `open:` both occur.
+    expect(client).toMatch(/open\s*:\s*\(\)\s*=>\s*Promise<Readable>/);
     expect(client).toContain("body: await fileToAttach.open()");
 
     const clientCode = code(client);
@@ -366,7 +367,13 @@ describe("the mail job on the queue", () => {
      */
     const queue = lambda("neotms", "mailsend", "NeotmsMailQueue.ts");
     expect(queue).toContain("250_000");
-    expect(queue).toContain("the attachments themselves are not counted");
+    expect(queue).toContain("attachments themselves are not counted");
+    /*
+     * And since the reply feature (2026-12-02) the message names the quoted thread first, because
+     * that is now the likely cause - telling somebody to shorten a three-line message they barely
+     * wrote is useless advice.
+     */
+    expect(queue).toContain("quoted original is usually what pushes it over");
     // And the error path logs the NAME only - the body holds a session and the mail's text.
     expect(queue).toMatch(/err instanceof Error \? err\.name : "unknown"/);
   });

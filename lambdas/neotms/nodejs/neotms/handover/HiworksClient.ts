@@ -256,6 +256,7 @@ export async function attachFileToEmail({ sessionId, officeId }: HiworksAuthData
     }
 }
 
+export const WRAP_ORIGINAL_EMAIL = (emailHtml : string) => `<div class="se-contents" role="textbox" style="box-sizing: content-box; font-family: &quot;맑은 고딕&quot;; font-size: 16px; line-height: 1.6;" data-document-fixed-width="false"><p style="margin: 0px;"><br></p><div id="reply_forward_body" class="se-div"><blockquote style="padding-left: 5px; padding-right: 0px; margin-left: 5px; margin-right: 0px; border-left: 2px solid rgb(0, 0, 0);">${emailHtml}</blockquote></div></div>`
 export const HIWORKS_ATTACHMENT_TEMPLATE: (files: HiworksLargeFileUploadResult[]) => string = (files) => `<div class="se-contents" role="textbox" style="box-sizing: content-box; font-family: &quot;맑은 고딕&quot;; font-size: 16px; line-height: 1.6;" data-document-fixed-width="false"><div class="se-div"><p style="margin: 0px;"><span>대용량 첨부파일 ${files.length}개 - 다운로드 기한 :&nbsp;</span><span>${`${files[0]?.deleteDate ?? "발송일로부터 14일"}`}</span><span>&nbsp;/ 최대&nbsp;</span><span>500</span><span>회 가능</span></p>${files.map(file => `<div class="se-div"><p style="margin: 0px;"><span class="se-drawing-object-wrapper se-image" style="text-indent: 0px; vertical-align: text-bottom; display: inline-block;"><img style="vertical-align: bottom; width: 16px; height: 16px;" src="https://static.hiworks.com/office/static/images/file_icon/pdf.png" width="16" height="16"></span><span>&nbsp;</span><a style="text-decoration: none; font-size: 14px; color: rgb(22, 63, 199);" data-href="${file.downloadUrl}" target="_blank" href="${file.downloadUrl}"><span>${file.fileName} (${file.fileSize}바이트)&nbsp;</span></a></p></div>`)}</div><hr><div class="se-div \&quot;se-contents\&quot;" data-document-fixed-width="\&quot;false\&quot;" role="\&quot;textbox\&quot;"><p style="margin: 0px;"><br></p></div></div>`
 export interface HiworksLargeFileUploadResult {
     deleteDate: string,
@@ -651,7 +652,10 @@ export async function getHiworksEmailList(
         }
         const mappedDataOriginal: (HiworksEmailListItem | null)[] = resultData.data.map(fi => {
             const mailNo = ("no" in fi && typeof fi.no === "number") ? fi.no : null;
-            const addressNo = ("address_no" in fi && typeof fi.no === "string") ? fi.address_no : null;
+            // `fi.address_no`, and a NUMBER. This read `typeof fi.no === "string"` - `no` is the
+            // mail number and is numeric, so the guard was never true, every item mapped to null,
+            // and the `some(fi => fi == null)` below turned every list request into a 500.
+            const addressNo = ("address_no" in fi && typeof fi.address_no === "number") ? fi.address_no : null;
             const mailboxId = ("mailbox_id" in fi && typeof fi.mailbox_id === "string") ? fi.mailbox_id : null;
             const sender = ("from" in fi && typeof fi.from === "string") ? fi.from : null;
             const recipients = ("to_address" in fi && Array.isArray(fi.to_address) && (fi.to_address.length === 0 || fi.to_address.every(e => typeof e === "string"))) ? fi.to_address : null;
@@ -859,8 +863,11 @@ export async function getHiworksEmailItem(
         const isNew = ("is_new" in resultData.data && typeof resultData.data.is_new === "boolean") ? resultData.data.is_new : null;
         const replyStatus = ("reply_status" in resultData.data && typeof resultData.data.reply_status === "string") ? resultData.data.reply_status : null;
         const isStarred = ("is_starred" in resultData.data && typeof resultData.data.is_starred === "boolean") ? resultData.data.is_starred : null;
-        const content = ("content" in resultData.data.message && typeof resultData.data.message.content) ? resultData.data.message.content : null;
-        const textContent = ("text_content" in resultData.data.message && typeof resultData.data.message.text_content) ? resultData.data.message.text_content : null;
+        // `typeof x` on its own is always a non-empty string, so both of these were accepting any
+        // type - including an object, which would then be concatenated into an outgoing mail as
+        // "[object Object]". Compared properly now.
+        const content = ("content" in resultData.data.message && typeof resultData.data.message.content === "string") ? resultData.data.message.content : null;
+        const textContent = ("text_content" in resultData.data.message && typeof resultData.data.message.text_content === "string") ? resultData.data.message.text_content : null;
         const attachments: HiworksEmailAttachmentData[] | null = Array.isArray(resultData.data.message.attachments) && (
             resultData.data.message.attachments.length === 0 || resultData.data.message.attachments.every(fi => typeof fi.cid === "boolean" && typeof fi.cid_uri === "string" && typeof fi.content_id === "string" && typeof fi.content_type === "string" && typeof fi.name === "string" && typeof fi.part_id === "string" && typeof fi.size === "number")
         ) ? resultData.data.message.attachments.map(fi => ({
