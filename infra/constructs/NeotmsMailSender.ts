@@ -122,7 +122,7 @@ export class NeotmsMailSender extends Construct {
        * Memory also buys CPU share on Lambda, and more CPU does not make somebody else's upload
        * endpoint accept bytes faster - the same argument NeotmsFxRate makes for 256MB.
        */
-      memorySize: 512,
+      memorySize: 2048,
       timeout: SEND_TIMEOUT,
       /*
        * One message per invocation. The work is minutes long and bounded by an external service, so

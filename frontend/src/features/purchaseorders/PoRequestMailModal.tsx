@@ -313,7 +313,7 @@ export function PoRequestMailModal({ pos, customerName, onClose, onSent }: Props
             disabled={pending}
           />
           <span className={ui.hint}>
-            고르는 즉시 올라갑니다. 한 개당 100MB, 최대 10개. 메일 본문의 표 아래에 다운로드 링크로 들어가며, <b>링크는 21일간 유효합니다.</b>
+            고르는 즉시 올라갑니다. 한 개당 최대 1.5GB, 최대 10개. 메일 본문의 표 아래에 다운로드 링크로 들어가며, <b>Hiworks 정책에 따라 대용량 파일은 최대 14일까지만 최대 500회 다운로드 받을 수 있습니다.</b>
           </span>
           {attached.length > 0 ? (
             <ul className={ui.badgeList}>
