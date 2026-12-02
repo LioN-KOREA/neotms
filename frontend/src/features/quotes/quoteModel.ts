@@ -9,7 +9,7 @@
  *     그 아래 칸들은 그 값으로 다시 계산한다. 비우면 다시 자동.
  *   - 서비스 항목 · 언어 · 마감일은 바로 윗줄과 같으면 칸을 합친다.
  */
-import type { JobRow } from '../../apis/neotms.types'
+import type { CustomerContact, JobRow } from '../../apis/neotms.types'
 
 export interface QuoteLine {
   item: string
@@ -158,7 +158,9 @@ export function mergeSpans(lines: readonly QuoteLine[], key: MergeKey): number[]
 /* -------------------------------------------------------------------------- */
 
 export interface QuoteSeed {
-  project: { cusCodeName: string | null; cusMgrName: string | null; prjName: string | null }
+  project: { cusCodeName: string | null; cusMgrName: string | null; prjName: string | null; customerContactId?: string | null }
+  /** 프로젝트 고객사의 담당자들 — 프로젝트에 정한 담당자를 찾아 이름·연락처·이메일을 채운다. */
+  contacts?: readonly CustomerContact[]
   jobs: readonly JobRow[]
   me: { name: string | null; position: string | null; phone: string | null; email: string | null } | null
   today: string
@@ -210,8 +212,33 @@ export function changedJobs(doc: QuoteDoc, jobs: readonly JobRow[], complete: bo
   return out
 }
 
+/**
+ * 프로젝트에 정한 업체 담당자 (팀장님 2026-12-02) — 연결된 담당자(customerContactId), 없으면 같은 이름의 담당자.
+ * 고객사 담당자 목록에 없으면 null.
+ */
+export function projectContact(
+  project: { cusMgrName: string | null; customerContactId?: string | null },
+  contacts: readonly CustomerContact[] | undefined,
+): CustomerContact | null {
+  const list = contacts ?? []
+  const byId = project.customerContactId ? list.find((c) => c.id === project.customerContactId) : undefined
+  if (byId) return byId
+  const name = project.cusMgrName?.trim()
+  return name ? (list.find((c) => (c.name ?? '').trim() === name) ?? null) : null
+}
+
+/** 견적서 고객 칸 — 이름 + 직책, 연락처·핸드폰 둘 다, 이메일 (팀장님 2026-12-02). */
+export function contactQuoteFields(c: CustomerContact): Pick<QuoteDoc, 'customer' | 'customerPhone' | 'customerEmail'> {
+  return {
+    customer: [c.name?.trim(), c.position?.trim()].filter(Boolean).join(' '),
+    customerPhone: [c.phone?.trim(), c.mobile?.trim()].filter(Boolean).join(' / '),
+    customerEmail: c.email?.trim() ?? '',
+  }
+}
+
 export function newQuoteDoc(seed: QuoteSeed): QuoteDoc {
   const jobs = sortJobs(seed.jobs)
+  const contact = projectContact(seed.project, seed.contacts)
   const coins = new Set(jobs.map((j) => j.coinCode || 'KRW'))
   const me = seed.me
   return {
@@ -221,9 +248,8 @@ export function newQuoteDoc(seed: QuoteSeed): QuoteDoc {
     payMethod: '세금계산서',
     terms: 'N/A',
     company: seed.project.cusCodeName?.trim() ?? '',
-    customer: seed.project.cusMgrName?.trim() ?? '',
-    customerPhone: '',
-    customerEmail: '',
+    // 프로젝트 담당자가 고객사 담당자 목록에 있으면 그 정보로, 이름만 적혀 있으면 이름만, 없으면 빈칸.
+    ...(contact ? contactQuoteFields(contact) : { customer: seed.project.cusMgrName?.trim() ?? '', customerPhone: '', customerEmail: '' }),
     staff: [me?.name?.trim(), me?.position?.trim()].filter(Boolean).join(' '),
     staffPhone: me?.phone?.trim() ?? '',
     staffEmail: me?.email?.trim() ?? '',

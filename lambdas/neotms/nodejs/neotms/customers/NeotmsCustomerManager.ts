@@ -11,15 +11,18 @@ import {
   paginate,
   pgExecute,
   pgQuery,
+  pgTransaction,
   type SqlRow,
 } from "../../utils/PostgresUtils.js";
 import type { ResponseData } from "../../reqres/RequestResponse.js";
 import { readListQuery, sortAlias } from "../NeotmsQuery.js";
 import { created, notFound, ok, runDb, type ListPage } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
-import type { CustomerCreate, CustomerUpdate } from "../neotms.schemas.js";
+import type { CustomerContactInput, CustomerCreate, CustomerUpdate } from "../neotms.schemas.js";
 import {
   CUSTOMER_SORTS,
+  CustomerContactAddOps,
+  CustomerContactsSyncOps,
   CustomerCreateOps,
   CustomerGetOps,
   CustomerLiveProjectCountOps,
@@ -27,6 +30,7 @@ import {
   CustomerSoftDeleteOps,
   CustomerUpdateOps,
   toCustomerRow,
+  type CustomerContactRow,
   type CustomerRow,
 } from "./NeotmsCustomer.dbops.js";
 import type { RequestData } from "../../reqres/RequestResponse.js";
@@ -61,7 +65,14 @@ export async function createCustomer(
   ctx: WriteContext,
 ): Promise<ResponseData<CustomerRow | string>> {
   return runDb("create customer", async () => {
-    const row = (await pgExecute(CustomerCreateOps(input, ctx))).data;
+    const { contacts, ...fields } = input;
+    /* With contacts: one transaction, so a rejected contact does not leave a customer behind. */
+    const row = await pgTransaction(async (client) => {
+      const made = (await pgExecute(CustomerCreateOps(fields, ctx), client)).data;
+      if (!made || !contacts) return made;
+      await pgExecute(CustomerContactsSyncOps(made.id, contacts, ctx), client);
+      return (await pgQuery(CustomerGetOps(made.id), client)).data;
+    });
     // Unreachable in practice: an INSERT that violated a constraint would have thrown, and
     // RETURNING always produces the inserted row. Reported as a 500 rather than coerced into a
     // success, because "created something and cannot say what" is not a 201.
@@ -85,7 +96,13 @@ export async function updateCustomer(
     return { status: 400, body: "No editable field was supplied" };
   }
   return runDb("update customer", async () => {
-    const row = (await pgExecute(CustomerUpdateOps(id, input, ctx))).data;
+    const { contacts, ...fields } = input;
+    const row = await pgTransaction(async (client) => {
+      const saved = (await pgExecute(CustomerUpdateOps(id, fields, ctx), client)).data;
+      if (!saved) return null;
+      if (contacts) await pgExecute(CustomerContactsSyncOps(id, contacts, ctx), client);
+      return (await pgQuery(CustomerGetOps(id), client)).data;
+    });
     return row ? ok(row) : notFound("customer");
   });
 }
@@ -118,5 +135,17 @@ export async function deleteCustomer(
     }
     const deletedId = (await pgExecute(CustomerSoftDeleteOps(id, ctx))).data;
     return deletedId ? ok({ id: deletedId }) : notFound("customer");
+  });
+}
+
+/** Add one contact person (2026-12-02) - from the project form, when the typed name is new. */
+export async function addCustomerContact(
+  customerId: string,
+  input: CustomerContactInput,
+  ctx: WriteContext,
+): Promise<ResponseData<CustomerContactRow | string>> {
+  return runDb("add customer contact", async () => {
+    const row = (await pgExecute(CustomerContactAddOps(customerId, input, ctx))).data;
+    return row ? created(row) : notFound("customer");
   });
 }

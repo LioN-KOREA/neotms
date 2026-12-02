@@ -4831,8 +4831,8 @@ describe("the 분야 / 세부 분야 split", () => {
      * The negative assertions are what keep it fixed: they fail on the exact edit that caused this
      * - interpolating the column straight into the cell.
      */
+    // The customer list dropped its 분야 column (팀장님 2026-12-02), so only the translator list remains.
     for (const [feature, file, fields] of [
-      ["customers", "CustomersView.tsx", ["cusField"]],
       ["translators", "TranslatorsView.tsx", ["tranField", "tranUnfield"]],
     ] as const) {
       const view = frontendCode("features", feature, file);

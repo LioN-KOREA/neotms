@@ -7,6 +7,7 @@ import {
 import {
   approvePurchaseOrder,
   createCode,
+  addCustomerContact,
   createCustomer,
   createInvoice,
   createJob,
@@ -57,6 +58,7 @@ import {
 import type {
   CodeInput,
   CodeUpdateInput,
+  CustomerContact,
   CustomerInput,
   HandoverMailInput,
   InvoiceInput,
@@ -486,6 +488,15 @@ export function useUpdateCustomer() {
   return useMutation({
     mutationFn: ({ id, input }: { id: string; input: Partial<CustomerInput> }) =>
       updateCustomer(id, input),
+    onSuccess: () => invalidateAll(qc, CUSTOMER_AFFECTS),
+  })
+}
+
+export function useAddCustomerContact() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ customerId, input }: { customerId: string; input: Omit<CustomerContact, 'id'> }) =>
+      addCustomerContact(customerId, input),
     onSuccess: () => invalidateAll(qc, CUSTOMER_AFFECTS),
   })
 }

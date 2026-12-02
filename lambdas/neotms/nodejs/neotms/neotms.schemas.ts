@@ -131,6 +131,19 @@ const settable = <S extends v.GenericSchema>(schema: S) => v.optional(v.nullable
   * them, so a browser still running yesterday's bundle and still posting `cusUpro` has it quietly
   * dropped instead of being handed a validation error for a field its user never saw.
  */
+/** One contact person on the customer form. Name and email are required, as on the screen. */
+export const CustomerContactSchema = v.object({
+  id: v.optional(v.nullable(IdSchema)),
+  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)),
+  dept: settable(text(200)),
+  position: settable(text(200)),
+  phone: settable(text(100)),
+  mobile: settable(text(100)),
+  email: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(300)),
+  note: settable(text(2000)),
+});
+export type CustomerContactInput = v.InferOutput<typeof CustomerContactSchema>;
+
 export const CustomerCreateSchema = v.object({
   cusName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(300)),
   cusEmail: settable(text(300)),
@@ -145,6 +158,13 @@ export const CustomerCreateSchema = v.object({
   /** Subject field. A `sys_code` code in the 'FIELD' domain - the screen picks it from a dropdown. */
   cusField: settable(CodeSchema),
   active: v.optional(v.boolean()),
+  /**
+   * The customer's contact people, as the whole list the form shows (2026-12-02, db/021).
+   * Omitted means unchanged. Present means "this is the list now": rows with an `id` are edited,
+   * rows without one are added, and live contacts missing from the list are retired
+   * (`active = false`, never deleted - project.customer_contact_id may point at them).
+   */
+  contacts: v.optional(v.pipe(v.array(CustomerContactSchema), v.maxLength(200))),
 });
 
 /** Editing a customer. Every field optional; omitted means unchanged. */

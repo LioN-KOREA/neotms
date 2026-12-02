@@ -1,0 +1,90 @@
+/* 고객사 담당자 (팀장님 2026-12-02) — 작업 등록창 언어 목록처럼 입력줄 + 아래 목록. */
+
+.contacts {
+  margin-top: 16px;
+}
+.entry {
+  display: grid;
+  grid-template-columns: 1fr 1fr 0.8fr 1.1fr 1.1fr 1.5fr 1.4fr auto;
+  gap: 6px;
+  align-items: end;
+  padding: 8px 10px;
+  background: var(--nt-bg2, #f4f6f8);
+  border-top: 1px solid var(--nt-line, #e5e7eb);
+}
+.entry label {
+  display: block;
+  font-size: 11px;
+  color: var(--nt-ink2, #5f6368);
+  margin-bottom: 2px;
+  white-space: nowrap;
+}
+.entry input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.entryBtns {
+  display: flex;
+  gap: 4px;
+}
+.list {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  table-layout: fixed;
+}
+.list th,
+.list td {
+  border-top: 1px solid var(--nt-line, #e5e7eb);
+  padding: 4px 6px;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list th {
+  font-weight: 600;
+  color: var(--nt-ink2, #5f6368);
+  background: var(--nt-bg2, #f4f6f8);
+}
+.editingRow td {
+  background: #fff8e1;
+}
+.empty {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--nt-ink2, #5f6368);
+  border-top: 1px solid var(--nt-line, #e5e7eb);
+}
+
+/* 목록 — 담당자 칸 '외 n명 [더보기]' 와 펼친 줄. */
+.more {
+  border: 0;
+  background: none;
+  color: var(--nt-accent, #1a73e8);
+  cursor: pointer;
+  font-size: 11.5px;
+  padding: 0 0 0 6px;
+}
+.subRow > td {
+  background: var(--nt-bg2, #f7f8fa);
+  padding: 4px 8px 8px 40px;
+}
+.subList {
+  border-collapse: collapse;
+  font-size: 12px;
+}
+.subList th,
+.subList td {
+  padding: 2px 10px 2px 0;
+  text-align: left;
+  white-space: nowrap;
+}
+.subList th {
+  font-weight: 600;
+  color: var(--nt-ink2, #5f6368);
+}
+.error {
+  color: #d93025;
+}

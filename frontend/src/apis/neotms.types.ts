@@ -597,6 +597,21 @@ export interface CustomerRow {
   active: boolean
   createdAt: string | null
   updatedAt: string | null
+  /** 거래 중인 담당자들 (팀장님 2026-12-02, db/021). 없으면 빈 배열. 옛 서버 응답엔 없을 수 있다. */
+  contacts?: CustomerContact[]
+}
+
+/** 고객사 담당자 (레거시 CUSTB_MGR). 이름·이메일은 화면에서 필수. */
+export interface CustomerContact {
+  /** 저장된 담당자의 id. 새로 추가한 줄은 null. */
+  id: string | null
+  name: string | null
+  dept: string | null
+  position: string | null
+  phone: string | null
+  mobile: string | null
+  email: string | null
+  note: string | null
 }
 
 export interface CustomerInput {
@@ -614,6 +629,8 @@ export interface CustomerInput {
   /** 주요 분야. `sys_code` 'FIELD' 도메인의 코드값 — 드롭다운에서 고른다. */
   cusField?: string | null
   active?: boolean | null
+  /** 담당자 목록 전체 — 보내면 "이제 이 목록이다". 빠진 담당자는 서버가 '사용 안 함' 으로 둔다. */
+  contacts?: CustomerContact[]
 }
 
 /* -------------------------------------------------------------------------- */

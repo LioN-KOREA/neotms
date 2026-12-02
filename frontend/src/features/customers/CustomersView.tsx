@@ -1,7 +1,6 @@
-import { useMemo, useState, type FormEvent } from 'react'
-import { useCodeNames, useCustomers, useProfile } from '@/apis/queries/neotms.query'
+import { Fragment, useMemo, useState, type FormEvent } from 'react'
+import { useCustomers, useProfile } from '@/apis/queries/neotms.query'
 import { useDeleteCustomer } from '@/apis/queries/neotms.mutation'
-import { CODE_DOMAIN } from '@/apis/neotms.codes'
 import type { CustomerRow } from '@/apis/neotms.types'
 import { LIST_PAGE_SIZE } from '@/shared/config'
 import { may } from '@/shared/permissions'
@@ -11,14 +10,15 @@ import {
   NEOTMS_PERMISSION_CUSTOMER_UPDATE,
 } from '@/apis/neotms.authorities'
 import { useUrlFilters } from '@/shared/hooks/useUrlFilters'
-import { Amount } from '@/shared/ui/Amount'
 import { ErrorNotice, LoadMore, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { Icon } from '@/shared/ui/Icon'
 import { ActiveChip } from '@/shared/ui/StatusChip'
 import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
 import ui from '@/shared/ui/ui.module.css'
+import css from './customer.module.css'
 import { CustomerFormModal } from './CustomerFormModal'
+import { CustomerPickModal } from './CustomerPickModal'
 
 /**
  * 고객사 목록.
@@ -39,6 +39,8 @@ import { CustomerFormModal } from './CustomerFormModal'
 
 /** 모듈 상수여야 한다 — 렌더마다 새 배열이면 `useUrlFilters` 의 메모가 매번 깨진다. */
 const FILTER_KEYS = ['q'] as const
+/** 표의 열 수 — 빈 표 안내와 펼친 담당자 줄이 같이 쓴다. */
+const COLS = 7
 
 export function CustomersView() {
   const { data: profile } = useProfile()
@@ -46,17 +48,18 @@ export function CustomersView() {
 
   const [keyword, setKeyword] = useState(filters.q)
   const [editing, setEditing] = useState<CustomerRow | null | undefined>(undefined)
+  /** [담당자 등록] 으로 연 수정창 — 담당자 입력줄로 바로 간다. */
+  const [toContacts, setToContacts] = useState(false)
+  /** 선택 열 — 한 번에 하나만 (팀장님 2026-12-02). */
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  /** [더보기] 로 담당자 목록을 펼친 고객사들. */
+  const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set())
+  /** 고르지 않고 [담당자 등록] 을 눌렀을 때 뜨는 고객사 고르기 창. */
+  const [picking, setPicking] = useState(false)
   const [notice, setNotice] = useState<string | null>(null)
 
   const customersQuery = useCustomers({ limit: LIST_PAGE_SIZE, q: filters.q || undefined })
   const deleteCustomer = useDeleteCustomer()
-
-  /*
-   * 분야 코드를 이름으로. 서식(`CustomerFormModal`)은 `FIELD` 드롭다운에서 **이름**을 보여 주고
-   * 코드를 저장하므로, 표가 코드를 찍으면 두 화면이 같은 값을 다른 글자로 부른다. 행마다 부르지
-   * 않고 화면에서 한 번 받는다 — `useCodeNames` 머리말의 마지막 문단.
-   */
-  const fieldName = useCodeNames(CODE_DOMAIN.FIELD)
 
   const rows = useMemo(
     () => customersQuery.data?.pages.flatMap((p) => p.items) ?? [],
@@ -69,6 +72,23 @@ export function CustomersView() {
 
   // 이 화면의 최근 검색어. scope 는 이 화면의 라우트 경로다.
   const recent = useRecentSearch('customers')
+
+  const openContacts = (row: CustomerRow) => {
+    setToContacts(true)
+    setEditing(row)
+  }
+  const onContactRegister = () => {
+    const row = rows.find((r) => r.id === selectedId)
+    if (row) openContacts(row)
+    else setPicking(true)
+  }
+  const toggleExpanded = (id: string) =>
+    setExpanded((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
 
   const onSearch = (e: FormEvent) => {
     e.preventDefault()
@@ -105,6 +125,13 @@ export function CustomersView() {
           >
             <Icon name="plus" size={13} />
             고객사 등록
+          </button>
+        ) : null}
+        {/* 담당자 등록 (팀장님 2026-12-02) — 고른 고객사의 수정창, 안 골랐으면 고객사 고르기 창부터. */}
+        {mayUpdate ? (
+          <button type="button" className={ui.btn} onClick={onContactRegister}>
+            <Icon name="plus" size={13} />
+            담당자 등록
           </button>
         ) : null}
       </div>
@@ -153,17 +180,14 @@ export function CustomersView() {
           <table className={ui.table}>
             <thead>
               <tr>
-                <th>코드</th>
+                {/* 코드·국가·통화·최소 수주·분야 열은 뺐다 (팀장님 2026-12-02). */}
+                <th style={{ width: 44 }}>선택</th>
                 <th>고객사명</th>
+                <th>담당자</th>
                 <th>연락처</th>
-                <th>국가 · 통화</th>
-                {/* 사용 프로그램(cusUpro) 열은 없앴다. 등록 화면에서 묻지 않는 값이므로
-                    ETL 로 적재된 고객사만 값이 있고, 직접 등록한 고객사는 모두 '-' 가 된다 —
-                    그런 열은 읽는 사람에게 "비어 있다"가 아니라 "고장났다"로 보인다. */}
-                <th>최소 수주</th>
-                <th>분야</th>
+                <th>이메일</th>
                 <th>상태</th>
-                <th />
+                <th>관리</th>
               </tr>
             </thead>
             <tbody>
@@ -176,25 +200,38 @@ export function CustomersView() {
                     ? `'${filters.q}' 로 찾은 고객사가 없습니다.`
                     : '등록된 고객사가 없습니다.'
                 }
-                colSpan={8}
+                colSpan={COLS}
               />
-              {rows.map((row) => (
-                <tr key={row.id}>
-                  <td className={ui.cellMono}>{row.cusCode}</td>
-                  <td>{row.cusName || '-'}</td>
-                  <td className={ui.cellMuted}>
-                    {row.cusEmail ? <div>{row.cusEmail}</div> : null}
-                    {row.cusPhone ? <div>{row.cusPhone}</div> : null}
-                    {!row.cusEmail && !row.cusPhone ? '-' : null}
-                  </td>
-                  <td className={ui.cellMuted}>
-                    {[row.cusNation, row.cusCoin].filter(Boolean).join(' · ') || '-'}
-                  </td>
-                  {/* 최소 수주 금액에는 통화를 붙인다. 같은 열에 USD 와 KRW 가 섞인다. */}
+              {rows.map((row) => {
+                const people = row.contacts ?? []
+                const open = expanded.has(row.id) && people.length > 0
+                return (
+                <Fragment key={row.id}>
+                <tr>
                   <td>
-                    <Amount value={row.cusMincost} coinCode={row.cusCoin} />
+                    <input
+                      type="checkbox"
+                      checked={selectedId === row.id}
+                      onChange={() => setSelectedId((cur) => (cur === row.id ? null : row.id))}
+                      aria-label={`${row.cusName || row.cusCode} 선택`}
+                    />
                   </td>
-                  <td className={ui.cellClamp}>{fieldName(row.cusField) || '-'}</td>
+                  <td>{row.cusName || '-'}</td>
+                  <td>
+                    {people.length === 0 ? (
+                      <span className={ui.cellMuted}>N/A</span>
+                    ) : (
+                      <>
+                        {people[0]!.name || '-'}
+                        {people.length > 1 ? ` 외 ${people.length - 1}명` : ''}
+                        <button type="button" className={css.more} aria-expanded={open} onClick={() => toggleExpanded(row.id)}>
+                          {open ? '접기' : '더보기'}
+                        </button>
+                      </>
+                    )}
+                  </td>
+                  <td className={ui.cellMuted}>{row.cusPhone || '-'}</td>
+                  <td className={ui.cellMuted}>{row.cusEmail || '-'}</td>
                   <td>
                     <ActiveChip active={row.active} on="거래 중" off="거래 종료" />
                   </td>
@@ -222,7 +259,41 @@ export function CustomersView() {
                     </div>
                   </td>
                 </tr>
-              ))}
+                {open ? (
+                  <tr className={css.subRow}>
+                    <td colSpan={COLS}>
+                      <table className={css.subList}>
+                        <thead>
+                          <tr>
+                            <th>이름</th>
+                            <th>부서</th>
+                            <th>직책</th>
+                            <th>연락처</th>
+                            <th>핸드폰</th>
+                            <th>이메일</th>
+                            <th>비고</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {people.map((c) => (
+                            <tr key={c.id ?? c.email ?? ''}>
+                              <td>{c.name || '-'}</td>
+                              <td>{c.dept || '-'}</td>
+                              <td>{c.position || '-'}</td>
+                              <td>{c.phone || '-'}</td>
+                              <td>{c.mobile || '-'}</td>
+                              <td>{c.email || '-'}</td>
+                              <td>{c.note || '-'}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </td>
+                  </tr>
+                ) : null}
+                </Fragment>
+                )
+              })}
             </tbody>
           </table>
         </div>
@@ -241,10 +312,25 @@ export function CustomersView() {
       {editing !== undefined ? (
         <CustomerFormModal
           customer={editing}
-          onClose={() => setEditing(undefined)}
+          focusContacts={toContacts}
+          onClose={() => {
+            setEditing(undefined)
+            setToContacts(false)
+          }}
           onSaved={setNotice}
+        />
+      ) : null}
+      {picking ? (
+        <CustomerPickModal
+          onClose={() => setPicking(false)}
+          onPick={(row) => {
+            setPicking(false)
+            setSelectedId(row.id)
+            openContacts(row)
+          }}
         />
       ) : null}
     </div>
   )
 }
+

@@ -41,7 +41,7 @@ import {
   type FieldSpec,
   type WriteContext,
 } from "../NeotmsWrite.js";
-import type { CustomerCreate, CustomerUpdate } from "../neotms.schemas.js";
+import type { CustomerContactInput, CustomerCreate, CustomerUpdate } from "../neotms.schemas.js";
 
 /* -------------------------------------------------------------------------- */
 /* Shape                                                                      */
@@ -75,6 +75,20 @@ export type CustomerRow = {
   active: boolean;
   createdAt: string | null;
   updatedAt: string | null;
+  /** Live contact people (`customer_contact.active`), oldest first. Empty when there are none. */
+  contacts: CustomerContactRow[];
+};
+
+/** A contact person at a customer (legacy CUSTB_MGR). 2026-12-02, db/021 added `note`. */
+export type CustomerContactRow = {
+  id: string;
+  name: string | null;
+  dept: string | null;
+  position: string | null;
+  phone: string | null;
+  mobile: string | null;
+  email: string | null;
+  note: string | null;
 };
 
 const customerColumns = (q: string): string => `
@@ -95,6 +109,44 @@ const customerColumns = (q: string): string => `
   ${q}.updated_at  AS updated_at
 `;
 
+/**
+ * The live contacts of the customer aliased `q`, as one JSON array column. A correlated subquery
+ * rather than a join, so a customer with five contacts is still one row - the list paginates by
+ * customer, and a join would multiply the rows the page limit counts.
+ */
+const contactsColumn = (q: string): string => `
+  (SELECT COALESCE(json_agg(json_build_object(
+            'id', cc.id::text, 'name', cc.cus_mgr_name, 'dept', cc.cus_mgr_ori,
+            'position', cc.cus_mgr_posi, 'phone', cc.cus_mgr_phone, 'mobile', cc.cus_mgr_hphone,
+            'email', cc.cus_mgr_email, 'note', cc.cus_mgr_note) ORDER BY cc.id), '[]'::json)
+     FROM customer_contact cc
+    WHERE cc.customer_id = ${q}.id AND cc.active) AS cus_contacts
+`;
+
+const str = (v: unknown): string | null => (typeof v === "string" && v !== "" ? v : null);
+
+const readContacts = (row: SqlRow): CustomerContactRow[] => {
+  let raw: unknown = row["cus_contacts"];
+  if (typeof raw === "string") {
+    try {
+      raw = JSON.parse(raw);
+    } catch {
+      raw = [];
+    }
+  }
+  if (!Array.isArray(raw)) return [];
+  return raw.map((c: Record<string, unknown>) => ({
+    id: String(c["id"] ?? ""),
+    name: str(c["name"]),
+    dept: str(c["dept"]),
+    position: str(c["position"]),
+    phone: str(c["phone"]),
+    mobile: str(c["mobile"]),
+    email: str(c["email"]),
+    note: str(c["note"]),
+  }));
+};
+
 export const toCustomerRow = (row: SqlRow): CustomerRow => ({
   id: readId(row, "customer_id") ?? "",
   cusCode: readText(row, "cus_code") ?? "",
@@ -111,6 +163,7 @@ export const toCustomerRow = (row: SqlRow): CustomerRow => ({
   active: readBool(row, "cus_active") ?? false,
   createdAt: readText(row, "created_at"),
   updatedAt: readText(row, "updated_at"),
+  contacts: readContacts(row),
 });
 
 /* -------------------------------------------------------------------------- */
@@ -167,7 +220,7 @@ export const CustomerListOps: (query: ListQuery<CustomerSortKey>) => SqlOps<SqlR
   const limit = limitClause(query);
   return {
     sql: `
-      SELECT ${customerColumns("c")}
+      SELECT ${customerColumns("c")}, ${contactsColumn("c")}
         FROM customer c
        WHERE c.deleted = false
       ${where.fragment}
@@ -183,7 +236,7 @@ export const CustomerListOps: (query: ListQuery<CustomerSortKey>) => SqlOps<SqlR
 
 export const CustomerGetOps: (id: string) => SqlOps<CustomerRow | null> = (id) => ({
   sql: `
-    SELECT ${customerColumns("c")}
+    SELECT ${customerColumns("c")}, ${contactsColumn("c")}
       FROM customer c
      WHERE c.id = :id
        AND c.deleted = false
@@ -336,4 +389,123 @@ export const CustomerSoftDeleteOps: (id: string, ctx: WriteContext) => SqlOps<st
   `,
   parameters: [param("id", id, "id"), param("created_by", ctx.actor, "text")],
   mapper: (rows) => (rows.length > 0 ? readId(rows[0]!, "customer_id") : null),
+});
+
+/**
+ * Make the customer's live contacts equal to `contacts` (2026-12-02, db/021).
+ *
+ * One statement: rows with an id are edited, rows without one are inserted with the next numeric
+ * `cus_mgr_seq`, and live contacts absent from the list are retired (`active = false`). Retired, not
+ * deleted, because `project.customer_contact_id` may point at them and the project should keep
+ * saying who ordered it. An id that belongs to another customer matches nothing and is ignored.
+ */
+export const CustomerContactsSyncOps: (
+  customerId: string,
+  contacts: readonly CustomerContactInput[],
+  ctx: WriteContext,
+) => SqlOps<number> = (customerId, contacts, ctx) => ({
+  sql: `
+    WITH input AS (
+      SELECT x.*, x.ord AS n
+        FROM jsonb_to_recordset(:contacts) AS x(
+               id bigint, name text, dept text, position text, phone text,
+               mobile text, email text, note text, ord int)
+    ),
+    gone AS (
+      UPDATE customer_contact cc
+         SET active = false, updated_at = now()
+       WHERE cc.customer_id = :customer_id
+         AND cc.active
+         AND cc.id NOT IN (SELECT i.id FROM input i WHERE i.id IS NOT NULL)
+      RETURNING cc.id
+    ),
+    edited AS (
+      UPDATE customer_contact cc
+         SET cus_mgr_name = i.name, cus_mgr_ori = i.dept, cus_mgr_posi = i.position,
+             cus_mgr_phone = i.phone, cus_mgr_hphone = i.mobile, cus_mgr_email = i.email,
+             cus_mgr_note = i.note, active = true, updated_at = now()
+        FROM input i
+       WHERE cc.id = i.id
+         AND cc.customer_id = :customer_id
+      RETURNING cc.id
+    ),
+    base AS (
+      SELECT COALESCE(max(CASE WHEN cc.cus_mgr_seq ~ '^[0-9]{1,15}$' THEN cc.cus_mgr_seq::bigint END), 0) AS top
+        FROM customer_contact cc
+       WHERE cc.customer_id = :customer_id
+    ),
+    added AS (
+      INSERT INTO customer_contact (
+        customer_id, cus_mgr_seq, cus_mgr_name, cus_mgr_ori, cus_mgr_posi,
+        cus_mgr_phone, cus_mgr_hphone, cus_mgr_email, cus_mgr_note, created_by, created_ip
+      )
+      SELECT :customer_id, (b.top + row_number() OVER (ORDER BY i.n))::text,
+             i.name, i.dept, i.position, i.phone, i.mobile, i.email, i.note,
+             :created_by, :created_ip::inet
+        FROM input i CROSS JOIN base b
+       WHERE i.id IS NULL
+      RETURNING id
+    )
+    SELECT (SELECT count(*) FROM gone) + (SELECT count(*) FROM edited) + (SELECT count(*) FROM added) AS touched
+  `,
+  parameters: [
+    param("customer_id", customerId, "id"),
+    param(
+      "contacts",
+      contacts.map((c, ord) => ({
+        id: c.id ?? null,
+        name: c.name,
+        dept: c.dept ?? null,
+        position: c.position ?? null,
+        phone: c.phone ?? null,
+        mobile: c.mobile ?? null,
+        email: c.email,
+        note: c.note ?? null,
+        ord,
+      })),
+      "json",
+    ),
+    param("created_by", ctx.actor, "text"),
+    param("created_ip", ctx.ip, "text"),
+  ],
+  mapper: (rows) => Number(rows[0]?.["touched"] ?? 0),
+});
+
+/**
+ * Add one contact to a customer (2026-12-02) - the project form's "not in the list yet" box. Only a
+ * live customer takes one; the seq is the next numeric one, like the sync above.
+ */
+export const CustomerContactAddOps: (
+  customerId: string,
+  c: CustomerContactInput,
+  ctx: WriteContext,
+) => SqlOps<CustomerContactRow | null> = (customerId, c, ctx) => ({
+  sql: `
+    INSERT INTO customer_contact (
+      customer_id, cus_mgr_seq, cus_mgr_name, cus_mgr_ori, cus_mgr_posi,
+      cus_mgr_phone, cus_mgr_hphone, cus_mgr_email, cus_mgr_note, created_by, created_ip
+    )
+    SELECT cu.id,
+           (SELECT COALESCE(max(CASE WHEN cc.cus_mgr_seq ~ '^[0-9]{1,15}$' THEN cc.cus_mgr_seq::bigint END), 0) + 1
+              FROM customer_contact cc WHERE cc.customer_id = cu.id)::text,
+           :name, :dept, :position, :phone, :mobile, :email, :note, :created_by, :created_ip::inet
+      FROM customer cu
+     WHERE cu.id = :customer_id
+       AND cu.deleted = false
+    RETURNING id::text AS id, cus_mgr_name AS name, cus_mgr_ori AS dept, cus_mgr_posi AS position,
+              cus_mgr_phone AS phone, cus_mgr_hphone AS mobile, cus_mgr_email AS email, cus_mgr_note AS note
+  `,
+  parameters: [
+    param("customer_id", customerId, "id"),
+    param("name", c.name, "text"),
+    param("dept", c.dept ?? null, "text"),
+    param("position", c.position ?? null, "text"),
+    param("phone", c.phone ?? null, "text"),
+    param("mobile", c.mobile ?? null, "text"),
+    param("email", c.email, "text"),
+    param("note", c.note ?? null, "text"),
+    param("created_by", ctx.actor, "text"),
+    param("created_ip", ctx.ip, "text"),
+  ],
+  mapper: (rows) => (rows.length > 0 ? readContacts({ cus_contacts: [rows[0]] })[0]! : null),
 });

@@ -85,6 +85,7 @@ import { clientInet, type WriteContext } from "./NeotmsWrite.js";
 import {
   CodeCreateSchema,
   CodeUpdateSchema,
+  CustomerContactSchema,
   CustomerCreateSchema,
   CustomerUpdateSchema,
   HandoverMailSchema,
@@ -122,6 +123,7 @@ import {
   TranslatorUpdateSchema,
 } from "./neotms.schemas.js";
 import {
+  addCustomerContact,
   createCustomer,
   deleteCustomer,
   getCustomer,
@@ -406,6 +408,13 @@ const handleUpdateCustomer: RRHandler = async (request) => {
   if (!id) return NOT_A_RECORD_ID;
   const parsed = parseBody(CustomerUpdateSchema, request.body);
   return parsed.ok ? updateCustomer(id, parsed.value, writeContext(request)) : parsed.response;
+};
+
+const handleAddCustomerContact: RRHandler = async (request) => {
+  const id = recordId(request);
+  if (!id) return NOT_A_RECORD_ID;
+  const parsed = parseBody(CustomerContactSchema, request.body);
+  return parsed.ok ? addCustomerContact(id, parsed.value, writeContext(request)) : parsed.response;
 };
 
 const handleDeleteCustomer: RRHandler = async (request) => {
@@ -1332,6 +1341,8 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${CUSTOMERS}/:id`, method: "GET", handler: handleGetCustomer, permission: NEOTMS_PERMISSION_CUSTOMER_READ },
   { path: `${CUSTOMERS}/:id`, method: "PATCH", handler: handleUpdateCustomer, permission: NEOTMS_PERMISSION_CUSTOMER_UPDATE },
   { path: `${CUSTOMERS}/:id`, method: "DELETE", handler: handleDeleteCustomer, permission: NEOTMS_PERMISSION_CUSTOMER_DELETE },
+  // One new contact from the project form (2026-12-02). The whole list is saved through PATCH above.
+  { path: `${CUSTOMERS}/:id/contacts`, method: "POST", handler: handleAddCustomerContact, permission: NEOTMS_PERMISSION_CUSTOMER_UPDATE },
 
   // -- Translators ----------------------------------------------------------
   { path: TRANSLATORS, method: "GET", handler: handleListTranslators, permission: NEOTMS_PERMISSION_TRANSLATOR_READ },

@@ -1,0 +1,118 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { CustomerContactSchema, CustomerUpdateSchema } from "../lambdas/neotms/nodejs/neotms/neotms.schemas";
+import {
+  CustomerContactsSyncOps,
+  CustomerGetOps,
+  CustomerListOps,
+  toCustomerRow,
+} from "../lambdas/neotms/nodejs/neotms/customers/NeotmsCustomer.dbops";
+import * as v from "valibot";
+
+/* 고객사 담당자 (팀장님 2026-12-02, db/021_customer_contact_note.sql). */
+const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
+const ctx = { actor: "pm", ip: "127.0.0.1" } as never;
+
+describe("customer contacts: server", () => {
+  test("db/021 adds the note column, re-runnable", () => {
+    expect(read("db/021_customer_contact_note.sql")).toContain("ALTER TABLE customer_contact ADD COLUMN IF NOT EXISTS cus_mgr_note text;");
+  });
+
+  test("name and email are required; the list rides on the customer update", () => {
+    expect(v.safeParse(CustomerContactSchema, { name: "홍길동", email: "a@b.c" }).success).toBe(true);
+    expect(v.safeParse(CustomerContactSchema, { name: "", email: "a@b.c" }).success).toBe(false);
+    expect(v.safeParse(CustomerContactSchema, { name: "홍길동" }).success).toBe(false);
+    const u = v.safeParse(CustomerUpdateSchema, { contacts: [{ id: "7", name: "홍길동", email: "a@b.c", note: "메모" }] });
+    expect(u.success).toBe(true);
+  });
+
+  test("list and get carry the live contacts as one JSON column", () => {
+    for (const ops of [CustomerListOps({ limit: 50, sort: { column: "c.created_at" } } as never), CustomerGetOps("1")]) {
+      expect(ops.sql).toContain("FROM customer_contact cc");
+      expect(ops.sql).toContain("cc.customer_id = c.id AND cc.active) AS cus_contacts");
+    }
+    const row = toCustomerRow({
+      customer_id: "1",
+      cus_code: "CUS_1",
+      cus_active: true,
+      cus_contacts: [{ id: "5", name: "홍길동", dept: null, position: "과장", phone: "", mobile: null, email: "a@b.c", note: "메모" }],
+    });
+    expect(row.contacts).toEqual([{ id: "5", name: "홍길동", dept: null, position: "과장", phone: null, mobile: null, email: "a@b.c", note: "메모" }]);
+    expect(toCustomerRow({ customer_id: "1", cus_code: "C" }).contacts).toEqual([]);
+  });
+
+  test("sync edits by id, inserts new lines, retires the missing ones (never deletes)", () => {
+    const ops = CustomerContactsSyncOps("9", [{ id: "5", name: "홍길동", email: "a@b.c" }, { name: "김철수", email: "k@b.c", note: "신규" }] as never, ctx);
+    expect(ops.sql).toContain("SET active = false");
+    expect(ops.sql).not.toMatch(/DELETE FROM customer_contact/);
+    expect(ops.sql).toContain("INSERT INTO customer_contact");
+    const json = (ops.parameters ?? []).find((p) => p.name === "contacts")!;
+    expect(json.kind).toBe("json");
+    expect(JSON.parse(String(json.value))).toEqual([
+      { id: "5", name: "홍길동", dept: null, position: null, phone: null, mobile: null, email: "a@b.c", note: null, ord: 0 },
+      { id: null, name: "김철수", dept: null, position: null, phone: null, mobile: null, email: "k@b.c", note: "신규", ord: 1 },
+    ]);
+  });
+
+  test("create and update save the customer and its contacts in one transaction", () => {
+    const m = read("lambdas/neotms/nodejs/neotms/customers/NeotmsCustomerManager.ts");
+    expect(m.match(/pgTransaction\(/g)?.length).toBe(2);
+    expect(m).toContain("CustomerContactsSyncOps(id, contacts, ctx), client");
+  });
+});
+
+describe("customer contacts: screens", () => {
+  test("form: 거래 중 right after 우편번호; contact entry line with 추가; contacts sent on save", () => {
+    const f = read("frontend/src/features/customers/CustomerFormModal.tsx");
+    expect(f.indexOf("거래 중")).toBeGreaterThan(f.indexOf("set('cusZip'"));
+    expect(f.indexOf("거래 중")).toBeLessThan(f.indexOf('htmlFor="cus-addr"'));
+    for (const label of ["'이름'", "'부서'", "'직책'", "'연락처'", "'핸드폰'", "'이메일'", "'비고'"]) expect(f).toContain(label);
+    expect(f).toContain("{ key: 'name', label: '이름', required: true }");
+    expect(f).toContain("{ key: 'email', label: '이메일', required: true }");
+    expect(f).toContain("{editingKey ? '수정 완료' : '추가'}");
+    expect(f).toContain("...(listDirty ? { contacts: list.map(({ key: _key, ...c }) => c) } : {})");
+  });
+
+  test("list: 선택/고객사명/담당자/연락처/이메일/상태/관리, single select, N/A · 외 n명 · 더보기, 담당자 등록", () => {
+    const l = read("frontend/src/features/customers/CustomersView.tsx");
+    const heads = [...l.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((m) => m[1]).slice(0, 7);
+    expect(heads).toEqual(["선택", "고객사명", "담당자", "연락처", "이메일", "상태", "관리"]);
+    expect(l).not.toContain("<th>코드</th>");
+    expect(l).toContain("setSelectedId((cur) => (cur === row.id ? null : row.id))");
+    expect(l).toContain("N/A");
+    expect(l).toContain("` 외 ${people.length - 1}명`");
+    expect(l).toContain("{open ? '접기' : '더보기'}");
+    expect(l.indexOf("onClick={onContactRegister}")).toBeGreaterThan(l.indexOf("onClick={() => setEditing(null)}"));
+    expect(l).toContain("else setPicking(true)");
+  });
+});
+
+describe("customer contacts: quote and project form (2026-12-02)", () => {
+  test("a new quote takes the project's contact: name + position, both numbers, email; else name only, else blank", async () => {
+    const { newQuoteDoc, projectContact } = await import("../frontend/src/features/quotes/quoteModel");
+    const contacts = [
+      { id: "5", name: "홍길동", dept: "마케팅", position: "과장", phone: "02-1", mobile: "010-2", email: "h@x.com", note: null },
+      { id: "6", name: "김철수", dept: null, position: null, phone: null, mobile: "010-3", email: "k@x.com", note: null },
+    ];
+    const seed = (project: object) =>
+      newQuoteDoc({ project: { cusCodeName: "고객사", prjName: "P", cusMgrName: null, ...project }, contacts, jobs: [], me: null, today: "2026-12-02" });
+    expect(seed({ cusMgrName: "다른이름", customerContactId: "5" })).toMatchObject({ customer: "홍길동 과장", customerPhone: "02-1 / 010-2", customerEmail: "h@x.com" });
+    expect(seed({ cusMgrName: "김철수" })).toMatchObject({ customer: "김철수", customerPhone: "010-3", customerEmail: "k@x.com" });
+    expect(seed({ cusMgrName: "모르는사람" })).toMatchObject({ customer: "모르는사람", customerPhone: "", customerEmail: "" });
+    expect(seed({})).toMatchObject({ customer: "", customerPhone: "", customerEmail: "" });
+    expect(projectContact({ cusMgrName: null }, undefined)).toBeNull();
+  });
+
+  test("quote editor offers 담당자 불러오기; project form autocompletes and asks for a new contact", () => {
+    const m = read("frontend/src/features/quotes/QuoteModal.tsx");
+    expect(m).toContain("담당자 불러오기");
+    expect(m).toContain("change({ ...doc, ...contactQuoteFields(c) })");
+    const p = read("frontend/src/features/projects/ProjectFormModal.tsx");
+    expect(p).toContain('list="prj-cus-mgr-list"');
+    expect(p).toContain("새 담당자 — {mgrName}");
+    expect(p).toContain("추가하지 않기");
+    expect(p).toContain("customerContactId: mgrName ? contactId : null,");
+    const h = read("lambdas/neotms/nodejs/neotms/neotms.handler.ts");
+    expect(h).toContain('{ path: `${CUSTOMERS}/:id/contacts`, method: "POST", handler: handleAddCustomerContact, permission: NEOTMS_PERMISSION_CUSTOMER_UPDATE }');
+  });
+});

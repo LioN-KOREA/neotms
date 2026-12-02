@@ -252,3 +252,15 @@
   color: #5f6368;
   margin: 0 0 8px;
 }
+/* 담당자 불러오기 (팀장님 2026-12-02). */
+.contactPick {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 6px;
+  font-size: 12px;
+}
+.contactPick select {
+  width: auto;
+  max-width: 520px;
+}

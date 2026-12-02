@@ -8,6 +8,7 @@ import type {
   CodeListView,
   CodeRow,
   CodeUpdateInput,
+  CustomerContact,
   CustomerInput,
   CustomerRow,
   DashboardRole,
@@ -413,6 +414,10 @@ export const fetchCustomer = (id: string, signal?: AbortSignal) =>
 
 export const createCustomer = (input: CustomerInput) =>
   neotmsApi<CustomerRow>('/api/v0/customers', { method: 'POST', body: input })
+
+/** 담당자 한 명 추가 (팀장님 2026-12-02) — 프로젝트 창에서 목록에 없는 담당자를 적었을 때. */
+export const addCustomerContact = (customerId: string, input: Omit<CustomerContact, 'id'>) =>
+  neotmsApi<CustomerContact>(`/api/v0/customers/${encodeURIComponent(customerId)}/contacts`, { method: 'POST', body: input })
 
 export const updateCustomer = (id: string, input: Partial<CustomerInput>) =>
   neotmsApi<CustomerRow>(`/api/v0/customers/${encodeURIComponent(id)}`, {

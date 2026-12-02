@@ -88,7 +88,7 @@ import {
   TranslatorSwapModal,
 } from '@/features/purchaseorders/TranslatorSwapModal'
 import { ProjectFormModal } from './ProjectFormModal'
-import { useMailSignature } from '@/apis/queries/neotms.query'
+import { useCustomer, useMailSignature } from '@/apis/queries/neotms.query'
 import { todayKst } from '@/shared/utils/format'
 import { QuoteModal } from '@/features/quotes/QuoteModal'
 import { QuotePickModal } from '@/features/quotes/QuotePickModal'
@@ -232,6 +232,8 @@ export function ProjectDetailView() {
   const [quotePick, setQuotePick] = useState<string[] | null>(null)
   const [quoteOpen, setQuoteOpen] = useState<{ id: string | null; seed?: QuoteDoc } | null>(null)
   const mailSig = useMailSignature()
+  /** 견적서 고객 칸 자동 채움 — 프로젝트 고객사의 담당자 (팀장님 2026-12-02). 견적서 창을 열 때만 읽는다. */
+  const quoteCustomer = useCustomer(quotePick || quoteOpen ? (projectQuery.data?.customerId ?? null) : null)
   const [groupingOpen, setGroupingOpen] = useState(false)
   const [splitting, setSplitting] = useState<JobRow | null>(null)
   /** 작업 목록 탭 — 작업 / 그룹 (팀장님 2026-11-30). */
@@ -1249,7 +1251,7 @@ export function ProjectDetailView() {
             setQuotePick(null)
             setQuoteOpen({
               id: null,
-              seed: newQuoteDoc({ project, jobs: picked, me: mailSig.data ?? null, today: todayKst() }),
+              seed: newQuoteDoc({ project, contacts: quoteCustomer.data?.contacts, jobs: picked, me: mailSig.data ?? null, today: todayKst() }),
             })
           }}
         />
@@ -1261,6 +1263,7 @@ export function ProjectDetailView() {
           seed={quoteOpen.seed}
           jobs={jobs}
           jobsComplete={!jobsQuery.hasNextPage}
+          contacts={quoteCustomer.data?.contacts ?? []}
           onRegenerate={(ids) => {
             setQuoteOpen(null)
             setQuotePick(ids.filter((jid) => jobs.some((j) => j.id === jid)))

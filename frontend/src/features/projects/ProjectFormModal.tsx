@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useCreateProject, useUpdateProject } from '@/apis/queries/neotms.mutation'
+import { useAddCustomerContact, useCreateProject, useUpdateProject } from '@/apis/queries/neotms.mutation'
 import {
   CODE_DOMAIN,
   codeOptions,
@@ -11,7 +11,9 @@ import {
   unsetPlaceholder,
 } from '@/apis/neotms.codes'
 import { ASSIGNABLE_ATTRIBUTES, type ProjectInput, type ProjectRow } from '@/apis/neotms.types'
-import { useProfile } from '@/apis/queries/neotms.query'
+import { useCustomer, useProfile } from '@/apis/queries/neotms.query'
+import { NEOTMS_PERMISSION_CUSTOMER_UPDATE } from '@/apis/neotms.authorities'
+import { may } from '@/shared/permissions'
 import { CodeSelect } from '@/shared/ui/CodeSelect'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
@@ -163,7 +165,31 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
   }
 
   const name = form.prjName.trim()
-  const canSave = name.length > 0 && !!customer && !pending
+  /*
+   * 업체 담당자 (팀장님 2026-12-02) — 고객사 담당자 목록에서 자동완성으로 고른다. 목록에 없는 이름을
+   * 적으면 저장 전에 '새 담당자' 입력란이 떠서 고객사 담당자로 같이 추가한다 (이메일 필수).
+   */
+  const customerDetail = useCustomer(customer?.id ?? null)
+  const contacts = customerDetail.data?.contacts ?? []
+  const addContact = useAddCustomerContact()
+  const mayAddContact = may(profile, NEOTMS_PERMISSION_CUSTOMER_UPDATE)
+  const mgrName = form.cusMgrName.trim()
+  const matchedContact = mgrName ? contacts.find((c) => (c.name ?? '').trim() === mgrName) : undefined
+  /** 목록에 없는 이름 — 고객사 담당자를 다 불러온 뒤에만 판단한다. */
+  const unknownName = !!customer && mgrName !== '' && !matchedContact && customerDetail.isSuccess
+  const [newContact, setNewContact] = useState({ dept: '', position: '', phone: '', mobile: '', email: '', note: '' })
+  const [showNewContact, setShowNewContact] = useState(false)
+  /** [추가하지 않기] 를 누른 이름 — 그 이름은 목록에 넣지 않고 이름만 저장한다. */
+  const [skipName, setSkipName] = useState<string | null>(null)
+  const [contactError, setContactError] = useState<string | null>(null)
+  const askNewContact = unknownName && mayAddContact && skipName !== mgrName
+  const setNew = (key: keyof typeof newContact, value: string) => {
+    setDirty(true)
+    setContactError(null)
+    setNewContact((prev) => ({ ...prev, [key]: value }))
+  }
+
+  const canSave = name.length > 0 && !!customer && !pending && !addContact.isPending
 
   /*
    * 다섯 칸('진행 상태'·'통화'·'입금'·'분야'·'세부 분야')은 '선택 없음' 을 제공하지 않는다. 비워 둘
@@ -182,6 +208,37 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
 
   const onSubmit = async () => {
     if (!customer || name.length === 0) return
+
+    /* 목록에 없는 업체 담당자 — 저장 전에 새 담당자 입력란을 채우게 하고, 고객사 담당자로 추가한다. */
+    let contactId: string | null = matchedContact?.id ?? null
+    if (askNewContact) {
+      if (!showNewContact || newContact.email.trim() === '') {
+        setShowNewContact(true)
+        setContactError(`'${mgrName}' 님은 고객사 담당자 목록에 없습니다. 이메일을 적어 담당자로 추가하거나, [추가하지 않기] 를 눌러 주세요.`)
+        return
+      }
+      try {
+        const added = await addContact.mutateAsync({
+          customerId: customer.id,
+          input: {
+            name: mgrName,
+            dept: newContact.dept.trim() || null,
+            position: newContact.position.trim() || null,
+            phone: newContact.phone.trim() || null,
+            mobile: newContact.mobile.trim() || null,
+            email: newContact.email.trim(),
+            note: newContact.note.trim() || null,
+          },
+        })
+        contactId = added.id
+      } catch (e) {
+        setContactError(`담당자를 추가하지 못했습니다: ${e instanceof Error ? e.message : String(e)}`)
+        return
+      }
+    } else if (!contactId && project && mgrName === (project.cusMgrName ?? '').trim()) {
+      // 이름을 그대로 둔 기존 프로젝트 — 원래 연결(레거시 담당자 등)을 지우지 않는다.
+      contactId = project.customerContactId ?? null
+    }
 
     /*
      * 빈 문자열은 null 로 보낸다 — 고객사 폼과 같은 이유다(CustomerFormModal 주석).
@@ -212,6 +269,7 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
       prjContent: form.prjContent.trim() || null,
       prjPath: form.prjPath.trim() || null,
       cusMgrName: form.cusMgrName.trim() || null,
+      customerContactId: mgrName ? contactId : null,
       /*
        * The two assignees, always sent - including as `null` when the box is empty.
        *
@@ -310,11 +368,81 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
             className={ui.input}
             maxLength={100}
             value={form.cusMgrName}
-            onChange={(e) => set('cusMgrName', e.target.value)}
+            onChange={(e) => {
+              set('cusMgrName', e.target.value)
+              setContactError(null)
+            }}
+            onBlur={() => {
+              if (askNewContact) setShowNewContact(true)
+            }}
             disabled={pending}
-            placeholder="예: 홍길동 과장"
+            list="prj-cus-mgr-list"
+            autoComplete="off"
+            placeholder={customer ? (contacts.length > 0 ? '담당자 이름 — 목록에서 고르기' : '예: 홍길동') : '고객사를 먼저 고르세요'}
           />
+          <datalist id="prj-cus-mgr-list">
+            {contacts.map((c) => (
+              <option key={c.id ?? ''} value={c.name ?? ''}>
+                {[c.position, c.dept, c.email].filter(Boolean).join(' · ')}
+              </option>
+            ))}
+          </datalist>
+          {matchedContact ? (
+            <span className={ui.hint}>{[matchedContact.position, matchedContact.email].filter(Boolean).join(' · ') || '고객사 담당자'}</span>
+          ) : null}
         </div>
+
+        {askNewContact && showNewContact ? (
+          <div className={`${ui.fieldWide} ${ui.tgPanel}`}>
+            <div className={ui.tgTitle}>
+              새 담당자 — {mgrName} <span className={ui.hint}>고객사 담당자 목록에 없습니다. 저장하면 이 고객사의 담당자로 같이 추가됩니다 (이메일 필수).</span>
+            </div>
+            <div className={ui.formGrid} style={{ padding: '6px 10px 10px' }}>
+              {(
+                [
+                  ['dept', '부서'],
+                  ['position', '직책'],
+                  ['phone', '연락처'],
+                  ['mobile', '핸드폰'],
+                  ['email', '이메일'],
+                  ['note', '비고'],
+                ] as const
+              ).map(([key, label]) => (
+                <div key={key} className={ui.field}>
+                  <label className={`${ui.label} ${key === 'email' ? ui.required : ''}`} htmlFor={`prj-nc-${key}`}>
+                    {label}
+                  </label>
+                  <input
+                    id={`prj-nc-${key}`}
+                    className={ui.input}
+                    type={key === 'email' ? 'email' : 'text'}
+                    value={newContact[key]}
+                    onChange={(e) => setNew(key, e.target.value)}
+                    disabled={pending}
+                  />
+                </div>
+              ))}
+              <div className={ui.field} style={{ alignSelf: 'end' }}>
+                <button
+                  type="button"
+                  className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+                  onClick={() => {
+                    setSkipName(mgrName)
+                    setShowNewContact(false)
+                    setContactError(null)
+                  }}
+                >
+                  추가하지 않기
+                </button>
+              </div>
+            </div>
+          </div>
+        ) : null}
+        {contactError ? (
+          <p className={`${ui.fieldWide} ${ui.hint}`} style={{ color: '#d93025' }} role="alert">
+            {contactError}
+          </p>
+        ) : null}
 
         <div className={ui.field}>
           <StaffPicker

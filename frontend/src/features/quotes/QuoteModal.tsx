@@ -7,8 +7,8 @@ import ui from '@/shared/ui/ui.module.css'
 import { savePdfFromElement } from '../payment/print/exportPdf'
 import css from './quote.module.css'
 import { QuoteDocView } from './QuoteDocView'
-import type { JobRow } from '@/apis/neotms.types'
-import { changedJobs, normalizeDoc, quoteFileBase, quoteTitle, quoteTotals, type QuoteDoc } from './quoteModel'
+import type { CustomerContact, JobRow } from '@/apis/neotms.types'
+import { changedJobs, contactQuoteFields, normalizeDoc, quoteFileBase, quoteTitle, quoteTotals, type QuoteDoc } from './quoteModel'
 
 /**
  * 견적서 편집 창 (팀장님 2026-12-01).
@@ -24,6 +24,8 @@ export function QuoteModal(props: {
   /** 프로젝트의 작업 — 저장된 견적서의 작업이 바뀌었는지 본다. `jobsComplete`: 다 불러왔는가. */
   jobs: readonly JobRow[]
   jobsComplete: boolean
+  /** 프로젝트 고객사의 담당자 — [담당자 불러오기] 로 고객 칸을 채운다 (팀장님 2026-12-02). */
+  contacts: readonly CustomerContact[]
   /** [새 견적서 만들기] — 같은 작업을 고른 채 고르기 창으로. */
   onRegenerate: (jobIds: string[]) => void
   onClose: () => void
@@ -47,6 +49,7 @@ export function QuoteModal(props: {
       initial={doc}
       confirmed={loaded.data?.confirmed ?? false}
       changed={loaded.data ? changedJobs(doc, props.jobs, props.jobsComplete) : []}
+      contacts={props.contacts}
       onRegenerate={() => props.onRegenerate(doc.jobIds)}
       onClose={props.onClose}
       onNotice={props.onNotice}
@@ -60,6 +63,7 @@ function QuoteEditor(props: {
   initial: QuoteDoc
   confirmed: boolean
   changed: string[]
+  contacts: readonly CustomerContact[]
   onRegenerate: () => void
   onClose: () => void
   onNotice: (message: string) => void
@@ -161,6 +165,28 @@ function QuoteEditor(props: {
           <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={props.onRegenerate}>
             새 견적서 만들기
           </button>
+        </div>
+      ) : null}
+      {editing && props.contacts.length > 0 ? (
+        <div className={css.contactPick}>
+          <label htmlFor="quote-contact">담당자 불러오기</label>
+          <select
+            id="quote-contact"
+            className={ui.select}
+            value=""
+            onChange={(e) => {
+              const c = props.contacts.find((x) => x.id === e.target.value)
+              if (c) change({ ...doc, ...contactQuoteFields(c) })
+            }}
+          >
+            <option value="">고객사 담당자를 고르면 고객 이름·연락처·이메일이 채워집니다</option>
+            {props.contacts.map((c) => (
+              <option key={c.id ?? ''} value={c.id ?? ''}>
+                {[c.name, c.position, c.dept].filter(Boolean).join(' · ')}
+                {c.email ? ` <${c.email}>` : ''}
+              </option>
+            ))}
+          </select>
         </div>
       ) : null}
       {editing ? (
