@@ -19,6 +19,8 @@ export interface QuoteLine {
   price: string
   /** 손으로 적은 금액. null 이면 페이지 × 단가. */
   amount: string | null
+  /** 단가·금액이 부가세 포함 (팀장님 2026-12-02, db/023) — 단가 옆에 'VAT 포함', 아래 합계에서 세액을 역산. */
+  vatIncl?: boolean
 }
 
 /** 손으로 적은 아래 칸들 — 없으면 자동. */
@@ -49,6 +51,8 @@ export interface QuoteDoc {
   lines: QuoteLine[]
   /** 절사 자동값 — 고른 작업들의 할인액 합 (만들 때 정해진다). */
   discountAuto: string
+  /** 그중 부가세 포함 단가 작업의 할인액 합 (db/023) — 포함 금액에서 빼고 역산한다. */
+  discountInclAuto?: string
   overrides: QuoteOverrides
   payInfo: string
   note: string
@@ -110,6 +114,8 @@ export interface QuoteTotals {
   supply: number
   vat: number
   total: number
+  /** 부가세 포함 줄이 있어 공급가액·부가세를 역산했는지 (엑셀은 그때 수식 대신 값). */
+  inclusive: boolean
 }
 
 export const lineAuto = (l: QuoteLine): number => round2((num(l.volume) ?? 0) * (num(l.price) ?? 0))
@@ -122,11 +128,21 @@ export function quoteTotals(doc: QuoteDoc): QuoteTotals {
   const volume = pick(o.volume, round2(doc.lines.reduce((s, l) => s + (num(l.volume) ?? 0), 0)))
   const sum = pick(o.sum, round2(amounts.reduce((s, a) => s + a, 0)))
   const discount = pick(o.discount, num(doc.discountAuto) ?? 0)
-  const supply = pick(o.supply, round2(sum - discount))
+  const krw = doc.coin === 'KRW'
+  /*
+   * 부가세 포함 단가 줄 (팀장님 2026-12-02, db/023) — 그 줄들의 금액(− 그 작업들의 할인)은 이미 부가세를 품고 있다.
+   * 그 몫은 홈택스처럼 공급가액 = round(포함 ÷ 1.1), 세액 = 포함 − 공급가액 으로 나누고, 나머지 줄은 지금처럼 10%.
+   */
+  const inclAmt = krw ? round2(doc.lines.reduce((s, l, i) => s + (l.vatIncl ? amounts[i]! : 0), 0)) : 0
+  const inclusive = inclAmt !== 0
+  const inclNet = round2(inclAmt - Math.min(num(doc.discountInclAuto) ?? 0, discount))
+  const inclSupply = Math.round((inclNet * 10) / 11)
+  const inclVat = inclusive ? round2(inclNet - inclSupply) : 0
+  const supply = pick(o.supply, round2(sum - discount - inclVat))
   // 홈택스 방식 — 공급가액의 10% 원 미만 반올림 (작업 부가세와 같은 규칙, jobs/vat.ts). 외화는 영세율.
-  const vat = pick(o.vat, doc.coin === 'KRW' ? Math.round(supply * 0.1) : 0)
+  const vat = pick(o.vat, krw ? (inclusive ? Math.round((supply - inclSupply) * 0.1) + inclVat : Math.round(supply * 0.1)) : 0)
   const total = pick(o.total, round2(supply + vat))
-  return { amounts, volume, sum, discount, supply, vat, total }
+  return { amounts, volume, sum, discount, supply, vat, total, inclusive }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -168,11 +184,17 @@ export interface QuoteSeed {
 
 /** 작업 한 줄 — 물량·단가가 없고 합계만 있는 작업(비언어 등)은 금액을 그 합계로. */
 export function lineOfJob(j: JobRow, prjName: string | null): QuoteLine {
+  const incl = !!j.jobPriceVatIncl && (j.coinCode || 'KRW') === 'KRW'
+  return incl ? { ...lineOfJobBase(j, prjName, true), vatIncl: true } : lineOfJobBase(j, prjName, false)
+}
+
+function lineOfJobBase(j: JobRow, prjName: string | null, incl: boolean): QuoteLine {
   const lang = j.jobSlang || j.jobElang ? `${j.jobSlang ?? '?'} → ${j.jobElang ?? '?'}` : (j.jobCategory ?? '')
   const vol = num(j.jobVolume)
   const price = num(j.jobPrice)
   const plain = (n: number | null) => (n === null ? '' : String(round2(n)))
-  const sum = num(j.jobPriceSum)
+  // 부가세 포함 작업의 저장된 합계는 공급가액 — 포함 금액은 공급가액 + 세액.
+  const sum = incl && num(j.jobPriceSum) !== null ? round2(num(j.jobPriceSum)! + (num(j.jobPriceVat) ?? 0)) : num(j.jobPriceSum)
   // 고정가격 작업 (팀장님 2026-12-02): 페이지 = 액면 물량, 단가는 비우고, 금액 = 고정가격(단가 칸에 적힌 금액).
   if (j.jobPriceMode === 'fixed') {
     return { item: j.jobName?.trim() || prjName?.trim() || '', lang, deadline: deadlineText(j.jobEday), volume: plain(vol), price: '', amount: price === null ? null : String(round2(price)) }
@@ -196,7 +218,9 @@ export function sortJobs(jobs: readonly JobRow[]): JobRow[] {
 
 /** 견적서에 들어가는 작업 값 — 이 값이 바뀌면 '작업이 바뀌었다' 고 본다. */
 export function jobKey(j: JobRow): string {
-  return JSON.stringify([j.jobName, j.jobSlang, j.jobElang, j.jobCategory, j.jobVolume, j.jobPrice, j.jobPriceDis, j.jobPriceSum, j.jobEday, j.coinCode])
+  const base = [j.jobName, j.jobSlang, j.jobElang, j.jobCategory, j.jobVolume, j.jobPrice, j.jobPriceDis, j.jobPriceSum, j.jobEday, j.coinCode]
+  // 부가세 포함 표시는 켜진 작업만 더한다 — 예전 견적서의 키가 그대로 맞게.
+  return JSON.stringify(j.jobPriceVatIncl ? [...base, 'vatIncl'] : base)
 }
 
 /**
@@ -261,6 +285,7 @@ export function newQuoteDoc(seed: QuoteSeed): QuoteDoc {
     coin: coins.size === 1 ? [...coins][0]! : 'KRW',
     lines: jobs.map((j) => lineOfJob(j, seed.project.prjName)),
     discountAuto: String(round2(jobs.reduce((s, j) => s + (num(j.jobPriceDis) ?? 0), 0))),
+    discountInclAuto: String(round2(jobs.reduce((s, j) => s + (j.jobPriceVatIncl ? (num(j.jobPriceDis) ?? 0) : 0), 0))),
     overrides: {},
     payInfo: DEFAULT_PAY_INFO,
     note: DEFAULT_NOTE,

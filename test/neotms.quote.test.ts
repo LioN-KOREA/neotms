@@ -132,3 +132,42 @@ describe("quote: jobs changed after the quote was made (2026-12-01)", () => {
     expect(m).toContain("onClick={props.onRegenerate}");
   });
 });
+
+describe("부가세 포함 단가 (2026-12-02, db/023)", () => {
+  test("포함 단가 작업만: 합계 = 포함 금액, 공급가액·부가세 역산, 총합계 = 포함 금액", () => {
+    const d = seed([job({ jobVolume: "300", jobPrice: "110", jobPriceSum: "30000", jobPriceVat: "3000", jobPriceVatIncl: true })]);
+    expect(d.lines[0]).toMatchObject({ price: "110", vatIncl: true });
+    expect(quoteTotals(d)).toMatchObject({ sum: 33000, supply: 30000, vat: 3000, total: 33000, inclusive: true });
+  });
+  test("포함 작업의 할인은 포함 금액에서 빼고 역산, 보통 작업과 섞여도 각자", () => {
+    const d = seed([
+      job({ id: "1", jobCode: "J1", jobVolume: "100", jobPrice: "110", jobPriceDis: "1000", jobPriceVatIncl: true }),
+      job({ id: "2", jobCode: "J2", jobVolume: "10", jobPrice: "1000" }),
+    ]);
+    // 포함: 11,000 − 1,000 = 10,000 → 9,091 + 909. 보통: 10,000 → 세액 1,000.
+    expect(quoteTotals(d)).toMatchObject({ sum: 21000, discount: 1000, supply: 19091, vat: 1909, total: 21000 });
+  });
+  test("합계만 있는 포함 작업은 공급가액 + 세액이 금액", () => {
+    const l = lineOfJob(job({ jobVolume: null, jobPrice: null, jobPriceSum: "30000", jobPriceVat: "3000", jobPriceVatIncl: true }), null);
+    expect(l).toMatchObject({ amount: "33000", vatIncl: true });
+  });
+  test("표시가 꺼진 작업의 jobKey 는 예전과 같다 (옛 견적서가 '바뀜' 으로 보이지 않게)", async () => {
+    const { jobKey } = await import("../frontend/src/features/quotes/quoteModel");
+    const j = job({});
+    expect(jobKey(j)).toBe(JSON.stringify(["CHUNHYANG 공연 대본", "한국어", "영어", null, "10", "30000", null, "300000", "2026-12-05", "KRW"]));
+  });
+  test("작업 등록창·서버·DB 연결", () => {
+    const f = read("frontend/src/features/jobs/JobFormModal.tsx");
+    expect(f).toContain("const inclOn = vatIncl && isKrw && !zeroRated");
+    expect(f).toContain("plan.sums.map((g) => splitInclusive(g))");
+    expect(f).toContain("jobPriceSum: inclOn ? ksum : toDecimalInput(form.jobPriceSum)");
+    expect(f).toContain("jobPriceVatIncl: full.jobPriceVatIncl");
+    expect(f).toContain("{on ? '부가세 포함' : '공급가'}");
+    expect(read("db/023_job_vat_inclusive.sql")).toContain("ALTER TABLE job ADD COLUMN IF NOT EXISTS job_price_vat_incl boolean NOT NULL DEFAULT false");
+    const ops = read("lambdas/neotms/nodejs/neotms/jobs/NeotmsJob.dbops.ts");
+    expect(ops).toContain('{ column: "job_price_vat_incl", kind: "bool", read: (i) => i.jobPriceVatIncl }');
+    expect(ops).toContain("${q}.job_price_vat_incl AS job_price_vat_incl,");
+    expect(read("lambdas/neotms/nodejs/neotms/neotms.schemas.ts")).toContain("jobPriceVatIncl: v.optional(v.boolean())");
+    expect(read("frontend/src/features/jobs/jobDuplicate.ts")).toContain("jobPriceVatIncl: row.jobPriceVatIncl ?? false");
+  });
+});

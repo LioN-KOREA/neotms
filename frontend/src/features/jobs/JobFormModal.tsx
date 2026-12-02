@@ -226,6 +226,20 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
       : null
   })
 
+  /**
+   * 부가세 포함 단가 (팀장님 2026-12-02, db/023). 켜면 단가·할인(비언어는 입력한 합계)을 부가세 포함 금액으로 보고,
+   * 작업마다 포함 총액에서 공급가액(÷1.1 원 미만 반올림)·세액(포함 총액 − 공급가액)을 역산한다.
+   * 폼의 jobPriceSum 은 이때 **포함 총액**이고, 저장할 때 공급가액으로 바꿔 보낸다(job_price_sum = ksum = 공급가액).
+   */
+  const [vatIncl, setVatIncl] = useState(() =>
+    groupList ? groupList.length > 0 && groupList.every((j) => !!j.jobPriceVatIncl) : !!job?.jobPriceVatIncl,
+  )
+  /** 저장된 공급가액 + 세액 — 포함 단가 작업을 다시 열 때의 포함 총액. */
+  const grossText = (rows: readonly JobRow[]): string => {
+    if (rows.every((j) => toCents(j.jobPriceSum) === null)) return ''
+    return centsText(rows.reduce((a, j) => a + (toCents(j.jobPriceSum) ?? 0n) + (toCents(j.jobPriceVat) ?? 0n), 0n))
+  }
+
   const [form, setForm] = useState({
     jobName: job?.jobName ?? '',
     workCode: job?.workCode ?? '번역',
@@ -247,7 +261,11 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
      * "환전되었는가" 만 답한다(파일 머리말의 표).
      */
     coinRate: job?.coinRate ?? '',
-    jobPriceSum: groupList ? totalOf(groupList, 'jobPriceSum') : (job?.jobPriceSum ?? ''),
+    jobPriceSum: vatIncl
+      ? grossText(groupList ?? (job ? [job] : []))
+      : groupList
+        ? totalOf(groupList, 'jobPriceSum')
+        : (job?.jobPriceSum ?? ''),
     jobPriceKsum: groupList ? totalOf(groupList, 'jobPriceKsum') : (job?.jobPriceKsum ?? ''),
     /*
      * 신규 작업의 시작일은 **지금**이다. 판단과 `??` 를 쓰지 않는 이유는
@@ -584,10 +602,29 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
    * 정산된 행과 원화 행에는 이 보호를 걸지 않는다. 그쪽에서 합계 0 은 레거시 사고가 아니라
    * 사용자가 방금 입력한 값이고(무상 작업), 0 을 그대로 저장하는 것이 맞다.
    */
-  const ksum =
+  const ksumBase =
     !settled && decimalCompare(toDecimalInput(form.jobPriceSum), '0') === 0
       ? toDecimalInput(form.jobPriceKsum)
       : (product ?? toDecimalInput(form.jobPriceKsum))
+
+  /**
+   * 부가세 포함 단가 (db/023) — 원화·과세 작업에서만. 작업마다 포함 총액을 공급가액·세액으로 나눈다
+   * (여러 도착어면 작업마다 역산하고, 합계는 그 합 — 저장되는 작업별 값과 화면이 같게).
+   */
+  const inclOn = vatIncl && isKrw && !zeroRated
+  const inclParts: { supply: bigint; vat: bigint }[] | null = (() => {
+    if (!inclOn) return null
+    if (linguistic) {
+      const plan = planJobs(targets, form.jobPriceDis, toDecimalInput(form.jobPriceSum))
+      return plan ? plan.sums.map((g) => splitInclusive(g)) : null
+    }
+    const g = toCents(form.jobPriceSum)
+    return g === null ? null : [splitInclusive(g)]
+  })()
+  const inclSupplySum = inclParts ? inclParts.reduce((a, p) => a + p.supply, 0n) : null
+  const inclVatSum = inclParts ? inclParts.reduce((a, p) => a + p.vat, 0n) : null
+  /** 공급가액(원화). 포함 단가면 역산한 값. */
+  const ksum = inclOn ? (inclSupplySum === null ? null : centsText(inclSupplySum)) : ksumBase
 
   /**
    * 환전하고 고정한다. **한 번의 `setForm` 으로 네 값을 같이 바꾼다.**
@@ -636,13 +673,14 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   const inclSplit = inclCents !== null && inclCents > 0n ? splitInclusive(inclCents) : null
   const subtotalCents = toCents(targetsSubtotal)
   /** 포함금액이 언어별 합산보다 커서 할인이 음수가 되는 경우 — 할인은 바꾸지 않는다. */
-  const inclTooBig = linguistic && inclSplit !== null && subtotalCents !== null && inclSplit.supply > subtotalCents
-  /** 포함금액 세팅이 지금 공급가액과 맞는지 (그 뒤에 금액을 또 고쳤으면 아니다). */
-  const inclMatches = inclSplit !== null && supplyCents !== null && inclSplit.supply === supplyCents
+  /** 세팅 금액을 폼 금액(할인·합계)의 단위로 — 포함 단가면 포함 금액 그대로, 아니면 공급가액. */
+  const inclTarget = inclSplit === null ? null : inclOn ? inclCents : inclSplit.supply
+  const inclTooBig = linguistic && inclTarget !== null && subtotalCents !== null && inclTarget > subtotalCents
   /**
    * 세액 합계. 포함금액 세팅과 맞으면 홈택스처럼 포함금액 − 공급가액, 수정 창에서 금액을 안 건드렸으면
    * 저장된 값, 아니면 공급가액의 10% 반올림.
    */
+  const inclMatches = inclSplit !== null && supplyCents !== null && inclSplit.supply === supplyCents
   const storedVat =
     job && !moneyTouched
       ? groupList
@@ -651,8 +689,9 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
           : null
         : toCents(job.jobPriceVat)
       : null
-  const vatTotal: bigint | null =
-    !vatApplies || supplyCents === null
+  const vatTotal: bigint | null = inclOn
+    ? inclVatSum
+    : !vatApplies || supplyCents === null
       ? null
       : inclSplit !== null && inclMatches
         ? inclSplit.vat
@@ -660,6 +699,12 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
           ? storedVat
           : vatOf(supplyCents)
   const inclTotal = vatTotal !== null && supplyCents !== null ? supplyCents + vatTotal : null
+  /** 포함금액 세팅이 지금 금액과 맞는지 (그 뒤에 금액을 또 고쳤으면 아니다). */
+  function matchesInclusive(): boolean {
+    if (inclSplit === null) return false
+    if (inclOn) return inclCents !== null && inclTotal === inclCents
+    return supplyCents !== null && inclSplit.supply === supplyCents
+  }
   /** 저장할 세액 — 원화는 값, 영세율 원화는 0, 외화는 없음. */
   const vatToSave = (v: bigint | null | undefined): string | null =>
     vatApplies ? (v === null || v === undefined ? null : centsText(v)) : zeroRated ? '0' : null
@@ -673,7 +718,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
     if (fresh) setInclBase(base)
     if (inclBase === null) setInclBase(base)
     const c = toCents(text)
-    const supply = c !== null && c > 0n ? splitInclusive(c).supply : null
+    // 포함 단가면 폼 금액이 곧 포함 금액이다 — 나누지 않는다.
+    const supply = c !== null && c > 0n ? (inclOn ? c : splitInclusive(c).supply) : null
     if (supply === null || (linguistic && (subtotalCents === null || supply > subtotalCents))) {
       // 맞출 수 없는 금액 — 치기 시작하기 전 값으로.
       if (form[key] !== base) set(key, base)
@@ -701,6 +747,35 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
     const cut = (won / (unit * 10n)) * unit * 10n
     return cut > 0n && cut !== won ? cut.toString() : null
   }
+
+  /** [공급가 | 부가세 포함] — 단가(비언어는 합계)를 어느 쪽으로 볼지. 숫자는 그대로 두고 뜻만 바꾼다. */
+  const changeVatIncl = (on: boolean) => {
+    if (on === vatIncl) return
+    setVatIncl(on)
+    setDirty(true)
+    setMoneyTouched(true)
+    // 세팅 칸은 기준이 바뀌었으니 비운다(맞춘 할인·합계는 그대로).
+    setInclInput('')
+    setInclBase(null)
+    setInclOrigin(null)
+  }
+  const vatBasisToggle =
+    isKrw && !zeroRated ? (
+      <span className={ui.jobTabs} role="group" aria-label="단가 기준" title="단가(비언어는 합계)가 부가세 포함 금액이면 '부가세 포함' — 공급가액·세액을 역산합니다">
+        {([false, true] as const).map((on) => (
+          <button
+            key={String(on)}
+            type="button"
+            className={`${ui.jobTab} ${vatIncl === on ? ui.jobTabOn : ''}`}
+            aria-pressed={vatIncl === on}
+            disabled={pending}
+            onClick={() => changeVatIncl(on)}
+          >
+            {on ? '부가세 포함' : '공급가'}
+          </button>
+        ))}
+      </span>
+    ) : null
 
   const onSubmit = async () => {
     if (!project || name.length === 0) return
@@ -758,7 +833,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
        * 영구히 굳고, 다음 주에 환율이 움직여도 리포트는 오늘 값을 계속 답한다.
        */
       coinRate: settled ? effectiveRate : null,
-      jobPriceSum: toDecimalInput(form.jobPriceSum),
+      // 포함 단가면 job_price_sum 도 공급가액 (포함 총액은 공급가액 + 세액).
+      jobPriceSum: inclOn ? ksum : toDecimalInput(form.jobPriceSum),
       /*
        * 원화 금액은 폼 상태가 아니라 위에서 계산된 파생값을 보낸다.
        *
@@ -768,6 +844,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
        */
       jobPriceKsum: ksum,
       jobPriceVat: vatToSave(vatTotal),
+      jobPriceVatIncl: inclOn,
       jobSday: form.jobSday || null,
       jobSdayTime: form.jobSdayTime || null,
       jobEday: form.jobEday || null,
@@ -834,6 +911,17 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
     }
     const inputOf = (t: TargetLine, i: number): JobUpdate => {
       const sum = centsText(plan.sums[i]!)
+      // 포함 단가: 이 작업의 포함 총액 → 공급가액(= 합계 = 원화)·세액.
+      const part = inclOn ? inclParts?.[i] : undefined
+      const money = part
+        ? { jobPriceSum: centsText(part.supply), jobPriceKsum: centsText(part.supply), jobPriceVat: centsText(part.vat), jobPriceVatIncl: true }
+        : {
+            jobPriceSum: sum,
+            // 수정 창에서 금액을 건드리지 않았으면 저장된 원화 값을 지킨다 (위 `ksum` 주석).
+            jobPriceKsum: job && !moneyTouched ? ksum : effectiveRate !== null ? decimalMultiply(sum, effectiveRate) : null,
+            jobPriceVat: vatToSave(vats[i]),
+            jobPriceVatIncl: false,
+          }
       return {
         ...base,
         jobPmId: t.pmId,
@@ -845,10 +933,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
         unitCode: t.unit.trim() || null,
         jobPrice: t.mode === 'free' ? '0' : toDecimalInput(t.price),
         jobPriceDis: plan.discounts[i] === 0n ? null : centsText(plan.discounts[i]!),
-        jobPriceSum: sum,
-        // 수정 창에서 금액을 건드리지 않았으면 저장된 원화 값을 지킨다 (위 `ksum` 주석).
-        jobPriceKsum: job && !moneyTouched ? ksum : effectiveRate !== null ? decimalMultiply(sum, effectiveRate) : null,
-        jobPriceVat: vatToSave(vats[i]),
+        ...money,
       }
     }
 
@@ -898,7 +983,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
       if (form[k].trim() === initForm[k].trim()) continue
       out[k] = form[k].trim() || null
     }
-    return out as JobUpdate
+    return out as unknown as JobUpdate
   }
 
   /**
@@ -933,6 +1018,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
                 jobPriceSum: full.jobPriceSum,
                 jobPriceKsum: full.jobPriceKsum,
                 jobPriceVat: full.jobPriceVat,
+                jobPriceVatIncl: full.jobPriceVatIncl,
                 coinCode: full.coinCode,
                 coinRate: full.coinRate,
               }
@@ -1232,6 +1318,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
             coin={form.coinCode}
             editMode={isEdit}
             perSource={isGroup}
+            vatIncl={inclOn}
             langPlaceholder={unsetPlaceholder(isEdit, form.jobElang)}
             disabled={pending}
           />
@@ -1258,9 +1345,12 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
                 <span className={ui.hint}>{isEdit || targets.length < 2 ? '합계에서 빼는 금액입니다.' : '전체에서 빼는 금액입니다. 저장할 때 언어별 합산 비율로 나눠 넣습니다.'}</span>
               </div>
               <div className={ui.field}>
-                <label className={ui.label} htmlFor="job-sum">
-                  총 합산 금액 ({form.coinCode || 'KRW'})
-                </label>
+                <div className={ui.inclLabelRow}>
+                  <label className={ui.label} htmlFor="job-sum">
+                    총 합산 금액 ({form.coinCode || 'KRW'}{inclOn ? ', VAT 포함' : ''})
+                  </label>
+                  {vatBasisToggle}
+                </div>
                 <output id="job-sum" className={`${ui.input} ${ui.inputNum} ${ui.tgTotal}`}>
                   {formatMoney(toDecimalInput(form.jobPriceSum))}
                 </output>
@@ -1271,9 +1361,12 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
             </>
           ) : (
             <div className={ui.field}>
-              <label className={ui.label} htmlFor="job-sum">
-                합계 ({form.coinCode || '외화'})
-              </label>
+              <div className={ui.inclLabelRow}>
+                <label className={ui.label} htmlFor="job-sum">
+                  합계 ({form.coinCode || '외화'}{inclOn ? ', VAT 포함' : ''})
+                </label>
+                {vatBasisToggle}
+              </div>
               <NumberInput
                 id="job-sum"
                 readOnly={form.jobType === JOB_TYPE_LINGUISTIC}
@@ -1285,7 +1378,9 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
               />
               {linguistic ? null : (
                 <span className={ui.hint}>
-                  물량·단가 없이 전체 금액을 직접 넣습니다. 원화 환산 합계는 환율을 곱해 따라옵니다.
+                  {inclOn
+                    ? '부가세 포함 전체 금액을 넣습니다. 공급가액·세액은 아래에 역산됩니다.'
+                    : '물량·단가 없이 전체 금액을 직접 넣습니다. 원화 환산 합계는 환율을 곱해 따라옵니다.'}
                 </span>
               )}
             </div>
@@ -1369,8 +1464,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
                         : '넣으면 부가세 포함가가 이 금액이 되도록 합계를 맞춥니다.'
                       : inclTooBig
                         ? `언어별 합산(${formatMoney(targetsSubtotal)})보다 큰 금액입니다 — 할인을 바꾸지 않았습니다.`
-                        : inclMatches
-                          ? `공급가액 ${formatMoney(centsText(inclSplit.supply))} + 세액 ${formatMoney(centsText(inclSplit.vat))} (홈택스 방식)`
+                        : matchesInclusive()
+                          ? `공급가액 ${formatMoney(centsText(inclOn && supplyCents !== null ? supplyCents : inclSplit.supply))} + 세액 ${formatMoney(centsText(inclOn && vatTotal !== null ? vatTotal : inclSplit.vat))} (홈택스 방식)`
                           : '그 뒤에 금액이 바뀌어 지금 부가세 포함가와 다릅니다.'}
                   </span>
                 </>
@@ -1437,7 +1532,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
               readOnly
             />
             <span className={ui.hint}>
-              원화 기준이며, 리포트의 매출은 이 값의 합입니다.
+              {inclOn ? '부가세 포함 금액 ÷ 1.1 (원 미만 반올림, 작업마다). ' : ''}원화 기준이며, 리포트의 매출은 이 값의 합입니다.
               {settled ? null : effectiveRate === null ? null : (
                 <>
                   {' '}
@@ -1459,7 +1554,11 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
               readOnly
             />
             <span className={ui.hint}>
-              {vatApplies ? '공급가액의 10% (원 미만 반올림)' : '원화가 아닌(또는 외화에서 환산한) 작업은 영세율입니다.'}
+              {inclOn
+                ? '부가세 포함 금액 − 공급가액 (홈택스 방식)'
+                : vatApplies
+                  ? '공급가액의 10% (원 미만 반올림)'
+                  : '원화가 아닌(또는 외화에서 환산한) 작업은 영세율입니다.'}
             </span>
           </div>
           <div className={ui.field}>

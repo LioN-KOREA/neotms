@@ -323,6 +323,8 @@ export const JobCreateSchema = v.object({
   jobPriceKsum: settable(MoneySchema),
   /** VAT in KRW (db/017). Null = zero-rated (foreign currency or exchanged). */
   jobPriceVat: settable(MoneySchema),
+  /** Unit price / discount (or typed total) entered VAT-inclusive (db/023). */
+  jobPriceVatIncl: v.optional(v.boolean()),
   jobSday: settable(DateSchema),
   jobSdayTime: settable(TimeSchema),
   /**

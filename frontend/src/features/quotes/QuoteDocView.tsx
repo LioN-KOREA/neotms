@@ -169,7 +169,9 @@ export function QuoteDocView(props: { doc: QuoteDoc; editing: boolean; onChange:
               {mergedCell(i, 'lang', `${String(i + 1)}번 언어`)}
               {mergedCell(i, 'deadline', `${String(i + 1)}번 마감일`)}
               <td className={css.r}>{editing ? numIn(l.volume, (v) => setLine(i, { volume: v }), `${String(i + 1)}번 페이지`) : shown(l.volume)}</td>
-              <td className={css.r}>{editing ? numIn(l.price, (v) => setLine(i, { price: v }), `${String(i + 1)}번 단가`) : shown(l.price)}</td>
+              <td className={css.r}>{editing ? numIn(l.price, (v) => setLine(i, { price: v }), `${String(i + 1)}번 단가`) : shown(l.price)}
+                {l.vatIncl ? <span style={{ display: 'block', fontSize: '0.8em', color: '#8a6d1f' }}>VAT 포함</span> : null}
+              </td>
               <td className={css.r}>{auto(l.amount !== null && num(l.amount) !== null ? num(l.amount)! : lineAuto(l), l.amount, (v) => setLine(i, { amount: v ?? null }), `${String(i + 1)}번 금액`)}</td>
               {editing ? (
                 <td className={css.rowTool}>

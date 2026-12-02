@@ -39,6 +39,7 @@
 import {
   param,
   readId,
+  readBool,
   readMoney,
   readText,
   type SortTarget,
@@ -150,6 +151,8 @@ export type JobRow = {
    * total is their sum. Null on foreign-currency and exchanged jobs (zero-rated). Not revenue.
    */
   jobPriceVat: string | null;
+  /** Unit price / discount (or typed total) were entered VAT-inclusive (db/023). Amounts stay supply + VAT. */
+  jobPriceVatIncl: boolean;
   /**
    * KRW worth as of NOW - revenue. Equal to `jobPriceKsum` unless the job is an unexchanged
    * foreign-currency one, in which case it is `jobPriceSum` at today's rate.
@@ -197,6 +200,7 @@ const jobColumns = (q: string): string => `
   ${q}.job_price_sum  AS job_price_sum,
   ${q}.job_price_ksum AS job_price_ksum,
   ${q}.job_price_vat  AS job_price_vat,
+  ${q}.job_price_vat_incl AS job_price_vat_incl,
   ${q}.job_sday       AS job_sday,
   ${q}.job_sday_time  AS job_sday_time,
   ${q}.job_eday       AS job_eday,
@@ -300,6 +304,7 @@ export const toJobRow = (row: SqlRow): JobRow => ({
   jobPriceSum: readMoney(row, "job_price_sum"),
   jobPriceKsum: readMoney(row, "job_price_ksum"),
   jobPriceVat: readMoney(row, "job_price_vat"),
+  jobPriceVatIncl: readBool(row, "job_price_vat_incl") ?? false,
   prepayId: readId(row, "prepay_id"),
   prepayCode: readText(row, "prepay_code"),
   prepayName: readText(row, "prepay_name"),
@@ -603,6 +608,7 @@ const JOB_FIELDS: readonly FieldSpec<JobUpdate & { projectId?: string }>[] = [
   { column: "job_price_sum", kind: "money", read: (i) => i.jobPriceSum },
   { column: "job_price_ksum", kind: "money", read: (i) => i.jobPriceKsum },
   { column: "job_price_vat", kind: "money", read: (i) => i.jobPriceVat },
+  { column: "job_price_vat_incl", kind: "bool", read: (i) => i.jobPriceVatIncl },
   { column: "job_sday", kind: "date", read: (i) => i.jobSday },
   { column: "job_sday_time", kind: "time", read: (i) => i.jobSdayTime },
   { column: "job_eday", kind: "date", read: (i) => i.jobEday },

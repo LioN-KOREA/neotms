@@ -65,6 +65,7 @@ export function duplicateJobInput(row: JobRow): JobInput {
     jobPriceSum: row.jobPriceSum,
     jobPriceKsum: row.jobPriceKsum,
     jobPriceVat: row.jobPriceVat,
+    jobPriceVatIncl: row.jobPriceVatIncl ?? false,
     jobSday: row.jobSday,
     jobSdayTime: row.jobSdayTime,
     jobEday: row.jobEday,

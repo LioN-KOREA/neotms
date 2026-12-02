@@ -433,6 +433,8 @@ export function TargetTable(props: {
   disabled?: boolean
   /** 작업 그룹 수정: 언어명을 출발어 / 도착어 두 칸으로, 줄마다 고친다 (팀장님 2026-11-30). */
   perSource?: boolean
+  /** 단가가 부가세 포함 금액 (팀장님 2026-12-02, db/023) — 머리 글자만 바꾼다. */
+  vatIncl?: boolean
 }) {
   const { lines, onChange, coin, editMode, disabled } = props
   const nameOf = useLangNames()
@@ -541,9 +543,9 @@ export function TargetTable(props: {
           )}
           {cell('물량', ui.tgHead)}
           {cell('기준', ui.tgHead)}
-          {cell('단가', ui.tgHead)}
+          {cell(props.vatIncl ? '단가 (VAT 포함)' : '단가', ui.tgHead)}
           {cell('액면 물량', ui.tgHead)}
-          {cell('합산', ui.tgHead)}
+          {cell(props.vatIncl ? '합산 (VAT 포함)' : '합산', ui.tgHead)}
 
           {lines.length === 0 ? (
             <div className={ui.tgEmpty}>도착어를 고르거나 도착어 바로가기를 눌러 주세요.</div>

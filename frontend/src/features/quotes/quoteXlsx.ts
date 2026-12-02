@@ -143,7 +143,8 @@ export async function buildQuoteXlsx(doc: QuoteDoc): Promise<Blob> {
     const vol = numOrText(l.volume)
     const price = numOrText(l.price)
     cell(`F${R}`, vol, { h: 'right', fmt: typeof vol === 'number' ? fmtOf(vol) : undefined })
-    cell(`G${R}`, price, { h: 'right', fmt: typeof price === 'number' ? fmtOf(price) : undefined })
+    // 부가세 포함 단가는 숫자 그대로(금액 수식이 맞게) 표시 형식에만 ' (VAT 포함)' (팀장님 2026-12-02).
+    cell(`G${R}`, price, { h: 'right', fmt: typeof price === 'number' ? `${fmtOf(price)}${l.vatIncl ? '" (VAT 포함)"' : ''}` : undefined })
     const amount = t.amounts[i] ?? 0
     const autoLine = l.amount === null && typeof vol === 'number' && typeof price === 'number'
     cell(`H${R}`, autoLine ? { formula: `F${R}*G${R}`, result: amount } : amount, { h: 'right', fmt: fmtOf(amount) })
@@ -179,9 +180,10 @@ export async function buildQuoteXlsx(doc: QuoteDoc): Promise<Blob> {
   cell(`A${s(1)}`, ' 절  사', { bold: true, color: RED })
   cell(`H${s(1)}`, t.discount, { h: 'right', bold: true, color: RED, fmt: fmtOf(t.discount) })
   label(`A${s(2)}`, `공급가액${coin}`)
-  cell(`H${s(2)}`, sumVal(o.supply, `H${s(0)}-H${s(1)}`, t.supply), { h: 'right', fmt: fmtOf(t.supply) })
+  // 부가세 포함 줄이 있으면 역산한 값 그대로 (수식으로는 줄마다의 포함 여부를 나타낼 수 없다).
+  cell(`H${s(2)}`, t.inclusive ? t.supply : sumVal(o.supply, `H${s(0)}-H${s(1)}`, t.supply), { h: 'right', fmt: fmtOf(t.supply) })
   label(`A${s(3)}`, '부가세(VAT)')
-  cell(`H${s(3)}`, doc.coin === 'KRW' ? sumVal(o.vat, `ROUND(H${s(2)}*0.1,0)`, t.vat) : t.vat, { h: 'right', fmt: fmtOf(t.vat) })
+  cell(`H${s(3)}`, doc.coin === 'KRW' && !t.inclusive ? sumVal(o.vat, `ROUND(H${s(2)}*0.1,0)`, t.vat) : t.vat, { h: 'right', fmt: fmtOf(t.vat) })
   cell(`A${s(4)}`, ` 총합계(부가세 포함)${coin}`, { bold: true })
   cell(`H${s(4)}`, sumVal(o.total, `H${s(2)}+H${s(3)}`, t.total), { h: 'right', bold: true, size: 11, fmt: fmtOf(t.total) })
   fill(S + 4)
