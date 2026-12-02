@@ -118,6 +118,8 @@ export function CustomersView() {
         <p className={ui.pageNote}>
           고객사 목록입니다. 고객사 정보를 조회하고, 고객사별 단가 및 요구사항 (사용하는 프로그램 종류 등)을 파악할 수 있습니다.
         </p>
+        {/* 두 단추를 한 묶음으로 오른쪽 끝에 (팀장님 2026-12-02 — pageBar 가 칸을 양 끝으로 벌려 [고객사 등록] 이 가운데 떠 있었다). */}
+        <span style={{ display: 'inline-flex', gap: 6, flex: 'none' }}>
         {mayCreate ? (
           <button
             type="button"
@@ -135,6 +137,7 @@ export function CustomersView() {
             담당자 등록
           </button>
         ) : null}
+        </span>
       </div>
 
       {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}

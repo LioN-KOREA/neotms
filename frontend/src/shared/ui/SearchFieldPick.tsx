@@ -46,11 +46,25 @@ export function SearchFieldPick<T extends string>({
 /** 시작일·마감일 토글 색 — PO 목록과 같게 (팀장님 2026-11-30). */
 const DATE_KIND_COLOR = { start: '#1a73e8', due: '#EC9820' } as const
 
-/** 목록 검색 줄의 [시작일|마감일] 기준 토글 — 누르면 바로 적용. */
-export function DateKindToggle({ value, onChange }: { value: 'start' | 'due'; onChange: (value: 'start' | 'due') => void }) {
+/**
+ * 목록 검색 줄의 [시작일|마감일] 기준 토글 — 누르면 바로 적용.
+ * `onReset` 을 주면 토글 바로 밑에 같은 폭의 [검색 조건 초기화] (팀장님 2026-12-02 — 프로젝트·작업·PO 목록).
+ */
+export function DateKindToggle({
+  value,
+  onChange,
+  onReset,
+  resetTitle,
+}: {
+  value: 'start' | 'due'
+  onChange: (value: 'start' | 'due') => void
+  onReset?: () => void
+  resetTitle?: string
+}) {
   return (
     <div className={ui.filterField}>
       <span className={ui.label}>기준</span>
+      <span className={ui.kindStack}>
       <span className={ui.jobTabs} role="group" aria-label="날짜 기준">
         {(['start', 'due'] as const).map((k) => (
           <button
@@ -64,6 +78,12 @@ export function DateKindToggle({ value, onChange }: { value: 'start' | 'due'; on
             {k === 'start' ? '시작일' : '마감일'}
           </button>
         ))}
+      </span>
+      {onReset ? (
+        <button type="button" className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm} ${ui.kindReset}`} onClick={onReset} title={resetTitle}>
+          검색 조건 초기화
+        </button>
+      ) : null}
       </span>
     </div>
   )

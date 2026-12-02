@@ -81,11 +81,28 @@ describe("업무 > PO 목록 2026-12-02", () => {
   const v = read("frontend/src/features/purchaseorders/PurchaseOrdersView.tsx");
   test("내 PO · 날짜 단추 · 선택 열 · 선택 승인/미승인", () => {
     expect(v).toContain("field: 'pm' as SearchField, term: myName");
-    expect(v).toContain("quick={FROM_QUICK}");
-    expect(v).toContain("quick={TO_QUICK}");
+    expect(v).toContain("quick={fromQuick}");
+    expect(v).toContain("quick={toQuick}");
+    // 반달 짝: 부터 1일 ↔ 까지 15일, 부터 16일 ↔ 까지 말일
+    expect(v).toContain("{ label: '1일', pick: pairTo(true) }");
+    expect(v).toContain("{ label: '말일', pick: pairFrom(false) }");
+    expect(v).toContain("to: dayOfThisMonthKst(first ? 15 : 'last')");
     expect(v).toContain('aria-label="PO 전체 선택"');
     expect(v).toContain("void onBulkApproval(true)");
     expect(v).toContain("void onBulkApproval(false)");
     expect(v).toContain("먼저 선택해 주세요");
+  });
+});
+
+describe("검색 조건 초기화 (2026-12-02)", () => {
+  test("세 목록 모두 토글 밑에 [검색 조건 초기화], PO 는 [검색] 옆에 승인/미승인", () => {
+    for (const f of ["purchaseorders/PurchaseOrdersView.tsx", "jobs/JobsView.tsx", "projects/ProjectsView.tsx"]) {
+      const v = read(`frontend/src/features/${f}`);
+      expect(v).toMatch(/<DateKindToggle [^\n]*onReset=\{onReset\}/);
+      expect(v).not.toMatch(/>\s*초기화\s*</);
+    }
+    expect(read("frontend/src/shared/ui/SearchFieldPick.tsx")).toContain("검색 조건 초기화");
+    const po = read("frontend/src/features/purchaseorders/PurchaseOrdersView.tsx");
+    expect(po.indexOf("void onBulkApproval(true)")).toBeGreaterThan(po.indexOf('<button type="submit"'));
   });
 });

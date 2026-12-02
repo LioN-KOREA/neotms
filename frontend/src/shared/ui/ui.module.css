@@ -2307,10 +2307,6 @@
 .poSearchBar .jobTabs { height: var(--nt-ctl-h); box-sizing: border-box; align-items: stretch; }
 .poSearchBar .jobTab { padding: 0 10px; font-size: 12px; }
 .poSearchActions { display: flex; gap: 6px; margin-top: 18px; /* 이름표 15px + 사이 3px */ }
-/* 검색·초기화 아래 승인·미승인 (팀장님 2026-12-02) — 두 줄 폭을 맞춘다. */
-.poSearchActionsCol { display: flex; flex-direction: column; gap: 6px; }
-.poApproveActions { display: flex; gap: 6px; }
-.poApproveActions > .btn { flex: 1; }
 /* 검색분류 드롭다운 60% + [내 PO] — 합친 폭 = 아래 검색어 칸 폭 (팀장님 2026-12-02) */
 .searchPickRow { display: flex; gap: 4px; align-items: stretch; width: 100%; box-sizing: border-box; }
 .searchStack > .searchPickRow > .poFieldPick { flex: 0 0 60%; width: 60%; min-width: 0; }
@@ -2320,7 +2316,16 @@
 .searchPickRow .poFieldPrev { left: 1px; width: 16px; }
 .searchPickRow .poFieldNext { right: 16px; width: 16px; }
 .searchStack > .searchPickRow > .myPoBtn { flex: 1 1 0; min-width: 0; padding: 0 4px; white-space: nowrap; height: auto; }
+/* PO 목록: 드롭다운은 PRCODE 가 다 보이는 최소 폭 112px(브라우저에서 108px 은 잘림), [내 PO] 58px — 검색어 칸도 같은 174px (팀장님 2026-12-02) */
+.searchStack.searchStackPo { width: 174px; }
+.searchStackPo > .searchPickRow > .poFieldPick { flex: 0 0 112px; width: 112px; }
+/* [내 PO] 옅은 보라색 (팀장님 2026-12-02) */
+.searchStack > .searchPickRow > .myPoBtn { background: #ede7f6; border-color: #c9b8ec; color: #5e35b1; font-weight: 600; }
+.searchStack > .searchPickRow > .myPoBtn:hover:not(:disabled) { background: #e1d5f5; border-color: #9575cd; }
 .poSearchActions .btn { height: var(--nt-ctl-h); }
+/* 시작일/마감일 토글 + 밑의 [검색 조건 초기화] — 같은 폭 (팀장님 2026-12-02) */
+.kindStack { display: inline-flex; flex-direction: column; align-items: stretch; gap: 4px; }
+.kindReset { width: 100%; justify-content: center; white-space: nowrap; padding-left: 4px; padding-right: 4px; }
 .poDateRange { display: flex; gap: 8px; align-items: flex-start; }
 .poDateRange > * { width: 190px; }
 /* 찾을 칸: ‹ › 를 드롭다운 칸 안 양쪽에 (업무 시트 진행 상태 칸의 ‹ › 처럼). */

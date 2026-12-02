@@ -252,7 +252,7 @@ export function JobsView() {
         </div>
 
         <form className={`${ui.filterBar} ${ui.poSearchBar}`} onSubmit={onSearch}>
-          <DateKindToggle value={dateKind} onChange={(k) => setFilters({ dateKind: k === 'due' ? '' : k })} />
+          <DateKindToggle value={dateKind} onChange={(k) => setFilters({ dateKind: k === 'due' ? '' : k })} onReset={onReset} resetTitle={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'} />
 
           <div className={ui.poDateRange}>
             <DateField id="jf-from" label={`${dateKind === 'start' ? '시작일' : '마감일'} 부터`} value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
@@ -355,18 +355,10 @@ export function JobsView() {
 
           <div className={ui.spacer} />
 
-          {/* 검색 옆에 늘 [초기화] — PO 목록과 같게 (팀장님 2026-12-01). */}
+          {/* [검색 조건 초기화] 는 시작일/마감일 토글 밑으로 (팀장님 2026-12-02). */}
           <div className={ui.poSearchActions}>
             <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
               검색
-            </button>
-            <button
-              type="button"
-              className={`${ui.btn} ${ui.btnGhost}`}
-              onClick={onReset}
-              title={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'}
-            >
-              초기화
             </button>
           </div>
         </form>

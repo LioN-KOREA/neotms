@@ -30,7 +30,7 @@ import { decimalSum, krwToShow } from '@/shared/utils/money'
 import { InlinePickerCell } from '@/shared/ui/InlineEditCell'
 import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
 import { DateField } from '@/shared/ui/DateField'
-import { SearchFieldPick } from '@/shared/ui/SearchFieldPick'
+import { DateKindToggle, SearchFieldPick } from '@/shared/ui/SearchFieldPick'
 import { searchHint } from '@/shared/utils/searchHint'
 import { PoRequestMailModal } from './PoRequestMailModal'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
@@ -91,23 +91,9 @@ const SEARCH_FIELDS: { value: SearchField; label: string }[] = [
   { value: 'translator', label: '번역가' },
 ]
 const asField = (v: string): SearchField => SEARCH_FIELDS.find((f) => f.value === v)?.value ?? 'all'
-/** 시작일·마감일 토글 색 — 서로 다르게 (팀장님 2026-11-30). */
-const DATE_KIND_COLOR = { start: '#1a73e8', due: '#EC9820' } as const
 
 /** 날짜 칸 아래 단추 (팀장님 2026-12-02) — 부터: 오늘 · +1 · 1일 · 16일 / 까지: 오늘 · +1 · 15일 · 말일. n일은 이번 달. */
 const plusOne = (v: string) => addDays(v || todayKst(), 1)
-const FROM_QUICK = [
-  { label: '오늘', pick: () => todayKst() },
-  { label: '+1', pick: plusOne },
-  { label: '1일', pick: () => dayOfThisMonthKst(1) },
-  { label: '16일', pick: () => dayOfThisMonthKst(16) },
-] as const
-const TO_QUICK = [
-  { label: '오늘', pick: () => todayKst() },
-  { label: '+1', pick: plusOne },
-  { label: '15일', pick: () => dayOfThisMonthKst(15) },
-  { label: '말일', pick: () => dayOfThisMonthKst('last') },
-] as const
 
 export function PurchaseOrdersView() {
   const { data: profile } = useProfile()
@@ -199,6 +185,34 @@ export function PurchaseOrdersView() {
     setDraft({ field: 'all', term: '', from: '', to: '', state: '', invoiceState: '', moneyState: '' })
     resetFilters()
   }
+
+  /*
+   * 날짜 단추 (팀장님 2026-12-02). 반달 단추는 짝을 함께 채운다 — 부터 1일 ↔ 까지 15일, 부터 16일 ↔ 까지 말일.
+   * `pick` 은 누른 칸의 값을 돌려주고, 짝 칸은 여기서 바로 채운다.
+   */
+  const half = (first: boolean) => ({ from: dayOfThisMonthKst(first ? 1 : 16), to: dayOfThisMonthKst(first ? 15 : 'last') })
+  const pairTo = (first: boolean) => () => {
+    const h = half(first)
+    setDraft((p) => ({ ...p, to: h.to }))
+    return h.from
+  }
+  const pairFrom = (first: boolean) => () => {
+    const h = half(first)
+    setDraft((p) => ({ ...p, from: h.from }))
+    return h.to
+  }
+  const fromQuick = [
+    { label: '오늘', pick: () => todayKst() },
+    { label: '+1', pick: plusOne },
+    { label: '1일', pick: pairTo(true) },
+    { label: '16일', pick: pairTo(false) },
+  ]
+  const toQuick = [
+    { label: '오늘', pick: () => todayKst() },
+    { label: '+1', pick: plusOne },
+    { label: '15일', pick: pairFrom(true) },
+    { label: '말일', pick: pairFrom(false) },
+  ]
 
   /** [내 PO] — 검색분류 '담당PM', 검색어 = 내 이름으로 바로 검색 (팀장님 2026-12-02). */
   const myName = profile?.name?.trim() ?? ''
@@ -308,27 +322,12 @@ export function PurchaseOrdersView() {
 
         <form className={`${ui.filterBar} ${ui.poSearchBar}`} onSubmit={onSearch}>
           {/* 시작일 / 마감일 — 색이 다른 토글 */}
-          <div className={ui.filterField}>
-            <span className={ui.label}>기준</span>
-            <span className={ui.jobTabs} role="group" aria-label="날짜 기준">
-              {(['start', 'due'] as const).map((k) => (
-                <button
-                  key={k}
-                  type="button"
-                  className={`${ui.jobTab} ${dateKind === k ? ui.jobTabOn : ''}`}
-                  style={dateKind === k ? { background: DATE_KIND_COLOR[k], color: '#fff' } : { color: DATE_KIND_COLOR[k] }}
-                  aria-pressed={dateKind === k}
-                  onClick={() => setToggle('dateKind', k, 'due')}
-                >
-                  {k === 'start' ? '시작일' : '마감일'}
-                </button>
-              ))}
-            </span>
-          </div>
+          {/* 시작일 / 마감일 토글 + 밑에 [검색 조건 초기화] (팀장님 2026-12-02) */}
+          <DateKindToggle value={dateKind} onChange={(k) => setToggle('dateKind', k, 'due')} onReset={onReset} resetTitle={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'} />
 
           <div className={ui.poDateRange}>
-            <DateField id="of-from" label={`${dateKind === 'start' ? '시작일' : '마감일'} 부터`} value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} quick={FROM_QUICK} />
-            <DateField id="of-to" label="까지" value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} quick={TO_QUICK} />
+            <DateField id="of-from" label={`${dateKind === 'start' ? '시작일' : '마감일'} 부터`} value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} quick={fromQuick} />
+            <DateField id="of-to" label="까지" value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} quick={toQuick} />
           </div>
 
           <div className={ui.filterField}>
@@ -359,7 +358,7 @@ export function PurchaseOrdersView() {
             <label className={ui.label} htmlFor="of-field">
               검색분류·검색어
             </label>
-            <div className={ui.searchStack}>
+            <div className={`${ui.searchStack} ${ui.searchStackPo}`}>
               {/* 분류 드롭다운 60% + [내 PO] — 둘을 합친 폭 = 검색어 칸 폭 (팀장님 2026-12-02) */}
               <div className={ui.searchPickRow}>
                 <SearchFieldPick id="of-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v }))} />
@@ -446,31 +445,21 @@ export function PurchaseOrdersView() {
           <div className={ui.spacer} />
 
           {/* 검색 옆에 늘 [초기화] (팀장님 2026-12-01) — 날짜·검색 분류·검색어·상태와 토글을 기본값으로. */}
-          <div className={ui.poSearchActionsCol}>
+          {/* [검색] 오른쪽에 선택한 PO [승인][미승인] (팀장님 2026-12-02) — 금액 승인 권한이 있을 때. */}
           <div className={ui.poSearchActions}>
             <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
               검색
             </button>
-            <button
-              type="button"
-              className={`${ui.btn} ${ui.btnGhost}`}
-              onClick={onReset}
-              title={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'}
-            >
-              초기화
-            </button>
-          </div>
-          {/* 선택한 PO 승인 / 미승인 (팀장님 2026-12-02) — 금액 승인 권한이 있을 때. */}
-          {mayApprove ? (
-            <div className={ui.poApproveActions}>
-              <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={approve.isPending} onClick={() => void onBulkApproval(true)} title="선택한 PO 를 모두 승인합니다">
-                승인{sel.selected.length > 0 ? ` (${String(sel.selected.length)})` : ''}
-              </button>
-              <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={approve.isPending} onClick={() => void onBulkApproval(false)} title="선택한 PO 의 승인을 모두 해제합니다">
-                미승인{sel.selected.length > 0 ? ` (${String(sel.selected.length)})` : ''}
-              </button>
-            </div>
-          ) : null}
+            {mayApprove ? (
+              <>
+                <button type="button" className={ui.btn} disabled={approve.isPending} onClick={() => void onBulkApproval(true)} title="선택한 PO 를 모두 승인합니다">
+                  승인{sel.selected.length > 0 ? ` (${String(sel.selected.length)})` : ''}
+                </button>
+                <button type="button" className={ui.btn} disabled={approve.isPending} onClick={() => void onBulkApproval(false)} title="선택한 PO 의 승인을 모두 해제합니다">
+                  미승인{sel.selected.length > 0 ? ` (${String(sel.selected.length)})` : ''}
+                </button>
+              </>
+            ) : null}
           </div>
         </form>
 

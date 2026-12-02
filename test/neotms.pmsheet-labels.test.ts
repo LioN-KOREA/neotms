@@ -188,7 +188,9 @@ describe("PO screen search row (2026-11-30)", () => {
     expect(v).not.toContain("<th>지급</th>");
     expect(v).toMatch(/<th>PO코드<\/th>\s*<th>작업코드<\/th>\s*<th>담당PM<\/th>\s*<th>번역가<\/th>\s*<th>프로젝트명<\/th>\s*<th>시작일<\/th>\s*<th>마감일<\/th>\s*<th>물량<\/th>\s*<th>단가<\/th>\s*<th>총액<\/th>\s*<th>상태<\/th>\s*<th>승인 날짜<\/th>/);
     expect(v).toContain("PO 전체 보기");
-    expect(v).toContain("DATE_KIND_COLOR");
+    // 색 있는 시작일/마감일 토글은 공용 DateKindToggle (2026-12-02 — 밑에 [검색 조건 초기화]).
+    expect(v).toContain("<DateKindToggle value={dateKind}");
+    expect(read("frontend/src/shared/ui/SearchFieldPick.tsx")).toContain("DATE_KIND_COLOR");
   });
 });
 
