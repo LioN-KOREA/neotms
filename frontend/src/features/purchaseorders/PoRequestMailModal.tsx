@@ -183,9 +183,19 @@ export function PoRequestMailModal({ pos, customerName, onClose, onSent }: Props
         hiworksPassword: useStored ? undefined : hiworksPassword,
       },
     })
+    /*
+     * "보냈습니다" 가 아니라 "요청했습니다" 다. 서버는 202 를 주고, 실제 발송은 큐에 올라간
+     * 작업이 한다 — 첨부를 하이웍스로 올리는 데 몇 분이 걸릴 수 있기 때문이다. 결과는 알림으로
+     * 온다(`mail_sent` / `mail_failed`).
+     *
+     * 이 문구가 중요한 이유는, 여기서 "보냈습니다" 라고 하면 담당자는 번역가가 이미 메일을
+     * 받았다고 믿고 다음 일로 넘어간다. 실제로 실패했다면 그 사실을 알림에서 보게 되는데,
+     * 그때는 이미 다른 판단을 내린 뒤다.
+     */
     onSent(
-      `${sent.recipient} 로 의뢰메일을 보냈습니다 (${sent.poCodes.join(', ')}).` +
-        (sent.attachments > 0 ? ` 첨부 ${String(sent.attachments)}건.` : ''),
+      `${sent.recipient} 로 의뢰메일 발송을 요청했습니다 (${sent.poCodes.join(', ')}).` +
+        (sent.attachments > 0 ? ` 첨부 ${String(sent.attachments)}건.` : '') +
+        ' 발송 결과는 알림으로 알려 드립니다.',
     )
     onClose()
   }

@@ -405,11 +405,22 @@ export interface PoRequestMailInput {
   hiworksPassword?: string
 }
 
+/**
+ * 발주 요청 메일 **접수** 응답(202). 보냈다는 뜻이 아니다.
+ *
+ * 첨부가 하이웍스로 올라가면서 발송이 요청 경로를 떠났다 — 100MB 파일 다섯 개면 몇 분이고,
+ * API Gateway 는 30초에 끊는다. 그래서 서버는 검증·로그인·큐 적재까지만 하고 202 를 돌려주며,
+ * 실제 결과는 알림(`mail_sent` / `mail_failed`)으로 온다.
+ *
+ * `queued` 가 타입에 있는 이유는 화면이 "보냈습니다" 와 "요청했습니다" 를 구분해야 하기
+ * 때문이다. 구분할 수 없는 응답 모양이 곧 사실과 다른 문구로 이어진다.
+ */
 export interface PoRequestMailSent {
   subject: string
   recipient: string
   attachments: number
   poCodes: string[]
+  queued: true
 }
 
 /** `/api/v0/me/mail-signature` — 메일 서명에 쓰는 내 정보. 영문 이름만 내가 고친다. */

@@ -37,8 +37,23 @@ import {
   type PutOps,
 } from "../../utils/DynamoDBUtils.js";
 
-/** How long a link in a sent mail keeps working. */
-export const ATTACHMENT_TTL_DAYS = 21;
+/**
+ * How long an upload waits to be sent. ONE day, where this used to be 21.
+ *
+ * The number changed meaning, not just value. It used to be "how long a link in a sent mail keeps
+ * working", because the mail linked back here and this row was what made the link resolve.
+ * Attachments go to Hiworks now, so an upload is staged rather than hosted: the queue worker reads
+ * it, attaches it, and deletes both the object and this row - a few minutes in the normal case.
+ *
+ * What the day is actually for is the ABANDONED upload. Somebody picks three files, changes their
+ * mind and closes the dialog; nothing processes those objects, so something has to. A day is long
+ * enough that an upload interrupted by a laptop lid can still be sent after lunch, and short enough
+ * that the bucket does not accumulate work nobody finished.
+ *
+ * The bucket's own lifecycle rule is a day longer, deliberately - see `expire-mailed-attachments`
+ * in NeotmsStorage, which explains why the two must not be equal.
+ */
+export const ATTACHMENT_TTL_DAYS = 1;
 
 export type AttachmentRecord = {
   /** The S3 object key. Never leaves the server - the translator only ever sees the token. */

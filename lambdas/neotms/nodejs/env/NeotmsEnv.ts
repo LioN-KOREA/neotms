@@ -187,6 +187,27 @@ const EnvSchema = v.object({
   NEOTMS_MAIL_FROM_ADDRESS: v.fallback(v.string(), ""),
   NEOTMS_MAIL_FROM_NAME: v.fallback(v.string(), "라이온코리아 TMS"),
 
+  // -------- The mail send queue (PO request mail) --------------------------
+  /**
+   * SQS queue URL the API writes a mail job to, and the sender Lambda reads from.
+   *
+   * The send moved off the request path when attachments moved to Hiworks: uploading five 100MB
+   * files is minutes of sequential transfer, and API Gateway gives up at 30 seconds. So the API
+   * validates, signs in to Hiworks, enqueues and answers 202, and the result reaches the person as
+   * a notification.
+   *
+   * BLANK REFUSES THE SEND rather than disabling a feature quietly, which is the opposite of how
+   * `NEOTMS_HIWORKS_KMS_KEY_ID` behaves, and the difference is the point. A missing CMK means
+   * "nobody may store a credential", and everything else still works. A missing queue means the
+   * only path that sends a PO request mail does not exist - there is no degraded mode to fall back
+   * to, because the synchronous path is gone. So the endpoint answers an error naming the setting,
+   * and `isMailQueueConfigured()` is what it asks.
+   *
+   * Set only on the API function. The sender Lambda receives from the queue through its event
+   * source mapping and never needs the URL.
+   */
+  NEOTMS_MAIL_QUEUE_URL: v.fallback(v.string(), ""),
+
   // -------- Hiworks credential vault (db/013) ------------------------------
   /**
    * The CMK that wraps each person's stored Hiworks sign-in - an ARN or an alias.

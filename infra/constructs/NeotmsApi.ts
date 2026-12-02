@@ -42,6 +42,7 @@ import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import { NodejsFunction, OutputFormat } from "aws-cdk-lib/aws-lambda-nodejs";
 import * as logs from "aws-cdk-lib/aws-logs";
+import * as sqs from "aws-cdk-lib/aws-sqs";
 import * as path from "node:path";
 import { Construct } from "constructs";
 import { NeotmsStageConfig } from "../config/NeotmsConfig.js";
@@ -52,6 +53,15 @@ export interface NeotmsApiProps {
   readonly config: NeotmsStageConfig;
   readonly database: NeotmsSupabase;
   readonly storage: NeotmsStorage;
+  /**
+   * Where a PO request mail is queued for sending.
+   *
+   * The function only ever SENDS to it; the worker that drains it is a different function with a
+   * different grant (NeotmsMailSender). Passed in rather than created here because the queue
+   * belongs with the function that consumes it - and because this function must not be able to
+   * receive from it.
+   */
+  readonly mailQueue: sqs.IQueue;
 }
 
 export class NeotmsApi extends Construct {
@@ -69,7 +79,7 @@ export class NeotmsApi extends Construct {
 
   constructor(scope: Construct, id: string, props: NeotmsApiProps) {
     super(scope, id);
-    const { config, database, storage } = props;
+    const { config, database, storage, mailQueue } = props;
     this.allowedOriginUrls = [...config.allowedOriginUrls];
 
     this.fn = new NodejsFunction(this, "Handler", {
@@ -172,6 +182,12 @@ export class NeotmsApi extends Construct {
          * as they did before db/013. See `NeotmsHiworksKms`.
          */
         NEOTMS_HIWORKS_KMS_KEY_ID: storage.hiworksKey?.keyArn ?? "",
+        /*
+         * The queue the PO request mail is handed to. Sending moved off the request path when
+         * attachments moved to Hiworks - see NeotmsMailSender - so this is the only way that mail
+         * leaves the API, and a blank value makes the endpoint refuse rather than fail silently.
+         */
+        NEOTMS_MAIL_QUEUE_URL: mailQueue.queueUrl,
         NEOTMS_MG_SECRET_NAME: config.mail.mailgunSecretName,
         NEOTMS_MAIL_FROM_ADDRESS: config.mail.mailFromAddress,
         NEOTMS_MAIL_FROM_NAME: config.mail.mailFromName,
@@ -286,6 +302,13 @@ export class NeotmsApi extends Construct {
      * business editing a resource it does not own.
      */
     storage.hiworksKey?.grant(this.fn, "kms:Decrypt", "kms:GenerateDataKey");
+
+    /*
+     * SEND only. `grantSendMessages`, not `grantConsumeMessages`: this function queues a mail and
+     * must never be able to take one off the queue. Two roles, two directions, and the separation
+     * is what makes "who sent this mail" answerable from CloudTrail.
+     */
+    mailQueue.grantSendMessages(this.fn);
 
     /*
      * CORS is NOT configured on the HTTP API.

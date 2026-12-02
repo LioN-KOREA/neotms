@@ -33,29 +33,59 @@ import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { PoRequestMailSend } from "../neotms.schemas.js";
-import { hiworksLogin, hiworksSendEmail } from "../handover/HiworksClient.js";
+import { hiworksLogin } from "../handover/HiworksClient.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import { AttachmentGetOps } from "../attachments/NeotmsAttachment.dbops.js";
 import { PoGetOps, type PurchaseOrderRow } from "./NeotmsPurchaseOrder.dbops.js";
-import type { PoAttachmentLink } from "./NeotmsPORequestEmail.js";
-
-export type PoRequestMailSent = { subject: string; recipient: string; attachments: number; poCodes: string[] };
+import { headS3Object } from "../../utils/NeotmsS3Objects.js";
+import { enqueueMailJob, isMailQueueConfigured } from "../mailsend/NeotmsMailQueue.js";
+import type { MailJobAttachment } from "../mailsend/NeotmsMailJob.js";
 
 /**
- * Turn the tokens the client named into links, refusing any it does not own.
+ * What the 202 carries.
+ *
+ * `queued` is always true and exists so the console can say "요청했습니다" rather than
+ * "보냈습니다" - the mail has NOT been sent when this is returned, and a response shape that
+ * cannot express the difference is how a dialog ends up claiming something untrue. The result of
+ * the send itself arrives as a notification (staff_notice, kinds `mail_sent` / `mail_failed`).
+ */
+export type PoRequestMailSent = {
+  subject: string;
+  recipient: string;
+  attachments: number;
+  poCodes: string[];
+  queued: true;
+};
+
+/**
+ * Resolve the tokens the client named into queue-ready attachments, refusing any it does not own.
  *
  * Every check here is about one thing: the client may name tokens, and must not be able to name
  * SOMEBODY ELSE'S. A token is unguessable, so this is defence against a token that leaked rather
- * than one that was guessed - but "the file was already mailed to a translator, so its token is
- * out there" is exactly the case, and without the `poId` check a leaked token could be re-mailed
+ * than one that was guessed - and without the `poId` check a leaked token could be re-mailed
  * against any PO by anyone who could reach this endpoint.
+ *
+ * ## What replaced the links
+ *
+ * This used to build `${baseUrl}/api/v0/attachments/<token>` URLs and paste them into the body, so
+ * the file stayed in S3 for 21 days behind a redirecting endpoint. Attachments now go to Hiworks
+ * itself, which is what the PM asked for - the files are then managed from the groupware mailbox
+ * like any other attachment, and this server stops being a file host. So no URL is built, S3 keeps
+ * the upload only until the worker has processed it, and the body carries no link block.
+ *
+ * ## The size is read here, from S3, and not taken from the client
+ *
+ * `HeadObject` per attachment, on the request path, because the queued job must carry an exact
+ * length: the worker uses it to choose the normal-versus-filebox path and as the multipart
+ * Content-Length. One HEAD is cheap and it is also the only check that the presigned PUT actually
+ * COMPLETED - the token row is written before the browser uploads, so a row with no object behind
+ * it is the normal shape of an abandoned upload.
  */
 async function resolveAttachments(
   poIds: ReadonlySet<string>,
   tokens: readonly string[],
-  baseUrl: string,
-): Promise<{ links: PoAttachmentLink[] } | { error: string }> {
-  const links: PoAttachmentLink[] = [];
+): Promise<{ attachments: MailJobAttachment[] } | { error: string }> {
+  const attachments: MailJobAttachment[] = [];
 
   for (const token of tokens) {
     const found = await dynamoDBGet(AttachmentGetOps(token));
@@ -74,41 +104,72 @@ async function resolveAttachments(
     if (record.expiresAt <= Date.now()) {
       return { error: "An uploaded file has expired. Upload it again and retry." };
     }
-    links.push({
-      url: `${baseUrl}/api/v0/attachments/${encodeURIComponent(token)}`,
+
+    const head = await headS3Object(NeotmsEnv.NEOTMS_ATTACHMENT_BUCKET_NAME, record.objectKey);
+    if (!head) {
+      /*
+       * The row exists and the object does not. Either the upload never finished, or this file has
+       * already been mailed - the worker deletes each object once it has processed it. Both mean
+       * "upload it again", which is also the only thing the sender can do about it.
+       */
+      return { error: "An uploaded file was not finished uploading, or has already been sent. Upload it again and retry." };
+    }
+    if (head.size === 0) {
+      return { error: `The uploaded file ${record.fileName} is empty. Upload it again and retry.` };
+    }
+
+    attachments.push({
+      objectKey: record.objectKey,
+      /* The name the uploader gave it - NOT the S3 key, which is what the recipient would otherwise
+       * see as the attachment's file name. */
       fileName: record.fileName,
+      contentType: record.contentType || head.contentType,
+      size: head.size,
+      token,
     });
   }
 
-  return { links };
+  return { attachments };
 }
 
 /**
- * One PO request mail.
+ * Queue one PO request mail. Answers 202, not 200.
  *
- * The call order IS the authorization, the same as the handover mail: the PO is read first THROUGH
- * ITS ROW SCOPE, and a PO the caller cannot see ends the request with a 404 - before the approval
- * check, before the attachments are resolved, and before anything is signed in to. Trying the
- * Hiworks credentials first would hand somebody guessing at PO ids two facts instead of none.
+ * ## Why this no longer sends
+ *
+ * Attachments go to Hiworks now rather than to a presigned S3 link, and a Hiworks upload is a real
+ * transfer - five 100MB files is minutes of sequential work, where API Gateway gives up at 30
+ * seconds. So this function does everything that must be answered synchronously and nothing that
+ * takes time: it authorizes, validates, signs in, and puts a job on the queue.
+ *
+ * The split is drawn where it is for a second reason too. Everything that can be WRONG - a PO the
+ * caller cannot see, a file that was never uploaded, a bad Hiworks password - is still reported in
+ * the HTTP response, where the person is still looking at the dialog. What moves to a notification
+ * is only what cannot be known yet: whether Hiworks accepted the finished mail.
+ *
+ * ## The call order IS the authorization
+ *
+ * Unchanged, and still the thing to preserve: every PO is read THROUGH ITS ROW SCOPE first, so one
+ * the caller cannot see ends the request with a 404 before the attachments are resolved and before
+ * anything is signed in to. Trying the Hiworks credentials first would hand somebody guessing at PO
+ * ids two facts instead of none.
  */
 export async function sendPoRequestMail(
   caller: NeotmsCaller,
   poId: string,
   input: PoRequestMailSend,
 ): Promise<ResponseData<PoRequestMailSent | string>> {
-  const baseUrl = NeotmsEnv.NEOTMS_PUBLIC_BASE_URL.replace(/\/+$/, "");
   /*
-   * Refused rather than sent with broken links. Without the console's own origin the links would be
-   * built from nothing and land the translator on a relative URL - and a mail that has already been
-   * sent cannot be corrected.
+   * Refused before anything else, because there is no degraded mode left. The synchronous send is
+   * gone, so without a queue this endpoint cannot do its job at all - and saying so plainly beats
+   * accepting the request and silently never sending it.
    */
-  if (input.attachments.length > 0 && !baseUrl) {
-    console.error("NEOTMS_PUBLIC_BASE_URL is not set; refusing to send links that cannot work.");
+  if (!isMailQueueConfigured()) {
     return {
       status: 500,
       body:
-        "This deployment cannot build attachment links yet (NEOTMS_PUBLIC_BASE_URL is unset). " +
-        "Send without attachments, or ask an administrator to set it.",
+        "This deployment cannot send mail yet (the mail queue is not configured). " +
+        "Ask an administrator to set it.",
     };
   }
 
@@ -133,12 +194,21 @@ export async function sendPoRequestMail(
     return badRequest("A request mail covers the POs of one translator. Pick POs with the same translator.");
   }
 
-  const resolved = await resolveAttachments(new Set(ids), input.attachments, baseUrl);
+  const resolved = await resolveAttachments(new Set(ids), input.attachments);
   if ("error" in resolved) return badRequest(resolved.error);
 
   const credentials = await resolveHiworksCredentials(caller, input);
   if (!credentials.ok) return credentials.response;
 
+  /*
+   * Signed in HERE, synchronously, and only the SESSION goes on the queue.
+   *
+   * Two things are bought by paying for one round trip on the request path. A wrong password - the
+   * mistake people actually make - is reported in this response while the dialog is still open,
+   * instead of arriving minutes later as a failure notice. And no password ever enters SQS, where
+   * it would be stored, readable by anything holding `sqs:ReceiveMessage`, and kept for days in a
+   * dead-letter queue. See NeotmsMailJob.ts.
+   */
   const signedIn = await hiworksLogin(credentials.credentials.id, credentials.credentials.password);
   if (!signedIn.result) {
     return {
@@ -147,24 +217,40 @@ export async function sendPoRequestMail(
     };
   }
 
-  const sent = await hiworksSendEmail(
-    signedIn.result,
-    input.recipients,
-    input.bcc,
-    input.cc,
-    input.subject,
-    withAttachmentLinks(input.html, resolved.links),
-  );
-  if (sent.status >= 400) {
-    return { status: 502, body: "Hiworks accepted the sign-in but refused to send the mail." };
-  }
-
-  return ok({
-    subject: input.subject,
-    recipient: input.recipients.join(", "),
-    attachments: resolved.links.length,
+  const queueError = await enqueueMailJob({
+    kind: "po-request",
+    /* From the guard, never from the body: this is also what decides whose notification bell rings. */
+    staffId: caller.staffId,
     poCodes: rows.map((r) => r.poCode),
+    session: signedIn.result,
+    subject: input.subject,
+    /*
+     * The mark is stripped rather than filled in. Hiworks attaches the small files itself and
+     * prepends its own download header for the large ones, so there is no link block to insert -
+     * and leaving the marker would put a stray HTML comment in a mail sent to a customer's vendor.
+     */
+    html: stripAttachmentMark(input.html),
+    recipients: input.recipients,
+    cc: input.cc,
+    bcc: input.bcc,
+    attachments: resolved.attachments,
   });
+  if (queueError) return { status: 502, body: queueError };
+
+  /*
+   * 202, and the body says what was accepted rather than what was sent - `queued: true` is the one
+   * field the console branches on to change its wording from "보냈습니다" to "요청했습니다".
+   */
+  return ok(
+    {
+      subject: input.subject,
+      recipient: input.recipients.join(", "),
+      attachments: resolved.attachments.length,
+      poCodes: rows.map((r) => r.poCode),
+      queued: true,
+    },
+    202,
+  );
 }
 
 const escHtml = (value: string): string =>
@@ -179,17 +265,18 @@ const escHtml = (value: string): string =>
 export const ATTACHMENTS_MARK = "<!--neotms-attachments-->";
 
 /**
- * The download links, built here from rows this server wrote and escaped (file names are typed by
- * people). They go where the body's mark is, or at the end when the mark was edited away.
+ * Remove the body's attachment marker.
+ *
+ * It used to be where this server pasted `/api/v0/attachments/<token>` links, each good for 21
+ * days. Hiworks holds the files now: anything under 10MB is a real mail attachment, and anything
+ * larger goes to the filebox with a download header that `hiworksSendEmail` prepends itself. So
+ * there is nothing for this server to insert, and the marker is removed so it does not travel to
+ * the recipient as a stray HTML comment.
+ *
+ * Kept as a function, and kept exported, rather than inlined: the marker is written into two
+ * shipped mail templates (`requestMail.ko.html`, `requestMail.en.html`) and asserted in two test
+ * files, so the name is where the behaviour change is visible.
  */
-export function withAttachmentLinks(html: string, links: readonly PoAttachmentLink[]): string {
-  if (links.length === 0) return html.replace(ATTACHMENTS_MARK, "");
-  const items = links
-    .map((l) => `<li style="margin:2px 0;"><a href="${escHtml(l.url)}">${escHtml(l.fileName)}</a></li>`)
-    .join("");
-  const block =
-    `<div style="font-family:'맑은 고딕';font-size:13px;margin:12px 0;">` +
-    `<b>첨부 파일 / Files</b> <span style="color:#666;">(21일간 받을 수 있습니다 · available for 21 days)</span>` +
-    `<ul style="margin:4px 0 0 18px;padding:0;">${items}</ul></div>`;
-  return html.includes(ATTACHMENTS_MARK) ? html.replace(ATTACHMENTS_MARK, block) : html + block;
+export function stripAttachmentMark(html: string): string {
+  return html.replaceAll(ATTACHMENTS_MARK, "");
 }

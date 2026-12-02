@@ -141,7 +141,9 @@ CREATE TABLE IF NOT EXISTS pm_sheet_pref (
 CREATE TABLE IF NOT EXISTS staff_notice (
   id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   staff_id   bigint NOT NULL REFERENCES staff(id),
-  kind       text NOT NULL CHECK (kind IN ('handover', 'rehandover', 'revision', 'reject', 'accept')),
+  -- The two mail kinds were added by db/014_mail_notices.sql; they are listed here so a
+  -- database built from this file does not need 014 as well.
+  kind       text NOT NULL CHECK (kind IN ('handover', 'rehandover', 'revision', 'reject', 'accept', 'mail_sent', 'mail_failed')),
   job_id     bigint REFERENCES job(id),
   handover_id bigint REFERENCES job_handover(id),
   message    text CHECK (message IS NULL OR length(message) <= 2000),

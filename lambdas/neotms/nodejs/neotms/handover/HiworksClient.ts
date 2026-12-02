@@ -23,6 +23,9 @@
 // CALLER'S OWN Hiworks account. There being no shared company sender is the point - with one, this
 // endpoint would have become the authority to mail anybody under the company's name.
 
+import type { Readable } from "node:stream";
+import { multipartStream } from "../../utils/MultipartStream.js";
+
 const REQUEST_HEADERS_BASE = {
     "Accept-Encoding": "gzip, deflate, br, zstd",
     "Accept-Language": "ko,en;q=0.9,en-US;q=0.8",
@@ -165,6 +168,30 @@ export async function fetchHiworksMailCertKey({ sessionId, officeId }: HiworksAu
     }
 }
 
+/**
+ * One attachment, as BYTES THAT HAVE NOT BEEN READ YET.
+ *
+ * This replaced `File` for one reason: a `File` must be built from memory, so attaching a 100MB
+ * document meant holding it - measured at ~440MB of RSS for a 96MB file, which is most of a
+ * 512MB Lambda before the second attachment starts. The size travels alongside the stream because
+ * the multipart body carries an exact Content-Length (see utils/MultipartStream.ts for why that is
+ * not optional here).
+ *
+ * `open()` is LAZY, and that is not a detail. The uploads run one after another, so opening every
+ * attachment up front would hold N S3 sockets idle - the fifth one for however long the first four
+ * take, which for 100MB files is minutes. S3 drops an idle response body, and the symptom would be
+ * a mid-stream failure on the later attachments only. Opening each one immediately before its
+ * upload keeps exactly one body live.
+ *
+ * The returned stream is consumable once. Nothing retries a mail send, so nothing needs it twice.
+ */
+export interface HiworksAttachmentSource {
+    fileName : string,
+    contentType : string,
+    size : number,
+    open : () => Promise<Readable>,
+}
+
 export interface HiworksAttachmentResult {
     no : number,
     mailSerial : string,
@@ -174,10 +201,16 @@ export interface HiworksAttachmentResult {
     cid : boolean,
 }
 
-export async function attachFileToEmail({ sessionId, officeId }: HiworksAuthData, mailKey : string, fileToAttach : File): Promise<HiworksAPIResult<HiworksAttachmentResult | null>> {
-    const formData = new FormData();
-    formData.append("mail_serial", mailKey);
-    formData.append("file", fileToAttach, fileToAttach.name)
+export async function attachFileToEmail({ sessionId, officeId }: HiworksAuthData, mailKey : string, fileToAttach : HiworksAttachmentSource): Promise<HiworksAPIResult<HiworksAttachmentResult | null>> {
+    // Same field names, same framing, same fixed Content-Length as the FormData version this
+    // replaces - only the bytes are now pulled from S3 one chunk at a time instead of being held.
+    const multipart = multipartStream({ mail_serial: mailKey }, {
+        field: "file",
+        fileName: fileToAttach.fileName,
+        contentType: fileToAttach.contentType,
+        size: fileToAttach.size,
+        body: await fileToAttach.open(),
+    });
     const res = await fetch("https://mail-api.office.hiworks.com/v2/mails/temp-attachments", {
         "headers": {
             ...REQUEST_HEADERS_BASE,
@@ -186,11 +219,14 @@ export async function attachFileToEmail({ sessionId, officeId }: HiworksAuthData
             "priority": "u=1, i",
             "Cookie": `PHPSESSID=${sessionId}; h_officeId=${officeId}`,
             "Origin": "https://mails.office.hiworks.com",
-            "Referer": "https://mails.office.hiworks.com/"
+            "Referer": "https://mails.office.hiworks.com/",
+            "Content-Type": multipart.contentType,
+            "Content-Length": String(multipart.contentLength)
         },
-        "body": formData,
+        "body": multipart.stream,
+        "duplex": "half",
         "method": "POST"
-    }).catch(_ => null);
+    } as RequestInit).catch(_ => null);
     if (!res || res.status !== 200) {
         return { status: res?.status ?? -1, result: null };
     }
@@ -227,10 +263,16 @@ export interface HiworksLargeFileUploadResult {
     fileSize : string,
     uid : string,
 }
-export async function uploadLargeEmailAttachment({ sessionId, officeId }: HiworksAuthData, mailKey : string, fileToAttach : File): Promise<HiworksAPIResult<HiworksLargeFileUploadResult | null>> {
-    const formData = new FormData();
-    formData.append("serial_key", mailKey);
-    formData.append("Filedata", fileToAttach, fileToAttach.name)
+export async function uploadLargeEmailAttachment({ sessionId, officeId }: HiworksAuthData, mailKey : string, fileToAttach : HiworksAttachmentSource): Promise<HiworksAPIResult<HiworksLargeFileUploadResult | null>> {
+    // The large-file path is the one that made streaming necessary: these are the attachments over
+    // 10MB, and the whole point of routing them to the filebox is that they are big.
+    const multipart = multipartStream({ serial_key: mailKey }, {
+        field: "Filedata",
+        fileName: fileToAttach.fileName,
+        contentType: fileToAttach.contentType,
+        size: fileToAttach.size,
+        body: await fileToAttach.open(),
+    });
     const res = await fetch("https://filebox-api.hiworks.com/api/upload", {
         "headers": {
             ...REQUEST_HEADERS_BASE,
@@ -239,11 +281,14 @@ export async function uploadLargeEmailAttachment({ sessionId, officeId }: Hiwork
             "priority": "u=1, i",
             "Cookie": `PHPSESSID=${sessionId}; h_officeId=${officeId}`,
             "Origin": "https://mails.office.hiworks.com",
-            "Referer": "https://mails.office.hiworks.com/"
+            "Referer": "https://mails.office.hiworks.com/",
+            "Content-Type": multipart.contentType,
+            "Content-Length": String(multipart.contentLength)
         },
-        "body": formData,
+        "body": multipart.stream,
+        "duplex": "half",
         "method": "POST"
-    }).catch(_ => null);
+    } as RequestInit).catch(_ => null);
     if (!res || (res.status !== 200 && res.status !== 201)) {
         return { status: res?.status ?? -1, result: null };
     }
@@ -300,7 +345,7 @@ export async function linkLargeAttachment({ sessionId, officeId }: HiworksAuthDa
     }
 }
 
-export async function hiworksSendEmail({ sessionId, officeId }: HiworksAuthData, receipients: string[], bcc: string[], cc: string[], subject: string, contentsHtml: string, files : File[] = []): Promise<HiworksAPIResult<string>> {
+export async function hiworksSendEmail({ sessionId, officeId }: HiworksAuthData, receipients: string[], bcc: string[], cc: string[], subject: string, contentsHtml: string, files : HiworksAttachmentSource[] = []): Promise<HiworksAPIResult<string>> {
     const senderListRes = await fetch("https://mail-api.office.hiworks.com/v2/senders", {
         "headers": {
             ...REQUEST_HEADERS_BASE,
@@ -328,10 +373,20 @@ export async function hiworksSendEmail({ sessionId, officeId }: HiworksAuthData,
     if (!mailCertKeyReq.result) return { status : mailCertKeyReq.status, result : `Failed to get the mail cert key from the server` }
     const mailCertKey = mailCertKeyReq.result.mailCertKey;
 
-    const filesAttachedResult
-     : 
-    ({ status : number, type : "normalAttachment", result : HiworksAttachmentResult | null, message : string } | { status : number, type : "largeAttachment", result : HiworksLargeFileUploadResult | null, message : string })[]
-    = (await Promise.all(files.map(async file => {
+    /*
+     * ONE AT A TIME, not `Promise.all`.
+     *
+     * The parallel version multiplied the peak by the number of attachments: ten 100MB files meant
+     * ten uploads in flight, each holding a chunk and a socket, and the failure mode was the whole
+     * Lambda dying rather than one attachment failing. Sequential also makes the error list below
+     * read in the order the person picked the files, and means a failure stops costing bandwidth
+     * for the attachments after it.
+     *
+     * The cost is wall-clock: five 100MB files upload one after another. The send runs on a queue
+     * worker with a 15-minute budget precisely so that is affordable.
+     */
+    const attachOne = async (file : HiworksAttachmentSource)
+     : Promise<{ status : number, type : "normalAttachment", result : HiworksAttachmentResult | null, message : string } | { status : number, type : "largeAttachment", result : HiworksLargeFileUploadResult | null, message : string }> => {
         if (file.size <= 10000000) {
             try {
                 const res = await attachFileToEmail({sessionId, officeId}, mailCertKey, file)
@@ -355,7 +410,16 @@ export async function hiworksSendEmail({ sessionId, officeId }: HiworksAuthData,
                 return { status : -1, type : "largeAttachment", message : `${fi.message ?? "Unknown exception occurred while uploading the attachment"}`, result : null }
             }
         }
-    })));
+    };
+
+    const filesAttachedResult : Awaited<ReturnType<typeof attachOne>>[] = [];
+    for (const file of files) {
+        const attached = await attachOne(file);
+        filesAttachedResult.push(attached);
+        // Stop at the first failure. Carrying on would upload gigabytes that the error list below
+        // is about to discard anyway, and the mail is not going out either way.
+        if (attached.status !== 200) break;
+    }
     const fileSendErrList = filesAttachedResult.map(fi => fi.status !== 200 ? `[${fi.status} ${fi.message}` : null).filter(fi => !!fi);
     if (fileSendErrList.length > 0) {
         return {

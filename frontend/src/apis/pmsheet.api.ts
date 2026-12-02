@@ -187,7 +187,14 @@ export interface PmHandover {
 
 export interface PmNotice {
   id: string
-  kind: 'handover' | 'rehandover' | 'revision' | 'reject' | 'accept'
+  /**
+   * 알림의 종류.
+   *
+   * 앞의 다섯 개는 작업 인계에 관한 것이고 `jobId`·`handoverId` 를 들고 온다. 뒤의 두 개는
+   * 발주 요청 메일의 결과이고(db/014) 둘 다 들고 오지 않는다 — 메일 한 통이 여러 PO 를
+   * 덮으므로 PO 코드는 `message` 안에 적혀 온다.
+   */
+  kind: 'handover' | 'rehandover' | 'revision' | 'reject' | 'accept' | 'mail_sent' | 'mail_failed'
   jobId: string | null
   handoverId: string | null
   message: string | null

@@ -2055,21 +2055,25 @@ describe("the PO request mail and its attachments", () => {
     expect(mail).toContain('OTHERS: "기타"');
   });
 
-  test("the 21 days are enforced in three places that have to agree", () => {
+  test("an upload is staged for a day, not hosted for 21", () => {
     /*
-     * The link lives as long as the DynamoDB row; the file lives as long as the S3 object; and the
-     * mail tells the translator a number. Three layers, and the failures differ:
+     * The number AND its meaning changed, so this test is rewritten rather than retuned.
      *
-     *   * Row outlives object -> the link works and answers 404. Reads as "broken", not "expired".
-     *   * Object outlives row -> bytes nobody can reach, billed for, forever.
-     *   * Mail says a different number -> the translator plans around the wrong date.
+     * It used to be "how long a link in a sent mail keeps working", because the mail linked back
+     * here and the DynamoDB row was what made the link resolve. Attachments go to Hiworks now, so
+     * an object in this bucket is a staging copy between the browser's upload and the queue worker
+     * reading it - minutes, normally. The worker deletes both the object and the row as it processes
+     * them, successfully or not, so the expiry rules are the BACKSTOP and no longer the mechanism.
      *
-     * The S3 rule is deliberately a day longer, because lifecycle expiry runs daily and DynamoDB
-     * sweeps within ~48h - equal numbers would occasionally delete the object out from under a
-     * live token.
+     * What the day is actually for is the ABANDONED upload: files picked, then the dialog closed.
+     *
+     * The two numbers still must not be equal, for the reason they were never equal before: S3
+     * lifecycle expiry runs once a day on its own schedule, so an object whose nominal day is up
+     * can vanish a few hours either side of it - and a mail queued just before that boundary would
+     * find its file gone. Row first, object a day later.
      */
     const dbops = tsCode("attachments/NeotmsAttachment.dbops.ts");
-    expect(dbops).toContain("export const ATTACHMENT_TTL_DAYS = 21");
+    expect(dbops).toContain("export const ATTACHMENT_TTL_DAYS = 1");
 
     const storage = readFileSync(
       path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "infra", "constructs", "NeotmsStorage.ts"),
@@ -2078,10 +2082,17 @@ describe("the PO request mail and its attachments", () => {
     const rule = /id: "expire-mailed-attachments"[\s\S]*?\}/.exec(storage);
     expect(rule).not.toBeNull();
     expect(rule![0]).toContain("prefix: \"po-request/\"");
-    expect(rule![0]).toContain("cdk.Duration.days(22)");
+    expect(rule![0]).toContain("cdk.Duration.days(2)");
 
-    // And what the mail promises.
-    expect(lambdaSource("purchase-orders/NeotmsPORequestEmail.ts")).toContain("21일간 유효합니다");
+    /*
+     * And the worker deletes them itself, on EVERY path - which is what makes a one-day rule a
+     * backstop rather than a deadline. A `finally` is asserted specifically: deleting only on
+     * success would leave the bucket accumulating exactly the files whose send went wrong.
+     */
+    const worker = tsCode("mailsend/NeotmsMailSendWorker.ts");
+    expect(worker).toMatch(/finally\s*\{[\s\S]*?discardAttachments\(job\)/);
+    expect(worker).toContain("deleteS3Object(");
+    expect(worker).toContain("AttachmentDeleteOps(attachment.token)");
   });
 
   test("the attachment table expires rows by TTL, and is its own table", () => {
@@ -4148,7 +4159,13 @@ describe("the rate fetcher", () => {
     const named = Object.values(template.findResources("AWS::Lambda::Function"))
       .map((r) => (r as { Properties: { FunctionName?: string } }).Properties.FunctionName)
       .filter((n): n is string => typeof n === "string");
-    expect([...named].sort()).toEqual(["neotms-api", "neotms-fxrate"]);
+    /*
+     * Three now. The mail sender joined in 2026-12 for reasons of its own, set out in
+     * NeotmsMailSender: a Hiworks attachment upload cannot fit in an API Gateway request, its
+     * memory profile is the opposite of the API's, and it is the only function that may DELETE an
+     * uploaded object. The list is still spelled out rather than counted, for the reason above.
+     */
+    expect([...named].sort()).toEqual(["neotms-api", "neotms-fxrate", "neotms-mailsend"]);
     template.hasResourceProperties("AWS::Logs::LogGroup", {
       LogGroupName: "/aws/lambda/neotms-fxrate",
     });
