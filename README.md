@@ -1736,6 +1736,52 @@ The framing is **byte-identical to what `FormData` produces** — built both way
 `test/neotms.mailsend.test.ts`, including a Korean filename with quotes in it, because `FormData`
 writes raw UTF-8 inside the quotes rather than RFC 2231 and that is what Hiworks parses.
 
+### 6.10 Sending into an existing thread — 답장으로 전송
+
+Both mail dialogs can send their mail as a reply inside a thread from the sender's own Hiworks
+mailbox: pick a message, and its recipients are **added**, its body is quoted below the new one, and
+the subject becomes `RE: <original>`.
+
+**Registered accounts only** (`GET /api/v0/me/hiworks-mails`, `…/:id`, both `anyStaff`). Three
+reasons the server refuses a typed credential here rather than accepting one:
+
+- A mailbox read is not a send. Sending is something the person asked for once with the credentials
+  in front of them; browsing a mailbox is a general read of everything they have ever received.
+- These are GETs. A typed password would have nowhere to live but the query string, which is the
+  access log, the browser history and every proxy in between.
+- The mailbox read would not be the mailbox sent from. With a typed account the recipient would get
+  a reply quoting their own mail, from somebody they have never corresponded with. The console
+  therefore hides the button whenever credentials are typed, and the refusal is the server half of
+  the same rule.
+
+**The subject is replaced, not decorated.** Hiworks' API exposes no `In-Reply-To` or `References`, so
+the subject is the only signal that threads the mail in the recipient's client — which is why
+picking a thread discards the generated PO-code subject. `RE:` is added once, and `re:`, `회신:` and
+`답장:` all count as already-a-reply.
+
+**Replying to your own sent mail keeps the original recipients.** `b0` is *all* mail, so a thread the
+PM started is in the picker too. The naive reply-to-sender rule would mail the PM themselves and the
+vendor would never hear about it — and because the send succeeds, nothing would report it. Everyone
+else on the thread goes to Cc, minus the caller, de-duplicated **by address** so that
+`tran@x.com` and `번역가 <tran@x.com>` are one recipient rather than two mails.
+
+**The quote is built on the server and echoed back unchanged.** `GET /me/hiworks-mails/:id` returns
+the original already wrapped by `WRAP_ORIGINAL_EMAIL`, so there is one definition of the wrapper and
+the console cannot compose a quote of its own. Inline `cid:` images in the original are left as they
+are (decided 2026-12-02): they will not resolve in the new mail, but stripping them would silently
+remove content the sender can see in their own mailbox.
+
+The handover mail gained `cc`, `bcc`, `quotedHtml` and a `subject` override to make this possible —
+it had a single recipient before, and a reply that dropped the rest of the thread would be worse
+than not threading at all.
+
+> **Two defects fixed in the supplied client code.** `getHiworksEmailList` read
+> `typeof fi.no === "string"` while checking for `address_no`; `no` is the numeric mail number, so
+> the guard was never true, every item mapped to null, and **every list request returned 500** with
+> nothing saying why. And the `content` / `text_content` guards were written `typeof x` with no
+> comparison — always truthy — so a non-string body would have been concatenated into an outgoing
+> mail as `[object Object]`. Both are pinned by regression tests.
+
 ### 6.3 `003_access_control.sql` — moving a live database to named permissions
 
 The only file in `db/` that changes an existing database rather than building a new one, and the

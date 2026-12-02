@@ -712,6 +712,29 @@ export const HandoverMailSchema = v.object({
    * document through this endpoint.
    */
   note: v.optional(v.pipe(v.string(), v.maxLength(2000)), ""),
+  /*
+   * Sending the handover inside an existing thread (2026-12-02).
+   *
+   * All four are optional and absent is the normal case - this mail is composed by the server and
+   * goes to one colleague. They are only filled in when the sender picked a thread in the dialog,
+   * and the reason each exists is different:
+   *
+   *   * `cc` / `bcc` did not exist at all before, because a handover has one recipient. A reply
+   *     without them drops everyone else on the thread, which is worse than not threading.
+   *   * `quotedHtml` is the original mail, ALREADY WRAPPED by the server
+   *     (`WRAP_ORIGINAL_EMAIL`, returned by GET /me/hiworks-mails/:id). The console does not build
+   *     it, so there is one definition of the wrapper and the console cannot invent a quote.
+   *   * `subject` overrides the composed one, because Hiworks's API exposes no `In-Reply-To` and
+   *     the subject is therefore the only thing that makes the mail thread for the recipient.
+   *
+   * The ceiling on `quotedHtml` is 400,000 characters: a long thread quotes every round of itself,
+   * and the limit that actually binds is the 250KB SQS message the PO mail is subject to - this one
+   * is not queued, so the bound here is "a mail, not a document".
+   */
+  cc: v.optional(v.array(v.pipe(v.string(), v.trim(), v.email(), v.maxLength(300))), []),
+  bcc: v.optional(v.array(v.pipe(v.string(), v.trim(), v.email(), v.maxLength(300))), []),
+  quotedHtml: v.optional(v.pipe(v.string(), v.maxLength(400_000)), ""),
+  subject: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500)), ""),
   /**
    * The caller's own Hiworks sign-in - OPTIONAL since db/013_hiworks_credentials.sql.
    *

@@ -18,6 +18,8 @@ import type {
   HandoverMailSent,
   HiworksCredentialSaveInput,
   HiworksCredentialView,
+  HiworksMailListView,
+  HiworksMailReplyView,
   InvoiceInput,
   InvoiceRow,
   InvoiceUpdate,
@@ -324,6 +326,28 @@ export const saveHiworksCredential = (input: HiworksCredentialSaveInput) =>
 /** 저장된 계정을 지운다. 지워져 있어도 성공이다 — 요청한 상태가 이미 그것이기 때문이다. */
 export const forgetHiworksCredential = () =>
   neotmsApi<void>('/api/v0/me/hiworks-credential', { method: 'DELETE' })
+
+/**
+ * 내 Hiworks 메일함 한 페이지(전체 메일함, 최신순).
+ *
+ * 저장된 계정이 없으면 서버가 400 으로 거절한다 — 화면은 그 전에 버튼을 숨기므로, 이 오류를
+ * 보는 것은 다른 탭에서 계정을 지운 경우뿐이다.
+ *
+ * 한 번의 호출에 Hiworks 로그인 한 번이 포함되므로 빠르지 않다. 그래서 화면은 모달을 열 때
+ * 한 번만 부르고, '더 보기' 로만 추가로 부른다.
+ */
+export const fetchHiworksMails = (limit: number, offset: number, signal?: AbortSignal) =>
+  neotmsApi<HiworksMailListView>(
+    `/api/v0/me/hiworks-mails?limit=${String(limit)}&offset=${String(offset)}`,
+    { signal },
+  )
+
+/** 고른 메일 하나 — 받는 사람·제목·감싼 원문까지 서버가 계산해서 준다. */
+export const fetchHiworksMailForReply = (mailNo: string, signal?: AbortSignal) =>
+  neotmsApi<HiworksMailReplyView>(
+    `/api/v0/me/hiworks-mails/${encodeURIComponent(mailNo)}`,
+    { signal },
+  )
 
 /* -------------------------------------------------------------------------- */
 /* 역할 관리 — what a role means, and what a person may be named as            */

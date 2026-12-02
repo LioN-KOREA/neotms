@@ -103,13 +103,30 @@ export async function sendHandoverMail(
           };
     }
 
+    /*
+     * Sent as a reply when the dialog picked a thread, and otherwise exactly as before.
+     *
+     * The quote goes BELOW the handover form, which is the order a reply reads in: what is being
+     * said now, then what it is replying to. The subject is replaced rather than appended to,
+     * because `RE: <original>` is the only signal that threads it - Hiworks's API gives no
+     * `In-Reply-To` header to set (see NeotmsHiworksMailbox).
+     *
+     * `input.quotedHtml` is server-built HTML returned by GET /me/hiworks-mails/:id and handed
+     * back unchanged. It is not escaped, and must not be: it is the original mail's own markup.
+     * What keeps that safe is that the console cannot compose it - the only thing it can do is
+     * echo back a quote this server wrapped - and that this body already carries a whole HTML mail
+     * from the client in the PO case.
+     */
+    const html = input.quotedHtml ? `${mail.html}${input.quotedHtml}` : mail.html;
+    const subject = input.subject || mail.subject;
+
     const sent = await hiworksSendEmail(
       login.result,
       [input.recipient],
-      [],
-      [],
-      mail.subject,
-      mail.html,
+      input.bcc,
+      input.cc,
+      subject,
+      html,
     );
     if (sent.status !== 200) {
       // The status code goes into the sentence. Sending can fail at any of five calls, and the

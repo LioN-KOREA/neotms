@@ -25,6 +25,7 @@
 
 import type { Readable } from "node:stream";
 import { multipartStream } from "../../utils/MultipartStream.js";
+import * as v from 'valibot'
 
 const REQUEST_HEADERS_BASE = {
     "Accept-Encoding": "gzip, deflate, br, zstd",
@@ -186,22 +187,22 @@ export async function fetchHiworksMailCertKey({ sessionId, officeId }: HiworksAu
  * The returned stream is consumable once. Nothing retries a mail send, so nothing needs it twice.
  */
 export interface HiworksAttachmentSource {
-    fileName : string,
-    contentType : string,
-    size : number,
-    open : () => Promise<Readable>,
+    fileName: string,
+    contentType: string,
+    size: number,
+    open: () => Promise<Readable>,
 }
 
 export interface HiworksAttachmentResult {
-    no : number,
-    mailSerial : string,
-    name : string,
-    fileSize : number,
-    createdAt : string,
-    cid : boolean,
+    no: number,
+    mailSerial: string,
+    name: string,
+    fileSize: number,
+    createdAt: string,
+    cid: boolean,
 }
 
-export async function attachFileToEmail({ sessionId, officeId }: HiworksAuthData, mailKey : string, fileToAttach : HiworksAttachmentSource): Promise<HiworksAPIResult<HiworksAttachmentResult | null>> {
+export async function attachFileToEmail({ sessionId, officeId }: HiworksAuthData, mailKey: string, fileToAttach: HiworksAttachmentSource): Promise<HiworksAPIResult<HiworksAttachmentResult | null>> {
     // Same field names, same framing, same fixed Content-Length as the FormData version this
     // replaces - only the bytes are now pulled from S3 one chunk at a time instead of being held.
     const multipart = multipartStream({ mail_serial: mailKey }, {
@@ -232,7 +233,7 @@ export async function attachFileToEmail({ sessionId, officeId }: HiworksAuthData
     }
     const resData = await res.json().catch(_ => null)
     if (!resData || typeof resData !== "object" ||
-        !("data" in resData && typeof resData.data === "object" && resData.data != null 
+        !("data" in resData && typeof resData.data === "object" && resData.data != null
             && "no" in resData.data && typeof resData.data.no === "number"
             && "mail_serial" in resData.data && typeof resData.data.mail_serial === "string"
             && "name" in resData.data && typeof resData.data.name === "string"
@@ -240,30 +241,31 @@ export async function attachFileToEmail({ sessionId, officeId }: HiworksAuthData
             && "created_at" in resData.data && typeof resData.data.created_at === "string"
             && "cid" in resData.data && typeof resData.data.cid === "boolean"
         )
-    ) return { status: 204, result: null }; 
+    ) return { status: 204, result: null };
     // Successful, but no content. Probably shouldn't flag as failure, since it's quite unlikely that we will need the response data for purposes other than debugging.
     return {
         status: 200,
         result: {
-            no : resData.data.no,
-            mailSerial : resData.data.mail_serial,
-            name : resData.data.name,
-            fileSize : resData.data.file_size,
-            createdAt : resData.data.created_at,
-            cid : resData.data.cid
+            no: resData.data.no,
+            mailSerial: resData.data.mail_serial,
+            name: resData.data.name,
+            fileSize: resData.data.file_size,
+            createdAt: resData.data.created_at,
+            cid: resData.data.cid
         }
     }
 }
 
-export const HIWORKS_ATTACHMENT_TEMPLATE : (files : HiworksLargeFileUploadResult[]) => string = (files) => `<div class="se-contents" role="textbox" style="box-sizing: content-box; font-family: &quot;맑은 고딕&quot;; font-size: 16px; line-height: 1.6;" data-document-fixed-width="false"><div class="se-div"><p style="margin: 0px;"><span>대용량 첨부파일 ${files.length}개 - 다운로드 기한 :&nbsp;</span><span>${`${files[0]?.deleteDate ?? "발송일로부터 14일"}`}</span><span>&nbsp;/ 최대&nbsp;</span><span>500</span><span>회 가능</span></p>${files.map(file => `<div class="se-div"><p style="margin: 0px;"><span class="se-drawing-object-wrapper se-image" style="text-indent: 0px; vertical-align: text-bottom; display: inline-block;"><img style="vertical-align: bottom; width: 16px; height: 16px;" src="https://static.hiworks.com/office/static/images/file_icon/pdf.png" width="16" height="16"></span><span>&nbsp;</span><a style="text-decoration: none; font-size: 14px; color: rgb(22, 63, 199);" data-href="${file.downloadUrl}" target="_blank" href="${file.downloadUrl}"><span>${file.fileName} (${file.fileSize}바이트)&nbsp;</span></a></p></div>`)}</div><hr><div class="se-div \&quot;se-contents\&quot;" data-document-fixed-width="\&quot;false\&quot;" role="\&quot;textbox\&quot;"><p style="margin: 0px;"><br></p></div></div>`
+export const WRAP_ORIGINAL_EMAIL = (emailHtml : string) => `<div class="se-contents" role="textbox" style="box-sizing: content-box; font-family: &quot;맑은 고딕&quot;; font-size: 16px; line-height: 1.6;" data-document-fixed-width="false"><p style="margin: 0px;"><br></p><div id="reply_forward_body" class="se-div"><blockquote style="padding-left: 5px; padding-right: 0px; margin-left: 5px; margin-right: 0px; border-left: 2px solid rgb(0, 0, 0);">${emailHtml}</blockquote></div></div>`
+export const HIWORKS_ATTACHMENT_TEMPLATE: (files: HiworksLargeFileUploadResult[]) => string = (files) => `<div class="se-contents" role="textbox" style="box-sizing: content-box; font-family: &quot;맑은 고딕&quot;; font-size: 16px; line-height: 1.6;" data-document-fixed-width="false"><div class="se-div"><p style="margin: 0px;"><span>대용량 첨부파일 ${files.length}개 - 다운로드 기한 :&nbsp;</span><span>${`${files[0]?.deleteDate ?? "발송일로부터 14일"}`}</span><span>&nbsp;/ 최대&nbsp;</span><span>500</span><span>회 가능</span></p>${files.map(file => `<div class="se-div"><p style="margin: 0px;"><span class="se-drawing-object-wrapper se-image" style="text-indent: 0px; vertical-align: text-bottom; display: inline-block;"><img style="vertical-align: bottom; width: 16px; height: 16px;" src="https://static.hiworks.com/office/static/images/file_icon/pdf.png" width="16" height="16"></span><span>&nbsp;</span><a style="text-decoration: none; font-size: 14px; color: rgb(22, 63, 199);" data-href="${file.downloadUrl}" target="_blank" href="${file.downloadUrl}"><span>${file.fileName} (${file.fileSize}바이트)&nbsp;</span></a></p></div>`)}</div><hr><div class="se-div \&quot;se-contents\&quot;" data-document-fixed-width="\&quot;false\&quot;" role="\&quot;textbox\&quot;"><p style="margin: 0px;"><br></p></div></div>`
 export interface HiworksLargeFileUploadResult {
-    deleteDate : string,
-    downloadUrl : string,
-    fileName : string,
-    fileSize : string,
-    uid : string,
+    deleteDate: string,
+    downloadUrl: string,
+    fileName: string,
+    fileSize: string,
+    uid: string,
 }
-export async function uploadLargeEmailAttachment({ sessionId, officeId }: HiworksAuthData, mailKey : string, fileToAttach : HiworksAttachmentSource): Promise<HiworksAPIResult<HiworksLargeFileUploadResult | null>> {
+export async function uploadLargeEmailAttachment({ sessionId, officeId }: HiworksAuthData, mailKey: string, fileToAttach: HiworksAttachmentSource): Promise<HiworksAPIResult<HiworksLargeFileUploadResult | null>> {
     // The large-file path is the one that made streaming necessary: these are the attachments over
     // 10MB, and the whole point of routing them to the filebox is that they are big.
     const multipart = multipartStream({ serial_key: mailKey }, {
@@ -294,7 +296,7 @@ export async function uploadLargeEmailAttachment({ sessionId, officeId }: Hiwork
     }
     const resData = await res.json().catch(_ => null)
     if (!resData || typeof resData !== "object" ||
-        !("data" in resData && resData.data != null && Array.isArray(resData.data) 
+        !("data" in resData && resData.data != null && Array.isArray(resData.data)
             && resData.data[0] != null && typeof resData.data[0] === "object"
             && "attributes" in resData.data[0] && resData.data[0].attributes != null && typeof resData.data[0].attributes === "object"
             && "delete_date" in resData.data[0].attributes && typeof resData.data[0].attributes.delete_date === "string"
@@ -303,36 +305,36 @@ export async function uploadLargeEmailAttachment({ sessionId, officeId }: Hiwork
             && "file_size" in resData.data[0].attributes && typeof resData.data[0].attributes.file_size === "string"
             && "uid" in resData.data[0].attributes && typeof resData.data[0].attributes.uid === "string"
         )
-    ) return { status: 500, result: null }; 
+    ) return { status: 500, result: null };
     // Successful, but no content. Probably shouldn't flag as failure, since it's quite unlikely that we will need the response data for purposes other than debugging.
     const resDataResult = resData.data[0].attributes;
     return {
         status: 200,
         result: {
-            deleteDate : resDataResult.delete_date,
-            downloadUrl : resDataResult.download_url,
-            fileName : resDataResult.file_name,
-            fileSize : resDataResult.file_size,
-            uid : resDataResult.uid
+            deleteDate: resDataResult.delete_date,
+            downloadUrl: resDataResult.download_url,
+            fileName: resDataResult.file_name,
+            fileSize: resDataResult.file_size,
+            uid: resDataResult.uid
         }
     }
 }
 
-export async function linkLargeAttachment({ sessionId, officeId }: HiworksAuthData, mailKey : string, attachmentLink : string): Promise<HiworksAPIResult<null>> {
+export async function linkLargeAttachment({ sessionId, officeId }: HiworksAuthData, mailKey: string, attachmentLink: string): Promise<HiworksAPIResult<null>> {
     const res = await fetch("https://mail-api.office.hiworks.com/v2/mails/link-attachments", {
         "headers": {
             ...REQUEST_HEADERS_BASE,
             "Accept": "application/json;charset=UTF-8",
             "Accept-Language": "ko,en;q=0.9,en-US;q=0.8",
-            "Content-Type" : "application/json",
+            "Content-Type": "application/json",
             "priority": "u=1, i",
             "Cookie": `PHPSESSID=${sessionId}; h_officeId=${officeId}`,
             "Origin": "https://mails.office.hiworks.com",
             "Referer": "https://mails.office.hiworks.com/"
         },
         "body": JSON.stringify({
-            attachment_link : attachmentLink,
-            mail_serial : mailKey,
+            attachment_link: attachmentLink,
+            mail_serial: mailKey,
         }),
         "method": "POST"
     }).catch(_ => null);
@@ -345,7 +347,7 @@ export async function linkLargeAttachment({ sessionId, officeId }: HiworksAuthDa
     }
 }
 
-export async function hiworksSendEmail({ sessionId, officeId }: HiworksAuthData, receipients: string[], bcc: string[], cc: string[], subject: string, contentsHtml: string, files : HiworksAttachmentSource[] = []): Promise<HiworksAPIResult<string>> {
+export async function hiworksSendEmail({ sessionId, officeId }: HiworksAuthData, receipients: string[], bcc: string[], cc: string[], subject: string, contentsHtml: string, files: HiworksAttachmentSource[] = []): Promise<HiworksAPIResult<string>> {
     const senderListRes = await fetch("https://mail-api.office.hiworks.com/v2/senders", {
         "headers": {
             ...REQUEST_HEADERS_BASE,
@@ -368,9 +370,9 @@ export async function hiworksSendEmail({ sessionId, officeId }: HiworksAuthData,
         !(senderList.data[0]) || !("no" in senderList.data[0]) || typeof senderList.data[0].no !== "number") {
         return { status: 500, result: `The server returned malformed sender list data` }
     }
-    const senderNo : number = senderList.data[0].no;
-    const mailCertKeyReq = await fetchHiworksMailCertKey({sessionId, officeId});
-    if (!mailCertKeyReq.result) return { status : mailCertKeyReq.status, result : `Failed to get the mail cert key from the server` }
+    const senderNo: number = senderList.data[0].no;
+    const mailCertKeyReq = await fetchHiworksMailCertKey({ sessionId, officeId });
+    if (!mailCertKeyReq.result) return { status: mailCertKeyReq.status, result: `Failed to get the mail cert key from the server` }
     const mailCertKey = mailCertKeyReq.result.mailCertKey;
 
     /*
@@ -385,34 +387,34 @@ export async function hiworksSendEmail({ sessionId, officeId }: HiworksAuthData,
      * The cost is wall-clock: five 100MB files upload one after another. The send runs on a queue
      * worker with a 15-minute budget precisely so that is affordable.
      */
-    const attachOne = async (file : HiworksAttachmentSource)
-     : Promise<{ status : number, type : "normalAttachment", result : HiworksAttachmentResult | null, message : string } | { status : number, type : "largeAttachment", result : HiworksLargeFileUploadResult | null, message : string }> => {
+    const attachOne = async (file: HiworksAttachmentSource)
+        : Promise<{ status: number, type: "normalAttachment", result: HiworksAttachmentResult | null, message: string } | { status: number, type: "largeAttachment", result: HiworksLargeFileUploadResult | null, message: string }> => {
         if (file.size <= 10000000) {
             try {
-                const res = await attachFileToEmail({sessionId, officeId}, mailCertKey, file)
-                return { status : res.status, type : "normalAttachment", result : res.result, message : `${res.status > 299 ? `An error occurred while processing the request` :   `Request successful`}` }
-            } catch (fi : any) {
-                return { status : -1, type : "normalAttachment", message : `${fi.message ?? "Unknown exception occurred"}`, result : null }
+                const res = await attachFileToEmail({ sessionId, officeId }, mailCertKey, file)
+                return { status: res.status, type: "normalAttachment", result: res.result, message: `${res.status > 299 ? `An error occurred while processing the request` : `Request successful`}` }
+            } catch (fi: any) {
+                return { status: -1, type: "normalAttachment", message: `${fi.message ?? "Unknown exception occurred"}`, result: null }
             }
         } else {
             try {
-                const largeFileKey = await uploadLargeEmailAttachment({sessionId, officeId}, mailCertKey, file)
+                const largeFileKey = await uploadLargeEmailAttachment({ sessionId, officeId }, mailCertKey, file)
                 if (largeFileKey.status == 200 && largeFileKey.result) {
                     try {
-                        const resx = await linkLargeAttachment({sessionId, officeId}, mailCertKey, largeFileKey.result.downloadUrl);
-                        return { status : resx.status, type : "largeAttachment", result : largeFileKey.result, message : `${resx.status > 299 ? `An error occurred while processing the request` : `Request successful`}` }
-                    } catch (fi : any) {
-                        return { status : -1, type : "largeAttachment", message : `${fi.message ?? "Unknown exception occurred while linking the attachment"}`, result : null }
+                        const resx = await linkLargeAttachment({ sessionId, officeId }, mailCertKey, largeFileKey.result.downloadUrl);
+                        return { status: resx.status, type: "largeAttachment", result: largeFileKey.result, message: `${resx.status > 299 ? `An error occurred while processing the request` : `Request successful`}` }
+                    } catch (fi: any) {
+                        return { status: -1, type: "largeAttachment", message: `${fi.message ?? "Unknown exception occurred while linking the attachment"}`, result: null }
                     }
                 }
-                return { status : largeFileKey.status, type : "largeAttachment", message : `An error occurred while processing the large attachment upload request`, result : null };
-            } catch (fi : any) {
-                return { status : -1, type : "largeAttachment", message : `${fi.message ?? "Unknown exception occurred while uploading the attachment"}`, result : null }
+                return { status: largeFileKey.status, type: "largeAttachment", message: `An error occurred while processing the large attachment upload request`, result: null };
+            } catch (fi: any) {
+                return { status: -1, type: "largeAttachment", message: `${fi.message ?? "Unknown exception occurred while uploading the attachment"}`, result: null }
             }
         }
     };
 
-    const filesAttachedResult : Awaited<ReturnType<typeof attachOne>>[] = [];
+    const filesAttachedResult: Awaited<ReturnType<typeof attachOne>>[] = [];
     for (const file of files) {
         const attached = await attachOne(file);
         filesAttachedResult.push(attached);
@@ -423,8 +425,8 @@ export async function hiworksSendEmail({ sessionId, officeId }: HiworksAuthData,
     const fileSendErrList = filesAttachedResult.map(fi => fi.status !== 200 ? `[${fi.status} ${fi.message}` : null).filter(fi => !!fi);
     if (fileSendErrList.length > 0) {
         return {
-            status : 500,
-            result : fileSendErrList.join(", ")
+            status: 500,
+            result: fileSendErrList.join(", ")
         }
     }
     const filesAttached = filesAttachedResult.map(fi => fi.type === "largeAttachment" && fi.result ? fi.result : null).filter(fi => !!fi)
@@ -435,7 +437,7 @@ export async function hiworksSendEmail({ sessionId, officeId }: HiworksAuthData,
             ...REQUEST_HEADERS_BASE,
             "Accept": "application/json;charset=UTF-8",
             "Accept-Language": "ko,en;q=0.9,en-US;q=0.8",
-            "Content-Type" : "application/json;charset=UTF-8",
+            "Content-Type": "application/json;charset=UTF-8",
             "priority": "u=1, i",
             "Cookie": `PHPSESSID=${sessionId}; h_officeId=${officeId}`,
             "Origin": "https://mails.office.hiworks.com",
@@ -477,7 +479,7 @@ export async function hiworksSendEmail({ sessionId, officeId }: HiworksAuthData,
             ...REQUEST_HEADERS_BASE,
             "Accept": "application/json;charset=UTF-8",
             "Accept-Language": "ko,en;q=0.9,en-US;q=0.8",
-            "Content-Type" : "application/json;charset=UTF-8",
+            "Content-Type": "application/json;charset=UTF-8",
             "priority": "u=1, i",
             "Cookie": `PHPSESSID=${sessionId}; h_officeId=${officeId}`,
             "Origin": "https://mails.office.hiworks.com",
@@ -512,5 +514,407 @@ export async function hiworksSendEmail({ sessionId, officeId }: HiworksAuthData,
     return {
         status: res?.status ?? -1,
         result: res && res.status === 200 ? `Request successful` : res ? 'An error occurred while sending the mail send request to the server' : `An exception was thrown while sending the pre-send request to the server`
+    }
+}
+
+/* Query the user's E-mail Inbox - 'b0' is the default, 'ALL RECEIVED' inbox. */
+type HiworksEmailListApiResponse = {
+    meta: {
+        page: {
+            limit: number,
+            offset: number,
+            total: number,
+        }
+    },
+    data: HiworksEmailListItemServerResponse[]
+}
+
+type HiworksEmailConfidenceServerResponse = {
+    spf: string,
+    dkim: string,
+    is_internal_mail: boolean,
+    is_official_hiworks_mail: boolean,
+    country_code: string,
+    sender_ip: string,
+    authenticated_address: string,
+    from_address: string,
+    auth_type: string,
+    recipient_tag: string,
+    receipt_note: string,
+    is_impostor_mail: boolean,
+    is_warning_mail: boolean
+}
+
+type HiworksEmailListItemServerResponse = {
+    no: number,
+    address_no: number,
+    mailbox_id: string,
+    from: string,
+    to_address: string[],
+    cc_address: string[],
+    bcc_address: string[],
+    return_path: string,
+    is_important: boolean,
+    received_date: string, // "2026-08-02T21:04:01Z"
+    subject: string,
+    file_attached: boolean,
+    size: number, // in bytes
+    memo: string,
+    is_new: boolean,
+    reply_status: string,
+    is_starred: boolean,
+    confidence: HiworksEmailConfidenceServerResponse,
+}
+
+export type HiworksEmailConfidenceData = {
+    spf: string,
+    dkim: string,
+    isInternal: boolean,
+    isHiworksOfficialMail: boolean,
+    countryCode: string,
+    senderIp: string,
+    authenticatedAddress: string,
+    fromAddress: string,
+    authType: string,
+    recipientTag: string,
+    receiptNote: string,
+    isImpostorMail: boolean,
+    isWarningMail: boolean
+}
+
+export interface HiworksEmailListItem {
+    mailNo: number,
+    addressNo: number,
+    mailboxId: string,
+    sender: string,
+    recipients: string[],
+    ccAddresses: string[],
+    bccAddresses: string[],
+    returnPath: string,
+    isImportant: boolean,
+    receivedDate: Date, // "2026-08-02T21:04:01Z"
+    subject: string,
+    hasAttachments: boolean,
+    size: number, // in bytes
+    memo: string,
+    isNew: boolean,
+    replyStatus: string,
+    isStarred: boolean,
+    confidence: HiworksEmailConfidenceData,
+}
+export interface HiworksEmailList {
+    total: number,
+    pageSize: number,
+    offset: number,
+    data: HiworksEmailListItem[]
+}
+
+export async function getHiworksEmailList(
+    { sessionId, officeId }: HiworksAuthData,
+    mailboxId: string = "b0",
+    addressNo: number = 0,
+    resultsPerPage: number = 30,
+    offset: number = 0,
+    sortAsc: boolean = false
+): Promise<HiworksAPIResult<HiworksEmailList | null>> {
+    try {
+        const res = await fetch(`https://mail-api.office.hiworks.com/v2/mails/search?page[limit]=${resultsPerPage}&page[offset]=${offset}&sort[received_date]=${sortAsc ? 'asc' : 'desc'}&with=mail_send_option`,
+            {
+                headers: {
+                    ...REQUEST_HEADERS_BASE,
+                    Accept: "application/json;charset=UTF-8",
+                    "Content-Type": "application/json;charset=UTF-8",
+                    Priority: "u=1, i",
+                    "x-skip-session-refresh": "true",
+                    Cookie: `PHPSESSID=${sessionId}; h_officeId=${officeId}`,
+                    Referer: "https://mails.office.hiworks.com/"
+                },
+                body: `{\"address_no\":${addressNo},\"mailbox_id\":\"${mailboxId}\"}`,
+                method: "POST"
+            }
+        );
+        if (res.status !== 200) {
+            return { status: res.status, result: null }
+        }
+        const resultData = (await res.json()) as HiworksEmailListApiResponse
+        if (
+            !resultData ||
+            typeof resultData !== "object" ||
+            !resultData.data ||
+            !resultData.meta ||
+            !resultData.meta.page ||
+            typeof resultData.meta.page.limit !== "number" ||
+            typeof resultData.meta.page.offset !== "number" ||
+            typeof resultData.meta.page.total !== "number" ||
+            !Array.isArray(resultData.data)
+        ) {
+            return { status: 500, result: null }
+        }
+        const mappedDataOriginal: (HiworksEmailListItem | null)[] = resultData.data.map(fi => {
+            const mailNo = ("no" in fi && typeof fi.no === "number") ? fi.no : null;
+            // `fi.address_no`, and a NUMBER. This read `typeof fi.no === "string"` - `no` is the
+            // mail number and is numeric, so the guard was never true, every item mapped to null,
+            // and the `some(fi => fi == null)` below turned every list request into a 500.
+            const addressNo = ("address_no" in fi && typeof fi.address_no === "number") ? fi.address_no : null;
+            const mailboxId = ("mailbox_id" in fi && typeof fi.mailbox_id === "string") ? fi.mailbox_id : null;
+            const sender = ("from" in fi && typeof fi.from === "string") ? fi.from : null;
+            const recipients = ("to_address" in fi && Array.isArray(fi.to_address) && (fi.to_address.length === 0 || fi.to_address.every(e => typeof e === "string"))) ? fi.to_address : null;
+            const ccAddresses = ("cc_address" in fi && Array.isArray(fi.cc_address) && (fi.cc_address.length === 0 || fi.cc_address.every(e => typeof e === "string"))) ? fi.cc_address : null;
+            const bccAddresses = ("bcc_address" in fi && Array.isArray(fi.bcc_address) && (fi.bcc_address.length === 0 || fi.bcc_address.every(e => typeof e === "string"))) ? fi.bcc_address : null;
+            const returnPath = ("from" in fi && typeof fi.from === "string") ? fi.from : null;
+            const isImportant = ("is_important" in fi && typeof fi.is_important === "boolean") ? fi.is_important : null;
+            const receivedDate = ("received_date" in fi && typeof fi.received_date === "string") ? new Date(fi.received_date) : null
+            const subject = ("subject" in fi && typeof fi.subject === "string") ? fi.subject : null;
+            const hasAttachments = ("file_attached" in fi && typeof fi.file_attached === "boolean") ? fi.file_attached : null;
+            const size = ("size" in fi && typeof fi.size === "number") ? fi.size : null;
+            const memo = ("memo" in fi && typeof fi.memo === "string") ? fi.memo : null;
+            const isNew = ("is_new" in fi && typeof fi.is_new === "boolean") ? fi.is_new : null;
+            const replyStatus = ("reply_status" in fi && typeof fi.reply_status === "string") ? fi.reply_status : null;
+            const isStarred = ("is_starred" in fi && typeof fi.is_starred === "boolean") ? fi.is_starred : null;
+            const confidence: HiworksEmailConfidenceData = {
+                spf: fi.confidence?.spf ?? "",
+                dkim: fi.confidence?.dkim ?? "",
+                isInternal: fi.confidence?.is_internal_mail ?? false,
+                isHiworksOfficialMail: fi.confidence?.is_official_hiworks_mail ?? false,
+                countryCode: fi.confidence?.country_code ?? "",
+                senderIp: fi.confidence?.sender_ip ?? "",
+                authenticatedAddress: fi.confidence?.authenticated_address ?? "",
+                fromAddress: fi.confidence?.from_address ?? "",
+                authType: fi.confidence?.auth_type ?? "",
+                recipientTag: fi.confidence?.recipient_tag ?? "",
+                receiptNote: fi.confidence?.receipt_note ?? "",
+                isImpostorMail: fi.confidence?.is_impostor_mail ?? false,
+                isWarningMail: fi.confidence?.is_warning_mail ?? false,
+            }
+            if (
+                mailNo === null ||
+                addressNo === null ||
+                mailboxId === null ||
+                sender === null ||
+                recipients === null ||
+                ccAddresses === null ||
+                bccAddresses === null ||
+                returnPath === null ||
+                isImportant === null ||
+                receivedDate === null ||
+                subject === null ||
+                hasAttachments === null ||
+                size === null ||
+                memo === null ||
+                isNew === null ||
+                replyStatus === null ||
+                isStarred === null
+            ) { return null };
+            return { mailNo, addressNo, mailboxId, sender, recipients, ccAddresses, bccAddresses, returnPath, isImportant, receivedDate, subject, hasAttachments, size, memo, isNew, replyStatus, isStarred, confidence }
+        })
+        if (mappedDataOriginal.some(fi => fi == null)) {
+            return { status: 500, result: null }
+        }
+        return {
+            status: 200, result:
+            {
+                total: resultData.meta.page.total,
+                pageSize: resultData.meta.page.limit,
+                offset: resultData.meta.page.offset,
+                data: mappedDataOriginal.filter(fi => !!fi)
+            }
+        }
+    } catch (err) {
+        return { status: -1, result: null }
+    }
+}
+
+/* Fetch an E=mail item from the server, with the contents and the attachment information. */
+type HiworksEmailAttachmentServerResponse = {
+    part_id: string, name: string, content_id: string, size: number,
+    content_type: string, cid_uri: string, cid: boolean
+}
+type HiworksEmailMessageServerResponse = {
+    content: string,
+    text_content: string,
+    attachments: HiworksEmailAttachmentServerResponse[]
+}
+type HiworksEmailAuthInfoServerResponse = {
+    auth_type: string,
+    sender_ip: string,
+    sender_address: string,
+    authenticated_address: string,
+    is_official_hiworks_mail: boolean,
+    spf: string,
+    dkim: string,
+    receipt_note: string,
+    is_internal_mail: boolean,
+    is_impostor_mail: boolean,
+    is_warning_mail: boolean
+}
+type HiworksEmailItemServerResponse = {
+    no: number,
+    mailbox_id: string,
+    from: string,
+    to_address: string[],
+    cc_address: string[],
+    bcc_address: string[],
+    return_path: string,
+    is_important: boolean,
+    received_date: string, // 2026-08-02T21:04:01Z
+    subject: string,
+    file_attached: boolean,
+    size: number, // in bytes
+    memo: string,
+    is_new: boolean,
+    reply_status: string,
+    is_starred: boolean,
+    mail_auth: HiworksEmailAuthInfoServerResponse,
+    message: HiworksEmailMessageServerResponse
+}
+
+export type HiworksEmailAttachmentData = {
+    partId: string,
+    name: string,
+    contentId: string,
+    size: number,
+    contentType: string,
+    cidUrl: string,
+    cid: boolean
+}
+export type HiworksEmailAuthInfoData = {
+    authType: string,
+    senderIp: string,
+    senderAddress: string,
+    authenticatedAddress: string,
+    isOfficialHiworksMail: boolean,
+    spf: string,
+    dkim: string,
+    receiptNote: string,
+    isInternalMail: boolean,
+    isImpostorMail: boolean,
+    isWarningMail: boolean
+}
+export type HiworksEmailItem = {
+    mailNo: number,
+    mailboxId: string,
+    sender: string,
+    recipients: string[],
+    ccAddresses: string[],
+    bccAddresses: string[],
+    returnPath: string,
+    isImportant: boolean,
+    receivedDate: Date, // 2026-08-02T21:04:01Z
+    subject: string,
+    hasAttachments: boolean,
+    size: number, // in bytes
+    memo: string,
+    isNew: boolean,
+    replyStatus: string,
+    isStarred: boolean,
+    mailAuth: HiworksEmailAuthInfoData,
+    content: string,
+    textContent: string,
+    attachments: HiworksEmailAttachmentData[]
+}
+
+export async function getHiworksEmailItem(
+    { sessionId, officeId }: HiworksAuthData,
+    emailId: string
+): Promise<HiworksAPIResult<HiworksEmailItem | null>> {
+    try {
+        const res = await fetch(`https://mail-api.office.hiworks.com/v2/mails/${emailId}`,
+            {
+                headers: {
+                    ...REQUEST_HEADERS_BASE,
+                    Accept: "application/json;charset=UTF-8",
+                    "Content-Type": "application/json;charset=UTF-8",
+                    Priority: "u=1, i",
+                    "x-skip-session-refresh": "true",
+                    Cookie: `PHPSESSID=${sessionId}; h_officeId=${officeId}`,
+                    Referer: "https://mails.office.hiworks.com/"
+                },
+                method: "GET"
+            }
+        );
+        if (res.status !== 200) {
+            return { status: res.status, result: null }
+        }
+        const resultData = (await res.json()) as { data: HiworksEmailItemServerResponse }
+        if (
+            !resultData ||
+            typeof resultData !== "object" ||
+            !(typeof resultData.data === "object") ||
+            !resultData.data ||
+            !("message" in resultData.data) ||
+            !(typeof resultData.data.message === "object") ||
+            !resultData.data.message
+        ) {
+            return { status: 500, result: null }
+        }
+        const mailNo = ("no" in resultData.data && typeof resultData.data.no === "number") ? resultData.data.no : null;
+        const mailboxId = ("mailbox_id" in resultData.data && typeof resultData.data.mailbox_id === "string") ? resultData.data.mailbox_id : null;
+        const sender = ("from" in resultData.data && typeof resultData.data.from === "string") ? resultData.data.from : null;
+        const recipients = ("to_address" in resultData.data && Array.isArray(resultData.data.to_address) && (resultData.data.to_address.length === 0 || resultData.data.to_address.every(e => typeof e === "string"))) ? resultData.data.to_address : null;
+        const ccAddresses = ("cc_address" in resultData.data && Array.isArray(resultData.data.cc_address) && (resultData.data.cc_address.length === 0 || resultData.data.cc_address.every(e => typeof e === "string"))) ? resultData.data.cc_address : null;
+        const bccAddresses = ("bcc_address" in resultData.data && Array.isArray(resultData.data.bcc_address) && (resultData.data.bcc_address.length === 0 || resultData.data.bcc_address.every(e => typeof e === "string"))) ? resultData.data.bcc_address : null;
+        const returnPath = ("from" in resultData.data && typeof resultData.data.from === "string") ? resultData.data.from : null;
+        const isImportant = ("is_important" in resultData.data && typeof resultData.data.is_important === "boolean") ? resultData.data.is_important : null;
+        const receivedDate = ("received_date" in resultData.data && typeof resultData.data.received_date === "string") ? new Date(resultData.data.received_date) : null
+        const subject = ("subject" in resultData.data && typeof resultData.data.subject === "string") ? resultData.data.subject : null;
+        const hasAttachments = ("file_attached" in resultData.data && typeof resultData.data.file_attached === "boolean") ? resultData.data.file_attached : null;
+        const size = ("size" in resultData.data && typeof resultData.data.size === "number") ? resultData.data.size : null;
+        const memo = ("memo" in resultData.data && typeof resultData.data.memo === "string") ? resultData.data.memo : null;
+        const isNew = ("is_new" in resultData.data && typeof resultData.data.is_new === "boolean") ? resultData.data.is_new : null;
+        const replyStatus = ("reply_status" in resultData.data && typeof resultData.data.reply_status === "string") ? resultData.data.reply_status : null;
+        const isStarred = ("is_starred" in resultData.data && typeof resultData.data.is_starred === "boolean") ? resultData.data.is_starred : null;
+        // `typeof x` on its own is always a non-empty string, so both of these were accepting any
+        // type - including an object, which would then be concatenated into an outgoing mail as
+        // "[object Object]". Compared properly now.
+        const content = ("content" in resultData.data.message && typeof resultData.data.message.content === "string") ? resultData.data.message.content : null;
+        const textContent = ("text_content" in resultData.data.message && typeof resultData.data.message.text_content === "string") ? resultData.data.message.text_content : null;
+        const attachments: HiworksEmailAttachmentData[] | null = Array.isArray(resultData.data.message.attachments) && (
+            resultData.data.message.attachments.length === 0 || resultData.data.message.attachments.every(fi => typeof fi.cid === "boolean" && typeof fi.cid_uri === "string" && typeof fi.content_id === "string" && typeof fi.content_type === "string" && typeof fi.name === "string" && typeof fi.part_id === "string" && typeof fi.size === "number")
+        ) ? resultData.data.message.attachments.map(fi => ({
+            partId: fi.part_id,
+            cid: fi.cid,
+            contentType: fi.content_type,
+            contentId: fi.content_id,
+            cidUrl: fi.cid_uri,
+            name: fi.name,
+            size: fi.size
+        })) : null;
+        if (
+            mailNo === null ||
+            mailboxId === null ||
+            sender === null ||
+            recipients === null ||
+            ccAddresses === null ||
+            bccAddresses === null ||
+            returnPath === null ||
+            isImportant === null ||
+            receivedDate === null ||
+            subject === null ||
+            hasAttachments === null ||
+            size === null ||
+            memo === null ||
+            isNew === null ||
+            replyStatus === null ||
+            isStarred === null ||
+            content === null ||
+            textContent === null ||
+            attachments === null
+        ) { return { result: null, status: 500 } };
+        const mailAuth : HiworksEmailAuthInfoData = {
+            authType: resultData.data.mail_auth?.auth_type ?? "",
+            senderIp: resultData.data.mail_auth?.sender_ip ?? "",
+            senderAddress: resultData.data.mail_auth?.sender_address ?? "",
+            authenticatedAddress: resultData.data.mail_auth?.authenticated_address ?? "",
+            isOfficialHiworksMail: resultData.data.mail_auth?.is_official_hiworks_mail ?? false,
+            spf: resultData.data.mail_auth?.spf ?? "",
+            dkim: resultData.data.mail_auth?.dkim ?? "",
+            receiptNote: resultData.data.mail_auth?.receipt_note ?? "",
+            isInternalMail: resultData.data.mail_auth?.is_internal_mail ?? false,
+            isImpostorMail: resultData.data.mail_auth?.is_impostor_mail ?? false,
+            isWarningMail: resultData.data.mail_auth?.is_warning_mail ?? false
+        }
+        return { status: 200, result: { mailAuth, mailNo, mailboxId, sender, recipients, ccAddresses, bccAddresses, returnPath, isImportant, receivedDate, subject, hasAttachments, size, memo, isNew, replyStatus, isStarred, content, textContent, attachments } }
+    } catch (err) {
+        return { status: -1, result: null }
     }
 }
