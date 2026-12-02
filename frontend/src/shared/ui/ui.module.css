@@ -1809,6 +1809,8 @@
 
 /* ── 체크박스 격자 ────────────────────────────────────────────────────── */
 
+/* 체크박스 2열 (팀장님 2026-12-02 — 의뢰메일 원본·작업파일 형태) */
+.checkGrid.checkGrid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .checkGrid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));

@@ -111,6 +111,8 @@ export interface PmViewPref {
   ccFav?: CcFavorite[]
   /** 별도 관리 프로젝트 라벨 (팀장님 2026-11-30). 묶음의 시작·끝 자리는 행(작업 id·빈 줄 표시)이 정한다. */
   labels?: PmLabel[]
+  /** 아래 탭 줄에 열어 둔 타PM 시트 묶음 — 직원 id 순서대로 (나만 적용, 팀장님 2026-12-02). */
+  otherPms?: string[]
 }
 
 export interface CcFavorite {
@@ -324,6 +326,8 @@ export type JobHandoverInput = {
   note: string
   /** 경로 — 기본은 프로젝트 경로. 이 인계에만 쓴다. */
   path: string
+  /** 받는 사람 (2026-12-02) — 비면 서버가 담당PM 메일로. */
+  to: string[]
   cc: string[]
   send: boolean
   hiworksId?: string
@@ -339,7 +343,7 @@ export const sendJobHandover = (projectId: string, input: JobHandoverInput) =>
 
 /** 인계 메일 미리보기 — 저장·발송 없음 (팀장님 2026-11-25). */
 export const previewJobHandover = (projectId: string, input: JobHandoverInput) =>
-  neotmsApi<{ subject: string; html: string; recipients: string[] }>(
+  neotmsApi<{ subject: string; html: string; recipients: string[]; pmEmails: string[] }>(
     `/api/v0/projects/${encodeURIComponent(projectId)}/handover/preview`,
     { method: 'POST', body: input },
   )
@@ -407,6 +411,43 @@ export function useSaveCcFav() {
       qc.setQueryData<PmPrefs>(myPrefsKey, (old) => ({ ...(old ?? {}), view: { ...(old?.view ?? {}), ccFav } }))
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: pmKeys.all }),
+  })
+}
+
+/** 타PM 시트 묶음 저장 — 언어 즐겨찾기와 같은 방식 (팀장님 2026-12-02). */
+export function useSaveOtherPms() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (otherPms: string[]) => {
+      const fresh = await fetchMyPmPrefs()
+      await writePmPref(undefined, 'view', { ...(fresh.view ?? {}), otherPms })
+    },
+    onMutate: (otherPms) => {
+      qc.setQueryData<PmPrefs>(myPrefsKey, (old) => ({ ...(old ?? {}), view: { ...(old?.view ?? {}), otherPms } }))
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: myPrefsKey }),
+  })
+}
+
+/** 셀 수정 기록 한 줄 (팀장님 2026-12-02, db/022). */
+export type CellHistoryEntry = {
+  changedAt: string
+  changedBy: string | null
+  changedByName: string | null
+  oldValue: string | null
+  newValue: string | null
+  source: 'sheet' | 'job' | 'po'
+}
+export const fetchCellHistory = (jobId: string, colKeys: string[], signal?: AbortSignal) =>
+  neotmsApi<CellHistoryEntry[]>(
+    `/api/v0/pm-sheet/history?jobId=${encodeURIComponent(jobId)}&colKey=${encodeURIComponent(colKeys.join(','))}`,
+    { signal },
+  )
+export function useCellHistory(jobId: string, colKeys: string[]) {
+  return useQuery({
+    queryKey: ['workspace', 'pm', 'history', jobId, colKeys.join(',')] as const,
+    queryFn: ({ signal }) => fetchCellHistory(jobId, colKeys, signal),
+    staleTime: 0,
   })
 }
 

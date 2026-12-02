@@ -125,9 +125,11 @@ export async function sendJobHandover(
     }
 
     let login: Awaited<ReturnType<typeof hiworksLogin>>["result"] | null = null;
+    // 받는 사람을 화면에서 정해 보내면(팀장님 2026-12-02) PM 메일이 없어도 된다.
+    const typedTo = [...new Set((input.to ?? []).map((m) => m.trim()).filter(Boolean))];
     if (input.send) {
       const noMail = jobs.filter((j) => !EMAIL_SHAPE.test((j.pmEmail ?? "").trim()));
-      if (noMail.length > 0) {
+      if (noMail.length > 0 && typedTo.length === 0) {
         const names = [...new Set(noMail.map((j) => j.jobPmName ?? j.pmId ?? ""))];
         return badRequest(`이메일 주소가 등록되지 않은 담당PM 이 있습니다: ${names.join(", ")}. 직원 정보에 이메일을 넣거나 '인계' 만 눌러 주세요.`);
       }
@@ -164,7 +166,7 @@ export async function sendJobHandover(
       const skipped = new Set(result.skipped.map((s) => s.jobId));
       const handedJobs = jobs.filter((j) => !skipped.has(j.jobId));
       if (handedJobs.length > 0) {
-        const recipients = [...new Set(handedJobs.map((j) => j.pmEmail!.trim()))];
+        const recipients = typedTo.length > 0 ? typedTo : [...new Set(handedJobs.map((j) => (j.pmEmail ?? "").trim()).filter(Boolean))];
         const pmName = [...new Set(handedJobs.map((j) => j.jobPmName ?? j.pmEmail ?? ""))].join(", ");
         const mail = composeHandoverMail(project, handedJobs, mailChoices(input));
         const sent = await hiworksSendEmail(login, recipients, [], input.cc, mail.subject, mail.html);
@@ -200,7 +202,7 @@ export async function previewJobHandover(
   caller: NeotmsCaller,
   projectId: string,
   input: JobHandoverInput,
-): Promise<ResponseData<{ subject: string; html: string; recipients: string[] } | string>> {
+): Promise<ResponseData<{ subject: string; html: string; recipients: string[]; pmEmails: string[] } | string>> {
   return runDb("preview job handover", async () => {
     const project = (await pgQuery(ProjectGetOps(caller, projectId))).data;
     if (!project) return notFound("project");
@@ -208,7 +210,11 @@ export async function previewJobHandover(
     const jobs = (await pgQuery(PickedHandoverJobsOps(projectId, ids))).data;
     if (jobs.length !== ids.length) return badRequest("이 프로젝트의 작업이 아닌 것이 섞여 있습니다. 화면을 새로 고쳐 주세요.");
     const mail = composeHandoverMail(project, jobs, mailChoices(input));
-    const recipients = [...new Set(jobs.map((j) => (j.pmEmail ?? "").trim() || (j.jobPmName ?? "")).filter(Boolean))];
-    return ok({ ...mail, recipients });
+    const typedTo = [...new Set((input.to ?? []).map((m) => m.trim()).filter(Boolean))];
+    const recipients =
+      typedTo.length > 0 ? typedTo : [...new Set(jobs.map((j) => (j.pmEmail ?? "").trim() || (j.jobPmName ?? "")).filter(Boolean))];
+    // pmEmails — 화면의 '받는 사람' 기본값 (팀장님 2026-12-02).
+    const pmEmails = [...new Set(jobs.map((j) => (j.pmEmail ?? "").trim()).filter((m) => EMAIL_SHAPE.test(m)))];
+    return ok({ ...mail, recipients, pmEmails });
   });
 }

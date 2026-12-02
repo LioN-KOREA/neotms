@@ -6205,8 +6205,8 @@ describe("the handover mail", () => {
     expect(mail.html).toContain("11/13 (금) 15:00"); // 24-hour (2026-11-26)
     expect(mail.html).not.toContain("11/20");
     expect(mail.html).not.toMatch(/15:00[^<]*오후/);
-    // Afternoon is filled in, morning is not.
-    expect(mail.html).toMatch(/background:#92d050[^>]*>오후</);
+    // 15:00 is neither 12:00 nor 18:00 (2026-12-02): neither cell is filled, the time is in the date cell.
+    expect(mail.html).toMatch(/background:#ffffff[^>]*>오후</);
     expect(mail.html).toMatch(/background:#ffffff[^>]*>오전</);
 
     // Midnight and noon are the two the modulo gets wrong if it is written carelessly.
@@ -6216,14 +6216,19 @@ describe("the handover mail", () => {
       WORD,
     );
     expect(midnight.html).toContain("11/13 (금) 00:30");
-    expect(midnight.html).toMatch(/background:#92d050[^>]*>오전</);
+    expect(midnight.html).toMatch(/background:#ffffff[^>]*>오전</);
     const noon = composeHandoverMail(
       project({ prjEday: "2026-11-13", prjEdayTime: "12:00:00" }),
       [],
       WORD,
     );
     expect(noon.html).toContain("11/13 (금) 12:00");
-    expect(noon.html).toMatch(/background:#92d050[^>]*>오후</);
+    expect(noon.html).toMatch(/background:#92d050[^>]*>오전</); // 12:00 → 오전 (2026-12-02)
+    expect(noon.html).toMatch(/background:#ffffff[^>]*>오후</);
+    const six = composeHandoverMail(project({ prjEday: "2026-11-13", prjEdayTime: "18:00:00" }), [], WORD);
+    expect(six.html).toContain("11/13 (금) 18:00");
+    expect(six.html).toMatch(/background:#92d050[^>]*>오후</);
+    expect(six.html).toMatch(/background:#ffffff[^>]*>오전</);
   });
 
   test("a missing delivery time fills in neither meridiem", () => {

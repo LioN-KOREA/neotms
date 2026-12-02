@@ -28,14 +28,15 @@ export function CcFavorites(props: { value: EmailChip[]; onChange: (next: EmailC
 
   return (
     <div className={ui.langFavBar}>
-      <span className={ui.langFavTitle}>자주쓰는 참조 메일</span>
+      {/* 이름 '즐겨찾기' (팀장님 2026-12-02 — 예전 '자주쓰는 참조 메일'). 참조·숨은 참조 둘 다에 붙는다. */}
+      <span className={ui.langFavTitle}>즐겨찾기</span>
       {list.map((f, i) => (
         <button
           key={f.id}
           type="button"
           className={ui.langChip}
           disabled={props.disabled}
-          title={`${f.mails.join(', ')}\n(누르면 메일 참조에 더합니다 · 우클릭: 이름 바꾸기·삭제)`}
+          title={`${f.mails.join(', ')}\n(누르면 이 칸에 더합니다 · 우클릭: 이름 바꾸기·삭제)`}
           onClick={() => apply(f)}
           onContextMenu={(e) => {
             e.preventDefault()
@@ -93,7 +94,7 @@ function AddModal(props: { onClose: () => void; onAdd: (chips: EmailChip[]) => v
   const ok = chips.length > 0 && !bad
   return (
     <Modal
-      title="자주쓰는 참조 메일 추가"
+      title="즐겨찾기 추가"
       onClose={props.onClose}
       width={480}
       footer={

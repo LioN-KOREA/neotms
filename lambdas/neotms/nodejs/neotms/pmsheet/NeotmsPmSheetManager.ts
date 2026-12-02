@@ -33,6 +33,7 @@ import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
+import { CellValueHistoryOps, listCellHistory, RowValuesHistoryOps, type CellHistoryEntry } from "./NeotmsCellHistory.js";
 import {
   LastPoPriceOps,
   PmArchiveDeleteOps,
@@ -166,6 +167,13 @@ export async function patchPmRow(
       }
     }
     return pgTransaction(async (client) => {
+      // 수정 기록 (팀장님 2026-12-02) — 진행 상태·행 칸의 값이 바뀐 것만.
+      if (input.pmState !== undefined || input.fields !== undefined) {
+        await pgExecute(
+          RowValuesHistoryOps(owner, input.jobId, { pmState: input.pmState, fields: input.fields as Record<string, string> | undefined }, ctx.actor),
+          client,
+        );
+      }
       await pgExecute(
         PmSheetRowWriteOps(
           owner,
@@ -208,6 +216,8 @@ export async function writePmCells(
       for (const item of input.items) {
         const value = item.value === undefined ? undefined : item.value === null ? null : item.value.trim() || null;
         const note = item.note === undefined ? undefined : item.note === null ? null : item.note.trim() || null;
+        // 수정 기록 (팀장님 2026-12-02) — 값만 (서식·메모는 남기지 않음).
+        if (value !== undefined) await pgExecute(CellValueHistoryOps(owner, item.jobId, item.colKey, value, ctx.actor), client);
         await pgExecute(
           PmSheetCellWriteOps(
             owner,
@@ -576,6 +586,16 @@ export async function listPmArchive(
   const owner = ownerOf(caller, request.queryParams["staffId"]);
   if (!owner) return badRequest("staffId must be a record id");
   return runDb("read pm archive", async () => ok((await pgQuery(PmArchiveRowsOps(owner))).data));
+}
+
+/** 한 칸의 수정 기록 (팀장님 2026-12-02) — 모두 볼 수 있다. */
+export async function readCellHistory(request: RequestData): Promise<ResponseData<CellHistoryEntry[] | string>> {
+  const jobId = (request.queryParams["jobId"] ?? "").trim();
+  // 여러 열 키를 쉼표로 — 덧붙임 칸은 원래 열과 덧붙임(`열+`)을 함께 본다.
+  const colKeys = (request.queryParams["colKey"] ?? "").split(",").map((k) => k.trim()).filter(Boolean);
+  if (!/^\d{1,19}$/.test(jobId)) return badRequest("jobId must be a record id");
+  if (colKeys.length === 0 || colKeys.length > 4 || colKeys.some((k) => k.length > 100)) return badRequest("colKey is required");
+  return runDb("read cell history", async () => ok(await listCellHistory(jobId, colKeys)));
 }
 
 /** Move rows to '완료 업무': insert the snapshots and take their jobs off the live sheet, together. */

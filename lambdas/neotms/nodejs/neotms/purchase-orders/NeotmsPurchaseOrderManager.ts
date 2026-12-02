@@ -19,6 +19,7 @@ import { readListQuery } from "../NeotmsQuery.js";
 import { JOB_TYPE_LINGUISTIC, poDetailTable, typeMismatchMessage } from "../NeotmsJobTypes.js";
 import { badRequest, created, notFound, ok, runDb, type ListPage } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
+import { recordPoHistory } from "../pmsheet/NeotmsCellHistory.js";
 import type { PurchaseOrderCreate, PurchaseOrderUpdate } from "../neotms.schemas.js";
 import {
   PO_SORTS,
@@ -210,10 +211,12 @@ export async function updatePurchaseOrder(
     }
 
     let updated: PurchaseOrderRow | null;
+    let before: PurchaseOrderRow | null = null;
     try {
       updated = await pgTransaction(async (client) => {
         const current = (await pgQuery(PoGetOps(caller, id), client)).data;
         if (!current) return null;
+        before = current;
 
         const currentType = current.poType ?? JOB_TYPE_LINGUISTIC;
         const nextType = input.poType ?? currentType;
@@ -236,6 +239,8 @@ export async function updatePurchaseOrder(
     if (!updated) return notFound("purchase order");
 
     const full = (await pgQuery(PoGetOps(caller, id))).data;
+    // 수정 기록 (팀장님 2026-12-02) — 번역가·분량·도착일·시간 (시트에서든 PO 창에서든).
+    await recordPoHistory(before, full ?? updated, ctx.actor);
     return ok(full ?? updated);
   });
 }

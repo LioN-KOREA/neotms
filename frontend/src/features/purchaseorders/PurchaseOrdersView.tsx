@@ -108,7 +108,8 @@ export function PurchaseOrdersView() {
   const approved = filters.approved || approvedDefault
   /** 내 PO만 볼지 — PM 유저의 기본값. */
   const mineOnly = isPmUser && !!profile?.staffId && filters.scope !== 'all'
-  const dateKind = filters.dateKind === 'start' ? 'start' : 'due'
+  // 기본은 시작일 (팀장님 2026-12-02) — 주소에 dateKind=due 가 있을 때만 마감일.
+  const dateKind = filters.dateKind === 'due' ? 'due' : 'start'
 
   const [draft, setDraft] = useState({
     field: asField(filters.field),
@@ -323,7 +324,7 @@ export function PurchaseOrdersView() {
         <form className={`${ui.filterBar} ${ui.poSearchBar}`} onSubmit={onSearch}>
           {/* 시작일 / 마감일 — 색이 다른 토글 */}
           {/* 시작일 / 마감일 토글 + 밑에 [검색 조건 초기화] (팀장님 2026-12-02) */}
-          <DateKindToggle value={dateKind} onChange={(k) => setToggle('dateKind', k, 'due')} onReset={onReset} resetTitle={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'} />
+          <DateKindToggle value={dateKind} onChange={(k) => setToggle('dateKind', k, 'start')} onReset={onReset} resetTitle={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'} />
 
           <div className={ui.poDateRange}>
             <DateField id="of-from" label={`${dateKind === 'start' ? '시작일' : '마감일'} 부터`} value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} quick={fromQuick} />

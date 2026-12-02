@@ -17,6 +17,7 @@ import { ProjectVisibleOps } from "../projects/NeotmsProject.dbops.js";
 import { readListQuery, sortAlias } from "../NeotmsQuery.js";
 import { badRequest, created, notFound, ok, runDb, type ListPage } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
+import { recordJobHistory } from "../pmsheet/NeotmsCellHistory.js";
 import type { JobCreate, JobUpdate } from "../neotms.schemas.js";
 import { JOB_TYPE_LINGUISTIC, jobDetailTable, typeMismatchMessage } from "../NeotmsJobTypes.js";
 import {
@@ -196,6 +197,8 @@ export async function updateJob(
     return { status: 400, body: "No editable field was supplied" };
   }
   return runDb("update job", async () => {
+    // 수정 기록 (팀장님 2026-12-02) — 납품일·시간이 바뀌면 남긴다 (시트에서든 작업 창에서든).
+    const before = input.jobEday !== undefined || input.jobEdayTime !== undefined ? (await pgQuery(JobGetOps(caller, id))).data : null;
     let updated: JobRow | null;
     try {
       updated = await pgTransaction(async (client) => {
@@ -229,6 +232,7 @@ export async function updateJob(
     // Re-read for the same reason create does: the language pair and the category are in the side
     // tables, so the UPDATE's own RETURNING cannot see what it just caused to be written.
     const full = (await pgQuery(JobGetOps(caller, id))).data;
+    if (before) await recordJobHistory(before, full ?? updated, ctx.actor);
     return ok(full ?? updated);
   });
 }

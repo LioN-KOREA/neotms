@@ -137,16 +137,19 @@ function shortDate(iso: string): string {
 }
 
 /**
- * `13:00:00` becomes the word for "afternoon"; no time at all returns null.
+ * 오전·오후 칸 (팀장님 2026-12-02): 12:00 이면 오전, 18:00 이면 오후만 칠한다. 그 밖의 시각은 어느 쪽도
+ * 칠하지 않고, 납품요청일 칸에 적힌 시각(늘 함께 적는다)으로 읽는다. 시각이 없으면 null.
  *
- * A missing time is NOT filled in with "afternoon". The document mentions an afternoon default, but
- * that is the default of a toggle a person is about to set, whereas this is transcribing a RECORDED
- * value. A time nobody agreed, printed as if agreed, is indistinguishable from one that was.
+ * A missing time is NOT filled in with "afternoon" - a time nobody agreed, printed as if agreed, is
+ * indistinguishable from one that was.
  */
 function halfOfDay(time: string | null): string | null {
-  const match = /^(\d{2}):/.exec(time ?? "");
+  const match = /^(\d{2}):(\d{2})/.exec(time ?? "");
   if (!match) return null;
-  return Number(match[1]) < 12 ? "오전" : "오후";
+  const hhmm = `${match[1]}:${match[2]}`;
+  if (hhmm === "12:00") return "오전";
+  if (hhmm === "18:00") return "오후";
+  return null;
 }
 
 /* -------------------------------------------------------------------------- */

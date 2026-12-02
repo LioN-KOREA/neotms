@@ -10,7 +10,7 @@
  *
  * 프로젝트 화면에서 작업을 골라 둔 채 누르면 바로 2 로 간다 — 담당PM 이 빈 작업이 있으면 1 부터.
  */
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CODE_DOMAIN, isLinguistic } from '@/apis/neotms.codes'
 import type { JobRow, JobUpdate } from '@/apis/neotms.types'
 import { HANDOVER_FORMATS, HANDOVER_LAYOUTS } from '@/apis/neotms.types'
@@ -346,6 +346,16 @@ function HandoverInfo(props: {
   const [previewError, setPreviewError] = useState<unknown>(null)
   const [previewing, setPreviewing] = useState(false)
   const [cc, setCc] = useState<EmailChip[]>(() => [parseEmailChip(DEFAULT_CC)!])
+  /*
+   * 받는 사람 (팀장님 2026-12-02) — 기본은 인계 받을 담당PM 메일(서버 미리보기의 pmEmails), 손으로 더하거나 뺄 수 있다.
+   * 처음 한 번만 채운다 — 사람이 고친 뒤에는 덮어쓰지 않는다.
+   */
+  const [to, setTo] = useState<EmailChip[]>([])
+  const [toTouched, setToTouched] = useState(false)
+  const changeTo = (next: EmailChip[]) => {
+    setToTouched(true)
+    setTo(next)
+  }
   const [hiworksId, setHiworksId] = useState<string | null>(null)
   const [hiworksPassword, setHiworksPassword] = useState('')
   const id = hiworksId ?? profile?.mgrId ?? ''
@@ -361,8 +371,9 @@ function HandoverInfo(props: {
   const pms = [...new Set(props.jobs.map((j) => j.pmName).filter(Boolean))]
   const choicesOk = (formats.length > 0 || formatText.trim().length > 0) && (layouts.length > 0 || layoutText.trim().length > 0)
   const ccBad = cc.some((c) => !c.valid)
+  const toBad = to.some((c) => !c.valid)
   const canHandover = choicesOk && !send.isPending
-  const canSend = canHandover && !ccBad && (useStored || (id.trim().length > 0 && hiworksPassword.length > 0))
+  const canSend = canHandover && !ccBad && !toBad && to.length > 0 && (useStored || (id.trim().length > 0 && hiworksPassword.length > 0))
 
   const inputOf = (withMail: boolean): JobHandoverInput => ({
     jobIds: props.jobs.map((j) => j.id),
@@ -372,11 +383,27 @@ function HandoverInfo(props: {
     layoutText: layoutText.trim(),
     note: note.trim(),
     path: path.trim(),
+    to: to.filter((c) => c.valid).map((c) => c.email),
     cc: withMail ? cc.map((c) => c.email) : [],
     send: withMail,
     // 저장된 계정으로 보낼 때는 ID·비밀번호를 아예 보내지 않는다 — 서버가 저장된 계정을 쓴다.
     ...(withMail && !useStored ? { hiworksId: id.trim(), hiworksPassword } : {}),
   })
+
+  // 받는 사람 기본값 — 담당PM 메일을 서버에서 한 번 받아 온다 (저장·발송 없음).
+  const jobKey = props.jobs.map((j) => j.id).join(',')
+  useEffect(() => {
+    let alive = true
+    void previewJobHandover(props.projectId, { ...inputOf(false), to: [] })
+      .then((r) => {
+        if (!alive || toTouched) return
+        setTo(r.pmEmails.map((m) => parseEmailChip(m)).filter((c): c is EmailChip => !!c))
+      })
+      .catch(() => undefined)
+    return () => {
+      alive = false
+    }
+  }, [props.projectId, jobKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   /** [미리보기] — 보낼 메일을 서버가 그대로 만들어 준다. 저장·발송은 하지 않는다. */
   const openPreview = async () => {
@@ -500,11 +527,18 @@ function HandoverInfo(props: {
       </div>
 
       <div className={`${ui.field} ${ui.hoBlock}`}>
+        <label className={ui.label} htmlFor="ho-to">받는 사람</label>
+        <EmailChips id="ho-to" value={to} onChange={changeTo} disabled={busy} placeholder="이름 <주소> 또는 주소 — 쉼표·Enter 로 구분" />
+        {toBad ? <p className={`${ui.hint} ${ui.hintWarn}`}>메일 주소가 아닌 항목(빨간색)이 있습니다. 고치거나 지워 주세요.</p> : null}
+        <CcFavorites value={to} onChange={changeTo} disabled={busy} />
+        <p className={ui.hint}>기본은 고른 작업의 담당PM 이메일입니다. 더하거나 뺄 수 있고, PM 이 여럿이어도 메일은 한 통입니다.</p>
+      </div>
+
+      <div className={`${ui.field} ${ui.hoBlock}`}>
         <label className={ui.label} htmlFor="ho-cc">메일 참조</label>
         <EmailChips id="ho-cc" value={cc} onChange={setCc} disabled={busy} placeholder="이름 <주소> 또는 주소 — 쉼표·Enter 로 구분" />
         {ccBad ? <p className={`${ui.hint} ${ui.hintWarn}`}>메일 주소가 아닌 항목(빨간색)이 있습니다. 고치거나 지워 주세요.</p> : null}
         <CcFavorites value={cc} onChange={setCc} disabled={busy} />
-        <p className={ui.hint}>받는 사람은 고른 작업의 담당PM 이메일로 정해집니다. PM 이 여럿이어도 메일은 한 통이고, 모든 PM 이 함께 받습니다.</p>
       </div>
 
       <InfoNotice>

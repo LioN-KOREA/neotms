@@ -200,9 +200,10 @@ export function PoRequestMailModal({ pos, customerName, onClose, onSent }: Props
     onClose()
   }
 
+  /** 형태 체크박스 — '기타' 는 빼고 2열 (팀장님 2026-12-02, 공간 효율). */
   const formatChecks = <T extends string>(id: string, list: readonly T[], value: T[], set: (next: T[]) => void) => (
-    <div className={ui.checkGrid} id={id}>
-      {list.map((format) => (
+    <div className={`${ui.checkGrid} ${ui.checkGrid2}`} id={id}>
+      {list.filter((format) => format !== 'OTHERS').map((format) => (
         <label className={ui.check} key={format}>
           <input type="checkbox" checked={value.includes(format)} onChange={() => set(toggle(value, format))} disabled={pending} />
           <span className={ui.checkText}>
@@ -270,7 +271,9 @@ export function PoRequestMailModal({ pos, customerName, onClose, onSent }: Props
           <label className={ui.label} htmlFor="po-mail-bcc">
             숨은 참조
           </label>
-          <EmailChips id="po-mail-bcc" value={bcc} onChange={setBcc} disabled={pending} placeholder="이름 <주소> 또는 주소" />
+          {/* 숨은 참조도 안내문·즐겨찾기 (팀장님 2026-12-02) — 즐겨찾기 목록은 참조와 같은 것(prefs.view.ccFav). */}
+          <EmailChips id="po-mail-bcc" value={bcc} onChange={setBcc} disabled={pending} placeholder="이름 <주소> 또는 주소 — 쉼표·Enter 로 구분" />
+          <CcFavorites value={bcc} onChange={setBcc} disabled={pending} />
         </div>
 
         <div className={ui.field}>

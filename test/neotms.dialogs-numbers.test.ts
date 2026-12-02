@@ -126,3 +126,83 @@ describe("전화번호 하이픈 (2026-12-02)", () => {
     expect(read("frontend/src/features/projects/ProjectFormModal.tsx")).toContain("formatPhoneKr(e.target.value)");
   });
 });
+
+describe("의뢰메일 입력란 (2026-12-02)", () => {
+  const m = read("frontend/src/features/purchaseorders/PoRequestMailModal.tsx");
+  test("숨은 참조: 안내문 + 즐겨찾기, 이름은 '즐겨찾기'", () => {
+    expect(m).toContain("<CcFavorites value={bcc} onChange={setBcc} disabled={pending} />");
+    expect(m.match(/쉼표·Enter 로 구분/g)).toHaveLength(3);
+    const fav = read("frontend/src/features/projects/CcFavorites.tsx");
+    expect(fav).toContain("<span className={ui.langFavTitle}>즐겨찾기</span>");
+    expect(fav).not.toContain(">자주쓰는 참조 메일<");
+  });
+  test("형태 체크박스: 기타 없이 2열", () => {
+    expect(m).toContain("list.filter((format) => format !== 'OTHERS')");
+    expect(m).toContain("${ui.checkGrid2}");
+    expect(read("frontend/src/shared/ui/ui.module.css")).toContain(".checkGrid.checkGrid2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }");
+  });
+});
+
+describe("인계정보 받는 사람 (2026-12-02)", () => {
+  test("화면: 받는 사람 칸·즐겨찾기, 기본은 pmEmails", () => {
+    const f = read("frontend/src/features/projects/JobHandoverFlow.tsx");
+    expect(f).toContain('<EmailChips id="ho-to" value={to} onChange={changeTo}');
+    expect(f).toContain("<CcFavorites value={to} onChange={changeTo} disabled={busy} />");
+    expect(f).toContain("setTo(r.pmEmails.map((m) => parseEmailChip(m))");
+    expect(f.indexOf('htmlFor="ho-to"')).toBeLessThan(f.indexOf('htmlFor="ho-cc"'));
+  });
+  test("서버: to 가 있으면 그것으로, 없으면 담당PM", () => {
+    const s = read("lambdas/neotms/nodejs/neotms/handover/NeotmsJobHandover.ts");
+    expect(s).toContain("const recipients = typedTo.length > 0 ? typedTo :");
+    expect(s).toContain("if (noMail.length > 0 && typedTo.length === 0)");
+    expect(s).toContain("return ok({ ...mail, recipients, pmEmails });");
+    expect(read("lambdas/neotms/nodejs/neotms/neotms.schemas.ts")).toContain("/** 받는 사람 (팀장님 2026-12-02)");
+  });
+});
+
+describe("목록 날짜 기준 기본 = 시작일 (2026-12-02)", () => {
+  test("작업·PO 는 dateKind=due 일 때만 마감일, 프로젝트는 basis=due 일 때만", () => {
+    for (const f of ["frontend/src/features/jobs/JobsView.tsx", "frontend/src/features/purchaseorders/PurchaseOrdersView.tsx"]) {
+      expect(read(f)).toContain("const dateKind = filters.dateKind === 'due' ? 'due' : 'start'");
+    }
+    expect(read("frontend/src/features/projects/ProjectsView.tsx")).toContain("const useDueBasis = filters.basis === 'due'");
+  });
+});
+
+describe("타PM 시트 묶음 (2026-12-02)", () => {
+  const v = read("frontend/src/features/pmsheet/PmSheetView.tsx");
+  test("타PM 업무는 위로 펼치는 목록, 고르면 탭 줄 오른쪽에 묶음 — 여럿·새로고침 뒤에도", () => {
+    expect(v).toContain("<OthersPicker open={pickOpen}");
+    expect(v).toContain("<PmGroupTabs key={id} staffId={id}");
+    expect(v).toContain("prefs.data?.view?.otherPms");
+    expect(v).toContain("saveOthers.mutate([...opened, id])");
+    expect(v).not.toContain("function OthersPane");
+    expect(read("frontend/src/features/pmsheet/PmSheet.module.css")).toContain(".pmDrop { position: fixed; bottom: 36px;");
+  });
+  test("다른 PM 의 인계도 받을 수 있다 (HandoverSheet staffId=owner)", () => {
+    expect(v).toContain("<HandoverSheet staffId={owner}");
+  });
+});
+
+describe("셀 수정 기록 (2026-12-02, db/022)", () => {
+  test("DB 파일과 서버 기록 지점", () => {
+    expect(read("db/022_pm_cell_history.sql")).toContain("CREATE TABLE IF NOT EXISTS pm_cell_history");
+    const m = read("lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheetManager.ts");
+    expect(m).toContain("await pgExecute(CellValueHistoryOps(owner, item.jobId, item.colKey, value, ctx.actor), client)");
+    expect(m).toContain("RowValuesHistoryOps(owner, input.jobId");
+    expect(read("lambdas/neotms/nodejs/neotms/jobs/NeotmsJobManager.ts")).toContain("if (before) await recordJobHistory(before, full ?? updated, ctx.actor);");
+    expect(read("lambdas/neotms/nodejs/neotms/purchase-orders/NeotmsPurchaseOrderManager.ts")).toContain("await recordPoHistory(before, full ?? updated, ctx.actor);");
+    expect(read("lambdas/neotms/nodejs/neotms/neotms.handler.ts")).toContain('path: "/api/v0/pm-sheet/history", method: "GET"');
+  });
+  test("기록 실패는 저장을 깨지 않는다", async () => {
+    const h = await import("../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsCellHistory");
+    const ops = h.CellHistoryInsertOps({ jobId: "1", colKey: "jobTime", oldValue: "12:00", newValue: "18:00", source: "job", actor: "x" });
+    expect(ops.sql).toContain("IS DISTINCT FROM");
+    expect(read("lambdas/neotms/nodejs/neotms/pmsheet/NeotmsCellHistory.ts")).toContain("async function recordSafely");
+  });
+  test("화면: 우클릭 [수정 기록 보기]", () => {
+    const s = read("frontend/src/features/pmsheet/PmSheet.tsx");
+    expect(s).toContain("🕘 수정 기록 보기");
+    expect(s).toContain("<CellHistoryModal");
+  });
+});

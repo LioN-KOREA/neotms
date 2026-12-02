@@ -154,6 +154,7 @@ import { PoRequestMailFlow } from '@/features/purchaseorders/PoRequestMailFlow'
 import { useImeTyping } from './imeTyping'
 import { fetchProjects, updateProject } from '@/apis/neotms.api'
 import { askConfirm, askText } from '@/shared/ui/dialogs'
+import { CellHistoryModal } from './CellHistoryModal'
 
 /** 새 열의 id — 시각 + 임의 글자 (렌더 밖에서 만든다). */
 const newColumnId = (i: number) => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}${String(i)}`
@@ -298,6 +299,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     }
   }, [bottomGap])
   const [colMenu, setColMenu] = useState<{ key: string; x: number; y: number; jobId: string | null } | null>(null)
+  /** 셀 수정 기록 보기 (팀장님 2026-12-02) — 우클릭 메뉴에서. */
+  const [historyAt, setHistoryAt] = useState<{ jobId: string; colKey: string } | null>(null)
   /** 업무 칸 한 번 클릭 — 작업 종류 목록 (팀장님 2026-11-26). */
   const [taskMenu, setTaskMenu] = useState<{ jobId: string; x: number; y: number } | null>(null)
   const workOptions = useCodeOptions(CODE_DOMAIN.WORK).options
@@ -3021,6 +3024,14 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             void deleteColumns(menuCols(colMenu.key))
             setColMenu(null)
           }}
+          onHistory={
+            colMenu.jobId
+              ? () => {
+                  setHistoryAt({ jobId: colMenu.jobId!, colKey: colMenu.key })
+                  setColMenu(null)
+                }
+              : undefined
+          }
           onRequestMail={
             menuPo(colMenu)
               ? () => {
@@ -3161,6 +3172,14 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             void confirmChanges(e ? [e.row, ...e.merged].map((r) => r.jobId) : [confirmAt.jobId])
           }}
           onClose={() => setConfirmAt(null)}
+        />
+      ) : null}
+      {historyAt ? (
+        <CellHistoryModal
+          title={`${columnOf(historyAt.colKey)?.label ?? historyAt.colKey} · ${rowById.get(historyAt.jobId)?.jobName ?? ''}`}
+          jobId={historyAt.jobId}
+          colKeys={APPEND_KEYS.has(historyAt.colKey) ? [historyAt.colKey, appendKey(historyAt.colKey)] : [historyAt.colKey]}
+          onClose={() => setHistoryAt(null)}
         />
       ) : null}
       {modal === 'columns' ? (
@@ -3727,6 +3746,8 @@ function ColumnMenu(props: {
   onCopyPath?: () => void
   /** PO 가 발행된 번역가·감수자 칸이면 [의뢰메일 보내기] (팀장님 2026-12-01). */
   onRequestMail?: () => void
+  /** 작업 행의 칸이면 [수정 기록 보기] (팀장님 2026-12-02). */
+  onHistory?: () => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const { onClose } = props
@@ -3745,11 +3766,17 @@ function ColumnMenu(props: {
     }
   }, [onClose])
   const left = Math.min(props.x, window.innerWidth - 240)
-  const top = Math.min(props.y, window.innerHeight - 470)
+  const top = Math.min(props.y, window.innerHeight - 510)
   const short = (v: string) => (v.length > 16 ? `${v.slice(0, 16)}…` : v)
   return (
     <div ref={box} className={css.ctxMenu} style={{ left, top }} onContextMenu={(e) => e.preventDefault()}>
       <div className={css.ctxHead}>{props.label}</div>
+      {props.onHistory ? (
+        <>
+          <button type="button" className={css.ctxItem} onClick={props.onHistory} title="이 칸의 값이 언제·누가·어떻게 바뀌었는지">🕘 수정 기록 보기</button>
+          <div className={css.ctxSep} />
+        </>
+      ) : null}
       {props.onRequestMail ? (
         <>
           <button type="button" className={css.ctxItem} onClick={props.onRequestMail}>✉ 의뢰메일 보내기</button>

@@ -5,28 +5,48 @@
  *   * 내 업무  — 내가 인계 받은 작업들의 시트.
  *   * 인계     — 영업 담당이 나에게 넘긴, 아직 받지 않은 작업. 배지 = 건수.
  *   * 완료 업무 — 내 업무에서 [아카이빙] 으로 보낸 납품 완료 행 (팀장님 2026-11-26, 읽기 전용).
- *   * 타PM 업무 — 다른 PM 의 시트를 열어 보고 고칠 수 있다(휴가·대리 처리). 고친 값은 그 PM 의 시트에 저장된다.
+ *   * 타PM 업무 — 누르면 위로 PM 목록이 펼쳐지고, 고르면 탭 줄 오른쪽에 그 PM 의 [내 업무][인계][완료 업무]
+ *     묶음이 생긴다 (팀장님 2026-12-02). 여러 PM 을 함께 열 수 있고 ✕ 로 닫는다. 열어 둔 묶음은 개인 설정
+ *     (prefs.view.otherPms)에 남아 새로고침 뒤에도 그대로. 고친 값·인계 받기는 그 PM 의 시트에 저장된다(휴가·대리 처리).
  *
  * 'PO 시트(이전)' 탭은 없앴다. PO 한 건이 한 행이던 개편 전 시트이고, 이 시트가 그 일을
  * 대신한다 — 비교할 것이 없어진 뒤로는 같은 일을 하는 화면이 둘 있다는 사실만 남았다.
  */
-import { useState, type ReactNode } from 'react'
-import { usePendingHandovers, usePmSheet, usePmStaff } from '@/apis/pmsheet.api'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useMyPmPrefs, usePendingHandovers, usePmSheet, usePmStaff, useSaveOtherPms } from '@/apis/pmsheet.api'
 import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { ArchiveSheet } from './ArchiveSheet'
 import { HandoverSheet } from './HandoverSheet'
 import { PmSheet } from './PmSheet'
 import css from './PmSheet.module.css'
 
-type Tab = 'mine' | 'handover' | 'archive' | 'others'
+type Kind = 'mine' | 'handover' | 'archive'
+/** 지금 보는 시트 — owner 가 null 이면 내 것, 아니면 그 PM 의 것. */
+type Tab = { owner: string | null; kind: Kind }
+
+const KINDS: [Kind, string][] = [
+  ['mine', '내 업무'],
+  ['handover', '인계'],
+  ['archive', '완료 업무'],
+]
 
 export function PmSheetView() {
-  const [tab, setTab] = useState<Tab>('mine')
-  const [other, setOther] = useState<string | null>(null)
+  const [tab, setTab] = useState<Tab>({ owner: null, kind: 'mine' })
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [pickOpen, setPickOpen] = useState(false)
   const pending = usePendingHandovers(null)
   const pendingCount = pending.data?.length ?? 0
+  const staff = usePmStaff()
+  const me = usePmSheet(null)
+  const myId = me.data?.staff.id
+  const prefs = useMyPmPrefs()
+  const saveOthers = useSaveOtherPms()
+  const others = (staff.data ?? []).filter((s) => s.id !== myId)
+  // 열어 둔 묶음 — 직원 목록에 있는 사람만 (그만둔 사람은 저절로 빠진다).
+  const opened = (prefs.data?.view?.otherPms ?? []).filter((id) => others.some((s) => s.id === id))
+  const openedKey = opened.join(',')
+  const nameOf = (id: string) => others.find((s) => s.id === id)?.name ?? ''
 
   const show = (m: string) => {
     setError(null)
@@ -38,27 +58,37 @@ export function PmSheetView() {
     setError(m)
   }
 
+  const openPm = (id: string) => {
+    setPickOpen(false)
+    if (!opened.includes(id)) saveOthers.mutate([...opened, id])
+    setTab({ owner: id, kind: 'mine' })
+  }
+  const closePm = (id: string) => {
+    saveOthers.mutate(opened.filter((x) => x !== id))
+    if (tab.owner === id) setTab({ owner: null, kind: 'mine' })
+  }
+  // 지금 보던 묶음이 목록에서 사라지면(다른 창에서 닫음 등) 내 업무로 — 그리는 중에 정한다.
+  const gone = !!tab.owner && !!staff.data && !!prefs.data && !openedKey.split(',').includes(tab.owner)
+  const view: Tab = gone ? { owner: null, kind: 'mine' } : tab
+
   const tabs = (
     <div className={css.bottomTabs} role="tablist">
-      {(
-        [
-          ['mine', '내 업무'],
-          ['handover', '인계'],
-          ['archive', '완료 업무'],
-          ['others', '타PM 업무'],
-        ] as [Tab, string][]
-      ).map(([id, label]) => (
+      {KINDS.map(([id, label]) => (
         <button
           key={id}
           type="button"
           role="tab"
-          aria-selected={tab === id}
-          className={`${css.bottomTab} ${tab === id ? css.bottomTabOn : ''}`}
-          onClick={() => setTab(id)}
+          aria-selected={view.owner === null && view.kind === id}
+          className={`${css.bottomTab} ${view.owner === null && view.kind === id ? css.bottomTabOn : ''}`}
+          onClick={() => setTab({ owner: null, kind: id })}
         >
           {label}
           {id === 'handover' && pendingCount > 0 ? <span className={css.badge}>{pendingCount}</span> : null}
         </button>
+      ))}
+      <OthersPicker open={pickOpen} setOpen={setPickOpen} loading={staff.isLoading} list={others} opened={opened} onPick={openPm} />
+      {opened.map((id) => (
+        <PmGroupTabs key={id} staffId={id} name={nameOf(id)} tab={view} onTab={setTab} onClose={() => closePm(id)} />
       ))}
     </div>
   )
@@ -67,6 +97,7 @@ export function PmSheetView() {
    * 화면을 꽉 채운다 (팀장님 2026-11-25): 제목·경로 줄 없이 머리줄 바로 밑부터 시트, 탭은 구글 시트처럼
    * 맨 아래. 알림은 시트를 밀어내지 않게 위에 떠 있다가 사라진다.
    */
+  const owner = view.owner
   return (
     <div className={css.fullPage}>
       {notice || error ? (
@@ -81,17 +112,133 @@ export function PmSheetView() {
       ) : null}
 
       <div className={css.fullBody}>
-        {tab === 'mine' ? <SheetPane staffId={null} onNotice={show} onError={fail} /> : null}
-        {tab === 'handover' ? (
-          <div className={css.handoverPane}>
-            <HandoverSheet staffId={null} onNotice={show} onError={fail} />
+        {view.kind === 'mine' ? (
+          <SheetPane
+            key={owner ?? 'me'}
+            staffId={owner}
+            onNotice={show}
+            onError={fail}
+            toolbarStart={owner ? <OwnerBadge name={nameOf(owner)} /> : undefined}
+          />
+        ) : null}
+        {view.kind === 'handover' ? (
+          <div className={css.handoverPane} key={owner ?? 'me'}>
+            {owner ? (
+              <p className={css.ownerNote}>
+                <OwnerBadge name={nameOf(owner)} /> 앞으로 온 인계입니다. 여기서 받으면 {nameOf(owner)} 님의 시트로 들어갑니다.
+              </p>
+            ) : null}
+            <HandoverSheet staffId={owner} onNotice={show} onError={fail} />
           </div>
         ) : null}
-        {tab === 'archive' ? <ArchiveSheet staffId={null} /> : null}
-        {tab === 'others' ? <OthersPane selected={other} onSelect={setOther} onNotice={show} onError={fail} /> : null}
+        {view.kind === 'archive' ? <ArchiveSheet key={owner ?? 'me'} staffId={owner} /> : null}
       </div>
 
       {tabs}
+    </div>
+  )
+}
+
+/** 남의 시트임을 늘 알 수 있게 — 도구막대 맨 왼쪽 이름표. */
+function OwnerBadge(props: { name: string }) {
+  return (
+    <span
+      className={css.pmPick}
+      style={{ display: 'inline-flex', alignItems: 'center', padding: '0 8px' }}
+      title={`${props.name} 님의 시트 — 여기서 고친 값·서식은 ${props.name} 님의 시트에 저장됩니다.`}
+    >
+      {props.name} 님
+    </span>
+  )
+}
+
+/** [타PM 업무 ▴] — 누르면 위로 PM 목록이 펼쳐진다. */
+function OthersPicker(props: {
+  open: boolean
+  setOpen: (open: boolean) => void
+  loading: boolean
+  list: { id: string; name: string; rows: number | string }[]
+  opened: string[]
+  onPick: (id: string) => void
+}) {
+  const box = useRef<HTMLDivElement>(null)
+  const { open, setOpen } = props
+  useEffect(() => {
+    if (!open) return
+    const onDown = (e: MouseEvent) => {
+      if (box.current && !box.current.contains(e.target as Node)) setOpen(false)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [open, setOpen])
+  return (
+    <div ref={box} className={css.pmDropWrap}>
+      <button
+        type="button"
+        className={`${css.bottomTab} ${open ? css.bottomTabOpen : ''}`}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        title="PM 을 고르면 탭 줄 오른쪽에 그 PM 의 시트 묶음이 열립니다"
+        onClick={() => setOpen(!open)}
+      >
+        타PM 업무 <span style={{ fontSize: 10 }}>▴</span>
+      </button>
+      {open ? (
+        <div className={css.pmDrop} role="menu">
+          {props.loading ? <div className={css.pmDropEmpty}>직원 목록을 불러오는 중…</div> : null}
+          {!props.loading && props.list.length === 0 ? <div className={css.pmDropEmpty}>다른 PM 이 없습니다.</div> : null}
+          {props.list.map((s) => (
+            <button key={s.id} type="button" role="menuitem" className={css.pmDropItem} onClick={() => props.onPick(s.id)}>
+              <span>{s.name}</span>
+              <span className={css.small}>
+                {props.opened.includes(s.id) ? '열림 · ' : ''}
+                {String(s.rows)}행
+              </span>
+            </button>
+          ))}
+        </div>
+      ) : null}
+    </div>
+  )
+}
+
+/** 탭 줄 오른쪽의 PM 묶음 — 이름 [내 업무][인계][완료 업무] ✕ */
+function PmGroupTabs(props: { staffId: string; name: string; tab: Tab; onTab: (t: Tab) => void; onClose: () => void }) {
+  const pending = usePendingHandovers(props.staffId)
+  const count = pending.data?.length ?? 0
+  const active = props.tab.owner === props.staffId
+  return (
+    <div className={`${css.pmGroup} ${active ? css.pmGroupOn : ''}`}>
+      <span className={css.pmGroupName}>{props.name}</span>
+      {KINDS.map(([id, label]) => (
+        <button
+          key={id}
+          type="button"
+          role="tab"
+          aria-selected={active && props.tab.kind === id}
+          className={`${css.bottomTab} ${active && props.tab.kind === id ? css.bottomTabOn : ''}`}
+          onClick={() => props.onTab({ owner: props.staffId, kind: id })}
+        >
+          {label}
+          {id === 'handover' && count > 0 ? <span className={css.badge}>{count}</span> : null}
+        </button>
+      ))}
+      <button
+        type="button"
+        className={css.pmGroupClose}
+        title={`${props.name} 님 시트 묶음 닫기 (데이터는 그대로)`}
+        aria-label={`${props.name} 님 시트 묶음 닫기`}
+        onClick={props.onClose}
+      >
+        ✕
+      </button>
     </div>
   )
 }
@@ -121,50 +268,4 @@ function SheetPane(props: {
       />
     </div>
   )
-}
-
-function OthersPane(props: {
-  selected: string | null
-  onSelect: (id: string | null) => void
-  onNotice: (m: string) => void
-  onError: (m: string) => void
-}) {
-  const staff = usePmStaff()
-  const me = usePmSheet(null)
-  const myId = me.data?.staff.id
-  const list = (staff.data ?? []).filter((s) => s.id !== myId)
-  const chosen = list.find((s) => s.id === props.selected) ?? null
-  if (!chosen) {
-    return (
-      <div className={css.othersPick}>
-        <p className={css.small}>PM 을 고르면 그 사람의 시트가 열립니다. 여기서 고친 값·서식은 그 PM 의 시트에 저장됩니다.</p>
-        <div className={css.staffBar}>
-          {staff.isLoading ? <span className={css.small}>직원 목록을 불러오는 중…</span> : null}
-          {list.map((s) => (
-            <button key={s.id} type="button" className={css.staffBtn} onClick={() => props.onSelect(s.id)}>
-              {s.name} <span className={css.small}>({s.rows})</span>
-            </button>
-          ))}
-          {!staff.isLoading && list.length === 0 ? <span className={css.small}>다른 PM 이 없습니다.</span> : null}
-        </div>
-      </div>
-    )
-  }
-  // PM 고르기는 도구막대 맨 왼쪽에 — 줄을 하나 아낀다 (팀장님 2026-11-25).
-  const picker = (
-    <select
-      className={css.pmPick}
-      value={chosen.id}
-      title={`${chosen.name} 님의 시트 — 여기서 고친 값·서식은 ${chosen.name} 님의 시트에 저장됩니다.`}
-      onChange={(e) => props.onSelect(e.target.value || null)}
-    >
-      <option value="">PM 고르기…</option>
-      {list.map((s) => (
-        <option key={s.id} value={s.id}>
-          {s.name} 님의 시트 ({s.rows})
-        </option>
-      ))}
-    </select>
-  )
-  return <SheetPane staffId={chosen.id} onNotice={props.onNotice} onError={props.onError} toolbarStart={picker} />
 }

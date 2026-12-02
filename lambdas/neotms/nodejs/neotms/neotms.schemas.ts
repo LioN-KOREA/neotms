@@ -743,6 +743,11 @@ export const JobHandoverSchema = v.object({
   note: v.optional(v.pipe(v.string(), v.maxLength(2000)), ""),
   /** 경로 — 기본은 프로젝트 경로. 이 인계(메일·시트)에만 쓰고 프로젝트 경로는 바꾸지 않는다. */
   path: v.optional(v.pipe(v.string(), v.maxLength(1000)), ""),
+  /** 받는 사람 (팀장님 2026-12-02) — 화면이 담당PM 메일로 채워 보내고 사람이 더할 수 있다. 비면 담당PM 메일. */
+  to: v.optional(
+    v.pipe(v.array(v.pipe(v.string(), v.trim(), v.email("must be an email address"), v.maxLength(300))), v.maxLength(30)),
+    [],
+  ),
   cc: v.optional(
     v.pipe(v.array(v.pipe(v.string(), v.trim(), v.email("must be an email address"), v.maxLength(300))), v.maxLength(30)),
     [],

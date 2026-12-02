@@ -88,7 +88,8 @@ export function JobsView() {
   const isPmUser = hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_PM) && !isFinance && profile?.roleCode !== 'NEOTMS_SYSADMIN'
   const { filters, setFilters, resetFilters, activeCount } = useUrlFilters(FILTER_KEYS)
 
-  const dateKind = filters.dateKind === 'start' ? 'start' : 'due'
+  // 기본은 시작일 (팀장님 2026-12-02) — 주소에 dateKind=due 가 있을 때만 마감일.
+  const dateKind = filters.dateKind === 'due' ? 'due' : 'start'
   const [draft, setDraft] = useState({
     field: asField(filters.field),
     term: filters.term,
@@ -252,7 +253,7 @@ export function JobsView() {
         </div>
 
         <form className={`${ui.filterBar} ${ui.poSearchBar}`} onSubmit={onSearch}>
-          <DateKindToggle value={dateKind} onChange={(k) => setFilters({ dateKind: k === 'due' ? '' : k })} onReset={onReset} resetTitle={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'} />
+          <DateKindToggle value={dateKind} onChange={(k) => setFilters({ dateKind: k === 'start' ? '' : k })} onReset={onReset} resetTitle={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'} />
 
           <div className={ui.poDateRange}>
             <DateField id="jf-from" label={`${dateKind === 'start' ? '시작일' : '마감일'} 부터`} value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
