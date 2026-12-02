@@ -2,6 +2,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { lineOfJob } from "../frontend/src/features/quotes/quoteModel";
 import { trimZeroFraction } from "../frontend/src/shared/utils/inputText";
+import { formatKrAddress } from "../frontend/src/shared/utils/address";
 
 /*
  * 팀장님 2026-12-02:
@@ -179,6 +180,15 @@ describe("타PM 시트 묶음 (2026-12-02)", () => {
     expect(v).not.toContain("function OthersPane");
     expect(read("frontend/src/features/pmsheet/PmSheet.module.css")).toContain(".pmDrop { position: fixed; bottom: 36px;");
   });
+  test("묶음은 둥근 테두리(보는 중이면 주황), 이름은 PM 마다 색이 다른 이름표", () => {
+    const c = read("frontend/src/features/pmsheet/PmSheet.module.css");
+    expect(c).toContain(".pmGroup { display: flex; align-items: stretch; flex: none; margin: 3px 0 3px 8px;");
+    expect(c).toContain(".pmGroupOn { border-color: #EC9820;");
+    expect(c).toContain("border-radius: 999px");
+    expect(v).toContain("const TAG_COLORS: [string, string][] = [");
+    expect(v).toContain("tag={tagOf(id)}");
+    expect(v).toContain("style={{ background: props.tag[0], color: props.tag[1] }}");
+  });
   test("다른 PM 의 인계도 받을 수 있다 (HandoverSheet staffId=owner)", () => {
     expect(v).toContain("<HandoverSheet staffId={owner}");
   });
@@ -204,5 +214,31 @@ describe("셀 수정 기록 (2026-12-02, db/022)", () => {
     const s = read("frontend/src/features/pmsheet/PmSheet.tsx");
     expect(s).toContain("🕘 수정 기록 보기");
     expect(s).toContain("<CellHistoryModal");
+  });
+});
+
+describe("주소 검색 (2026-12-02, 카카오 우편번호)", () => {
+  const base = { zonecode: "06236", address: "", sido: "서울", sigungu: "강남구" };
+  test("도로명 + 괄호 속 지번(시·도·시군구는 뺌)", () => {
+    expect(formatKrAddress({ ...base, roadAddress: "서울 강남구 테헤란로 152", jibunAddress: "서울 강남구 역삼동 737" })).toBe(
+      "서울 강남구 테헤란로 152 (역삼동 737)",
+    );
+  });
+  test("지번이 비면 autoJibunAddress, 둘 다 없으면 도로명만, 도로명이 없으면 지번", () => {
+    expect(formatKrAddress({ ...base, roadAddress: "서울 강남구 테헤란로 152", jibunAddress: "", autoJibunAddress: "서울 강남구 역삼동 737" })).toBe(
+      "서울 강남구 테헤란로 152 (역삼동 737)",
+    );
+    expect(formatKrAddress({ ...base, roadAddress: "서울 강남구 테헤란로 152", jibunAddress: "" })).toBe("서울 강남구 테헤란로 152");
+    expect(formatKrAddress({ ...base, roadAddress: "", jibunAddress: "서울 강남구 역삼동 737" })).toBe("서울 강남구 역삼동 737");
+  });
+  test("고객사 등록창: 우편번호 옆 [주소 검색], 주소 칸은 손으로도 고칠 수 있고, 활성여부 토글은 칸 폭을 반씩", () => {
+    const f = read("frontend/src/features/customers/CustomerFormModal.tsx");
+    expect(f).toContain("<AddressSearchButton");
+    expect(f).toContain("set('cusZip', zip)");
+    expect(f).toContain("onChange={(e) => set('cusAddr', e.target.value)}");
+    const c = read("frontend/src/shared/ui/ui.module.css");
+    expect(c).toContain(".activeToggle { display: flex; width: 100%;");
+    expect(c).toContain(".activeToggle > .jobTab { flex: 1 1 0;");
+    expect(read("frontend/src/shared/ui/AddressSearch.tsx")).toContain(".embed(box.current)");
   });
 });

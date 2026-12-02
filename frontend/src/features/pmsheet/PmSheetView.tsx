@@ -24,6 +24,18 @@ type Kind = 'mine' | 'handover' | 'archive'
 /** 지금 보는 시트 — owner 가 null 이면 내 것, 아니면 그 PM 의 것. */
 type Tab = { owner: string | null; kind: Kind }
 
+/** PM 이름표 색 — 바탕·글자. 주황(보고 있는 묶음 테두리)·빨강(닫기)은 피했다. */
+const TAG_COLORS: [string, string][] = [
+  ['#e8f0fe', '#1a56c4'],
+  ['#e6f4ea', '#137333'],
+  ['#f3e8fd', '#7b2cbf'],
+  ['#e0f2f1', '#00796b'],
+  ['#fce4ec', '#c2185b'],
+  ['#e8eaf6', '#3949ab'],
+  ['#f1f8e9', '#558b2f'],
+  ['#efebe9', '#6d4c41'],
+]
+
 const KINDS: [Kind, string][] = [
   ['mine', '내 업무'],
   ['handover', '인계'],
@@ -47,6 +59,8 @@ export function PmSheetView() {
   const opened = (prefs.data?.view?.otherPms ?? []).filter((id) => others.some((s) => s.id === id))
   const openedKey = opened.join(',')
   const nameOf = (id: string) => others.find((s) => s.id === id)?.name ?? ''
+  // 직원 목록 순서로 색을 붙인다 — 같은 사람은 늘 같은 색.
+  const tagOf = (id: string) => TAG_COLORS[Math.max(0, others.findIndex((s) => s.id === id)) % TAG_COLORS.length]
 
   const show = (m: string) => {
     setError(null)
@@ -88,7 +102,7 @@ export function PmSheetView() {
       ))}
       <OthersPicker open={pickOpen} setOpen={setPickOpen} loading={staff.isLoading} list={others} opened={opened} onPick={openPm} />
       {opened.map((id) => (
-        <PmGroupTabs key={id} staffId={id} name={nameOf(id)} tab={view} onTab={setTab} onClose={() => closePm(id)} />
+        <PmGroupTabs key={id} staffId={id} name={nameOf(id)} tag={tagOf(id)} tab={view} onTab={setTab} onClose={() => closePm(id)} />
       ))}
     </div>
   )
@@ -210,13 +224,15 @@ function OthersPicker(props: {
 }
 
 /** 탭 줄 오른쪽의 PM 묶음 — 이름 [내 업무][인계][완료 업무] ✕ */
-function PmGroupTabs(props: { staffId: string; name: string; tab: Tab; onTab: (t: Tab) => void; onClose: () => void }) {
+function PmGroupTabs(props: { staffId: string; name: string; tag: [string, string]; tab: Tab; onTab: (t: Tab) => void; onClose: () => void }) {
   const pending = usePendingHandovers(props.staffId)
   const count = pending.data?.length ?? 0
   const active = props.tab.owner === props.staffId
   return (
     <div className={`${css.pmGroup} ${active ? css.pmGroupOn : ''}`}>
-      <span className={css.pmGroupName}>{props.name}</span>
+      <span className={css.pmGroupName} style={{ background: props.tag[0], color: props.tag[1] }}>
+        {props.name}
+      </span>
       {KINDS.map(([id, label]) => (
         <button
           key={id}

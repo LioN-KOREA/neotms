@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useCreateCustomer, useUpdateCustomer } from '@/apis/queries/neotms.mutation'
 import { CODE_DOMAIN, codeOptions, COIN_CODES } from '@/apis/neotms.codes'
 import type { CustomerContact, CustomerInput, CustomerRow } from '@/apis/neotms.types'
+import { AddressSearchButton } from '@/shared/ui/AddressSearch'
 import { CodeSelect } from '@/shared/ui/CodeSelect'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
@@ -366,12 +367,27 @@ export function CustomerFormModal({ customer, onClose, onSaved, focusContacts = 
           <label className={ui.label} htmlFor="cus-zip">
             우편번호
           </label>
-          <input
-            id="cus-zip"
-            className={ui.input}
-            value={form.cusZip}
-            onChange={(e) => set('cusZip', e.target.value)}
-          />
+          <div className={ui.zipRow}>
+            <input
+              id="cus-zip"
+              className={ui.input}
+              value={form.cusZip}
+              onChange={(e) => set('cusZip', e.target.value)}
+            />
+            {/* 주소 검색 (팀장님 2026-12-02) — 고르면 우편번호·주소가 채워지고, 주소 칸 끝으로 가서 층·호수를 이어 적는다. */}
+            <AddressSearchButton
+              onPick={(zip, addr) => {
+                set('cusZip', zip)
+                set('cusAddr', `${addr} `)
+                window.setTimeout(() => {
+                  const el = document.getElementById('cus-addr') as HTMLInputElement | null
+                  if (!el) return
+                  el.focus()
+                  el.setSelectionRange(el.value.length, el.value.length)
+                }, 0)
+              }}
+            />
+          </div>
         </div>
 
         {/*
@@ -410,6 +426,7 @@ export function CustomerFormModal({ customer, onClose, onSaved, focusContacts = 
           <input
             id="cus-addr"
             className={ui.input}
+            placeholder="[🔍 주소 검색] 으로 찾거나 직접 입력 — 층·호수는 끝에 이어서"
             value={form.cusAddr}
             onChange={(e) => set('cusAddr', e.target.value)}
           />
