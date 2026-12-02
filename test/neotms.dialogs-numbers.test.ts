@@ -106,3 +106,23 @@ describe("검색 조건 초기화 (2026-12-02)", () => {
     expect(po.indexOf("void onBulkApproval(true)")).toBeGreaterThan(po.indexOf('<button type="submit"'));
   });
 });
+
+describe("전화번호 하이픈 (2026-12-02)", () => {
+  test("formatPhoneKr", () => {
+    const { formatPhoneKr } = require("../frontend/src/shared/utils/inputText");
+    expect(formatPhoneKr("01012345678")).toBe("010-1234-5678");
+    expect(formatPhoneKr("0101234")).toBe("010-1234");
+    expect(formatPhoneKr("0212345678")).toBe("02-1234-5678");
+    expect(formatPhoneKr("021234567")).toBe("02-123-4567");
+    expect(formatPhoneKr("0311234567")).toBe("031-123-4567");
+    expect(formatPhoneKr("15881234")).toBe("1588-1234");
+    expect(formatPhoneKr("010-1234-5678")).toBe("010-1234-5678");
+    expect(formatPhoneKr("+82 10 1234 5678")).toBe("+82 10 1234 5678");
+    expect(formatPhoneKr("")).toBe("");
+  });
+  test("고객사 등록창·프로젝트 새 담당자에 쓰인다", () => {
+    expect(read("frontend/src/features/customers/CustomerFormModal.tsx")).toContain("set('cusPhone', formatPhoneKr(e.target.value))");
+    expect(read("frontend/src/features/customers/CustomerFormModal.tsx")).toContain("key === 'phone' || key === 'mobile' ? formatPhoneKr(value) : value");
+    expect(read("frontend/src/features/projects/ProjectFormModal.tsx")).toContain("formatPhoneKr(e.target.value)");
+  });
+});

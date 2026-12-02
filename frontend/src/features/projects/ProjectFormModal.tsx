@@ -20,6 +20,7 @@ import { Modal } from '@/shared/ui/Modal'
 import type { PickerOption } from '@/shared/ui/RecordPicker'
 import { alignPeriod, nowTimeKst, toDateInputValue, todayKst } from '@/shared/utils/format'
 import { DateField } from '@/shared/ui/DateField'
+import { formatPhoneKr } from '@/shared/utils/inputText'
 import ui from '@/shared/ui/ui.module.css'
 import { CustomerPicker } from '@/features/customers/CustomerPicker'
 import { StaffPicker } from '@/features/staff/StaffPicker'
@@ -417,7 +418,7 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
                     className={ui.input}
                     type={key === 'email' ? 'email' : 'text'}
                     value={newContact[key]}
-                    onChange={(e) => setNew(key, e.target.value)}
+                    onChange={(e) => setNew(key, key === 'phone' || key === 'mobile' ? formatPhoneKr(e.target.value) : e.target.value)}
                     disabled={pending}
                   />
                 </div>

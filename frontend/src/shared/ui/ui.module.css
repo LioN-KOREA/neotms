@@ -2323,6 +2323,9 @@
 .searchStack > .searchPickRow > .myPoBtn { background: #ede7f6; border-color: #c9b8ec; color: #5e35b1; font-weight: 600; }
 .searchStack > .searchPickRow > .myPoBtn:hover:not(:disabled) { background: #e1d5f5; border-color: #9575cd; }
 .poSearchActions .btn { height: var(--nt-ctl-h); }
+/* 고객사 등록창 활성여부 토글 — 우편번호 입력란과 같은 높이 (팀장님 2026-12-02) */
+.activeToggle { height: var(--nt-ctl-h); box-sizing: border-box; align-items: stretch; align-self: flex-start; }
+.activeToggle > .jobTab { display: inline-flex; align-items: center; padding: 0 14px; }
 /* 시작일/마감일 토글 + 밑의 [검색 조건 초기화] — 같은 폭 (팀장님 2026-12-02) */
 .kindStack { display: inline-flex; flex-direction: column; align-items: stretch; gap: 4px; }
 .kindReset { width: 100%; justify-content: center; white-space: nowrap; padding-left: 4px; padding-right: 4px; }

@@ -62,10 +62,12 @@ describe("customer contacts: server", () => {
 });
 
 describe("customer contacts: screens", () => {
-  test("form: 거래 중 right after 우편번호; contact entry line with 추가; contacts sent on save", () => {
+  test("form: 활성여부 toggle right after 우편번호; contact entry line with 추가; contacts sent on save", () => {
     const f = read("frontend/src/features/customers/CustomerFormModal.tsx");
-    expect(f.indexOf("거래 중")).toBeGreaterThan(f.indexOf("set('cusZip'"));
-    expect(f.indexOf("거래 중")).toBeLessThan(f.indexOf('htmlFor="cus-addr"'));
+    expect(f.indexOf("활성여부")).toBeGreaterThan(f.indexOf("set('cusZip'"));
+    expect(f).toContain("{on ? '활성화' : '비활성화'}");
+    expect(f).not.toContain('type="checkbox" checked={form.active}');
+    expect(f.indexOf("활성여부")).toBeLessThan(f.indexOf('htmlFor="cus-addr"'));
     for (const label of ["'이름'", "'부서'", "'직책'", "'연락처'", "'핸드폰'", "'이메일'", "'비고'"]) expect(f).toContain(label);
     expect(f).toContain("{ key: 'name', label: '이름', required: true }");
     expect(f).toContain("{ key: 'email', label: '이메일', required: true }");

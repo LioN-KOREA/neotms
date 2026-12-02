@@ -63,3 +63,26 @@ export function trimZeroFraction(text: string): string {
   if (!/^-?[\d,]*\.\d*$/.test(t)) return text
   return t.replace(/0+$/, '').replace(/\.$/, '')
 }
+
+/**
+ * 한국 전화번호에 하이픈을 넣는다 — 숫자만 쳐도 칠 때마다 (팀장님 2026-12-02).
+ *   01012345678 → 010-1234-5678 · 0212345678 → 02-1234-5678 · 0311234567 → 031-123-4567 · 15881234 → 1588-1234
+ * 숫자·하이픈·공백·괄호 말고 다른 글자(+82, 내선 등)가 있거나 12자리를 넘으면 손대지 않는다.
+ */
+export function formatPhoneKr(text: string): string {
+  if (/[^\d\s()-]/.test(text)) return text
+  const d = text.replace(/\D/g, '')
+  if (d.length > 11) return text
+  if (d.startsWith('02')) {
+    const r = d.slice(2)
+    if (r.length === 0) return d
+    if (r.length <= 3) return `02-${r}`
+    if (r.length <= 7) return `02-${r.slice(0, 3)}-${r.slice(3)}`
+    return `02-${r.slice(0, 4)}-${r.slice(4)}`
+  }
+  if (/^1[5-9]/.test(d) && d.length <= 8) return d.length <= 4 ? d : `${d.slice(0, 4)}-${d.slice(4)}`
+  if (d.length <= 3) return d
+  if (d.length <= 7) return `${d.slice(0, 3)}-${d.slice(3)}`
+  if (d.length <= 10) return `${d.slice(0, 3)}-${d.slice(3, 6)}-${d.slice(6)}`
+  return `${d.slice(0, 3)}-${d.slice(3, 7)}-${d.slice(7)}`
+}

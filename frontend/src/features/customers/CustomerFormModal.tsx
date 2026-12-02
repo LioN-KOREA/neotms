@@ -6,6 +6,7 @@ import { CodeSelect } from '@/shared/ui/CodeSelect'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import { toDecimalInput } from '@/shared/utils/money'
+import { formatPhoneKr } from '@/shared/utils/inputText'
 import ui from '@/shared/ui/ui.module.css'
 import css from './customer.module.css'
 import { NumberInput } from '@/shared/ui/NumberInput'
@@ -121,7 +122,8 @@ export function CustomerFormModal({ customer, onClose, onSaved, focusContacts = 
   const setDraftField = (key: ContactKey, value: string) => {
     setDirty(true)
     setContactError(null)
-    setDraft((prev) => ({ ...prev, [key]: value }))
+    // 연락처·핸드폰은 숫자만 쳐도 하이픈 (팀장님 2026-12-02).
+    setDraft((prev) => ({ ...prev, [key]: key === 'phone' || key === 'mobile' ? formatPhoneKr(value) : value }))
   }
 
   /** 입력줄의 값을 목록에 반영한 새 목록 (추가 또는 고치던 줄 교체). */
@@ -281,7 +283,7 @@ export function CustomerFormModal({ customer, onClose, onSaved, focusContacts = 
             id="cus-phone"
             className={ui.input}
             value={form.cusPhone}
-            onChange={(e) => set('cusPhone', e.target.value)}
+            onChange={(e) => set('cusPhone', formatPhoneKr(e.target.value))}
           />
         </div>
 
@@ -372,17 +374,33 @@ export function CustomerFormModal({ customer, onClose, onSaved, focusContacts = 
           />
         </div>
 
-        {/* 거래 중 — 우편번호 오른쪽 (팀장님 2026-12-02). 설명은 마우스를 올리면. */}
-        <div className={ui.field} style={{ alignSelf: 'end' }}>
-          <label
-            className={ui.check}
-            title="해제하면 신규 프로젝트의 고객사 선택 목록에서 빠집니다. 기존 프로젝트와 매출 기록은 그대로 남습니다."
+        {/*
+         * 활성여부 — 우편번호 오른쪽 (팀장님 2026-12-02, 예전 '거래 중' 체크박스). 이름표는 우편번호 이름표와,
+         * [활성화|비활성화] 토글은 우편번호 입력란과 같은 줄·같은 높이. 설명은 마우스를 올리면.
+         */}
+        <div className={ui.field}>
+          <span className={ui.label} id="cus-active-label">
+            활성여부
+          </span>
+          <span
+            className={`${ui.jobTabs} ${ui.activeToggle}`}
+            role="group"
+            aria-labelledby="cus-active-label"
+            title="비활성화하면 신규 프로젝트의 고객사 선택 목록에서 빠집니다. 기존 프로젝트와 매출 기록은 그대로 남습니다."
           >
-            <input type="checkbox" checked={form.active} onChange={(e) => set('active', e.target.checked)} />
-            <span className={ui.checkText}>
-              <span className={ui.checkLabel}>거래 중</span>
-            </span>
-          </label>
+            {([true, false] as const).map((on) => (
+              <button
+                key={String(on)}
+                type="button"
+                className={`${ui.jobTab} ${form.active === on ? ui.jobTabOn : ''}`}
+                style={form.active === on ? { background: on ? '#188038' : '#80868b', color: '#fff' } : undefined}
+                aria-pressed={form.active === on}
+                onClick={() => set('active', on)}
+              >
+                {on ? '활성화' : '비활성화'}
+              </button>
+            ))}
+          </span>
         </div>
 
         <div className={ui.fieldWide}>
