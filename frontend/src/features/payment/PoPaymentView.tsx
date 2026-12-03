@@ -369,8 +369,8 @@ export function PoPaymentView() {
     <div className={ui.page}>
       <div className={ui.pageBar}>
         <p className={ui.pageNote}>
-          PO 금액을 <b>승인</b>하고 지급을 기록합니다. 승인되지 않은 PO는 출력도 발송도 정산도 되지 않습니다. 기본 조건은{' '}
-          <b>마감일 오늘 ±30일 · 승인</b>입니다.
+          PO 금액을 <b>승인</b>하고 지급을 기록합니다. 승인되지 않은 PO는 출력도 발송도 정산도 되지 않습니다. 처음 열면{' '}
+          <b>마감일이 오늘 앞뒤 30일 안이고 승인된 PO</b>만 보여 줍니다.
         </p>
       </div>
 
@@ -546,7 +546,7 @@ export function PoPaymentView() {
                 isLoading={posQuery.isLoading}
                 error={posQuery.error}
                 isEmpty={rows.length === 0}
-                emptyText={noMoney ? '지급 상태(미정산·부분정산·정산완료)를 하나 이상 켜 주세요.' : pristine ? '마감일이 오늘 ±30일인 승인된 PO가 없습니다. 기간이나 승인 여부를 바꿔 보세요.' : '조건에 맞는 PO가 없습니다.'}
+                emptyText={noMoney ? '지급 상태(미정산·부분정산·정산완료)를 하나 이상 켜 주세요.' : pristine ? '마감일이 오늘 앞뒤 30일 안인 승인된 PO가 없습니다. 날짜 범위나 승인 여부를 바꿔 보세요.' : '조건에 맞는 PO가 없습니다.'}
                 colSpan={12}
               />
               {rows.map((row) => (

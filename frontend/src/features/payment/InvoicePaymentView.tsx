@@ -193,7 +193,7 @@ export function InvoicePaymentView() {
       <div className={ui.pageBar}>
         <p className={ui.pageNote}>
           번역가가 보낸 청구서 한 장이 한 행입니다. 한 장에 <b>여러 PO</b>를 묶을 수 있습니다.
-          기본 조건은 <b>발행일 오늘 ±30일</b>입니다.
+          처음 열면 <b>발행일이 오늘 앞뒤 30일 안인 청구서</b>만 보여 줍니다.
         </p>
         {mayCreate ? (
           <button
@@ -366,7 +366,7 @@ export function InvoicePaymentView() {
                 isEmpty={rows.length === 0}
                 emptyText={
                   pristine
-                    ? '발행일이 오늘 ±30일인 인보이스가 없습니다. 납품된 PO를 묶어 발행할 수 있습니다.'
+                    ? '발행일이 오늘 앞뒤 30일 안인 인보이스가 없습니다. 납품된 PO를 묶어 발행할 수 있습니다.'
                     : '조건에 맞는 인보이스가 없습니다.'
                 }
                 colSpan={10}

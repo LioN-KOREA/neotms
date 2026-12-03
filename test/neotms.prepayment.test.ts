@@ -14,6 +14,7 @@ import {
   prepayBalance,
   prepayRate,
   prepayShortNotice,
+  prepayState,
   vatOf,
   won,
 } from "../frontend/src/features/prepayments/prepayMath";
@@ -179,5 +180,23 @@ describe("선결제 결제 방식 (db/019, 2026-12-01)", () => {
     const info = ledgerTable(detail).info.map(([k]) => k);
     expect(info).toContain("세금계산서 발행일");
     expect(info).not.toContain("현금영수증 발행일");
+  });
+});
+
+describe("prepayment progress state (2026-12-03)", () => {
+  const st = (totalAmount: string, usedAmount: string) => prepayState({ totalAmount, usedAmount });
+  test("등록 / 소진 중 / 소진완료 follow the used amount", () => {
+    expect(st("100000", "0")).toBe("등록");
+    expect(st("100000", "1")).toBe("소진 중");
+    expect(st("100000", "99999.5")).toBe("소진 중");
+    expect(st("100000", "100000")).toBe("소진완료");
+    expect(st("0", "0")).toBe("등록");
+  });
+  test("list shows the state between 소진율 and 비고, with the PO-style search bar", () => {
+    const v = readFileSync(join(__dirname, "../frontend/src/features/prepayments/PrepaymentsView.tsx"), "utf8");
+    expect(v.indexOf("<th>소진액 · 소진율</th>")).toBeLessThan(v.indexOf(">진행 상태</th>"));
+    expect(v.indexOf(">진행 상태</th>")).toBeLessThan(v.indexOf("<th>비고</th>"));
+    expect(v).toContain("className={`${ui.filterBar} ${ui.poSearchBar}`}");
+    expect(v).toContain("<DateKindToggle<Kind>");
   });
 });

@@ -13,6 +13,19 @@ export const prepayRate = (p: Pick<PrepaymentRow, 'totalAmount' | 'usedAmount'>)
   return total > 0 ? Math.min(100, Math.round((Number(p.usedAmount) / total) * 1000) / 10) : 0
 }
 
+/**
+ * 진행 상태 (팀장님 2026-12-03) — 소진액으로 저절로 정해진다 (따로 고르지 않는다).
+ *   등록: 소진액 0 · 소진 중: 0 도 전체도 아님 · 소진완료: 소진액 ≥ 선결제액.
+ */
+export const PREPAY_STATES = ['등록', '소진 중', '소진완료'] as const
+export type PrepayState = (typeof PREPAY_STATES)[number]
+export const prepayState = (p: Pick<PrepaymentRow, 'totalAmount' | 'usedAmount'>): PrepayState => {
+  const used = Number(p.usedAmount) || 0
+  const total = Number(p.totalAmount) || 0
+  if (used <= 0) return '등록'
+  return used >= total ? '소진완료' : '소진 중'
+}
+
 /** 원 단위 금액 표시 — 소수점은 버리지 않고 남는 .00 만 뺀다. */
 export const won = (v: string | number | null | undefined): string => {
   if (v === null || v === undefined || v === '') return ''
