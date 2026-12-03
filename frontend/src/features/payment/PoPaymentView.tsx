@@ -70,11 +70,21 @@ const KINDS: Kind[] = ['start', 'due', 'paid']
 const KIND_LABEL: Record<Kind, string> = { start: '시작일', due: '마감일', paid: '지급일' }
 const asKind = (v: string): Kind => (KINDS as string[]).includes(v) ? (v as Kind) : 'due'
 
-/** 지급 상태 토글 — 중복 선택, 셋 다 = 전체 (기본). */
+/**
+ * 지급 상태 토글 — 중복 선택, 셋 다 = 전체 (기본, 주소에서 빈 값).
+ * 다 끌 수도 있다 (팀장님 2026-12-03 — 마지막 하나가 안 꺼지면 뻑뻑하다): 주소에 'none', 표는 비우고 안내.
+ */
 const MONEY_ALL = [MONEY_STATE_UNPAID, MONEY_STATE_PARTIAL, MONEY_STATE_PAID] as const
+const MONEY_NONE = 'none'
 const parseMoney = (v: string): string[] => {
+  if (v === MONEY_NONE) return []
   const picked = MONEY_ALL.filter((m) => v.split(',').includes(m))
   return picked.length === 0 ? [...MONEY_ALL] : picked
+}
+const MONEY_ON_CLASS: Record<string, string> = {
+  [MONEY_STATE_UNPAID]: ui.moneyUnpaidOn,
+  [MONEY_STATE_PARTIAL]: ui.moneyPartialOn,
+  [MONEY_STATE_PAID]: ui.moneyPaidOn,
 }
 const moneyOf = (row: PurchaseOrderRow) => row.poMoneyState?.trim() || MONEY_STATE_UNPAID
 
@@ -122,7 +132,8 @@ export function PoPaymentView() {
     moneyStates: moneyParam || undefined,
     ...rangeFor(dateKind, from, to),
   }
-  const posQuery = usePurchaseOrders({ limit: LIST_PAGE_SIZE, ...query })
+  const noMoney = money.length === 0
+  const posQuery = usePurchaseOrders({ limit: LIST_PAGE_SIZE, ...query }, !noMoney)
   const approve = useApprovePurchaseOrder()
   const settle = useSettlePurchaseOrder()
   const deletePo = useDeletePurchaseOrder()
@@ -152,9 +163,8 @@ export function PoPaymentView() {
 
   const toggleMoney = (m: string) => {
     const next = money.includes(m) ? money.filter((x) => x !== m) : [...money, m]
-    if (next.length === 0) return // 하나는 남긴다 — 다 끄면 아무것도 안 보인다
     const ordered = MONEY_ALL.filter((x) => next.includes(x))
-    applyFilters({ money: ordered.length === MONEY_ALL.length ? '' : ordered.join(',') })
+    applyFilters({ money: ordered.length === 0 ? MONEY_NONE : ordered.length === MONEY_ALL.length ? '' : ordered.join(',') })
   }
 
   /* 날짜 단추 — 업무 > PO 화면과 같다. 반달 단추는 짝 칸도 채운다. */
@@ -307,7 +317,7 @@ export function PoPaymentView() {
     setBulkError(null)
     try {
       let list: readonly PurchaseOrderRow[] = sel.selected
-      if (list.length === 0) {
+      if (list.length === 0 && !noMoney) {
         const all: PurchaseOrderRow[] = []
         let cursor: string | null = null
         for (let page = 0; page < 200; page += 1) {
@@ -396,7 +406,7 @@ export function PoPaymentView() {
 
           <div className={ui.filterField}>
             <span className={ui.label}>승인·지급</span>
-            <span className={ui.kindStack}>
+            <span className={ui.payToggles}>
               <span className={ui.jobTabs} role="group" aria-label="승인 여부">
                 {(
                   [
@@ -422,9 +432,9 @@ export function PoPaymentView() {
                   <button
                     key={m}
                     type="button"
-                    className={`${ui.jobTab} ${money.includes(m) ? ui.jobTabOn : ''}`}
+                    className={`${ui.jobTab} ${money.includes(m) ? `${ui.jobTabOn} ${MONEY_ON_CLASS[m]}` : ''}`}
                     aria-pressed={money.includes(m)}
-                    title={money.includes(m) && money.length === 1 ? '하나는 켜 두어야 합니다' : '눌러서 켜기·끄기 (여러 개 선택)'}
+                    title="눌러서 켜기·끄기 (여러 개 선택)"
                     onClick={() => toggleMoney(m)}
                   >
                     {m}
@@ -458,8 +468,8 @@ export function PoPaymentView() {
 
           <div className={ui.spacer} />
 
-          <div className={ui.poSearchActions} style={{ flexDirection: 'column', alignItems: 'stretch' }}>
-            <div style={{ display: 'flex', gap: 6 }}>
+          <div className={ui.payActions}>
+            <div className={ui.payActionsTop}>
               <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
                 조회
               </button>
@@ -474,13 +484,16 @@ export function PoPaymentView() {
               </button>
             </div>
             {mayWrite ? (
-              <div style={{ display: 'flex', gap: 6 }}>
+              <div className={ui.payActionsBulk}>
                 <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkApproval(true)} title="선택한 PO 를 승인합니다">
                   승인{countSuffix}
                 </button>
                 <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkApproval(false)} title="선택한 PO 의 승인을 해제합니다">
                   미승인{countSuffix}
                 </button>
+                <span className={ui.payActionsSep} aria-hidden="true">
+                  |
+                </span>
                 <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkSettle()} title="선택한 PO 를 정산완료로 (지급일을 고릅니다)">
                   정산{countSuffix}
                 </button>
@@ -525,7 +538,7 @@ export function PoPaymentView() {
                 isLoading={posQuery.isLoading}
                 error={posQuery.error}
                 isEmpty={rows.length === 0}
-                emptyText={pristine ? '마감일이 오늘 ±30일인 승인된 PO가 없습니다. 기간이나 승인 여부를 바꿔 보세요.' : '조건에 맞는 PO가 없습니다.'}
+                emptyText={noMoney ? '지급 상태(미정산·부분정산·정산완료)를 하나 이상 켜 주세요.' : pristine ? '마감일이 오늘 ±30일인 승인된 PO가 없습니다. 기간이나 승인 여부를 바꿔 보세요.' : '조건에 맞는 PO가 없습니다.'}
                 colSpan={12}
               />
               {rows.map((row) => (

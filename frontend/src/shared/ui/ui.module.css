@@ -2388,3 +2388,20 @@
   border-color: #1a73e8;
   box-shadow: 0 0 0 2px rgba(26, 115, 232, 0.15);
 }
+
+/* PO 승인·정산 — 승인·지급 두 줄이 같은 폭, 단추가 1/3 씩 짝 (팀장님 2026-12-03). */
+.payToggles { display: flex; flex-direction: column; gap: 4px; width: 216px; }
+.payToggles > .jobTabs { display: flex; width: 100%; height: var(--nt-ctl-h); box-sizing: border-box; align-items: stretch; }
+.payToggles > .jobTabs > .jobTab { flex: 1 1 0; min-width: 0; display: inline-flex; align-items: center; justify-content: center; padding: 0 4px; white-space: nowrap; }
+/* 지급 상태 켜짐 색 — 미정산 옅은 빨강 · 부분정산 옅은 보라 · 정산완료 옅은 초록. */
+.payToggles .moneyUnpaidOn { background: #fde4e4; color: #b3261e; }
+.payToggles .moneyPartialOn { background: #ede5fa; color: #5e35b1; }
+.payToggles .moneyPaidOn { background: #e2f3e6; color: #1e7b34; }
+/* [조회][다운로드] 줄과 밑의 선택 단추 줄 — 같은 폭으로. */
+.payActions { display: grid; gap: 4px; margin-top: 18px; }
+.payActionsTop { display: flex; gap: 6px; }
+.payActionsTop > .btn { height: var(--nt-ctl-h); }
+.payActionsTop > .btn:first-child { flex: 1 1 auto; }
+.payActionsBulk { display: flex; gap: 4px; align-items: center; }
+.payActionsBulk > .btn { flex: 1 1 0; justify-content: center; white-space: nowrap; }
+.payActionsSep { color: #c4c7cc; padding: 0 2px; user-select: none; }
