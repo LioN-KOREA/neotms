@@ -1,0 +1,84 @@
+# IT 담당자(진우 님) 자동 알림 — dev/jaeyoon 에 DB·인프라 변경이나 IT 전달 문서가 올라오면 GitHub 이슈를 만들어 멘션한다.
+#
+# - db/**, infra/** 가 바뀐 push → 바뀐 파일·커밋 목록으로 이슈 하나.
+# - docs/it-notices/*.md 가 추가·수정된 push → 그 문서 내용을 이슈 본문으로 (제목 = 문서 첫 줄 # 제목).
+# 한 push 에 이슈는 하나다. 비용: GitHub Actions 우분투 러너 몇 초 (git·gh 만 씀).
+name: IT notify
+
+on:
+  push:
+    branches: [dev/jaeyoon]
+    paths:
+      - "db/**"
+      - "infra/**"
+      - "docs/it-notices/**"
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Create IT notice issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+          NOTIFY: jameskdev
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ] || ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            BEFORE="$(git rev-parse "$AFTER~1")"
+          fi
+          RANGE="$BEFORE..$AFTER"
+          notices="$(git diff --name-only --diff-filter=AM "$RANGE" -- 'docs/it-notices/*.md' || true)"
+          changed="$(git diff --name-status "$RANGE" -- db infra || true)"
+          if [ -z "$notices" ] && [ -z "$changed" ]; then
+            echo "nothing to notify"; exit 0
+          fi
+
+          day="$(TZ=Asia/Seoul date +%F)"
+          title="[IT 전달] DB·인프라 변경 ${day}"
+          {
+            echo "@${NOTIFY} 님, \`dev/jaeyoon\` 에 IT 전달 사항이 올라왔습니다. (자동 알림)"
+            echo
+            for f in $notices; do
+              first="$(grep -m1 '^# ' "$f" | sed 's/^# //' || true)"
+              [ -n "$first" ] && title="[IT 전달] ${first}"
+              echo "---"
+              echo
+              cat "$f"
+              echo
+            done
+            if [ -n "$changed" ]; then
+              echo "---"
+              echo
+              echo "### 바뀐 DB·인프라 파일"
+              echo
+              echo "$changed" | while IFS=$'\t' read -r st path rest; do
+                case "$st" in A) s="추가";; M) s="수정";; D) s="삭제";; R*) s="이름 바꿈"; path="$rest";; *) s="$st";; esac
+                echo "- ${s}: [\`${path}\`](${REPO_URL}/blob/${AFTER}/${path})"
+              done
+            fi
+            echo
+            echo "### 커밋"
+            echo
+            git log --format="- [%h](${REPO_URL}/commit/%H) %s (%an, %ad)" --date=short "$RANGE"
+            echo
+            echo "비교: ${REPO_URL}/compare/${BEFORE:0:7}...${AFTER:0:7}"
+          } > body.md
+
+          # 이슈 본문 한도(65,536자) 안으로.
+          if [ "$(wc -c < body.md)" -gt 60000 ]; then
+            head -c 60000 body.md > body.cut && printf '\n\n…(길어서 잘림 — 비교 링크에서 전체를 보세요)\n' >> body.cut && mv body.cut body.md
+          fi
+
+          gh label create it-notify --color EC9820 --description "IT 담당자 전달 (자동)" -R "$GITHUB_REPOSITORY" 2>/dev/null || true
+          gh issue create -R "$GITHUB_REPOSITORY" --title "$title" --body-file body.md --label it-notify
