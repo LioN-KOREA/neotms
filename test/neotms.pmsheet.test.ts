@@ -366,8 +366,24 @@ describe("sheet: free-row styles, custom column header, rename, band, shift-clic
 
   test("painting covers free cells and is undoable through the free-row snapshot", () => {
     const s = sheet();
-    expect(s).toContain("if (selection.free.length > 0) await writeFreeRows(paintFree(freeRows, selection.free, patch, perCell))");
-    expect(s).toContain("if (snap.free) await latest.current?.writeFreeRows(snap.free)");
+    // 2026-12-03: 칠하기 계획(next/prev) — 빈 줄은 칸 단위로 들고, 보낼 때 최신 빈 줄 목록에 얹는다.
+    expect(s).toContain("for (const t of sel.free) {");
+    expect(s).toContain("freeRows: withFreeStyles(liveFreeRows(basePrefs.view?.freeRows), plan.free)");
+    expect(s).toContain("pushHistory({ label, undo: () => commitPaint(prev), redo: () => commitPaint(next) })");
+  });
+
+  test("painting is optimistic and batched: one request per kind, one refetch (2026-12-03)", () => {
+    const s = sheet();
+    expect(s).toContain("qc.setQueryData<PmSheetView>(key, (old) => {");
+    expect(s).toContain("jobs.push(writePmRowStyles(ownerId,");
+    expect(s).toContain("await Promise.all(jobs)");
+    // 시트 전체(필터 없음)는 열 꾸밈으로 한 번에, 칸·행·빈 줄의 같은 속성은 지운다.
+    expect(s).toContain("const whole = !perCell && !filtering && dataCount > 0 && sel.rows.length === dataCount");
+    expect(s).not.toContain("for (const jobId of selection.rows) {");
+    const api = readFileSync(path.join(__dirname, "../frontend/src/apis/pmsheet.api.ts"), "utf8");
+    expect(api).toContain("'/api/v0/pm-sheet/rows/style', { method: 'PUT'");
+    const handler = readFileSync(path.join(__dirname, "../lambdas/neotms/nodejs/neotms/neotms.handler.ts"), "utf8");
+    expect(handler).toContain('{ path: "/api/v0/pm-sheet/rows/style", method: "PUT", handler: pmSheetOnly(handleWritePmRowStyles), permission: NEOTMS_PERMISSION_WORKSPACE_READ }');
   });
 
   test("custom column headers are #D0D0D0 and renamable by clicking, with undo", () => {

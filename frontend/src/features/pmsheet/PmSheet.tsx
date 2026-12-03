@@ -12,7 +12,7 @@
  * 2단계: 진행 상태, 서식 확장(테두리·세로정렬·소수 자리·메모), 조건부 서식, 필터 즐겨찾기,
  * 단축키 사용자 지정, 별도 관리 묶음·월별 머리행, 행 통합.
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -37,6 +37,7 @@ import {
   pmKeys,
   writePmCells,
   writePmPref,
+  writePmRowStyles,
   type PmArchiveCell,
   type PmArchiveItem,
   type PmCellWrite,
@@ -121,7 +122,6 @@ import {
   removeSlots,
   reorderSlots,
   setFreeNote,
-  setFreeStyle,
   setFreeValue,
   shiftYmd,
   slotsOf,
@@ -155,12 +155,13 @@ import { useImeTyping } from './imeTyping'
 import { fetchProjects, updateProject } from '@/apis/neotms.api'
 import { askConfirm, askText } from '@/shared/ui/dialogs'
 import { CellHistoryModal } from './CellHistoryModal'
+import { DEFAULT_SHEET_CF } from './cfDefaults'
 
 /** 새 열의 id — 시각 + 임의 글자 (렌더 밖에서 만든다). */
 const newColumnId = (i: number) => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}${String(i)}`
 
-/** 칸 글자 기본 크기(px) — 글자 크기 `− 13 +` 의 기준. */
-const DEFAULT_SIZE = 13
+/** 칸 글자 기본 크기(px) — 글자 크기 `− 12 +` 의 기준 (팀장님 2026-12-03: 13 → 12, 머리행 포함). */
+const DEFAULT_SIZE = 12
 /** 행 높이(px, 100%). */
 const ROW_H = 25
 /** 엑셀식 행 머리(1·2·3) 열과 열 머리(A·B·C) 행의 id. */
@@ -239,8 +240,10 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const zoom = Math.min(200, Math.max(50, prefs.view?.zoom ?? 100))
   const z = zoom / 100
   const cells = useMemo(() => indexCells(sheet.cells), [sheet.cells])
-  const rules: PmCondRule[] = prefs.cf?.rules ?? []
-  const defaultsOn = prefs.cf?.defaults !== false
+  // 자기 조건부 서식을 저장한 적 없는 시트는 팀장님 시트 규칙을 기본으로 (팀장님 2026-12-03, cfDefaults.ts).
+  const cfPref = prefs.cf ?? DEFAULT_SHEET_CF
+  const rules: PmCondRule[] = cfPref.rules ?? []
+  const defaultsOn = cfPref.defaults !== false
   // 맞춤 수식의 [열 이름] → 열 키 — 숨긴 기본 열도 이름으로 찾는다 (팀장님 2026-12-03).
   const condLabels = useMemo(() => {
     const m = new Map<string, string>()
@@ -341,6 +344,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     columnOf: typeof columnOf
     savePref: typeof savePref
     freeRows: PmFreeRow[]
+    prefs: PmPrefs
     writeFreeRows: (rows: PmFreeRow[]) => Promise<void>
     saveLayout: (jobPos: Map<string, number>, free: PmFreeRow[], labels: PmLabel[], all?: boolean) => Promise<void>
   } | null>(null)
@@ -1262,41 +1266,179 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     return out
   }
 
-  type StyleSnapshot = {
-    cells: { jobId: string; colKey: string; style: PmStyle }[]
-    rows: { jobId: string; style: PmStyle }[]
-    cols: Record<string, PmStyle> | null
-    /** 빈 줄 목록 통째로 (빈 줄 칸을 칠했을 때만). */
-    free: PmFreeRow[] | null
-  }
-
   /** 빈 줄 목록 저장 (개인 설정). 되돌리기는 최신 함수로(`latest`). */
   const writeFreeRows = async (rows: PmFreeRow[]) => {
     await savePref('view', { ...(prefs.view ?? {}), freeRows: rows })
   }
-  /** 빈 줄 칸들에 꾸밈을 칠한 결과. */
-  const paintFree = (rows: PmFreeRow[], targets: readonly FreeTarget[], patch: PmStyle, perCell?: (t: Target) => PmStyle): PmFreeRow[] => {
-    let next = rows
-    for (const t of targets) {
-      const cur = next.find((f) => f.pos === t.pos)?.styles?.[t.colKey] ?? {}
-      next = setFreeStyle(next, t.pos, t.colKey, cleanStyle({ ...cur, ...patch, ...(perCell?.({ jobId: freeRowId(t.pos), colKey: t.colKey }) ?? {}) }))
+  /**
+   * 꾸밈 칠하기 (팀장님 2026-12-03: 행마다 요청을 하나씩 차례로 보내고 그때마다 시트를 다시 읽어, 전체 선택 꾸밈이
+   * 몇 초씩 걸리고 잘 안 먹는 것처럼 보였다). 이제 계획을 세워
+   *   1) 화면(시트 캐시·개인 설정)을 먼저 바꾸고,
+   *   2) 칸 한 요청 · 행 한 요청(rows/style) · 열·빈 줄 개인 설정을 동시에 보내고,
+   *   3) 다 끝나면 시트를 한 번만 다시 읽는다. 실패하면 다시 읽어 서버 상태로 돌아간다.
+   * 빈 줄은 칸 단위로 들고 있다가 그때의 최신 빈 줄 목록에 얹는다 — 되돌리기가 그 사이 바뀐 빈 줄을 덮지 않게.
+   */
+  type PaintPlan = {
+    cells: { jobId: string; colKey: string; style: PmStyle }[]
+    rows: { jobId: string; style: PmStyle }[]
+    /** 바뀌는 열만 — 열 키 → 꾸밈. */
+    cols: Record<string, PmStyle>
+    free: { pos: number; colKey: string; style: PmStyle }[]
+  }
+  const emptyPlan = (): PaintPlan => ({ cells: [], rows: [], cols: {}, free: [] })
+  const planSize = (p: PaintPlan) => p.cells.length + p.rows.length + Object.keys(p.cols).length + p.free.length
+
+  /** 빈 줄 여러 칸의 꾸밈을 한 번에 바꾼다 (칸마다 목록을 통째로 복사하지 않게). */
+  const withFreeStyles = (rows: readonly PmFreeRow[], items: PaintPlan['free']): PmFreeRow[] => {
+    const byPos = new Map<number, PmFreeRow>()
+    for (const r of rows) byPos.set(r.pos, r)
+    const touched = new Map<number, Record<string, PmStyle>>()
+    for (const it of items) {
+      let st = touched.get(it.pos)
+      if (!st) {
+        st = { ...(byPos.get(it.pos)?.styles ?? {}) }
+        touched.set(it.pos, st)
+      }
+      const clean = cleanStyle(it.style)
+      if (Object.keys(clean).length === 0) delete st[it.colKey]
+      else st[it.colKey] = clean
     }
-    return next
+    for (const [pos, styles] of touched) {
+      const next: PmFreeRow = { ...(byPos.get(pos) ?? { pos, values: {} }) }
+      if (Object.keys(styles).length > 0) next.styles = styles
+      else delete next.styles
+      byPos.set(pos, next)
+    }
+    return liveFreeRows([...byPos.values()])
   }
 
-  const snapshotStyles = (): StyleSnapshot => ({
-    free: selection.free.length > 0 ? freeRows : null,
-    cells: selection.cells.map((c) => ({ ...c, style: cells.get(cellKey(c.jobId, c.colKey))?.style ?? {} })),
-    rows: selection.rows.map((jobId) => ({ jobId, style: rowById.get(jobId)?.rowStyle ?? {} })),
-    cols: selection.cols.length > 0 ? { ...(prefs.columns?.styles ?? {}) } : null,
-  })
+  const commitPaint = async (plan: PaintPlan) => {
+    if (planSize(plan) === 0) return
+    const key = pmKeys.sheet(ownerId ?? null)
+    const basePrefs = latest.current?.prefs ?? prefs
+    const colKeys = Object.keys(plan.cols)
+    const nextPrefs: PmPrefs = { ...basePrefs }
+    if (colKeys.length > 0) {
+      const styles = { ...(basePrefs.columns?.styles ?? {}) }
+      for (const k of colKeys) {
+        const clean = cleanStyle(plan.cols[k] ?? {})
+        if (Object.keys(clean).length === 0) delete styles[k]
+        else styles[k] = clean
+      }
+      nextPrefs.columns = { ...(basePrefs.columns ?? {}), styles }
+    }
+    if (plan.free.length > 0) {
+      nextPrefs.view = { ...(basePrefs.view ?? {}), freeRows: withFreeStyles(liveFreeRows(basePrefs.view?.freeRows), plan.free) }
+    }
+    // 1) 화면 먼저 — 늦게 오는 예전 읽기가 덮지 않게 진행 중인 읽기는 멈춘다.
+    await qc.cancelQueries({ queryKey: key })
+    const rowStyles = new Map(plan.rows.map((r) => [r.jobId, cleanStyle(r.style)]))
+    const cellStyles = new Map(plan.cells.map((c) => [cellKey(c.jobId, c.colKey), c]))
+    qc.setQueryData<PmSheetView>(key, (old) => {
+      if (!old) return old
+      const seen = new Set<string>()
+      const cellsNext = old.cells.map((c) => {
+        const k = cellKey(c.jobId, c.colKey)
+        const p = cellStyles.get(k)
+        if (!p) return c
+        seen.add(k)
+        return { ...c, style: cleanStyle(p.style) }
+      })
+      for (const [k, p] of cellStyles) {
+        if (!seen.has(k)) cellsNext.push({ jobId: p.jobId, colKey: p.colKey, value: null, style: cleanStyle(p.style), note: null })
+      }
+      return {
+        ...old,
+        rows: rowStyles.size > 0 ? old.rows.map((r) => (rowStyles.has(r.jobId) ? { ...r, rowStyle: rowStyles.get(r.jobId) ?? {} } : r)) : old.rows,
+        cells: cellsNext,
+        prefs: nextPrefs,
+      }
+    })
+    setPrefs(nextPrefs)
+    // 2) 저장은 한꺼번에, 동시에.
+    try {
+      const jobs: Promise<unknown>[] = []
+      for (let i = 0; i < plan.cells.length; i += 2000) {
+        jobs.push(writePmCells(ownerId, plan.cells.slice(i, i + 2000).map((c) => ({ jobId: c.jobId, colKey: c.colKey, style: cleanStyle(c.style) }))))
+      }
+      for (let i = 0; i < plan.rows.length; i += 2000) {
+        jobs.push(writePmRowStyles(ownerId, plan.rows.slice(i, i + 2000).map((r) => ({ jobId: r.jobId, rowStyle: cleanStyle(r.style) }))))
+      }
+      if (colKeys.length > 0 && nextPrefs.columns) jobs.push(writePmPref(ownerId, 'columns', nextPrefs.columns))
+      if (plan.free.length > 0 && nextPrefs.view) jobs.push(writePmPref(ownerId, 'view', nextPrefs.view))
+      await Promise.all(jobs)
+    } finally {
+      // 3) 한 번만 다시 읽는다 (실패했으면 서버 상태로 돌아간다).
+      await qc.invalidateQueries({ queryKey: key })
+    }
+  }
 
-  const restoreStyles = async (snap: StyleSnapshot) => {
-    if (snap.cells.length > 0) await writePmCells(ownerId, snap.cells.map((c) => ({ jobId: c.jobId, colKey: c.colKey, style: c.style })))
-    for (const r of snap.rows) await patchPmRow({ staffId: ownerId, jobId: r.jobId, rowStyle: r.style })
-    if (snap.cols) await savePref('columns', { ...(prefs.columns ?? {}), styles: snap.cols })
-    if (snap.free) await latest.current?.writeFreeRows(snap.free)
-    refresh()
+  /** 꾸밈 속성 이름들 — 전체 칠하기에서 칸·행·빈 줄에 따로 걸린 같은 속성을 지울 때. */
+  const hasAny = (style: PmStyle | undefined, keys: readonly string[]) =>
+    !!style && keys.some((k) => (style as Record<string, unknown>)[k] !== undefined && (style as Record<string, unknown>)[k] !== null)
+  const without = (style: PmStyle, keys: readonly string[]): PmStyle => {
+    const out = { ...style } as Record<string, unknown>
+    for (const k of keys) delete out[k]
+    return out as PmStyle
+  }
+
+  /**
+   * 고른 범위의 칠하기 계획 — 바꿀 값(next)과 되돌릴 값(prev).
+   * 시트 전체(모든 행·모든 열, 필터 없음)면 행마다 칠하지 않고 열 꾸밈으로 한 번에 칠한다 (팀장님 2026-12-03 승인):
+   * 그 속성이 칸·행·빈 줄에 따로 걸려 있으면 지운다 — 엑셀에서 전체 선택 뒤 글자 크기를 바꾸면 모든 칸이 그 크기가 되듯.
+   */
+  const planPaint = (sel: typeof selection, patch: PmStyle, perCell?: (t: Target) => PmStyle): { next: PaintPlan; prev: PaintPlan } => {
+    const next = emptyPlan()
+    const prev = emptyPlan()
+    const filtering = Object.values(filters).some((v) => (v?.length ?? 0) > 0)
+    const whole = !perCell && !filtering && dataCount > 0 && sel.rows.length === dataCount
+    if (whole) {
+      const keys = Object.keys(patch)
+      for (const c of columns) {
+        const before = prefs.columns?.styles?.[c.key] ?? {}
+        prev.cols[c.key] = before
+        next.cols[c.key] = { ...before, ...patch }
+      }
+      for (const r of sheet.rows) {
+        if (!hasAny(r.rowStyle as PmStyle, keys)) continue
+        prev.rows.push({ jobId: r.jobId, style: (r.rowStyle as PmStyle) ?? {} })
+        next.rows.push({ jobId: r.jobId, style: without(r.rowStyle as PmStyle, keys) })
+      }
+      for (const c of sheet.cells) {
+        if (!hasAny(c.style, keys)) continue
+        prev.cells.push({ jobId: c.jobId, colKey: c.colKey, style: c.style })
+        next.cells.push({ jobId: c.jobId, colKey: c.colKey, style: without(c.style, keys) })
+      }
+      for (const f of freeRows) {
+        for (const [colKey, st] of Object.entries(f.styles ?? {})) {
+          if (!hasAny(st, keys)) continue
+          prev.free.push({ pos: f.pos, colKey, style: st })
+          next.free.push({ pos: f.pos, colKey, style: without(st, keys) })
+        }
+      }
+      return { next, prev }
+    }
+    for (const c of sel.cells) {
+      const before = cells.get(cellKey(c.jobId, c.colKey))?.style ?? {}
+      prev.cells.push({ ...c, style: before })
+      next.cells.push({ ...c, style: { ...before, ...patch, ...(perCell?.(c) ?? {}) } })
+    }
+    for (const jobId of sel.rows) {
+      const before = (rowById.get(jobId)?.rowStyle as PmStyle | undefined) ?? {}
+      prev.rows.push({ jobId, style: before })
+      next.rows.push({ jobId, style: { ...before, ...patch } })
+    }
+    for (const k of sel.cols) {
+      const before = prefs.columns?.styles?.[k] ?? {}
+      prev.cols[k] = before
+      next.cols[k] = { ...before, ...patch }
+    }
+    for (const t of sel.free) {
+      const before = freeRows.find((f) => f.pos === t.pos)?.styles?.[t.colKey] ?? {}
+      prev.free.push({ ...t, style: before })
+      next.free.push({ ...t, style: { ...before, ...patch, ...(perCell?.({ jobId: freeRowId(t.pos), colKey: t.colKey }) ?? {}) } })
+    }
+    return { next, prev }
   }
 
   /** 고른 범위에 꾸밈을 칠한다. `perCell` 은 칸마다 다른 꾸밈(바깥 테두리). */
@@ -1305,69 +1447,13 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       onError('먼저 칸·행·열을 골라 주세요.')
       return
     }
-    const before = snapshotStyles()
+    const { next, prev } = planPaint(selection, patch, perCell)
     try {
-      if (selection.free.length > 0) await writeFreeRows(paintFree(freeRows, selection.free, patch, perCell))
-      if (selection.cells.length > 0) {
-        await writePmCells(
-          ownerId,
-          selection.cells.map((c) => ({
-            jobId: c.jobId,
-            colKey: c.colKey,
-            style: cleanStyle({ ...(cells.get(cellKey(c.jobId, c.colKey))?.style ?? {}), ...patch, ...(perCell?.(c) ?? {}) }),
-          })),
-        )
-      }
-      for (const jobId of selection.rows) {
-        await patchPmRow({ staffId: ownerId, jobId, rowStyle: cleanStyle({ ...(rowById.get(jobId)?.rowStyle ?? {}), ...patch }) })
-      }
-      if (selection.cols.length > 0) {
-        const styles = { ...(prefs.columns?.styles ?? {}) }
-        for (const key of selection.cols) styles[key] = cleanStyle({ ...(styles[key] ?? {}), ...patch })
-        await savePref('columns', { ...(prefs.columns ?? {}), styles })
-      }
-      refresh()
-      const after = snapshotStyles()
-      // `after` 는 칠하기 전 상태로 찍히므로, 다시 하기는 같은 칠하기를 다시 보낸다.
-      void after
-      const sel = selection
-      pushHistory({
-        label,
-        undo: () => restoreStyles(before),
-        redo: async () => {
-          const saved = selection
-          setSelection(sel)
-          await applyStyleWith(sel, patch, perCell)
-          setSelection(saved)
-        },
-      })
+      await commitPaint(next)
+      pushHistory({ label, undo: () => commitPaint(prev), redo: () => commitPaint(next) })
     } catch (err) {
       onError(messageOf(err))
     }
-  }
-
-  const applyStyleWith = async (sel: typeof selection, patch: PmStyle, perCell?: (t: Target) => PmStyle) => {
-    const cur = latest.current
-    if (sel.free.length > 0 && cur) await cur.writeFreeRows(paintFree(cur.freeRows, sel.free, patch, perCell))
-    if (sel.cells.length > 0) {
-      await writePmCells(
-        ownerId,
-        sel.cells.map((c) => ({
-          jobId: c.jobId,
-          colKey: c.colKey,
-          style: cleanStyle({ ...(cells.get(cellKey(c.jobId, c.colKey))?.style ?? {}), ...patch, ...(perCell?.(c) ?? {}) }),
-        })),
-      )
-    }
-    for (const jobId of sel.rows) {
-      await patchPmRow({ staffId: ownerId, jobId, rowStyle: cleanStyle({ ...(rowById.get(jobId)?.rowStyle ?? {}), ...patch }) })
-    }
-    if (sel.cols.length > 0) {
-      const styles = { ...(prefs.columns?.styles ?? {}) }
-      for (const key of sel.cols) styles[key] = cleanStyle({ ...(styles[key] ?? {}), ...patch })
-      await savePref('columns', { ...(prefs.columns ?? {}), styles })
-    }
-    refresh()
   }
 
   /** 칸 자체의 꾸밈 — 빈 줄이면 빈 줄 꾸밈에서. */
@@ -1724,7 +1810,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   /* ----------------------------------------------------------------------- */
 
   useEffect(() => {
-    latest.current = { applyValues, writeFree, rowById, columnOf, savePref, freeRows, writeFreeRows, saveLayout }
+    latest.current = { applyValues, writeFree, rowById, columnOf, savePref, freeRows, prefs, writeFreeRows, saveLayout }
     keyRunner.current = (e: KeyboardEvent) => {
       const combo = comboOf(e)
       if (!combo) return
@@ -1902,7 +1988,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     rowId: LETTERS,
     height: rowH,
     cells: [
-      { type: 'sheetHeader', text: '', style: { background: '#E8EAED' } } as SheetHeaderCell,
+      { type: 'sheetHeader', text: '', selectAll: true, style: { background: '#E8EAED' } } as SheetHeaderCell,
       ...columns.map(
         (c, i): SheetHeaderCell => ({
           type: 'sheetHeader',
@@ -1932,7 +2018,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         // 추가한 열: 이름을 눌러 바로 바꾼다 (팀장님 2026-11-30).
         onRename: isCustomKey(c.key) ? (label: string) => void renameColumn(c.key, label) : undefined,
         // 머리행은 모든 사용자 기본 가운데 정렬 (팀장님 2026-11-25).
-        inner: innerStyle({ ...c.style, align: 'center' }),
+        // 글자 크기는 열 꾸밈과 상관없이 늘 12 (팀장님 2026-12-03).
+        inner: innerStyle({ ...c.style, size: DEFAULT_SIZE, align: 'center' }),
         // 추가한 열은 회색 머리글 (팀장님 2026-11-30).
         style: { ...toCellStyle(c.style), background: isCustomKey(c.key) ? CUSTOM_HEADER_BG : HEADER_BG },
       }),
@@ -2735,7 +2822,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             min={6}
             max={40}
             step={1}
-            onChange={(n) => void applyStyle({ size: n === DEFAULT_SIZE ? null : n }, '글자 크기')}
+            // 기본값(12)이라도 숫자로 넣는다 — null 로 지우면 행·열에 걸린 크기(예: 10)로 돌아가 '안 먹는' 것처럼 보였다 (2026-12-03).
+            onChange={(n) => void applyStyle({ size: n }, '글자 크기')}
           />
           <button type="button" className={`${css.tool} ${focusStyle.bold ? css.toolOn : ''}`} title={`굵게 (${shortcuts.bold ?? ''})`} onClick={() => toggle('bold', '굵게')}><b>B</b></button>
           <button type="button" className={`${css.tool} ${focusStyle.italic ? css.toolOn : ''}`} title={`기울임 (${shortcuts.italic ?? ''})`} onClick={() => toggle('italic', '기울임')}><i>I</i></button>
@@ -3306,6 +3394,22 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 /* -------------------------------------------------------------------------- */
 
 /** `− 13 +` — 눌러서 한 단계씩, 숫자를 쳐서 Enter 로 바로 (구글 시트의 글자 크기와 같은 모양). */
+/**
+ * 띄운 메뉴가 화면 밖으로 나가지 않게 한다 (팀장님 2026-12-03: 구분선 무늬 목록이 화면 밑으로 잘렸다).
+ * 그린 뒤 실제 크기를 재서 오른쪽·아래가 넘치면 안으로 당기고, 화면보다 길면 그 높이에서 스크롤.
+ */
+function useFitInView(ref: { current: HTMLElement | null }) {
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const m = 6
+    el.style.maxHeight = `${String(window.innerHeight - m * 2)}px`
+    const r = el.getBoundingClientRect()
+    if (r.bottom > window.innerHeight - m) el.style.top = `${String(Math.max(m, window.innerHeight - m - r.height))}px`
+    if (r.right > window.innerWidth - m) el.style.left = `${String(Math.max(m, window.innerWidth - m - r.width))}px`
+  })
+}
+
 function Stepper(props: {
   title: string
   value: number
@@ -3412,9 +3516,13 @@ function RowMenu(props: {
   const [moving, setMoving] = useState(false)
   /** 구분선 무늬 고르기 — 마우스를 대면 옆에 미리보기 (메뉴는 넘치면 잘리므로 fixed 로 띄운다). */
   const [pick, setPick] = useState<{ x: number; y: number } | null>(null)
+  const pickBox = useRef<HTMLDivElement>(null)
+  useFitInView(box)
+  useFitInView(pickBox)
   const openPick = (e: ReactMouseEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect()
-    setPick({ x: Math.min(r.right + 2, window.innerWidth - 200), y: Math.min(r.top - 4, window.innerHeight - 190) })
+    // 화면 안으로 당기는 것은 useFitInView 가 실제 크기로 한다.
+    setPick({ x: r.right + 2, y: r.top - 4 })
   }
   const { onClose } = props
   useEffect(() => {
@@ -3487,7 +3595,7 @@ function RowMenu(props: {
         <button type="button" className={css.stateItem} onMouseEnter={() => setPick(null)} onClick={props.onRemoveDivider}><MenuGlyph kind="remove">✖</MenuGlyph> 구분선 삭제</button>
       ) : null}
       {pick ? (
-        <div className={css.stateMenu} style={{ left: pick.x, top: pick.y, minWidth: 190, overflow: 'visible' }}>
+        <div ref={pickBox} className={css.stateMenu} style={{ left: pick.x, top: pick.y, minWidth: 190 }}>
           <DividerChoices current={props.divider} onPick={props.onDivider} />
         </div>
       ) : null}
@@ -3625,6 +3733,7 @@ function LabelOptions(props: {
       window.removeEventListener('keydown', onKey)
     }
   }, [onClose])
+  useFitInView(box)
   const place = props.label?.place ?? null
   const head = { fontWeight: 700, fontSize: 12, color: '#5F6368', padding: '6px 10px 2px' } as const
   const gather = props.label?.gather
@@ -3898,6 +4007,7 @@ function StateMenu(props: {
       window.removeEventListener('keydown', onKey)
     }
   }, [onClose])
+  useFitInView(box)
   const top = Math.min(props.y + 2, window.innerHeight - 370)
   const left = Math.min(props.x, window.innerWidth - 200)
   return (

@@ -17,6 +17,8 @@ import {
 import { SignupView } from '@/features/auth/SignupView'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { NoticeBell } from '@/features/pmsheet/NoticeBell'
+import { SheetKindSwitcher } from '@/features/pmsheet/SheetKindSwitcher'
+import { isSheetAdmin } from '@/shared/sheetKinds'
 import { Icon } from '@/shared/ui/Icon'
 import ui from '@/shared/ui/ui.module.css'
 import styles from './NeotmsApp.module.css'
@@ -106,7 +108,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
      */
     return (
       <div className={ui.page}>
-        <ErrorNotice error={profileQuery.error} />
+        <ErrorNotice error={profileQuery.error} sticky />
         <button type="button" className={ui.btn} onClick={() => void profileQuery.refetch()}>
           다시 시도
         </button>
@@ -256,6 +258,9 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         ) : null}
       </div>
       )}
+
+      {/* 업무 워크시트 종류 고르기 — 시스템관리자에게만, 레일과 시트 사이에 빼꼼 (팀장님 2026-12-03). */}
+      {full && isSheetAdmin(profile) ? <SheetKindSwitcher /> : null}
 
       <div className={styles.mainCol}>
         <header className={styles.top}>

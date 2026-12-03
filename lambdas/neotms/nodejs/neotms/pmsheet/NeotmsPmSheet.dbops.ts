@@ -133,6 +133,8 @@ export type PmNotice = {
 };
 
 export type PmStaff = { id: string; name: string; rows: number };
+/** 시트 종류를 가르는 값까지 (팀장님 2026-12-03) — 목록은 보는 사람에 맞춰 거른 뒤 PmStaff 로 보낸다. */
+export type PmStaffKind = PmStaff & { roleCode: string | null; admin: boolean };
 
 /* -------------------------------------------------------------------------- */
 /* Readers                                                                    */
@@ -521,9 +523,11 @@ export const PmSheetCellWriteOps = (
 });
 
 /** Every PM a sheet can be opened for (타PM 업무), with how many rows each sheet has. */
-export const PmSheetStaffOps = (): SqlOps<PmStaff[]> => ({
+export const PmSheetStaffOps = (): SqlOps<PmStaffKind[]> => ({
   sql: `
-    SELECT s.id, s.mgr_name,
+    SELECT s.id, s.mgr_name, r.role_code,
+           EXISTS (SELECT 1 FROM staff_attribute a
+                    WHERE a.staff_id = s.id AND a.attribute = 'NEOTMS_USER_ATTRIBUTE_SUPERUSER') AS admin_attr,
            (SELECT count(*) FROM job j
               JOIN project p ON p.id = j.project_id AND p.deleted = false
               ${LATEST_HANDOVER}
@@ -531,6 +535,7 @@ export const PmSheetStaffOps = (): SqlOps<PmStaff[]> => ({
                AND ((hv.id IS NOT NULL AND hv.to_staff_id = s.id AND hv.status = 1)
                  OR (hv.id IS NULL AND j.job_pm_id = s.id AND p.acceptance_status = 1))) AS rows
       FROM staff s
+      LEFT JOIN sys_role r ON r.id = s.role_id
      WHERE s.deleted = false AND s.active = true AND s.role_id IS NOT NULL
      ORDER BY s.mgr_name
   `,
@@ -539,6 +544,8 @@ export const PmSheetStaffOps = (): SqlOps<PmStaff[]> => ({
       id: readId(row, "id") ?? "",
       name: readText(row, "mgr_name") ?? "",
       rows: readInt(row, "rows") ?? 0,
+      roleCode: readText(row, "role_code"),
+      admin: readText(row, "role_code") === "NEOTMS_SYSADMIN" || readBool(row, "admin_attr") === true,
     })),
 });
 

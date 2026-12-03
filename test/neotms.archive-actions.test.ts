@@ -114,6 +114,13 @@ describe("승인된 PO 의 [보기] 는 옅은 파랑 (2026-12-02)", () => {
 describe("행 통합 안내는 2초 뒤 사라짐 (2026-12-02)", () => {
   test("mergeProblem → onError(problem, 2000), fail 이 hideMs 뒤 지움", () => {
     expect(read("frontend/src/features/pmsheet/PmSheet.tsx")).toContain("if (problem) return onError(problem, 2000)");
-    expect(read("frontend/src/features/pmsheet/PmSheetView.tsx")).toContain("if (hideMs) window.setTimeout(() => setError((e) => (e === m ? null : e)), hideMs)");
+    expect(read("frontend/src/features/pmsheet/PmSheetView.tsx")).toContain("window.setTimeout(() => setError((e) => (e === m ? null : e)), hideMs)");
+  });
+  // 모든 오류 알림은 2초 뒤 사라진다 (팀장님 2026-12-03) — 시트 알림 기본값과 공용 ErrorNotice.
+  test("시트 오류 알림 기본 2초 · ErrorNotice 자동 숨김(불러오기 실패만 sticky)", () => {
+    expect(read("frontend/src/features/pmsheet/PmSheetView.tsx")).toContain("const fail = (m: string, hideMs = ERROR_HIDE_MS) => {");
+    const fb = read("frontend/src/shared/ui/Feedback.tsx");
+    expect(fb).toContain("export const ERROR_HIDE_MS = 2000");
+    expect(fb).toContain("window.setTimeout(() => setHidden(text), ERROR_HIDE_MS)");
   });
 });

@@ -73,7 +73,7 @@ export function StaffView() {
       </div>
 
       {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
-      <ErrorNotice error={staffQuery.error} />
+      <ErrorNotice error={staffQuery.error} sticky />
 
       {/*
        * 대기 건수를 숫자로 적는다. 표의 첫 줄에 이미 올라와 있지만, 표를 스크롤해서 보고 있던

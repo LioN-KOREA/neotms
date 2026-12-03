@@ -1,0 +1,45 @@
+/**
+ * 업무 워크시트 종류 (팀장님 2026-12-03).
+ *
+ * 업무 워크시트는 사용자 분류(역할)마다 따로 둔다. 지금 있는 것은 PM 업무 워크시트뿐이고,
+ * 영업 / 경지부 / IMC / MICE 시트는 만들 예정 — 만들면 여기에 한 줄 더한다(만든 시트만 보인다).
+ *
+ *   - PM 업무 워크시트: 역할 '프로젝트 매니저(PM)'(PRJ_MGR) 과 시스템관리자.
+ *   - 시스템관리자 = 역할 '시스템관리자' 또는 시스템관리자 속성 (둘 중 하나, 팀장님 "가/나 둘 다").
+ *     모든 종류의 시트를 하나씩 가지며, 왼쪽 레일과 시트 사이 `›` 손잡이로 종류를 골라 옮겨 다닌다.
+ *   - 어느 시트에도 해당하지 않는 사람에게는 '업무 워크시트' 메뉴가 보이지 않는다.
+ *
+ * 서버의 같은 판단: lambdas/neotms/nodejs/neotms/pmsheet/NeotmsSheetAccess.ts.
+ * 이 파일은 화면을 가져오지 않는다 — 서버 테스트가 그대로 시험한다(상대 경로 import 만).
+ */
+import type { ProfileView } from '../apis/neotms.types'
+
+export const SYSADMIN_ROLE = 'NEOTMS_SYSADMIN'
+export const PM_ROLE = 'PRJ_MGR'
+const SUPERUSER_ATTRIBUTE = 'NEOTMS_USER_ATTRIBUTE_SUPERUSER'
+
+export interface SheetKind {
+  kind: string
+  label: string
+  /** 이 시트를 쓰는 역할 코드. */
+  role: string
+  /** 화면 주소. */
+  path: string
+}
+
+/** 만든 시트만, 메뉴 순서대로. */
+export const SHEET_KINDS: readonly SheetKind[] = [{ kind: 'pm', label: 'PM 업무 워크시트', role: PM_ROLE, path: '/workspace' }]
+
+type Who = Pick<ProfileView, 'roleCode' | 'attributes' | 'bootstrapAdmin'> | undefined
+
+export const isSheetAdmin = (who: Who): boolean =>
+  !!who && (who.roleCode === SYSADMIN_ROLE || who.attributes.includes(SUPERUSER_ATTRIBUTE) || who.bootstrapAdmin === true)
+
+/** 이 사람이 쓸 수 있는 시트 종류 — 관리자는 모두. */
+export const sheetKindsFor = (who: Who): readonly SheetKind[] =>
+  isSheetAdmin(who) ? SHEET_KINDS : SHEET_KINDS.filter((k) => k.role === who?.roleCode)
+
+/** 주소에 맞는 시트 종류 (없으면 첫 종류). */
+export const sheetKindAt = (pathname: string): SheetKind | undefined =>
+  [...SHEET_KINDS].sort((a, b) => b.path.length - a.path.length).find((k) => pathname === k.path || pathname.startsWith(`${k.path}/`)) ??
+  SHEET_KINDS[0]

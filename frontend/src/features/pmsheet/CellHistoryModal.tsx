@@ -29,7 +29,7 @@ export function CellHistoryModal(props: { title: string; jobId: string; colKeys:
         </button>
       }
     >
-      <ErrorNotice error={q.error} />
+      <ErrorNotice error={q.error} sticky />
       {q.isLoading ? <p className={ui.hint}>기록을 불러오는 중…</p> : null}
       {!q.isLoading && !q.error && rows.length === 0 ? (
         <p className={ui.hint}>아직 기록이 없습니다. 기록은 2026-12-02 이후 바뀐 값부터 남습니다.</p>

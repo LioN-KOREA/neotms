@@ -166,6 +166,19 @@ export const PmRowOrderSchema = v.object({
   ),
 });
 
+/**
+ * Many row styles in one request (팀장님 2026-12-03) - painting a range of rows used to send one
+ * request per row, one after another, and a whole-sheet font change lagged for seconds.
+ */
+export const PmRowStylesSchema = v.object({
+  ...SheetOwner,
+  items: v.pipe(
+    v.array(v.object({ jobId: IdSchema, rowStyle: PmStyleSchema })),
+    v.minLength(1),
+    v.maxLength(2000),
+  ),
+});
+
 export const PmNoticesReadSchema = v.object({
   ids: v.optional(v.nullable(v.pipe(v.array(IdSchema), v.maxLength(200)))),
 });
@@ -209,5 +222,6 @@ export type PmPrefInput = v.InferOutput<typeof PmPrefSchema>;
 export type PmHandoverCreate = v.InferOutput<typeof PmHandoverCreateSchema>;
 export type PmSeenInput = v.InferOutput<typeof PmSeenSchema>;
 export type PmRowOrderInput = v.InferOutput<typeof PmRowOrderSchema>;
+export type PmRowStylesInput = v.InferOutput<typeof PmRowStylesSchema>;
 export type PmHandoverAnswer = v.InferOutput<typeof PmHandoverAnswerSchema>;
 export type PmNoticesRead = v.InferOutput<typeof PmNoticesReadSchema>;

@@ -35,7 +35,7 @@ export function QuoteModal(props: {
   if (props.quoteId && !loaded.data) {
     return (
       <Modal title="견적서" onClose={props.onClose} width={420}>
-        {loaded.error ? <ErrorNotice error={loaded.error} /> : <p>견적서를 불러오는 중…</p>}
+        {loaded.error ? <ErrorNotice error={loaded.error} sticky /> : <p>견적서를 불러오는 중…</p>}
       </Modal>
     )
   }

@@ -158,7 +158,7 @@ export function DashboardView({ role }: DashboardViewProps) {
         </div>
 
         <div className={ui.cardBody}>
-          <ErrorNotice error={summaryQuery.error} />
+          <ErrorNotice error={summaryQuery.error} sticky />
 
           {/*
            * 분류하지 못한 상태값 경고. 타일 **위**에 둔다 — 아래에 두면 숫자를 먼저 읽고 믿은

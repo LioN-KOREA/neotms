@@ -230,7 +230,7 @@ export function ReportsView() {
           </span>
         </div>
       </div>
-      <ErrorNotice error={workloadQuery.error} />
+      <ErrorNotice error={workloadQuery.error} sticky />
 
       <div className={ui.card}>
         <div className={ui.cardHeader}>
@@ -308,7 +308,7 @@ export function ReportsView() {
         </form>
 
         <div className={ui.cardBody}>
-          <ErrorNotice error={summaryQuery.error} />
+          <ErrorNotice error={summaryQuery.error} sticky />
 
           {!query ? (
             <p className={ui.hint}>

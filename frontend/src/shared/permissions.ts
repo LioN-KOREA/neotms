@@ -20,6 +20,7 @@ import {
   NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
 } from '@/apis/neotms.authorities'
 import { NeotmsMenuId, type NeotmsMenuIdValue } from '@/shared/config'
+import { sheetKindsFor } from '@/shared/sheetKinds'
 import type { IconName } from '@/shared/ui/Icon'
 
 /**
@@ -98,6 +99,8 @@ export interface NeotmsNavItem {
   superuserOnly?: true
   /** PM 유저(isPmUser)에게는 숨긴다 — 선결제 메뉴 (팀장님 2026-11-30). */
   hideForPmUser?: true
+  /** 업무 워크시트 — 쓸 수 있는 시트 종류가 하나라도 있는 사람에게만 (팀장님 2026-12-03, shared/sheetKinds). */
+  workSheet?: true
   path: string
   label: string
   /** 2차 패널에서 메뉴 이름 아래에 한 줄로 붙는다. 비워 두지 않는다 — 아래 주석 참고. */
@@ -243,6 +246,7 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
     label: '나의 업무',
     hint: '내가 수락한 프로젝트의 PO를 한 장의 시트에서',
     group: 'sheet',
+    workSheet: true,
   },
   {
     menuId: NeotmsMenuId.PROJECT,
@@ -459,7 +463,8 @@ export function readableNav(profile: ProfileView | undefined): readonly NeotmsNa
       // 모든 권한 검사를 통과하므로 실제로는 이 조건이 혼자 결정하지만, 두 조건을 모두 보게
       // 두면 `superuserOnly` 를 빼먹은 항목이 권한만으로 열리는 쪽으로 실수하게 된다.
       (!item.superuserOnly || hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER)) &&
-      (!item.hideForPmUser || !isPmUser(profile)),
+      (!item.hideForPmUser || !isPmUser(profile)) &&
+      (!item.workSheet || sheetKindsFor(profile).length > 0),
   )
 }
 

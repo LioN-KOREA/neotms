@@ -264,7 +264,7 @@ describe("work sheet fills the screen", () => {
     expect(view.indexOf("css.fullBody")).toBeLessThan(view.indexOf("{tabs}"));
     expect(view).not.toContain("<h1");
     const cssText = read("frontend/src/features/pmsheet/PmSheet.module.css");
-    expect(cssText).toContain(".gridWrap :global(.reactgrid-content .rg-pane .rg-cell) { font-size: calc(13px * var(--pm-zoom, 1)); }");
+    expect(cssText).toContain(".gridWrap :global(.reactgrid-content .rg-pane .rg-cell) { font-size: calc(12px * var(--pm-zoom, 1)); }");
   });
 });
 
@@ -574,7 +574,7 @@ describe("sheet undo + archive undo/compaction + past-year month colour (2026-11
   const sheet = () => read("frontend/src/features/pmsheet/PmSheet.tsx");
   it("undo replays through the latest render and skips the 'already equal' check", () => {
     const s = sheet();
-    expect(s).toContain("latest.current = { applyValues, writeFree, rowById, columnOf, savePref, freeRows, writeFreeRows, saveLayout }");
+    expect(s).toContain("latest.current = { applyValues, writeFree, rowById, columnOf, savePref, freeRows, prefs, writeFreeRows, saveLayout }");
     expect(s).toContain("if (!force && before === parsed.value");
     expect(s).toContain("await cur.applyValues(list, false, true)");
     expect(s).toContain("text: d.before, restore: d.beforeFields");

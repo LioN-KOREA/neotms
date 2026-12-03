@@ -44,7 +44,7 @@ export function SheetPoModal(props: { action: PoAction; projectId: string; onClo
   }
   return (
     <Modal title="PO" onClose={onClose} width={420}>
-      {po.error ? <ErrorNotice error={po.error} /> : <p>PO 를 불러오는 중…</p>}
+      {po.error ? <ErrorNotice error={po.error} sticky /> : <p>PO 를 불러오는 중…</p>}
     </Modal>
   )
 }

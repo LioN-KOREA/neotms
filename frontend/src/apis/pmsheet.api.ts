@@ -300,6 +300,10 @@ export const patchPmRow = (input: PmRowPatch) =>
 export const writePmCells = (staffId: string | undefined, items: PmCellWrite[]) =>
   neotmsApi<{ saved: number }>('/api/v0/pm-sheet/cells', { method: 'PUT', body: { staffId, items } })
 
+/** 여러 행의 행 꾸밈을 한 요청으로 (팀장님 2026-12-03 — 행마다 요청하던 것이 느렸다). */
+export const writePmRowStyles = (staffId: string | undefined, items: { jobId: string; rowStyle: PmStyle }[]) =>
+  neotmsApi<{ saved: number }>('/api/v0/pm-sheet/rows/style', { method: 'PUT', body: { staffId, items } })
+
 export const orderPmRows = (staffId: string | undefined, items: { jobId: string; ordNo: number }[]) =>
   neotmsApi<{ saved: number }>('/api/v0/pm-sheet/rows/order', { method: 'PUT', body: { staffId, items } })
 

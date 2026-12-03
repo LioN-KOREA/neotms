@@ -3,6 +3,7 @@ import { createBrowserRouter, Navigate, useLocation } from 'react-router'
 import { useProfile } from '@/apis/queries/neotms.query'
 import NeotmsApp from '@/NeotmsApp'
 import { hasAttribute, may, readableNav } from '@/shared/permissions'
+import { RequireSheetKind } from '@/features/pmsheet/RequireSheetKind'
 import {
   NEOTMS_PERMISSION_CUSTOMER_READ,
   NEOTMS_PERMISSION_DASHBOARD_PM_READ,
@@ -267,7 +268,9 @@ export const neotmsRouter = createBrowserRouter([
         path: 'workspace',
         element: (
           <RequireMenu permission={NEOTMS_PERMISSION_WORKSPACE_READ}>
-            <PmSheetView />
+            <RequireSheetKind>
+              <PmSheetView />
+            </RequireSheetKind>
           </RequireMenu>
         ),
       },

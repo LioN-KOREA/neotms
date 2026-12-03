@@ -62,7 +62,7 @@ export function QuotePickModal(props: {
         </>
       }
     >
-      {quotes.error ? <ErrorNotice error={quotes.error} /> : null}
+      {quotes.error ? <ErrorNotice error={quotes.error} sticky /> : null}
       {saved.length > 0 ? (
         <>
           <p className={ui.hint}>저장된 견적서 — 누르면 엽니다.</p>

@@ -212,12 +212,14 @@ import {
   confirmPmSeen,
   keepOwnEditsSeen,
   orderPmRows,
+  writePmRowStyles,
   listPmArchive,
   archivePmRows,
   undoArchivePmRows,
   lastPoPrice,
 } from "./pmsheet/NeotmsPmSheetManager.js";
 import { readCellHistory } from "./pmsheet/NeotmsPmSheetManager.js";
+import { pmSheetAccess } from "./pmsheet/NeotmsSheetAccess.js";
 import {
   PmCellsSchema,
   PmHandoverAnswerSchema,
@@ -228,6 +230,7 @@ import {
   PmArchiveSchema,
   PmArchiveUndoSchema,
   PmRowOrderSchema,
+  PmRowStylesSchema,
   PmSeenSchema,
 } from "./pmsheet/NeotmsPmSheet.schemas.js";
 import { getProfile } from "./profile/NeotmsProfileManager.js";
@@ -829,7 +832,18 @@ const handleSetWorkspaceStyles: RRHandler = async (request) => {
  * PROJECT_UPDATE. Notices are anyStaff: the sales PM who receives "수정 요청" may hold no sheet.
  */
 const handleGetPmSheet: RRHandler = async (request) => getPmSheet(callerOf(request), request);
-const handleListPmStaff: RRHandler = async () => listPmStaff();
+const handleListPmStaff: RRHandler = async (request) => listPmStaff(callerOf(request));
+/**
+ * PM 업무 워크시트 경로 (팀장님 2026-12-03): PM 역할과 시스템관리자만, 남의 시트는 같은 종류(PM) 사람 것만 —
+ * 관리자는 모두. 인계 보내기(영업)·개인 설정(언어 즐겨찾기 등)·지난 단가·수정 기록·번역가 추천은 시트 밖에서도 쓰므로 걸지 않는다.
+ */
+const pmSheetOnly =
+  (handler: RRHandler): RRHandler =>
+  async (request) => {
+    const body = request.body as { staffId?: unknown } | null | undefined;
+    const denied = await pmSheetAccess(callerOf(request), request.queryParams["staffId"] ?? body?.staffId);
+    return denied ?? handler(request);
+  };
 const handlePatchPmRow: RRHandler = async (request) => {
   const parsed = parseBody(PmRowPatchSchema, request.body);
   return parsed.ok ? patchPmRow(callerOf(request), parsed.value, writeContext(request)) : parsed.response;
@@ -845,6 +859,10 @@ const handleConfirmPmSeen: RRHandler = async (request) => {
 const handleOrderPmRows: RRHandler = async (request) => {
   const parsed = parseBody(PmRowOrderSchema, request.body);
   return parsed.ok ? orderPmRows(callerOf(request), parsed.value, writeContext(request)) : parsed.response;
+};
+const handleWritePmRowStyles: RRHandler = async (request) => {
+  const parsed = parseBody(PmRowStylesSchema, request.body);
+  return parsed.ok ? writePmRowStyles(callerOf(request), parsed.value, writeContext(request)) : parsed.response;
 };
 const handleReadMyPmPrefs: RRHandler = async (request) => readMyPmPrefs(callerOf(request));
 const handleWritePmPref: RRHandler = async (request) => {
@@ -1474,21 +1492,22 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: WORKSPACE_STYLES, method: "PUT", handler: handleSetWorkspaceStyles, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
 
   // -- PM work sheet (나의 업무 v2, per JOB) ----------------------------------
-  { path: "/api/v0/pm-sheet", method: "GET", handler: handleGetPmSheet, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: "/api/v0/pm-sheet/staff", method: "GET", handler: handleListPmStaff, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: "/api/v0/pm-sheet/rows", method: "PUT", handler: handlePatchPmRow, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: "/api/v0/pm-sheet/cells", method: "PUT", handler: handleWritePmCells, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: "/api/v0/pm-sheet/rows/order", method: "PUT", handler: handleOrderPmRows, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: "/api/v0/pm-sheet/seen", method: "POST", handler: handleConfirmPmSeen, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: "/api/v0/pm-sheet", method: "GET", handler: pmSheetOnly(handleGetPmSheet), permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: "/api/v0/pm-sheet/staff", method: "GET", handler: pmSheetOnly(handleListPmStaff), permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: "/api/v0/pm-sheet/rows", method: "PUT", handler: pmSheetOnly(handlePatchPmRow), permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: "/api/v0/pm-sheet/cells", method: "PUT", handler: pmSheetOnly(handleWritePmCells), permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: "/api/v0/pm-sheet/rows/order", method: "PUT", handler: pmSheetOnly(handleOrderPmRows), permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: "/api/v0/pm-sheet/rows/style", method: "PUT", handler: pmSheetOnly(handleWritePmRowStyles), permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: "/api/v0/pm-sheet/seen", method: "POST", handler: pmSheetOnly(handleConfirmPmSeen), permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: "/api/v0/pm-sheet/prefs", method: "GET", handler: handleReadMyPmPrefs, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: "/api/v0/pm-sheet/prefs/:kind", method: "PUT", handler: handleWritePmPref, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: "/api/v0/pm-sheet/handovers", method: "GET", handler: handleListPendingHandovers, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: "/api/v0/pm-sheet/handovers", method: "GET", handler: pmSheetOnly(handleListPendingHandovers), permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: "/api/v0/pm-sheet/handovers", method: "POST", handler: handleCreateHandovers, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
-  { path: "/api/v0/pm-sheet/handovers/:id/answer", method: "POST", handler: handleAnswerHandover, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: "/api/v0/pm-sheet/archive", method: "GET", handler: handleListPmArchive, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: "/api/v0/pm-sheet/handovers/:id/answer", method: "POST", handler: pmSheetOnly(handleAnswerHandover), permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: "/api/v0/pm-sheet/archive", method: "GET", handler: pmSheetOnly(handleListPmArchive), permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: "/api/v0/pm-sheet/history", method: "GET", handler: handleReadCellHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: "/api/v0/pm-sheet/archive", method: "POST", handler: handleArchivePmRows, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: "/api/v0/pm-sheet/archive/undo", method: "POST", handler: handleUndoArchivePmRows, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: "/api/v0/pm-sheet/archive", method: "POST", handler: pmSheetOnly(handleArchivePmRows), permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: "/api/v0/pm-sheet/archive/undo", method: "POST", handler: pmSheetOnly(handleUndoArchivePmRows), permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: "/api/v0/pm-sheet/last-price", method: "GET", handler: handleLastPoPrice, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: "/api/v0/pm-sheet/translator-suggestions", method: "GET", handler: handleTranslatorSuggestions, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: `${PROJECTS}/:id/job-handovers`, method: "GET", handler: handleListProjectHandovers, permission: NEOTMS_PERMISSION_PROJECT_READ },

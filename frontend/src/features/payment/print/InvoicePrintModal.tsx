@@ -65,7 +65,7 @@ export function InvoicePrintModal({
           </button>
         }
       >
-        <ErrorNotice error={posQuery.error} />
+        <ErrorNotice error={posQuery.error} sticky />
         {posQuery.isLoading ? (
           <p className={ui.pageHint}>인보이스 명세에 들어갈 PO 를 읽고 있습니다…</p>
         ) : null}

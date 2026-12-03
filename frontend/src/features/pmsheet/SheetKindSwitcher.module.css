@@ -1,0 +1,78 @@
+/* 업무 워크시트 종류 고르기 — 레일과 시트 사이의 얇은 손잡이 (팀장님 2026-12-03). */
+.wrap {
+  position: relative;
+  flex: none;
+  width: 12px;
+  z-index: 60;
+}
+.handle {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  transform: translateY(-50%);
+  width: 14px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid #d0d5dc;
+  border-left: none;
+  border-radius: 0 8px 8px 0;
+  background: #fff;
+  color: #5f6368;
+  font-size: 15px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: pointer;
+  box-shadow: 2px 0 6px rgba(0, 0, 0, 0.08);
+}
+.handle:hover,
+.handleOn {
+  width: 18px;
+  color: #fff;
+  background: #ec9820;
+  border-color: #ec9820;
+}
+.panel {
+  position: absolute;
+  top: 50%;
+  left: 22px;
+  transform: translateY(-50%);
+  min-width: 220px;
+  padding: 6px;
+  background: var(--surface, #fff);
+  border: 1px solid #c6cbd2;
+  border-radius: 8px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+}
+.head {
+  padding: 4px 8px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #5f6368;
+}
+.item {
+  display: block;
+  width: 100%;
+  margin: 2px 0;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+  color: inherit;
+}
+.item:hover {
+  background: #fdf3e3;
+}
+.itemOn {
+  font-weight: 700;
+  border-color: #ec9820;
+  background: #fdf3e3;
+}
+.foot {
+  padding: 6px 8px 2px;
+  font-size: 11px;
+  color: #9aa3ae;
+}

@@ -1,12 +1,28 @@
-import type { ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { describeError } from '@/shared/utils/errors'
 import ui from './ui.module.css'
 
-export function ErrorNotice({ error }: { error: unknown }) {
-  if (!error) return null
+/** 오류 알림이 저절로 사라지기까지 (팀장님 2026-12-03: 사라지지 않던 알림 → 2초). */
+export const ERROR_HIDE_MS = 2000
+
+/**
+ * 오류 알림. 저장·삭제 같은 작업 실패 알림은 2초 뒤 저절로 사라진다 (팀장님 2026-12-03).
+ * 화면을 아예 불러오지 못한 경우처럼 알림 말고는 보여 줄 것이 없을 때만 `sticky` 로 남긴다.
+ * 같은 글은 한 번 사라지면 오류가 없어졌다가(다시 시도) 다시 날 때 또 보인다.
+ */
+export function ErrorNotice({ error, sticky = false }: { error: unknown; sticky?: boolean }) {
+  const text = error ? describeError(error) : null
+  const [hidden, setHidden] = useState<string | null>(null)
+  if (text === null && hidden !== null) setHidden(null)
+  useEffect(() => {
+    if (text === null || sticky) return
+    const t = window.setTimeout(() => setHidden(text), ERROR_HIDE_MS)
+    return () => window.clearTimeout(t)
+  }, [text, sticky])
+  if (text === null || (!sticky && hidden === text)) return null
   return (
     <div className={`${ui.alert} ${ui.alertError}`} role="alert">
-      {describeError(error)}
+      {text}
     </div>
   )
 }

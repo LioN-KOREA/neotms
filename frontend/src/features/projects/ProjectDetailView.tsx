@@ -542,7 +542,7 @@ export function ProjectDetailView() {
          * 사용자가 알아야 하는 것은 메뉴 이름이 아니라 **방금 누른 링크가 실패했다**는 사실이다.
          */}
         <h1 className={ui.pageTitle}>프로젝트를 불러올 수 없습니다</h1>
-        <ErrorNotice error={projectQuery.error} />
+        <ErrorNotice error={projectQuery.error} sticky />
         <p className={ui.pageHint}>
           <Link className={ui.btnLink} to="/projects">
             프로젝트 목록으로 돌아가기

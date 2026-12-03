@@ -447,7 +447,7 @@ function LedgerModal({ id, onClose }: { id: string; onClose: () => void }) {
         </>
       }
     >
-      <ErrorNotice error={detailQuery.error} />
+      <ErrorNotice error={detailQuery.error} sticky />
       {detailQuery.isLoading ? <p className={ui.hint}>불러오는 중…</p> : null}
       {table ? (
         <>

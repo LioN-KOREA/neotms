@@ -39,7 +39,7 @@ export function PoRequestMailFlow(props: {
   if (!list.data) {
     return (
       <Modal title="의뢰메일 — PO 선택" onClose={props.onClose} width={420}>
-        {list.error ? <ErrorNotice error={list.error} /> : <p>PO 를 불러오는 중…</p>}
+        {list.error ? <ErrorNotice error={list.error} sticky /> : <p>PO 를 불러오는 중…</p>}
       </Modal>
     )
   }

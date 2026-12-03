@@ -417,6 +417,22 @@ export interface SheetHeaderCell extends Cell {
   /** 정렬·필터 메뉴 (우클릭, 또는 걸려 있다는 표시를 눌렀을 때). */
   onMenu?: (x: number, y: number) => void
   inner?: CSSProperties
+  /** 왼쪽 위 모서리 칸: 누르면 시트 전체(모든 행·열)를 고른다 (팀장님 2026-12-03). */
+  selectAll?: boolean
+}
+
+/**
+ * 시트 전체 고르기 — ReactGrid 에는 선택을 바꾸는 API 가 없어서, 표의 숨은 입력칸에 Ctrl+A 를 보낸다
+ * (ReactGrid 가 Ctrl+A 를 '전체 범위 선택' 으로 처리한다).
+ */
+export function selectWholeSheet(from: HTMLElement) {
+  const hidden = from.closest('.reactgrid-content')?.querySelector<HTMLInputElement>('.rg-hidden-element')
+  if (!hidden) return
+  hidden.focus({ preventScroll: true })
+  const ev = new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', ctrlKey: true, bubbles: true, cancelable: true })
+  Object.defineProperty(ev, 'keyCode', { get: () => 65 })
+  Object.defineProperty(ev, 'which', { get: () => 65 })
+  hidden.dispatchEvent(ev)
 }
 
 export class SheetHeaderTemplate implements CellTemplate<SheetHeaderCell> {
@@ -434,8 +450,9 @@ export class SheetHeaderTemplate implements CellTemplate<SheetHeaderCell> {
     return (
       <div
         className={css.headerCell}
-        style={cell.inner}
-        title={cell.hint ? `${cell.hint}
+        style={cell.selectAll ? { ...cell.inner, cursor: 'cell' } : cell.inner}
+        onClick={cell.selectAll ? (e) => selectWholeSheet(e.currentTarget) : undefined}
+        title={cell.selectAll ? '눌러서 시트 전체 선택' : cell.hint ? `${cell.hint}
 (우클릭: 정렬·필터)` : '우클릭: 정렬·필터'}
         onContextMenu={(e) => {
           e.preventDefault()

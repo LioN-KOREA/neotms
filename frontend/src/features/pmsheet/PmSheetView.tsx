@@ -14,7 +14,7 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMyPmPrefs, usePendingHandovers, usePmSheet, usePmStaff, useSaveOtherPms } from '@/apis/pmsheet.api'
-import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
+import { ERROR_HIDE_MS, ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { ArchiveSheet } from './ArchiveSheet'
 import { HandoverSheet } from './HandoverSheet'
 import { PmSheet } from './PmSheet'
@@ -67,11 +67,11 @@ export function PmSheetView() {
     setNotice(m)
     window.setTimeout(() => setNotice((n) => (n === m ? null : n)), 5000)
   }
-  /** `hideMs` 를 주면 그 뒤 저절로 사라진다 — 안내성 경고용 (팀장님 2026-12-02: 행 통합 안내 2초). */
-  const fail = (m: string, hideMs?: number) => {
+  /** 오류 알림은 늘 저절로 사라진다 — 기본 2초 (팀장님 2026-12-03: 'not allowed by a data rule' 알림이 남아 있었다). */
+  const fail = (m: string, hideMs = ERROR_HIDE_MS) => {
     setNotice(null)
     setError(m)
-    if (hideMs) window.setTimeout(() => setError((e) => (e === m ? null : e)), hideMs)
+    window.setTimeout(() => setError((e) => (e === m ? null : e)), hideMs)
   }
 
   const openPm = (id: string) => {
@@ -272,7 +272,7 @@ function SheetPane(props: {
 }) {
   const q = usePmSheet(props.staffId)
   if (q.isLoading) return <p style={{ padding: 16 }}>시트를 불러오는 중…</p>
-  if (q.error || !q.data) return <ErrorNotice error={q.error ?? new Error('시트를 불러오지 못했습니다.')} />
+  if (q.error || !q.data) return <ErrorNotice error={q.error ?? new Error('시트를 불러오지 못했습니다.')} sticky />
   return (
     <div className={css.sheetFrame}>
       <PmSheet

@@ -74,7 +74,7 @@ export function ArchiveSheet(props: { staffId: string | null; onNotice?: (m: str
   })
 
   if (archive.isLoading || sheet.isLoading) return <p style={{ padding: 16 }}>완료 업무를 불러오는 중…</p>
-  if (archive.error) return <ErrorNotice error={archive.error} />
+  if (archive.error) return <ErrorNotice error={archive.error} sticky />
 
   const columns = buildColumns(sheet.data?.prefs.columns)
   const rows: PmArchiveRow[] = archive.data ?? []
