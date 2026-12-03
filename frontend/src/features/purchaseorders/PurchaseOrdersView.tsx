@@ -327,8 +327,8 @@ export function PurchaseOrdersView() {
           <DateKindToggle value={dateKind} onChange={(k) => setToggle('dateKind', k, 'start')} onReset={onReset} resetTitle={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'} />
 
           <div className={ui.poDateRange}>
-            <DateField id="of-from" label={`${dateKind === 'start' ? '시작일' : '마감일'} 부터`} value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} quick={fromQuick} />
-            <DateField id="of-to" label="까지" value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} quick={toQuick} />
+            <DateField id="of-from" label="날짜 범위" value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} quick={fromQuick} />
+            <DateField id="of-to" label="까지" quietLabel value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} quick={toQuick} />
           </div>
 
           <div className={ui.filterField}>
@@ -449,7 +449,7 @@ export function PurchaseOrdersView() {
           {/* [검색] 오른쪽에 선택한 PO [승인][미승인] (팀장님 2026-12-02) — 금액 승인 권한이 있을 때. */}
           <div className={ui.poSearchActions}>
             <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
-              검색
+              조회
             </button>
             {mayApprove ? (
               <>

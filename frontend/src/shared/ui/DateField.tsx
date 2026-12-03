@@ -466,6 +466,11 @@ interface Props {
    * — 예: PO 목록 '부터' 는 오늘 · +1 · 1일 · 16일 (팀장님 2026-12-02).
    */
   quick?: readonly { label: string; pick: (current: string) => string }[]
+  /**
+   * 이름표를 화면에 쓰지 않는다 — 자리(높이)만 지키고 `label` 은 읽어 주는 이름으로만 쓴다.
+   * 날짜 범위의 둘째 칸 ('까지' 를 지움, 팀장님 2026-12-03).
+   */
+  quietLabel?: boolean
   /** 시각 칸. 주면 날짜 줄 오른쪽에 붙는다 — 아래 주석 참고. */
   time?: {
     value: string
@@ -527,7 +532,7 @@ const DAY_STEPS = [1, 3, 7] as const
  * 높이에 선다. 넘치지도 겹치지도 않아 오류로는 안 보이고 그냥 어수선해 보인다 — 줄을 마크업이
  * 정하면 두 칸은 모달 폭과 상관없이 같은 모양이 된다.
  */
-export function DateField({ value, onChange, id, label, disabled = false, children, time, quick }: Props) {
+export function DateField({ value, onChange, id, label, disabled = false, children, time, quick, quietLabel = false }: Props) {
   const [open, setOpen] = useState(false)
   const iconRef = useRef<HTMLButtonElement>(null)
 
@@ -538,8 +543,8 @@ export function DateField({ value, onChange, id, label, disabled = false, childr
 
   return (
     <div className={ui.field}>
-      <label className={ui.label} htmlFor={id}>
-        {label}
+      <label className={ui.label} htmlFor={id} aria-label={quietLabel ? label : undefined}>
+        {quietLabel ? ' ' : label}
       </label>
 
       {/*

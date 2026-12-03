@@ -248,8 +248,8 @@ export function ProjectsView() {
           <DateKindToggle value={useDueBasis ? 'due' : 'start'} onChange={(k) => setFilters({ basis: k === 'start' ? '' : k })} onReset={onReset} resetTitle={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'} />
 
           <div className={ui.poDateRange}>
-            <DateField id="pf-from" label={`${useDueBasis ? '마감일' : '시작일'} 부터`} value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
-            <DateField id="pf-to" label="까지" value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
+            <DateField id="pf-from" label="날짜 범위" value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
+            <DateField id="pf-to" label="까지" quietLabel value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
           </div>
 
           <div className={ui.filterField}>
@@ -343,7 +343,7 @@ export function ProjectsView() {
           {/* [검색 조건 초기화] 는 시작일/마감일 토글 밑으로 (팀장님 2026-12-02). */}
           <div className={ui.poSearchActions}>
             <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
-              검색
+              조회
             </button>
           </div>
 

@@ -2303,6 +2303,7 @@
 .poSearchBar { flex-wrap: wrap; align-items: flex-start; row-gap: 10px; }
 .poSearchBar .filterField { gap: 3px; }
 .poSearchBar .filterField > .label,
+.poSearchBar .payActions > .label,
 .poSearchBar .field > .label { font-size: 11px; font-weight: 700; line-height: 15px; color: var(--nt-ink2); letter-spacing: -0.02em; }
 .poSearchBar .filterField .input,
 .poSearchBar .filterField .select { height: var(--nt-ctl-h); font-size: 12.5px; }
@@ -2398,10 +2399,13 @@
 .payToggles .moneyPartialOn { background: #ede5fa; color: #5e35b1; }
 .payToggles .moneyPaidOn { background: #e2f3e6; color: #1e7b34; }
 /* [조회][다운로드] 줄과 밑의 선택 단추 줄 — 같은 폭으로. */
-.payActions { display: grid; gap: 4px; margin-top: 18px; }
+/* 두 칸 격자: 왼쪽 = 이름표(일괄 상태 변경), 오른쪽 = 단추 줄 — 조회·다운로드가 밑의 단추 줄과 같은 폭 (팀장님 2026-12-03). */
+.payActions { display: grid; grid-template-columns: auto auto; column-gap: 8px; row-gap: 4px; align-items: center; margin-top: 18px; }
+.payActions > .payActionsTop { grid-column: 2; }
+.poSearchBar .payActions > .payBulkLabel { white-space: nowrap; text-align: right; }
 .payActionsTop { display: flex; gap: 6px; }
 .payActionsTop > .btn { height: var(--nt-ctl-h); }
-.payActionsTop > .btn:first-child { flex: 1 1 auto; }
+.payActionsTop > .btn { flex: 1 1 0; justify-content: center; } /* 조회·다운로드 반반 (팀장님 2026-12-03) */
 .payActionsBulk { display: flex; gap: 4px; align-items: center; }
 .payActionsBulk > .btn { flex: 1 1 0; justify-content: center; white-space: nowrap; }
 .payActionsSep { color: #c4c7cc; padding: 0 2px; user-select: none; }

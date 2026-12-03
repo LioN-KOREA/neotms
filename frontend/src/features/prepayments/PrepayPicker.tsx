@@ -128,7 +128,7 @@ export function PrepayPickerModal({
           autoFocus
         />
         <button type="submit" className={`${ui.btn} ${ui.btnSm}`}>
-          검색
+          조회
         </button>
       </form>
       <div className={`${ui.tableWrap} ${css.pickWrap}`}>
