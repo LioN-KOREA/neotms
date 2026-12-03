@@ -23,9 +23,10 @@
 // CALLER'S OWN Hiworks account. There being no shared company sender is the point - with one, this
 // endpoint would have become the authority to mail anybody under the company's name.
 
-import type { Readable } from "node:stream";
+import { pipeline, Readable } from "node:stream";
 import { multipartStream } from "../../utils/MultipartStream.js";
-import * as v from 'valibot'
+import https from 'node:https';
+import http from 'node:http';
 
 const REQUEST_HEADERS_BASE = {
     "Accept-Encoding": "gzip, deflate, br, zstd",
@@ -202,6 +203,67 @@ export interface HiworksAttachmentResult {
     cid: boolean,
 }
 
+export async function fetchLargeDataHTTP(
+  url: string,
+  options: {
+    method?: string;
+    headers?: Record<string, string>;
+    body: ReadableStream<Uint8Array>;
+  }
+) {
+  const parsedUrl = new URL(url);
+  const transport = parsedUrl.protocol === 'http:' ? http : https;
+
+  // Convert your existing Web ReadableStream to a Node Readable (zero buffering)
+  const nodeBody = Readable.fromWeb(options.body as any);
+
+  return new Promise<{
+    ok: boolean;
+    status: number;
+    text: () => Promise<string>;
+    json: () => Promise<any>;
+  }>((resolve, reject) => {
+    const req = transport.request(
+      parsedUrl,
+      {
+        method: options.method ?? 'POST',
+        headers: options.headers,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (chunk) => chunks.push(chunk));
+        res.on('end', () => {
+          const raw = Buffer.concat(chunks).toString('utf8');
+          const status = res.statusCode ?? 500;
+          resolve({
+            ok: status >= 200 && status < 300,
+            status,
+            text: async () => raw,
+            json: async () => JSON.parse(raw),
+          });
+        });
+      }
+    );
+
+    req.on('error', reject);
+
+    // Manually pump chunks with strict TCP 'drain' backpressure
+    (async () => {
+      try {
+        for await (const chunk of nodeBody) {
+          if (!req.write(chunk)) {
+            await new Promise<void>((r) => req.once('drain', r));
+          }
+        }
+        req.end();
+      } catch (err) {
+        req.destroy(err as Error);
+        reject(err);
+      }
+    })();
+  });
+}
+
 export async function attachFileToEmail({ sessionId, officeId }: HiworksAuthData, mailKey: string, fileToAttach: HiworksAttachmentSource): Promise<HiworksAPIResult<HiworksAttachmentResult | null>> {
     // Same field names, same framing, same fixed Content-Length as the FormData version this
     // replaces - only the bytes are now pulled from S3 one chunk at a time instead of being held.
@@ -275,7 +337,7 @@ export async function uploadLargeEmailAttachment({ sessionId, officeId }: Hiwork
         size: fileToAttach.size,
         body: await fileToAttach.open(),
     });
-    const res = await fetch("https://filebox-api.hiworks.com/api/upload", {
+    const res = await fetchLargeDataHTTP("https://filebox-api.hiworks.com/api/upload", {
         "headers": {
             ...REQUEST_HEADERS_BASE,
             "Accept": "application/json;charset=UTF-8",
@@ -288,9 +350,9 @@ export async function uploadLargeEmailAttachment({ sessionId, officeId }: Hiwork
             "Content-Length": String(multipart.contentLength)
         },
         "body": multipart.stream,
-        "duplex": "half",
+        //"duplex": "half",
         "method": "POST"
-    } as RequestInit).catch(_ => null);
+    }).catch(err => console.error(err));
     if (!res || (res.status !== 200 && res.status !== 201)) {
         return { status: res?.status ?? -1, result: null };
     }

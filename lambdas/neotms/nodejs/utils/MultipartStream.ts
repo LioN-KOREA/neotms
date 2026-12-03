@@ -149,7 +149,7 @@ export function multipartStream(
     cancel() {
       part.body.destroy();
     },
-  });
+  }, new ByteLengthQueuingStrategy({ highWaterMark: 256 * 1024 })); // may need to tune the highWaterMark depending on what the further tests show
 
   return {
     contentType: `multipart/form-data; boundary=${boundary}`,
