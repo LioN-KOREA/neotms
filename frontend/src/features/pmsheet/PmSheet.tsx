@@ -68,7 +68,7 @@ import {
 } from './sheetColumns'
 import { SheetCellTemplate, SheetHeaderTemplate, type SheetCell, type SheetHeaderCell } from './sheetCells'
 import { formatDate } from '@/shared/utils/format'
-import { asNumber, dayState, hourState, isYmd, parseHour, parseSheetDate, todayYmd } from './sheetFormat'
+import { asNumber, dayState, formatHour, formatSheetDate, hourState, isYmd, parseHour, parseSheetDate, todayYmd } from './sheetFormat'
 import { isFormula } from './sheetFormula'
 import {
   BLANK,
@@ -2004,6 +2004,33 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const freeLive = new Set(liveFreeRows(freeRows).map((f) => f.pos))
   const renderRows: Row<GridCell>[] = entries.map((entry): Row<GridCell> => {
     if (entry.kind === 'free') {
+      // 빈 줄(직접 입력한 행)도 조건부 서식을 계산한다 — 진행 상태를 바꾸면 다른 열까지 칠해지게 (팀장님 2026-12-03).
+      const freeRead = (key: string) => {
+        if (key === 'rowNo') return { raw: entry.rowNo !== undefined ? String(entry.rowNo) : '', shown: entry.rowNo !== undefined ? String(entry.rowNo) : '' }
+        const raw = entry.values[key] ?? ''
+        const kind = (columnOf(key)?.spec ?? FIXED_COLUMNS.find((f) => f.key === key))?.kind
+        const shown = kind === 'date' && isYmd(raw) ? formatSheetDate(raw, now) : kind === 'hour' ? formatHour(raw) || raw : raw
+        return { raw, shown }
+      }
+      const freeDone = isClosedState(entry.values.pmState, stateDefs)
+      const freeCf = (c: (typeof columns)[number]) => {
+        const v = freeRead(c.key)
+        let found: string | null = null
+        if (c.spec.defaultCf === 'date') found = dayState(v.raw, now)
+        else if (c.spec.defaultCf === 'hour') found = hourState(freeRead(c.spec.pairDate ?? '').raw, v.raw, now)
+        else if (c.spec.source === 'custom') found = dayState(v.raw, now)
+        const state = found === 'today' || found === 'past' || found === 'now' ? found : null
+        return conditionalStyle({
+          rules,
+          colKey: c.key,
+          read: freeRead,
+          defaultKind: c.spec.defaultCf ?? (c.spec.source === 'custom' ? 'date' : null),
+          defaultState: freeDone ? null : state,
+          defaults: defaultsOn,
+          now,
+          labels: condLabels,
+        })
+      }
       return {
         rowId: entry.id,
         reorderable: !sort,
@@ -2042,7 +2069,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
               // 상태 색 위에 칸 꾸밈 — 프로젝트 행과 같은 순서(상태 색이 먼저). 글 없는 줄에도 칠할 수 있다 (2026-11-30).
               const own = freeStyleAt.get(entry.pos)?.[c.key]
               // 열 꾸밈(가운데 정렬 등)도 프로젝트 행처럼 — 빠져 있어 진행 상태 칸이 왼쪽으로 붙었다 (팀장님 2026-11-30).
-              const st = mergeStyle(stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs), own, c.style)
+              const st = mergeStyle(freeCf(c), stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs), own, c.style)
               const style = toCellStyle(st)
               // 직접 입력한 행(글·꾸밈이 있는 줄): 오른쪽 끝에 회색 띠 — 프로젝트 행과 구분 (팀장님 2026-11-30).
               if (ci === columns.length - 1 && freeLive.has(entry.pos)) {

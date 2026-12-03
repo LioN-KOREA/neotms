@@ -339,7 +339,7 @@ describe("free rows get the same 진행 상태 cell (2026-11-30)", () => {
     const s = sheet();
     expect(s).toContain("onQuickPick: (x: number, y: number) => setStateMenu({ jobId: entry.id, x, y }),");
     expect(s).toContain("onPrev: () => cycleFreeState(entry.pos, -1),");
-    expect(s).toContain("const st = mergeStyle(stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs), own, c.style)");
+    expect(s).toContain("const st = mergeStyle(freeCf(c), stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs), own, c.style)");
   });
 
   test("picking or stepping writes through writeFree (which records undo), skipping 별도 관리", () => {
@@ -393,7 +393,7 @@ import { setFreeNote } from "../frontend/src/features/pmsheet/freeRows";
 describe("sheet: every cell setting works on empty rows (2026-11-30)", () => {
   const sheet = () => readFileSync(path.join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
   test("empty-row cells take the column's own formatting (centre etc.)", () => {
-    expect(sheet()).toContain("const st = mergeStyle(stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs), own, c.style)");
+    expect(sheet()).toContain("const st = mergeStyle(freeCf(c), stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs), own, c.style)");
   });
   test("whole-column picks use the column style, not one paint per empty row", () => {
     expect(sheet()).toContain("const freeIds = wholeColRange && !range.columns.some((c) => String(c.columnId) === RH) ? [] :");

@@ -189,3 +189,11 @@ describe("구글 시트 규칙 묶음 (김재윤 탭, 2026-12-03)", () => {
     expect(testRule(r("=$L:$L=HOUR(NOW())"), "rowNo", read, now, labels)).toBe(true);
   });
 });
+
+describe("빈 줄에도 조건부 서식 (2026-12-03)", () => {
+  test("직접 입력한 행도 같은 규칙으로 — 진행 상태를 바꾸면 다른 열까지", () => {
+    const s = read("frontend/src/features/pmsheet/PmSheet.tsx");
+    expect(s).toContain("read: freeRead,");
+    expect(s).toContain("const st = mergeStyle(freeCf(c), stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs), own, c.style)");
+  });
+});
