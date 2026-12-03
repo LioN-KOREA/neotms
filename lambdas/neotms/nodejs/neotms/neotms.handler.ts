@@ -832,7 +832,7 @@ const handleSetWorkspaceStyles: RRHandler = async (request) => {
  * PROJECT_UPDATE. Notices are anyStaff: the sales PM who receives "수정 요청" may hold no sheet.
  */
 const handleGetPmSheet: RRHandler = async (request) => getPmSheet(callerOf(request), request);
-const handleListPmStaff: RRHandler = async (request) => listPmStaff(callerOf(request));
+const handleListPmStaff: RRHandler = async (request) => listPmStaff(callerOf(request), request);
 /**
  * PM 업무 워크시트 경로 (팀장님 2026-12-03): PM 역할과 시스템관리자만, 남의 시트는 같은 종류(PM) 사람 것만 —
  * 관리자는 모두. 인계 보내기(영업)·개인 설정(언어 즐겨찾기 등)·지난 단가·수정 기록·번역가 추천은 시트 밖에서도 쓰므로 걸지 않는다.

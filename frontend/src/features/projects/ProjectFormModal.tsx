@@ -117,7 +117,8 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
         : null
     }
     const mine = profile?.staffId
-    const eligible = profile?.attributes.includes(SALES_MANAGER_ATTRIBUTE) ?? false
+    // 영업담당 속성 또는 역할 '영업담당자'(SALES_MGR) — 서버의 지정 가능 기준과 같다 (팀장님 2026-12-03). 고칠 수 있다.
+    const eligible = (profile?.attributes.includes(SALES_MANAGER_ATTRIBUTE) ?? false) || profile?.roleCode === 'SALES_MGR'
     return mine && eligible ? { id: mine, title: profile?.name ?? mine } : null
   })
 
@@ -186,6 +187,8 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
   /** [추가하지 않기] 를 누른 이름 — 그 이름은 목록에 넣지 않고 이름만 저장한다. */
   const [skipName, setSkipName] = useState<string | null>(null)
   const [contactError, setContactError] = useState<string | null>(null)
+  /** 새 담당자 입력란에서 [확인] 을 누른 이름 (팀장님 2026-12-03) — 입력란은 닫히고, 저장할 때 그 내용으로 추가한다. */
+  const [confirmedName, setConfirmedName] = useState<string | null>(null)
   const askNewContact = unknownName && mayAddContact && skipName !== mgrName
   const setNew = (key: keyof typeof newContact, value: string) => {
     setDirty(true)
@@ -216,7 +219,9 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
     /* 목록에 없는 업체 담당자 — 저장 전에 새 담당자 입력란을 채우게 하고, 고객사 담당자로 추가한다. */
     let contactId: string | null = matchedContact?.id ?? null
     if (askNewContact) {
-      if (!showNewContact || newContact.email.trim() === '') {
+      // [확인] 을 눌렀거나, 입력란이 열린 채 이메일을 적었으면 그대로 추가한다 — 확인을 안 눌러도 저장하면 등록 (팀장님 2026-12-03).
+      const ready = newContact.email.trim() !== '' && (showNewContact || confirmedName === mgrName)
+      if (!ready) {
         setShowNewContact(true)
         setContactError(`'${mgrName}' 님은 고객사 담당자 목록에 없습니다. 이메일을 적어 담당자로 추가하거나, [추가하지 않기] 를 눌러 주세요.`)
         return
@@ -379,7 +384,7 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
               setContactError(null)
             }}
             onBlur={() => {
-              if (askNewContact) setShowNewContact(true)
+              if (askNewContact && confirmedName !== mgrName) setShowNewContact(true)
             }}
             disabled={pending}
             list="prj-cus-mgr-list"
@@ -395,6 +400,14 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
           </datalist>
           {matchedContact ? (
             <span className={ui.hint}>{[matchedContact.position, matchedContact.email].filter(Boolean).join(' · ') || '고객사 담당자'}</span>
+          ) : null}
+          {askNewContact && !showNewContact && confirmedName === mgrName ? (
+            <span className={ui.hint}>
+              새 담당자로 추가 예정 · {newContact.email.trim()}{' '}
+              <button type="button" className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`} onClick={() => setShowNewContact(true)} disabled={pending}>
+                고치기
+              </button>
+            </span>
           ) : null}
         </div>
 
@@ -428,19 +441,38 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
                   />
                 </div>
               ))}
-              <div className={ui.field} style={{ alignSelf: 'end' }}>
-                <button
-                  type="button"
-                  className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
-                  onClick={() => {
-                    setSkipName(mgrName)
-                    setShowNewContact(false)
-                    setContactError(null)
-                  }}
-                >
-                  추가하지 않기
-                </button>
-              </div>
+            </div>
+            {/* [추가하지 않기] [확인] — 오른쪽 정렬, 확인은 색 단추 (팀장님 2026-12-03). */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '0 10px 10px' }}>
+              <button
+                type="button"
+                className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+                onClick={() => {
+                  setSkipName(mgrName)
+                  setConfirmedName(null)
+                  setShowNewContact(false)
+                  setContactError(null)
+                }}
+                disabled={pending}
+              >
+                추가하지 않기
+              </button>
+              <button
+                type="button"
+                className={`${ui.btn} ${ui.btnPrimary} ${ui.btnSm}`}
+                onClick={() => {
+                  if (newContact.email.trim() === '') {
+                    setContactError('새 담당자의 이메일을 적어 주세요.')
+                    return
+                  }
+                  setConfirmedName(mgrName)
+                  setShowNewContact(false)
+                  setContactError(null)
+                }}
+                disabled={pending}
+              >
+                확인
+              </button>
             </div>
           </div>
         ) : null}

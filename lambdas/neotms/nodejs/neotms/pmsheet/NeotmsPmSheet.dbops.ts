@@ -150,7 +150,7 @@ export type PmNotice = {
 
 export type PmStaff = { id: string; name: string; rows: number };
 /** 시트 종류를 가르는 값까지 (팀장님 2026-12-03) — 목록은 보는 사람에 맞춰 거른 뒤 PmStaff 로 보낸다. */
-export type PmStaffKind = PmStaff & { roleCode: string | null; admin: boolean };
+export type PmStaffKind = PmStaff & { roleCode: string | null; admin: boolean; salesRows: number };
 
 /* -------------------------------------------------------------------------- */
 /* Readers                                                                    */
@@ -603,7 +603,10 @@ export const PmSheetStaffOps = (): SqlOps<PmStaffKind[]> => ({
               ${LATEST_HANDOVER}
              WHERE j.deleted = false
                AND ((hv.id IS NOT NULL AND hv.to_staff_id = s.id AND hv.status = 1)
-                 OR (hv.id IS NULL AND j.job_pm_id = s.id AND p.acceptance_status = 1))) AS rows
+                 OR (hv.id IS NULL AND j.job_pm_id = s.id AND p.acceptance_status = 1))) AS rows,
+           (SELECT count(*) FROM job j
+              JOIN project p ON p.id = j.project_id AND p.deleted = false
+             WHERE j.deleted = false AND p.prj_mgr_id = s.id) AS sales_rows
       FROM staff s
       LEFT JOIN sys_role r ON r.id = s.role_id
      WHERE s.deleted = false AND s.active = true AND s.role_id IS NOT NULL
@@ -614,6 +617,7 @@ export const PmSheetStaffOps = (): SqlOps<PmStaffKind[]> => ({
       id: readId(row, "id") ?? "",
       name: readText(row, "mgr_name") ?? "",
       rows: readInt(row, "rows") ?? 0,
+      salesRows: readInt(row, "sales_rows") ?? 0,
       roleCode: readText(row, "role_code"),
       admin: readText(row, "role_code") === "NEOTMS_SYSADMIN" || readBool(row, "admin_attr") === true,
     })),
@@ -1104,15 +1108,15 @@ export type PmArchiveRow = {
   archivedAt: string;
 };
 
-export const PmArchiveRowsOps = (staffId: string): SqlOps<PmArchiveRow[]> => ({
+export const PmArchiveRowsOps = (staffId: string, sheet: "pm" | "sales" = "pm"): SqlOps<PmArchiveRow[]> => ({
   sql: `
     SELECT id, job_id, handover_at, cells, row_style, archived_at
       FROM pm_sheet_archive
-     WHERE staff_id = :staff_id
+     WHERE staff_id = :staff_id AND sheet = :sheet
      ORDER BY COALESCE(handover_at, archived_at), id
      LIMIT 20000
   `,
-  parameters: [param("staff_id", staffId, "id")],
+  parameters: [param("staff_id", staffId, "id"), param("sheet", sheet, "text")],
   mapper: (rows) =>
     rows.map((row) => ({
       id: readId(row, "id") ?? "",
@@ -1129,15 +1133,21 @@ export const PmArchiveInsertOps = (
   staffId: string,
   items: readonly { jobId: string | null; handoverAt: string | null; cells: unknown; rowStyle: unknown }[],
   actor: string,
+  sheet: "pm" | "sales" = "pm",
 ): SqlOps<string[]> => ({
   sql: `
-    INSERT INTO pm_sheet_archive (staff_id, job_id, handover_at, cells, row_style, archived_by)
+    INSERT INTO pm_sheet_archive (staff_id, job_id, handover_at, cells, row_style, archived_by, sheet)
     SELECT :staff_id, NULLIF(x->>'jobId', '')::bigint, NULLIF(x->>'handoverAt', '')::timestamptz,
-           COALESCE(x->'cells', '{}'::jsonb), COALESCE(x->'rowStyle', '{}'::jsonb), :actor
+           COALESCE(x->'cells', '{}'::jsonb), COALESCE(x->'rowStyle', '{}'::jsonb), :actor, :sheet
       FROM jsonb_array_elements(:items) AS x
     RETURNING id
   `,
-  parameters: [param("staff_id", staffId, "id"), param("items", items, "json"), param("actor", actor, "text")],
+  parameters: [
+    param("staff_id", staffId, "id"),
+    param("items", items, "json"),
+    param("actor", actor, "text"),
+    param("sheet", sheet, "text"),
+  ],
   mapper: (rows) => rows.map((row) => readId(row, "id") ?? ""),
 });
 

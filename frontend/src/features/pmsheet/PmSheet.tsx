@@ -326,6 +326,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const workOptions = useCodeOptions(CODE_DOMAIN.WORK).options
   /** [아카이빙] 확인 창. */
   const [archiveAsk, setArchiveAsk] = useState(false)
+  /** 영업 시트 [아카이빙] 을 누를 때 고른 행 (2026-12-03) — 정산된 행과 함께 옮긴다. */
+  const [archivePicked, setArchivePicked] = useState<string[]>([])
   const [archiving, setArchiving] = useState(false)
   const mouse = useRef({ x: 200, y: 200 })
   /* 오늘/지금 색칠이 시간이 흐르면 바뀌도록 1분마다 시계를 다시 읽는다. */
@@ -1196,8 +1198,20 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const labelArchiveStyle = (color: string): PmStyle => ({ bg: color, fg: textOn(color), bold: true })
   const inLabel = new Set(spans.flatMap((sp) => [sp.start, ...sp.members, sp.end]))
   const archiveSpans = spans.filter((sp) => labelStateOf.get(sp.id)?.shown === '완료')
-  const archiveHeads = topJobs.filter((r) => (r.pmState ?? '') === DONE_STATE && !inLabel.has(r.jobId))
-  const archiveFrees = freeRows.filter((f) => (f.values.pmState ?? '').trim() === DONE_STATE && !inLabel.has(freeRowId(f.pos)))
+  /*
+   * 영업 업무 워크시트 (팀장님 2026-12-03): 진행 상태 칸이 없으니 '정산' 이 채워진(방식·날짜 모두) 행 + 누를 때 고른 행.
+   * 정산은 프로젝트 단위라 같은 프로젝트의 행이 함께 넘어간다.
+   */
+  const settled = (r: PmSheetRow) => !!r.prjPayMethod && !!r.prjPayDay
+  const salesArchivable = (r: PmSheetRow, picked: readonly string[]) => !inLabel.has(r.jobId) && (settled(r) || picked.includes(r.jobId))
+  const archiveHeads =
+    mode === 'sales'
+      ? topJobs.filter((r) => salesArchivable(r, archivePicked))
+      : topJobs.filter((r) => (r.pmState ?? '') === DONE_STATE && !inLabel.has(r.jobId))
+  const archiveFrees =
+    mode === 'sales'
+      ? freeRows.filter((f) => archivePicked.includes(freeRowId(f.pos)) && !inLabel.has(freeRowId(f.pos)))
+      : freeRows.filter((f) => (f.values.pmState ?? '').trim() === DONE_STATE && !inLabel.has(freeRowId(f.pos)))
   const archiveGroupRows = archiveSpans.reduce((n, sp) => n + 1 + sp.members.length, 0)
   const archiveCount = archiveHeads.length + archiveFrees.length + archiveGroupRows
 
@@ -1267,10 +1281,10 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const jobIds = [...groupJobs, ...archiveHeads.map((r) => r.jobId), ...alsoHide]
     const after = removeSlots(before, [...jobIds, ...groupSlots, ...archiveFrees.map((f) => freeRowId(f.pos))])
     const doArchive = async () => {
-      const r = await archivePmRows(ownerId, items, alsoHide)
+      const r = await archivePmRows(ownerId, items, alsoHide, mode)
       await saveSlots(after, baseFree, true)
       refresh()
-      void qc.invalidateQueries({ queryKey: pmKeys.archive(ownerId ?? null) })
+      void qc.invalidateQueries({ queryKey: pmKeys.archive(ownerId ?? null, mode) })
       return r.ids
     }
     setArchiving(true)
@@ -1285,7 +1299,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           await undoArchivePmRows(ownerId, made, jobIds)
           await saveSlots(before, baseFree, true)
           refresh()
-          void qc.invalidateQueries({ queryKey: pmKeys.archive(ownerId ?? null) })
+          void qc.invalidateQueries({ queryKey: pmKeys.archive(ownerId ?? null, mode) })
         },
         redo: async () => {
           made = await doArchive()
@@ -2538,9 +2552,15 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
    * 순간이동 버튼 (팀장님 2026-12-03) — 별도관리 프로젝트(라벨)의 시작 행이 화면 위에서 30% 지점(위쪽 70%)에 오게 굴린다.
    * 필터·정렬에 가려진 묶음이면 필터·정렬을 풀고 다시 그린 뒤에 굴린다(그때의 줄 위치로 — jumpNow 는 매번 새로 둔다).
    */
+  /** 순간이동 목록 이름 — 시작 행의 PRCODE · 업체명 · 업체 담당 (담당이 비면 앞의 둘, 팀장님 2026-12-03). */
+  const portalName = (sp: LabelSpan): string => {
+    const r = rowById.get(sp.start)
+    const v = r ? { prjCode: r.prjCode, cusCodeName: r.cusCodeName, cusMgrName: r.cusMgrName } : (freeAt(sp.start)?.values ?? {})
+    return [v.prjCode, v.cusCodeName, v.cusMgrName].map((x) => (x ?? '').trim()).filter(Boolean).join(' · ') || labelName(sp)
+  }
   const portalTargets: PortalTarget[] = spans.map((sp) => ({
     id: sp.id,
-    name: labelName(sp),
+    name: portalName(sp),
     color: sp.label.color || GROUP_COLOR,
     hidden: !gridIndex.has(sp.start),
   }))
@@ -2603,6 +2623,23 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     for (const c of selection.cells) ids.add(c.jobId)
     if (ids.size === 0 && focus) ids.add(focus.jobId)
     return [...ids]
+  }
+
+  /** [아카이빙] — PM 시트는 '납품 완료' 행, 영업 시트는 정산된 행 + 고른 행 (2026-12-03). */
+  const askArchive = () => {
+    if (mode !== 'sales') {
+      if (archiveCount > 0) setArchiveAsk(true)
+      else onNotice("진행 상태가 '납품 완료' 인 행(별도관리 프로젝트는 시작 행이 '완료' 인 묶음)이 없습니다.")
+      return
+    }
+    const picked = selectedRowIds()
+    const n =
+      topJobs.filter((r) => salesArchivable(r, picked)).length +
+      freeRows.filter((f) => picked.includes(freeRowId(f.pos)) && !inLabel.has(freeRowId(f.pos))).length +
+      archiveGroupRows
+    setArchivePicked(picked)
+    if (n > 0) setArchiveAsk(true)
+    else onNotice('정산이 끝난 행(정산 칸에 날짜와 방식)이 없습니다. 옮길 행을 골라서 눌러도 됩니다.')
   }
 
   const mergeRows = async () => {
@@ -2956,14 +2993,14 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           <button type="button" className={css.iconTool} title="고른 행(같은 프로젝트·같은 납기)을 한 행으로 — 경로 등은 맨 위 행의 값" onClick={() => void mergeRows()}>{TOOL_ICONS.merge}행 통합</button>
           <button type="button" className={css.iconTool} title="풀린 행은 통합 행 바로 아래에 새 줄로 들어갑니다" onClick={() => void unmergeRows()}>{TOOL_ICONS.unmerge}통합 해제</button>
           <button type="button" className={css.iconTool} title="고른 행을 이 시트에서 뺍니다" onClick={() => void hideRows()}>{TOOL_ICONS.hide}행 빼기</button>
-          {mode === 'pm' ? <button
+          <button
             type="button"
             className={css.iconTool}
-            title="진행 상태가 '납품 완료' 인 행을 모두 '완료 업무' 시트로 옮깁니다"
-            onClick={() => (archiveCount > 0 ? setArchiveAsk(true) : onNotice("진행 상태가 '납품 완료' 인 행(별도관리 프로젝트는 시작 행이 '완료' 인 묶음)이 없습니다."))}
+            title={mode === 'sales' ? "정산이 끝난 행과 고른 행을 '완료 업무' 시트로 옮깁니다" : "진행 상태가 '납품 완료' 인 행을 모두 '완료 업무' 시트로 옮깁니다"}
+            onClick={askArchive}
           >
             {TOOL_ICONS.archive}아카이빙
-          </button> : null}
+          </button>
         </span>
         <span className={css.group}>
           {favorites.map((f) => (
@@ -3152,7 +3189,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         <ConfirmDialog
           title="아카이빙"
           message="완료된 업무를 완료 업무 시트로 보내시겠습니까?"
-          detail={`진행 상태가 '납품 완료' 인 ${String(archiveHeads.length + archiveFrees.length)}행(프로젝트 행 ${String(archiveHeads.length)} · 직접 만든 행 ${String(archiveFrees.length)})${archiveSpans.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpans.length)}묶음(${String(archiveGroupRows)}행 — 묶음 통째로, 시작 행 인계일의 달에)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. 별도관리 프로젝트에 속한 행은 낱개로 옮기지 않습니다.`}
+          detail={mode === 'sales'
+            ? `정산이 끝난 행과 고른 행, 모두 ${String(archiveHeads.length + archiveFrees.length)}행${archiveSpans.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpans.length)}묶음(${String(archiveGroupRows)}행)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. Ctrl+Z 로 되돌릴 수 있습니다.`
+            : `진행 상태가 '납품 완료' 인 ${String(archiveHeads.length + archiveFrees.length)}행(프로젝트 행 ${String(archiveHeads.length)} · 직접 만든 행 ${String(archiveFrees.length)})${archiveSpans.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpans.length)}묶음(${String(archiveGroupRows)}행 — 묶음 통째로, 시작 행 인계일의 달에)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. 별도관리 프로젝트에 속한 행은 낱개로 옮기지 않습니다.`}
           confirmLabel="보내기"
           pending={archiving}
           onConfirm={() => void runArchive()}

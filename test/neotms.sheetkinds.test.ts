@@ -116,3 +116,25 @@ describe("영업 업무 워크시트 (2026-12-03)", () => {
     expect(sql).toContain("'sales_columns', 'sales_cf', 'sales_filters', 'sales_view'");
   });
 });
+
+describe("영업 시트 탭·완료 업무 (2026-12-03, db/025)", () => {
+  const src = (p: string) => readFileSync(path.join(__dirname, "..", p), "utf8");
+  test("tabs: 내 업무 · 완료 업무 · 타 영업 업무 (no 인계)", () => {
+    const v = src("frontend/src/features/pmsheet/PmSheetView.tsx");
+    expect(v).toContain("const kinds = sales ? KINDS.filter(([id]) => id !== 'handover') : KINDS");
+    expect(v).toContain("{props.sales ? '타 영업 업무' : '타PM 업무'}");
+    expect(src("frontend/src/routes.tsx")).toContain('<PmSheetView key="sales" mode="sales" />');
+  });
+  test("archive: 정산된 행 + 고른 행, kept apart by sheet kind", () => {
+    expect(src("frontend/src/features/pmsheet/PmSheet.tsx")).toContain("const settled = (r: PmSheetRow) => !!r.prjPayMethod && !!r.prjPayDay");
+    expect(src("db/025_archive_sheet_kind.sql")).toContain("ADD COLUMN IF NOT EXISTS sheet text NOT NULL DEFAULT 'pm'");
+    const d = src("lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops.ts");
+    expect(d).toContain("WHERE staff_id = :staff_id AND sheet = :sheet");
+  });
+  test("other sales sheets: sales role with sales role only", () => {
+    const sales = who("SALES_MGR");
+    expect(mayOpenSheetOf(sales, { roleCode: "SALES_MGR", admin: false }, "sales")).toBe(true);
+    expect(mayOpenSheetOf(sales, { roleCode: "PRJ_MGR", admin: false }, "sales")).toBe(false);
+    expect(mayOpenSheetOf(sales, { roleCode: "SALES_MGR", admin: false })).toBe(false);
+  });
+});

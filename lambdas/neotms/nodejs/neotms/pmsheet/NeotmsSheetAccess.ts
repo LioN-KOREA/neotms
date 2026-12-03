@@ -43,8 +43,16 @@ export const canUseSalesSheet = (who: Who): boolean => isSheetAdmin(who) || who.
 export const canUseSomeSheet = (who: Who): boolean => canUsePmSheet(who) || canUseSalesSheet(who);
 
 /** Whether `viewer` may open a sheet owned by somebody holding `ownerRole` / admin-ness. */
-export const mayOpenSheetOf = (viewer: Who, owner: { roleCode: string | null; admin: boolean }): boolean =>
-  isSheetAdmin(viewer) || (viewer.roleCode === PM_ROLE && owner.roleCode === PM_ROLE && !owner.admin);
+/** 남의 시트: 같은 종류끼리만 (PM↔PM, 영업↔영업 — 2026-12-03), 관리자는 모두. */
+export const mayOpenSheetOf = (
+  viewer: Who,
+  owner: { roleCode: string | null; admin: boolean },
+  kind: "pm" | "sales" = "pm",
+): boolean => {
+  if (isSheetAdmin(viewer)) return true;
+  const role = kind === "sales" ? SALES_ROLE : PM_ROLE;
+  return viewer.roleCode === role && owner.roleCode === role && !owner.admin;
+};
 
 const ID = /^\d{1,19}$/;
 
@@ -85,6 +93,6 @@ export async function pmSheetAccess(caller: NeotmsCaller, staffId: unknown, shee
   if (typeof staffId !== "string" || staffId === "" || staffId === caller.staffId || isSheetAdmin(caller)) return null;
   if (!ID.test(staffId)) return null; // the manager answers 400 for a malformed id
   const owner = (await pgQuery(StaffKindOps(staffId))).data;
-  if (owner && mayOpenSheetOf(caller, owner)) return null;
-  return { status: 403, body: "같은 종류(PM) 사용자의 업무 시트만 볼 수 있습니다." };
+  if (owner && mayOpenSheetOf(caller, owner, sheet === "sales" ? "sales" : "pm")) return null;
+  return { status: 403, body: sheet === "sales" ? "같은 종류(영업) 사용자의 업무 시트만 볼 수 있습니다." : "같은 종류(PM) 사용자의 업무 시트만 볼 수 있습니다." };
 }

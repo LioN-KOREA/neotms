@@ -435,6 +435,8 @@ export function TargetTable(props: {
   perSource?: boolean
   /** 단가가 부가세 포함 금액 (팀장님 2026-12-02, db/023) — 머리 글자만 바꾼다. */
   vatIncl?: boolean
+  /** 단가 머리 칸의 [공급가 ⇄ 부가세 포함] 전환 단추 (팀장님 2026-12-03). 원화·과세 작업에서만 온다. */
+  priceToggle?: ReactNode
 }) {
   const { lines, onChange, coin, editMode, disabled } = props
   const nameOf = useLangNames()
@@ -543,9 +545,9 @@ export function TargetTable(props: {
           )}
           {cell('물량', ui.tgHead)}
           {cell('기준', ui.tgHead)}
-          {cell(props.vatIncl ? '단가 (VAT 포함)' : '단가', ui.tgHead)}
+          {cell(props.priceToggle ? <>단가 {props.priceToggle}</> : props.vatIncl ? '단가 (부·포)' : '단가', ui.tgHead)}
           {cell('액면 물량', ui.tgHead)}
-          {cell(props.vatIncl ? '합산 (VAT 포함)' : '합산', ui.tgHead)}
+          {cell(props.vatIncl ? '합산 (부·포)' : '합산', ui.tgHead)}
 
           {lines.length === 0 ? (
             <div className={ui.tgEmpty}>도착어를 고르거나 도착어 바로가기를 눌러 주세요.</div>

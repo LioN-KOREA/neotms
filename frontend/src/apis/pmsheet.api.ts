@@ -125,6 +125,8 @@ export interface PmViewPref {
   labels?: PmLabel[]
   /** 아래 탭 줄에 열어 둔 타PM 시트 묶음 — 직원 id 순서대로 (나만 적용, 팀장님 2026-12-02). */
   otherPms?: string[]
+  /** 영업 시트의 '타 영업 업무' 에 열어 둔 사람들 (2026-12-03). */
+  otherSales?: string[]
 }
 
 export interface CcFavorite {
@@ -286,7 +288,9 @@ export const fetchSalesSheet = async (staffId: string | null, signal?: AbortSign
   return { ...raw, prefs }
 }
 
-export const fetchPmStaff = (signal?: AbortSignal) => neotmsApi<PmStaff[]>('/api/v0/pm-sheet/staff', { signal })
+/** 시트 직원 목록 — `sales` 면 영업담당자들(줄 수 = 영업 시트 기준, 2026-12-03). */
+export const fetchPmStaff = (signal?: AbortSignal, sheet: 'pm' | 'sales' = 'pm') =>
+  neotmsApi<PmStaff[]>(`/api/v0/pm-sheet/staff${sheet === 'sales' ? '?sheet=sales' : ''}`, { signal })
 
 export const fetchPendingHandovers = (staffId: string | null, signal?: AbortSignal) =>
   neotmsApi<(PmHandover & { row: PmSheetRow })[]>(`/api/v0/pm-sheet/handovers${qs(staffId)}`, { signal })
@@ -410,7 +414,7 @@ export const pmKeys = {
   notices: ['workspace', 'pm', 'notices'] as const,
   project: (id: string) => ['workspace', 'pm', 'project', id] as const,
   suggestions: (jobId: string) => ['workspace', 'pm', 'suggest', jobId] as const,
-  archive: (staffId: string | null) => ['workspace', 'pm', 'archive', staffId ?? 'me'] as const,
+  archive: (staffId: string | null, sheet: 'pm' | 'sales' = 'pm') => ['workspace', 'pm', 'archive', staffId ?? 'me', sheet] as const,
 }
 
 /** 내 개인 설정 문서들 (시트 없이). 시트 밖 화면(작업 등록의 언어 즐겨찾기)이 쓴다. */
@@ -456,15 +460,15 @@ export function useSaveCcFav() {
 }
 
 /** 타PM 시트 묶음 저장 — 언어 즐겨찾기와 같은 방식 (팀장님 2026-12-02). */
-export function useSaveOtherPms() {
+export function useSaveOtherPms(key: 'otherPms' | 'otherSales' = 'otherPms') {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: async (otherPms: string[]) => {
+    mutationFn: async (ids: string[]) => {
       const fresh = await fetchMyPmPrefs()
-      await writePmPref(undefined, 'view', { ...(fresh.view ?? {}), otherPms })
+      await writePmPref(undefined, 'view', { ...(fresh.view ?? {}), [key]: ids })
     },
-    onMutate: (otherPms) => {
-      qc.setQueryData<PmPrefs>(myPrefsKey, (old) => ({ ...(old ?? {}), view: { ...(old?.view ?? {}), otherPms } }))
+    onMutate: (ids) => {
+      qc.setQueryData<PmPrefs>(myPrefsKey, (old) => ({ ...(old ?? {}), view: { ...(old?.view ?? {}), [key]: ids } }))
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: myPrefsKey }),
   })
@@ -492,6 +496,20 @@ export function useCellHistory(jobId: string, colKeys: string[]) {
   })
 }
 
+/** 시트 종류에 맞는 시트 읽기 (PM / 영업). */
+export const fetchSheetOf = (mode: 'pm' | 'sales', staffId: string | null, signal?: AbortSignal) =>
+  mode === 'sales' ? fetchSalesSheet(staffId, signal) : fetchPmSheet(staffId, signal)
+export const sheetKeyOf = (mode: 'pm' | 'sales', staffId: string | null) =>
+  mode === 'sales' ? pmKeys.salesSheet(staffId) : pmKeys.sheet(staffId)
+export function useSheetOf(mode: 'pm' | 'sales', staffId: string | null) {
+  return useQuery({
+    queryKey: sheetKeyOf(mode, staffId),
+    queryFn: ({ signal }) => fetchSheetOf(mode, staffId, signal),
+    staleTime: 15_000,
+    refetchInterval: 120_000,
+  })
+}
+
 export function useSalesSheet(staffId: string | null) {
   return useQuery({
     queryKey: pmKeys.salesSheet(staffId),
@@ -511,8 +529,8 @@ export function usePmSheet(staffId: string | null) {
   })
 }
 
-export function usePmStaff(enabled = true) {
-  return useQuery({ queryKey: pmKeys.staff, queryFn: ({ signal }) => fetchPmStaff(signal), enabled })
+export function usePmStaff(enabled = true, sheet: 'pm' | 'sales' = 'pm') {
+  return useQuery({ queryKey: [...pmKeys.staff, sheet], queryFn: ({ signal }) => fetchPmStaff(signal, sheet), enabled })
 }
 
 export function usePendingHandovers(staffId: string | null) {
@@ -611,20 +629,20 @@ export interface PmArchiveItem {
   rowStyle?: PmStyle
 }
 
-export const fetchPmArchive = (staffId: string | null, signal?: AbortSignal) =>
-  neotmsApi<PmArchiveRow[]>(`/api/v0/pm-sheet/archive${qs(staffId)}`, { signal })
+export const fetchPmArchive = (staffId: string | null, signal?: AbortSignal, sheet: 'pm' | 'sales' = 'pm') =>
+  neotmsApi<PmArchiveRow[]>(`/api/v0/pm-sheet/archive${qs(staffId)}${sheet === 'sales' ? `${staffId ? '&' : '?'}sheet=sales` : ''}`, { signal })
 
-export const archivePmRows = (staffId: string | undefined, items: PmArchiveItem[], alsoHide: string[]) =>
-  neotmsApi<{ archived: number; ids: string[] }>('/api/v0/pm-sheet/archive', { method: 'POST', body: { staffId, items, alsoHide } })
+export const archivePmRows = (staffId: string | undefined, items: PmArchiveItem[], alsoHide: string[], sheet: 'pm' | 'sales' = 'pm') =>
+  neotmsApi<{ archived: number; ids: string[] }>('/api/v0/pm-sheet/archive', { method: 'POST', body: { staffId, items, alsoHide, sheet } })
 
 /** [아카이빙] 실행 취소 (팀장님 2026-11-26) — 그때 만든 보관 행을 지우고 작업 행을 시트로 되돌린다. */
 export const undoArchivePmRows = (staffId: string | undefined, ids: string[], jobIds: string[]) =>
   neotmsApi<{ removed: number; restored: number }>('/api/v0/pm-sheet/archive/undo', { method: 'POST', body: { staffId, ids, jobIds } })
 
-export function usePmArchive(staffId: string | null) {
+export function usePmArchive(staffId: string | null, sheet: 'pm' | 'sales' = 'pm') {
   return useQuery({
-    queryKey: pmKeys.archive(staffId),
-    queryFn: ({ signal }) => fetchPmArchive(staffId, signal),
+    queryKey: pmKeys.archive(staffId, sheet),
+    queryFn: ({ signal }) => fetchPmArchive(staffId, signal, sheet),
   })
 }
 

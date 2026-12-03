@@ -748,7 +748,11 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
     return cut > 0n && cut !== won ? cut.toString() : null
   }
 
-  /** [공급가 | 부가세 포함] — 단가(비언어는 합계)를 어느 쪽으로 볼지. 숫자는 그대로 두고 뜻만 바꾼다. */
+  /**
+   * [공급가 ⇄ 부가세 포함] — 단가(비언어는 합계)를 어느 쪽으로 볼지. 숫자는 그대로 두고 뜻만 바꾼다. 기본은 공급가.
+   * 언어 업무는 언어별 표의 단가 머리 칸에, 비언어는 합계 칸 머리에 (팀장님 2026-12-03). 켜면 모든 단가가
+   * 부가세 포함 단가가 되고, 총 합산·공급가액·세액이 그 기준으로 다시 계산된다.
+   */
   const changeVatIncl = (on: boolean) => {
     if (on === vatIncl) return
     setVatIncl(on)
@@ -761,20 +765,19 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   }
   const vatBasisToggle =
     isKrw && !zeroRated ? (
-      <span className={ui.jobTabs} role="group" aria-label="단가 기준" title="단가(비언어는 합계)가 부가세 포함 금액이면 '부가세 포함' — 공급가액·세액을 역산합니다">
-        {([false, true] as const).map((on) => (
-          <button
-            key={String(on)}
-            type="button"
-            className={`${ui.jobTab} ${vatIncl === on ? ui.jobTabOn : ''}`}
-            aria-pressed={vatIncl === on}
-            disabled={pending}
-            onClick={() => changeVatIncl(on)}
-          >
-            {on ? '부가세 포함' : '공급가'}
-          </button>
-        ))}
-      </span>
+      // 한 단추 전환 (팀장님 2026-12-03): 누르면 공급가 ⇄ 부가세 포함. 폭 고정 — 글자가 바뀌어도 크기 그대로.
+      <button
+        type="button"
+        className={`${ui.vatBasisBtn} ${vatIncl ? ui.vatIncl : ui.vatSupply}`}
+        aria-pressed={vatIncl}
+        aria-label={`단가 기준: ${vatIncl ? '부가세 포함' : '공급가'} (눌러서 바꾸기)`}
+        title={`지금: ${vatIncl ? '부가세 포함 금액으로 입력 — 공급가액·세액을 역산합니다' : '공급가로 입력'} · 누르면 ${vatIncl ? '공급가' : '부가세 포함'}로 바뀝니다`}
+        disabled={pending}
+        onClick={() => changeVatIncl(!vatIncl)}
+      >
+        <span className={ui.vatBasisIcon}>⇄</span>
+        {vatIncl ? '부가세 포함' : '공급가'}
+      </button>
     ) : null
 
   const onSubmit = async () => {
@@ -1319,6 +1322,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
             editMode={isEdit}
             perSource={isGroup}
             vatIncl={inclOn}
+            priceToggle={vatBasisToggle}
             langPlaceholder={unsetPlaceholder(isEdit, form.jobElang)}
             disabled={pending}
           />
@@ -1345,12 +1349,10 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
                 <span className={ui.hint}>{isEdit || targets.length < 2 ? '합계에서 빼는 금액입니다.' : '전체에서 빼는 금액입니다. 저장할 때 언어별 합산 비율로 나눠 넣습니다.'}</span>
               </div>
               <div className={ui.field}>
-                <div className={ui.inclLabelRow}>
-                  <label className={ui.label} htmlFor="job-sum">
-                    총 합산 금액 ({form.coinCode || 'KRW'}{inclOn ? ', VAT 포함' : ''})
-                  </label>
-                  {vatBasisToggle}
-                </div>
+                {/* 공급가 ⇄ 부가세 포함 전환은 위 표의 단가 머리 칸으로 옮겼다 (팀장님 2026-12-03). */}
+                <label className={ui.label} htmlFor="job-sum">
+                  총 합산 금액 ({form.coinCode || 'KRW'}{inclOn ? ', 부·포' : ''})
+                </label>
                 <output id="job-sum" className={`${ui.input} ${ui.inputNum} ${ui.tgTotal}`}>
                   {formatMoney(toDecimalInput(form.jobPriceSum))}
                 </output>
@@ -1363,7 +1365,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
             <div className={ui.field}>
               <div className={ui.inclLabelRow}>
                 <label className={ui.label} htmlFor="job-sum">
-                  합계 ({form.coinCode || '외화'}{inclOn ? ', VAT 포함' : ''})
+                  합계 ({form.coinCode || '외화'}{inclOn ? ', 부·포' : ''})
                 </label>
                 {vatBasisToggle}
               </div>

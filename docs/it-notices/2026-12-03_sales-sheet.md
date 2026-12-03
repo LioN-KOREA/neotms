@@ -23,6 +23,13 @@
 - 행 값 키에 `salesRemark`(영업 시트 비고) 추가. 설정 종류(`PM_PREF_KINDS`)에 `sales_*` 넷 추가.
 - 프로젝트 쓰기(`POST/PATCH /api/v0/projects`)에 `prjPayMethod`(세 값 중 하나)·`prjPayDay` 추가.
 
+## 2-1. 영업담당 지정 기준 넓힘 (같은 날 추가)
+
+- `staff/NeotmsAssignable.dbops.ts`: 영업담당(`prj_mgr_id`)으로 지정할 수 있는 사람 = 속성 `NEOTMS_USER_ATTRIBUTE_SALES_MANAGER` **또는 역할 `SALES_MGR`**.
+  - 목록(`GET /api/v0/staff/assignable?attribute=…SALES_MANAGER`)과 저장 검사(`ProjectAssigneeCheckOps`) 둘 다. PM 쪽 기준은 그대로.
+  - 이유: 영업 시트가 역할 기준이고, 영업담당자가 프로젝트를 등록하면 자신이 기본 영업담당으로 채워지게(팀장님 요청). dev 에서 역할만 있고 속성이 없던 최태양·테스트PM(가상) 두 명이 새로 지정 가능해집니다.
+  - 목록이 돌려주는 칸은 그대로(id·이름·사번) — 역할은 거르는 데만 씁니다. `test/neotms.acceptance.test.ts` 의 관련 시험을 "SELECT 목록에 없음" 으로 고쳤습니다.
+
 ## 3. CDK(인프라)
 
 - 바뀐 것 없습니다.

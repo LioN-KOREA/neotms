@@ -7,7 +7,8 @@
  *   * 아이콘(팀장님 스케치 2026-12-03): 땅을 박차고 슝 날아가는 모양 — 한 점에서 터지는 폭발(색 채움)에서 꼬리가 솟아
  *     오른쪽으로 휘어 나가고, 꼬리는 처음엔 굵다가 끝으로 갈수록 얇아져 화살촉으로 끝난다.
  */
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import css from './PmSheet.module.css'
 
 const POS_KEY = 'neotms.pmsheet.portalPos'
@@ -95,9 +96,19 @@ export function PortalJump(props: { targets: readonly PortalTarget[]; onJump: (i
       }
       return
     }
-    // 끌지 않고 눌렀다 → 커서 오른쪽에 목록 (화면 밖으로 나가지 않게).
-    setMenu((m) => (m ? null : { x: Math.min(e.clientX + 12, window.innerWidth - 300), y: Math.min(e.clientY, window.innerHeight - 340) }))
+    // 끌지 않고 눌렀다 → 누른 커서 바로 오른쪽에 목록 (팀장님 2026-12-03). 화면 밖으로 넘치면 그린 뒤 안으로 당긴다.
+    setMenu((m) => (m ? null : { x: e.clientX + 12, y: e.clientY - 8 }))
   }
+
+  // 목록 실제 크기를 재서 오른쪽·아래가 화면을 넘으면 안으로 (위치는 커서 기준 그대로 두고 넘친 만큼만).
+  useLayoutEffect(() => {
+    const el = menuBox.current
+    if (!menu || !el) return
+    const r = el.getBoundingClientRect()
+    const x = Math.max(4, Math.min(menu.x, window.innerWidth - r.width - 8))
+    const y = Math.max(4, Math.min(menu.y, window.innerHeight - r.height - 8))
+    if (x !== menu.x || y !== menu.y) setMenu({ x, y })
+  }, [menu])
 
   useEffect(() => {
     if (!menu) return
@@ -134,9 +145,9 @@ export function PortalJump(props: { targets: readonly PortalTarget[]; onJump: (i
       >
         <PortalIcon />
       </button>
-      {menu ? (
+      {menu ? createPortal(
         <div ref={menuBox} className={css.portalMenu} style={{ left: menu.x, top: menu.y }} role="menu">
-          <div className={css.portalHead}>별도관리 프로젝트로 이동</div>
+          <div className={css.portalHead}>별도관리 프로젝트로 이동 (PRCODE · 업체명 · 업체 담당)</div>
           {props.targets.length === 0 ? (
             <div className={css.portalEmpty}>이 시트에 별도관리 프로젝트가 없습니다.</div>
           ) : (
@@ -153,12 +164,14 @@ export function PortalJump(props: { targets: readonly PortalTarget[]; onJump: (i
                 title={t.hidden ? '필터에 가려져 있습니다 — 누르면 필터를 풀고 이동합니다' : undefined}
               >
                 <span className={css.portalDot} style={{ background: t.color }} />
-                <span className={css.portalName}>{t.name}</span>
+                <span className={css.portalName} title={t.name}>{t.name}</span>
                 {t.hidden ? <span className={css.portalHidden}>가려짐</span> : null}
               </button>
             ))
           )}
-        </div>
+        </div>,
+        // 몸(body)에 바로 — 시트 상자의 배율·변형 안에 있으면 '커서 오른쪽' 자리가 어긋난다.
+        document.body,
       ) : null}
     </>
   )

@@ -562,7 +562,7 @@
 .portalBtn:active { cursor: grabbing; transform: scale(0.97); }
 .portalBtn:focus-visible { outline: 2px solid #EC9820; outline-offset: 2px; }
 .portalMenu {
-  position: fixed; z-index: 1000; min-width: 220px; max-width: 300px; max-height: 320px; overflow: auto;
+  position: fixed; z-index: 1000; min-width: 240px; max-width: 420px; max-height: 320px; overflow: auto;
   background: #fff; border: 1px solid #dadce0; border-radius: 8px; padding: 4px 0;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
 }

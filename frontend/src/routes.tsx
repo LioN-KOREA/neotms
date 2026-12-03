@@ -24,7 +24,6 @@ import { LogoutView } from '@/features/auth/LogoutView'
 import { CustomersView } from '@/features/customers/CustomersView'
 import { DashboardView } from '@/features/dashboard/DashboardView'
 import { PmSheetView } from '@/features/pmsheet/PmSheetView'
-import { SalesSheetView } from '@/features/pmsheet/SalesSheetView'
 import { JobsView } from '@/features/jobs/JobsView'
 import { MaintenanceView } from '@/features/maintenance/MaintenanceView'
 import { MyInfoView } from '@/features/me/MyInfoView'
@@ -276,12 +275,12 @@ export const neotmsRouter = createBrowserRouter([
         ),
       },
       {
-        // 영업 업무 워크시트 (팀장님 2026-12-03) — 영업담당자의 '나의 업무'. 인계·완료 업무 탭은 없다.
+        // 영업 업무 워크시트 (팀장님 2026-12-03) — 영업담당자의 '나의 업무'. 탭: 내 업무·완료 업무·타 영업 업무 (인계 없음).
         path: 'workspace/sales',
         element: (
           <RequireMenu permission={NEOTMS_PERMISSION_WORKSPACE_READ}>
             <RequireSheetKind>
-              <SalesSheetView />
+              <PmSheetView key="sales" mode="sales" />
             </RequireSheetKind>
           </RequireMenu>
         ),

@@ -327,9 +327,20 @@ describe("a project's two assignees must carry the matching attribute", () => {
     );
     // No email, no phone, no role: the one endpoint about colleagues that any staff member may read
     // answers only the question the picker asks. See its manager's header.
-    for (const column of ["mgr_email", "mgr_phone", "role_id", "view_scope"]) {
-      expect(sql).not.toContain(column);
+    // Checked on the SELECT list: the WHERE may read the role (영업담당자 role counts as eligible for
+    // 영업담당, 2026-12-03) - what must never happen is RETURNING it.
+    const selected = sql.slice(0, sql.indexOf(" FROM "));
+    for (const column of ["mgr_email", "mgr_phone", "role_id", "role_code", "view_scope"]) {
+      expect(selected).not.toContain(column);
     }
+    expect(sql).not.toContain("mgr_email");
+    expect(sql).not.toContain("mgr_phone");
+  });
+
+  test("영업담당: the 영업담당자 role is eligible as well as the attribute (2026-12-03)", () => {
+    const list = AssignableStaffOps(NEOTMS_USER_ATTRIBUTE_PM);
+    expect(flat(list.sql)).toContain("OR (:attribute = :sales_attribute AND EXISTS (SELECT 1 FROM sys_role r WHERE r.id = s.role_id AND r.role_code = :sales_role))");
+    expect(list.parameters?.find((p) => p.name === "sales_role")?.value).toBe("SALES_MGR");
   });
 
   test("the superuser attribute is not assignable and not listable", () => {

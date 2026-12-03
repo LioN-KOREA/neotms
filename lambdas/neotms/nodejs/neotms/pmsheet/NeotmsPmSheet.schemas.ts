@@ -192,6 +192,8 @@ export const PmNoticesReadSchema = v.object({
  */
 export const PmArchiveSchema = v.object({
   ...SheetOwner,
+  /** 어느 시트의 완료 업무인지 (db/025) — 없으면 PM. */
+  sheet: v.optional(v.picklist(["pm", "sales"])),
   items: v.pipe(
     v.array(
       v.object({

@@ -97,7 +97,7 @@ import {
 } from "./NeotmsPmSheet.schemas.js";
 import type { PoolClient } from "pg";
 import { appendRehandoverRemark } from "../handover/handoverRemark.js";
-import { isSheetAdmin, mayOpenSheetOf, PM_ROLE } from "./NeotmsSheetAccess.js";
+import { isSheetAdmin, mayOpenSheetOf, PM_ROLE, SALES_ROLE } from "./NeotmsSheetAccess.js";
 
 const ID = /^\d{1,19}$/;
 
@@ -162,14 +162,17 @@ export async function getPmSheet(
  * 타PM 업무에서 고를 수 있는 사람 (팀장님 2026-12-03): PM 은 PM 역할 사람만, 시스템관리자는 PM 과 관리자 모두
  * (관리자도 PM 시트를 하나 가진다). 영업·경지부 등 다른 종류의 사람은 PM 시트 목록에 나오지 않는다.
  */
-export async function listPmStaff(caller: NeotmsCaller): Promise<ResponseData<PmStaff[] | string>> {
+export async function listPmStaff(caller: NeotmsCaller, request?: RequestData): Promise<ResponseData<PmStaff[] | string>> {
+  // ?sheet=sales — 영업 업무 워크시트의 '타 영업 업무' 목록 (2026-12-03): 영업담당자 역할인 사람, 줄 수는 영업 시트 기준.
+  const sales = request?.queryParams["sheet"] === "sales";
+  const role = sales ? SALES_ROLE : PM_ROLE;
   return runDb("list pm staff", async () => {
     const all = (await pgQuery(PmSheetStaffOps())).data;
     const admin = isSheetAdmin(caller);
     return ok(
       all
-        .filter((s) => s.id === caller.staffId || (admin ? s.roleCode === PM_ROLE || s.admin : mayOpenSheetOf(caller, s)))
-        .map(({ id, name, rows }) => ({ id, name, rows })),
+        .filter((s) => s.id === caller.staffId || (admin ? s.roleCode === role || s.admin : mayOpenSheetOf(caller, s, sales ? "sales" : "pm")))
+        .map(({ id, name, rows, salesRows }) => ({ id, name, rows: sales ? salesRows : rows })),
     );
   });
 }
@@ -632,7 +635,8 @@ export async function listPmArchive(
 ): Promise<ResponseData<PmArchiveRow[] | string>> {
   const owner = ownerOf(caller, request.queryParams["staffId"]);
   if (!owner) return badRequest("staffId must be a record id");
-  return runDb("read pm archive", async () => ok((await pgQuery(PmArchiveRowsOps(owner))).data));
+  const sheet = request.queryParams["sheet"] === "sales" ? "sales" : "pm";
+  return runDb("read pm archive", async () => ok((await pgQuery(PmArchiveRowsOps(owner, sheet))).data));
 }
 
 /** 한 칸의 수정 기록 (팀장님 2026-12-02) — 모두 볼 수 있다. */
@@ -674,6 +678,7 @@ export async function archivePmRows(
             rowStyle: i.rowStyle ?? {},
           })),
           ctx.actor,
+          input.sheet ?? "pm",
         ),
         client,
       );
