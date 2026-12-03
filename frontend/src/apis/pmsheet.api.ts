@@ -91,6 +91,8 @@ export interface PmSheetCell {
 export interface PmCustomColumn {
   id: string
   label: string
+  /** 열 서식 — 'date' 면 날짜 열: 어떻게 적어도 mm/dd(ddd) (팀장님 2026-12-03, 열 머리 우클릭 '서식: 날짜'). */
+  format?: 'date'
 }
 
 /** `prefs.columns` — 열 순서·너비·열 꾸밈·추가 열. */

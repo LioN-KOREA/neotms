@@ -73,7 +73,7 @@ import {
 } from './sheetColumns'
 import { SheetCellTemplate, SheetHeaderTemplate, selectWholeSheet, type SheetCell, type SheetHeaderCell } from './sheetCells'
 import { formatDate } from '@/shared/utils/format'
-import { asNumber, dayState, formatHour, formatSheetDate, hourState, isYmd, parseHour, parseSheetDate, todayYmd } from './sheetFormat'
+import { asNumber, dayState, formatHour, formatSheetDate, hourState, isYmd, parseHour, parseSheetDate, todayYmd, toYmd } from './sheetFormat'
 import { isFormula } from './sheetFormula'
 import {
   BLANK,
@@ -420,7 +420,17 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
 
   /** 빈 줄 글 고치기 (여러 칸 한꺼번에). */
-  const writeFree = (changes: { pos: number; colKey: string; text: string }[], record = true): Promise<void> => {
+  const writeFree = (input: { pos: number; colKey: string; text: string }[], record = true): Promise<void> => {
+    // 날짜 칸은 저장할 때 날짜로 — 어떻게 적어도 YYYY-MM-DD (팀장님 2026-12-03). 못 읽는 글자는 적은 그대로.
+    const changes = input.map((c) => {
+      const column = columnOf(c.colKey)
+      if (!column) return c
+      if (column.spec.kind === 'date') return { ...c, text: toYmd(c.text) ?? c.text }
+      if (column.spec.source === 'custom' && !isFormula(c.text.trim()) && /[-./월]/.test(c.text) && /^\d/.test(c.text.trim())) {
+        return { ...c, text: toYmd(c.text, false) ?? c.text }
+      }
+      return c
+    })
     let next = freeRows
     const before = changes.map((c) => ({ ...c, text: freeRows.find((f) => f.pos === c.pos)?.values[c.colKey] ?? '' }))
     for (const c of changes) next = setFreeValue(next, c.pos, c.colKey, c.text)
@@ -1675,6 +1685,30 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     })
   }
 
+  /** 추가한 열의 서식 — 날짜 / 일반 (팀장님 2026-12-03). 실행취소 됨. */
+  const setColumnFormat = async (key: string, date: boolean) => {
+    const pref = prefs.columns ?? {}
+    const custom = pref.custom ?? []
+    const target = custom.find((c) => `c:${c.id}` === key)
+    if (!target || (target.format === 'date') === date) return
+    const next = {
+      ...pref,
+      custom: custom.map((c) => {
+        if (c !== target) return c
+        const { format: _drop, ...rest } = c
+        void _drop
+        return date ? { ...rest, format: 'date' as const } : rest
+      }),
+    }
+    await savePref('columns', next)
+    pushHistory({
+      label: date ? '열 서식: 날짜' : '열 서식: 일반',
+      undo: async () => latest.current?.savePref('columns', pref),
+      redo: async () => latest.current?.savePref('columns', next),
+    })
+    onNotice(date ? `'${target.label}' 열을 날짜 열로 바꿨습니다 — 어떻게 적어도 mm/dd(요일) 로 보입니다.` : `'${target.label}' 열을 일반 열로 바꿨습니다.`)
+  }
+
   const deleteColumns = async (keys: string[]) => {
     const removable = keys.filter(isCustomKey)
     if (removable.length === 0) {
@@ -2160,9 +2194,13 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       // 빈 줄(직접 입력한 행)도 조건부 서식을 계산한다 — 진행 상태를 바꾸면 다른 열까지 칠해지게 (팀장님 2026-12-03).
       const freeRead = (key: string) => {
         if (key === 'rowNo') return { raw: entry.rowNo !== undefined ? String(entry.rowNo) : '', shown: entry.rowNo !== undefined ? String(entry.rowNo) : '' }
-        const raw = entry.values[key] ?? ''
-        const kind = (columnOf(key)?.spec ?? FIXED_COLUMNS.find((f) => f.key === key))?.kind
-        const shown = kind === 'date' && isYmd(raw) ? formatSheetDate(raw, now) : kind === 'hour' ? formatHour(raw) || raw : raw
+        const given = entry.values[key] ?? ''
+        const spec = columnOf(key)?.spec ?? FIXED_COLUMNS.find((f) => f.key === key)
+        const kind = spec?.kind
+        // 날짜 칸은 어떻게 적었든 mm/dd(ddd) (팀장님 2026-12-03). 추가 열은 저장된 날짜만.
+        const ymd = kind === 'date' ? toYmd(given) : spec?.source === 'custom' && isYmd(given) ? given : null
+        const raw = ymd ?? given
+        const shown = ymd ? formatSheetDate(ymd, now) : kind === 'hour' ? formatHour(raw) || raw : raw
         return { raw, shown }
       }
       const freeDone = isClosedState(entry.values.pmState, stateDefs)
@@ -2190,8 +2228,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         cells: columns.map(
           (c, ci): SheetCell => ({
             type: 'sheet',
-            text: entry.values[c.key] ?? '',
-            raw: entry.values[c.key] ?? '',
+            text: freeRead(c.key).shown,
+            raw: freeRead(c.key).raw,
             nonEditable: false,
             person: c.spec.kind === 'picker' ? { jobId: null, which: c.spec.source === 'rv' ? 'rv' : 'tr' } : undefined,
             // PRCODE 를 적은 행은 [발행]·[보기] — 그 프로젝트의 PO 창, 작업은 창에서 고른다 (팀장님 2026-11-30).
@@ -3242,6 +3280,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           y={colMenu.y}
           label={columnOf(colMenu.key)?.label ?? ''}
           sortable={columnOf(colMenu.key)?.spec.kind !== 'hour'}
+          dateFormat={isCustomKey(colMenu.key) ? columnOf(colMenu.key)?.spec.kind === 'date' : null}
+          onDateFormat={(on) => {
+            void setColumnFormat(colMenu.key, on)
+            setColMenu(null)
+          }}
           sort={sort?.key === colMenu.key ? sort.dir : null}
           filtered={(filters[colMenu.key]?.length ?? 0) > 0}
           anyFilter={Object.values(filters).some((v) => v.length > 0)}
@@ -4049,6 +4092,9 @@ function ColumnMenu(props: {
   onAddPo?: () => void
   /** 작업 행의 칸이면 [수정 기록 보기] (팀장님 2026-12-02). */
   onHistory?: () => void
+  /** 추가한 열의 서식 — true 날짜 / false 일반, 기본 열이면 null (메뉴 없음, 팀장님 2026-12-03). */
+  dateFormat?: boolean | null
+  onDateFormat?: (on: boolean) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const { onClose } = props
@@ -4107,6 +4153,19 @@ function ColumnMenu(props: {
         <>
           <button type="button" className={css.ctxItem} onClick={() => props.onOnly(props.value!)}>이 값만 보기: <b>{short(props.value)}</b></button>
           <button type="button" className={css.ctxItem} onClick={() => props.onExcept(props.value!)}>이 값 빼고 보기: <b>{short(props.value)}</b></button>
+        </>
+      ) : null}
+      {props.dateFormat !== null && props.dateFormat !== undefined ? (
+        <>
+          <button
+            type="button"
+            className={`${css.ctxItem} ${props.dateFormat ? css.ctxOn : ''}`}
+            onClick={() => props.onDateFormat?.(!props.dateFormat)}
+            title="날짜 열: 1203, 12/3, 12월 3일 … 어떻게 적어도 12/03(목) 모양으로 보입니다 (올해가 아니면 25/12/03(수))"
+          >
+            📅 서식: 날짜{props.dateFormat ? ' ✓' : ''}
+          </button>
+          <div className={css.ctxSep} />
         </>
       ) : null}
       <button type="button" className={css.ctxItem} onClick={props.onFilterDialog}>필터…</button>

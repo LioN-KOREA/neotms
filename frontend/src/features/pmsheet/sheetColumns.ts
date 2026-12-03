@@ -125,7 +125,10 @@ export const CUSTOM_WIDTH = 140
  */
 export function buildColumns(pref: PmColumnsPref | undefined, mode: SheetMode = 'pm'): SheetColumn[] {
   const custom = (pref?.custom ?? []).map(
-    (c): SheetColumnSpec => ({ key: `${CUSTOM_PREFIX}${c.id}`, label: c.label, width: CUSTOM_WIDTH, kind: 'text', source: 'custom' }),
+    (c): SheetColumnSpec =>
+      c.format === 'date'
+        ? { key: `${CUSTOM_PREFIX}${c.id}`, label: c.label, width: CUSTOM_WIDTH, kind: 'date', source: 'custom', defaultCf: 'date' }
+        : { key: `${CUSTOM_PREFIX}${c.id}`, label: c.label, width: CUSTOM_WIDTH, kind: 'text', source: 'custom' },
   )
   const all = [...fixedColumnsOf(mode), ...custom]
   const byKey = new Map(all.map((s) => [s.key, s]))

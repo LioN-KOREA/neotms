@@ -138,3 +138,26 @@ describe("영업 시트 탭·완료 업무 (2026-12-03, db/025)", () => {
     expect(mayOpenSheetOf(sales, { roleCode: "SALES_MGR", admin: false })).toBe(false);
   });
 });
+
+describe("날짜 칸 서식 (2026-12-03)", () => {
+  test("toYmd reads whatever was typed", async () => {
+    const { toYmd, formatSheetDate } = await import("../frontend/src/features/pmsheet/sheetFormat");
+    const y = new Date().getFullYear();
+    expect(toYmd("2026-12-03")).toBe("2026-12-03");
+    expect(toYmd("12월3일")).toBe(`${y}-12-03`.replace(/^\d{4}/, toYmd("12월3일")!.slice(0, 4)));
+    expect(toYmd("25.12.3")).toBe("2025-12-03");
+    expect(toYmd("hello")).toBeNull();
+    expect(toYmd("1203", false)).toBeNull();
+    expect(formatSheetDate("2025-12-03", new Date(2026, 0, 5))).toBe("25/12/03(수)");
+    expect(formatSheetDate("2026-12-03", new Date(2026, 0, 5))).toBe("12/03(목)");
+  });
+  test("custom column 서식: 날짜, free rows formatted, labels' free rows get month heads", () => {
+    const src = (p: string) => readFileSync(path.join(__dirname, "..", p), "utf8");
+    expect(src("frontend/src/features/pmsheet/sheetColumns.ts")).toContain("c.format === 'date'");
+    const s = src("frontend/src/features/pmsheet/PmSheet.tsx");
+    expect(s).toContain("📅 서식: 날짜");
+    expect(s).toContain("text: freeRead(c.key).shown,");
+    expect(s).toContain("if (column.spec.kind === 'date') return { ...c, text: toYmd(c.text) ?? c.text }");
+    expect(src("frontend/src/features/pmsheet/sheetModel.ts")).toContain("const raw = (freeByPos.get(nextPos)?.handoverAt ?? '').trim()");
+  });
+});

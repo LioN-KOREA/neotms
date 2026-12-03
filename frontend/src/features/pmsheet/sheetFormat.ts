@@ -120,6 +120,18 @@ export function formatSheetDate(ymd: string | null | undefined, now: Date = new 
   return `${head}${m[2]}/${m[3]}(${WEEKDAYS[date.getDay()]})`
 }
 
+/**
+ * 날짜 칸의 값 → `YYYY-MM-DD` (팀장님 2026-12-03: 날짜 칸은 어떻게 적어도 mm/dd(ddd) 로).
+ * 이미 날짜면 그대로, 예전에 글자로 들어간 값(`1203`, `12월3일`, `12/3(수)`)은 읽어서, 못 읽으면 null.
+ */
+export function toYmd(raw: string | null | undefined, bareDigits = true): string | null {
+  const t = (raw ?? '').trim()
+  if (!t) return null
+  if (/^\d{4}-\d{2}-\d{2}$/.test(t)) return t
+  const p = parseSheetDate(t, bareDigits)
+  return p.ok && p.value ? p.value : null
+}
+
 /** 값이 날짜(`YYYY-MM-DD`)로 저장된 것인지. 자유 입력 열에서 날짜를 알아보는 데 쓴다. */
 export const isYmd = (value: string | null | undefined): value is string =>
   !!value && /^\d{4}-\d{2}-\d{2}$/.test(value)
