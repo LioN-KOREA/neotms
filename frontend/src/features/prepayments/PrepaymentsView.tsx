@@ -82,7 +82,7 @@ export function PrepaymentsView() {
               aria-label="선결제 검색"
             />
             <button type="submit" className={`${ui.btn} ${ui.btnSm}`}>
-              검색
+              조회
             </button>
           </form>
         </div>

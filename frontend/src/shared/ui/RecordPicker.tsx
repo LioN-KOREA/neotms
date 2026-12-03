@@ -240,7 +240,7 @@ export function RecordPicker({
           onClick={onSearch}
           disabled={disabled || keyword.trim().length === 0}
         >
-          검색
+          조회
         </button>
       </div>
 

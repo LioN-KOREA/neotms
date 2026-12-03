@@ -67,7 +67,6 @@ const asField = (v: string): SearchField => SEARCH_FIELDS.find((f) => f.value ==
 
 type Kind = 'start' | 'due' | 'paid'
 const KINDS: Kind[] = ['start', 'due', 'paid']
-const KIND_LABEL: Record<Kind, string> = { start: '시작일', due: '마감일', paid: '지급일' }
 const asKind = (v: string): Kind => (KINDS as string[]).includes(v) ? (v as Kind) : 'due'
 
 /**
@@ -87,6 +86,11 @@ const MONEY_ON_CLASS: Record<string, string> = {
   [MONEY_STATE_PAID]: ui.moneyPaidOn,
 }
 const moneyOf = (row: PurchaseOrderRow) => row.poMoneyState?.trim() || MONEY_STATE_UNPAID
+
+/** 표 열 폭 — 날짜 셋 · 금액 둘 · 상태 둘이 각각 같은 폭. */
+const COL_DATE = { width: 92, minWidth: 92 } as const
+const COL_MONEY = { width: 140, minWidth: 140 } as const
+const COL_STATE = { width: 88, minWidth: 88 } as const
 
 const DEFAULT_FROM = dateKstOffsetDays(-30)
 const DEFAULT_TO = dateKstOffsetDays(30)
@@ -400,8 +404,8 @@ export function PoPaymentView() {
           />
 
           <div className={ui.poDateRange}>
-            <DateField id="pay-from" label={`${KIND_LABEL[dateKind]} 부터`} value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} quick={fromQuick} />
-            <DateField id="pay-to" label="까지" value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} quick={toQuick} />
+            <DateField id="pay-from" label="날짜 범위" value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} quick={fromQuick} />
+            <DateField id="pay-to" label="까지" quietLabel value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} quick={toQuick} />
           </div>
 
           <div className={ui.filterField}>
@@ -484,6 +488,9 @@ export function PoPaymentView() {
               </button>
             </div>
             {mayWrite ? (
+              <span className={`${ui.label} ${ui.payBulkLabel}`}>일괄 상태 변경</span>
+            ) : null}
+            {mayWrite ? (
               <div className={ui.payActionsBulk}>
                 <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkApproval(true)} title="선택한 PO 를 승인합니다">
                   승인{countSuffix}
@@ -524,13 +531,14 @@ export function PoPaymentView() {
                 <th>담당PM</th>
                 <th>번역가</th>
                 <th>프로젝트명</th>
-                <th>시작일</th>
-                <th>마감일</th>
-                <th>지급일</th>
-                <th style={{ textAlign: 'right' }}>총액</th>
-                <th style={{ textAlign: 'right' }}>지급액</th>
-                <th>승인</th>
-                <th>지급</th>
+                {/* 같은 종류의 열은 같은 폭 (팀장님 2026-12-03) — 날짜 셋 · 금액 둘 · 상태 둘. */}
+                <th style={COL_DATE}>시작일</th>
+                <th style={COL_DATE}>마감일</th>
+                <th style={COL_DATE}>지급일</th>
+                <th style={{ ...COL_MONEY, textAlign: 'right' }}>총액</th>
+                <th style={{ ...COL_MONEY, textAlign: 'right' }}>지급액</th>
+                <th style={COL_STATE}>승인</th>
+                <th style={COL_STATE}>지급</th>
               </tr>
             </thead>
             <tbody>
