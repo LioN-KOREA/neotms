@@ -12,6 +12,8 @@ export function ConfirmDialog(props: {
   detail?: ReactNode
   confirmLabel?: string
   pending?: boolean
+  /** 확인 단추를 막는다 (할 일이 없을 때). */
+  disabled?: boolean
   onConfirm: () => void
   onCancel: () => void
 }) {
@@ -25,7 +27,7 @@ export function ConfirmDialog(props: {
           <button type="button" className={ui.btn} onClick={props.onCancel} disabled={props.pending}>
             취소
           </button>
-          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={props.onConfirm} disabled={props.pending} autoFocus>
+          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={props.onConfirm} disabled={props.pending || props.disabled} autoFocus>
             {props.pending ? '처리 중…' : (props.confirmLabel ?? '확인')}
           </button>
         </>

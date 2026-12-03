@@ -77,6 +77,10 @@ export interface PmSheetRow {
   cusMgrTel?: string | null
   prjPayMethod?: string | null
   prjPayDay?: string | null
+  /** 이 프로젝트의 작업이 소진하는 선결제 (팀장님 2026-12-03). 정산 칸에 '선결제 소진·코드' 로. */
+  prepays?: { id: string; code: string }[]
+  /** 선결제 밖에서 더 받을 금액 — 0 이면 선결제로 다 소진, 0 보다 크면 일부 소진 (db/018). */
+  prjPrepayShort?: string | null
 }
 
 export interface PmSheetCell {

@@ -518,7 +518,7 @@ describe("work sheet: translator group, PO buttons, task menu, archive (2026-11-
   });
   it("archiving asks with a custom dialog and moves 납품 완료 rows (job and free rows)", () => {
     const s = sheet();
-    expect(s).toContain('message="완료된 업무를 완료 업무 시트로 보내시겠습니까?"');
+    expect(s).toContain(": '완료된 업무를 완료 업무 시트로 보내시겠습니까?'");
     expect(s).toContain(": freeRows.filter((f) => (f.values.pmState ?? '').trim() === DONE_STATE && !inLabel.has(freeRowId(f.pos)))");
     expect(read("frontend/src/features/pmsheet/PmSheetView.tsx")).toContain("['archive', '완료 업무']");
   });

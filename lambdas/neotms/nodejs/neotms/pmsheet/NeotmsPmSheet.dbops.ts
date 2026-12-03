@@ -104,6 +104,10 @@ export type PmSheetRow = {
   cusMgrTel?: string | null;
   prjPayMethod?: string | null;
   prjPayDay?: string | null;
+  /** 이 프로젝트의 작업이 소진하는 선결제 (팀장님 2026-12-03, 코드 순). 없으면 빈 배열. */
+  prepays?: { id: string; code: string }[];
+  /** 선결제 밖에서 더 받을 금액 (project.prj_prepay_short, db/018). 0 = 선결제로 다 소진, 0 보다 크면 일부 소진. */
+  prjPrepayShort?: string | null;
 };
 
 export type PmSheetCell = {
@@ -269,6 +273,8 @@ export function toSalesSheetRow(row: SqlRow): PmSheetRow {
     cusMgrTel: readText(row, "cus_mgr_tel"),
     prjPayMethod: readText(row, "prj_pay_method"),
     prjPayDay: readDate(row, "prj_pay_day"),
+    prepays: readJson<{ id: string; code: string }[]>(row, "prepays", []),
+    prjPrepayShort: readNum(row, "prj_prepay_short"),
   };
 }
 
@@ -423,10 +429,19 @@ export const SalesSheetRowsOps = (staffId: string): SqlOps<PmSheetRow[]> => ({
            ${poSelect("tr")},
            ${poSelect("rv")},
            r.pm_state, r.fields, r.row_style, r.ord_no, r.group_monthly, r.merged_into,
-           NULL::bigint AS rehandover_id
+           NULL::bigint AS rehandover_id,
+           ppx.prepays, p.prj_prepay_short
       FROM job j
       JOIN project p ON p.id = j.project_id AND p.deleted = false
       LEFT JOIN customer_contact cc ON cc.id = p.customer_contact_id
+      -- 선결제 소진 (팀장님 2026-12-03): 이 프로젝트의 작업들이 쓰는 선결제 — 정산 칸에 코드로 보인다.
+      LEFT JOIN LATERAL (
+        SELECT COALESCE(json_agg(json_build_object('id', u.id::text, 'code', u.prepay_code) ORDER BY u.prepay_code), '[]'::json) AS prepays
+          FROM (SELECT DISTINCT pp.id, pp.prepay_code
+                  FROM job pj
+                  JOIN prepayment pp ON pp.id = pj.prepay_id AND pp.deleted = false
+                 WHERE pj.project_id = p.id AND pj.deleted = false) u
+      ) ppx ON true
       LEFT JOIN job_detail_linguistic jdl ON jdl.job_id = j.id
       ${poLateral("tr", "po.po_work_code IS DISTINCT FROM '감수'")}
       ${poLateral("rv", "po.po_work_code = '감수'")}

@@ -44,3 +44,33 @@ export function parseSettle(
   return { ok: true, method, day }
 }
 
+/** 정산·선결제 판단에 쓰는 행 값 (PmSheetRow 의 일부). */
+export interface SettleFacts {
+  prjPayMethod?: string | null
+  prjPayDay?: string | null
+  prepays?: readonly { id: string; code: string }[]
+  prjPrepayShort?: string | null
+}
+
+/**
+ * 선결제 소진 모양 (팀장님 2026-12-03):
+ *   * 'full'    — 선결제로 다 소진 (더 받을 금액 0)
+ *   * 'partial' — 일부만 선결제, 나머지는 따로 정산해야 한다 (더 받을 금액 > 0)
+ *   * null      — 선결제를 쓰지 않는 프로젝트
+ */
+export function prepayUse(r: SettleFacts): 'full' | 'partial' | null {
+  if (!r.prepays?.length) return null
+  const short = Number(r.prjPrepayShort ?? 0)
+  return Number.isFinite(short) && short > 0 ? 'partial' : 'full'
+}
+
+/**
+ * 영업 시트 아카이빙 범위 (팀장님 2026-12-03).
+ *   * 'settled' — 정산 완료: 계산서 발행·카드 결제·나라빌 청구에 날짜까지 적힌 프로젝트 (선결제 일부 소진이면 나머지를 이렇게 정산한 것)
+ *   * 'prepay'  — 선결제로 다 소진한 프로젝트
+ */
+export function salesArchiveKind(r: SettleFacts): 'settled' | 'prepay' | null {
+  if (prepayUse(r) === 'full') return 'prepay'
+  if ((r.prjPayMethod === '세금계산서' || r.prjPayMethod === '카드결제' || r.prjPayMethod === '나라빌') && !!r.prjPayDay) return 'settled'
+  return null
+}

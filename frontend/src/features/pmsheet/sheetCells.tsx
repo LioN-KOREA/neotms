@@ -80,6 +80,11 @@ export interface SheetCell extends Cell {
    * 입력란에는 덧붙일 글만 친다.
    */
   prefix?: string
+  /**
+   * 영업 정산 칸: 프로젝트가 소진하는 선결제 — 글자 앞에 '선결제 소진·코드', 코드를 누르면 장부 (팀장님 2026-12-03).
+   * 칸 값(정산 방식·날짜)과는 따로다 — 고칠 때 입력란에는 들어가지 않는다.
+   */
+  prepay?: { codes: readonly { id: string; code: string }[]; onOpen: (id: string) => void; partial?: boolean }
   /** 입력기에서 목록으로 고른 번역가 id (고친 결과에 실려 시트로 간다). */
   pickedId?: string | null
 }
@@ -178,7 +183,43 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
                 : undefined
           }
         >
-          {cell.text || (cell.placeholder ? <i className={css.placeholder}>{cell.placeholder}</i> : '')}
+          {cell.prepay && cell.prepay.codes.length > 0 ? (
+            <>
+              {cell.prepay.partial ? '선결제 일부 소진·' : '선결제 소진·'}
+              {cell.prepay.codes.map((p, i) => (
+                <span key={p.id}>
+                  {i > 0 ? ', ' : ''}
+                  <a
+                    className={css.cellLink}
+                    href="#"
+                    title={`선결제 ${p.code} 장부 보기`}
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={(e) => {
+                      e.preventDefault()
+                      e.stopPropagation()
+                      cell.prepay?.onOpen(p.id)
+                    }}
+                  >
+                    {p.code}
+                  </a>
+                </span>
+              ))}
+              {/* 일부 소진이면 두 줄 — 둘째 줄은 나머지 금액의 정산 칸 (팀장님 2026-12-03). */}
+              {cell.prepay.partial ? (
+                <>
+                  <br />
+                  {cell.text || <i className={css.placeholder}>미정산</i>}
+                </>
+              ) : cell.text ? (
+                ' · '
+              ) : (
+                ''
+              )}
+            </>
+          ) : null}
+          {cell.prepay?.partial && cell.prepay.codes.length > 0
+            ? null
+            : cell.text || (cell.placeholder && !cell.prepay?.codes.length ? <i className={css.placeholder}>{cell.placeholder}</i> : '')}
           {cell.extra ? <span style={{ color: '#1a73e8' }}>{cell.text ? ' ' : ''}{cell.extra}</span> : null}
           {cell.muted ? <span style={{ color: '#9aa0a6' }}>{cell.text ? ' ' : ''}{cell.muted}</span> : null}
         </span>

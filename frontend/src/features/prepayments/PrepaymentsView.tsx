@@ -631,7 +631,8 @@ function PrepaymentFormModal({
   )
 }
 
-function LedgerModal({ id, onClose }: { id: string; onClose: () => void }) {
+/** 선결제 장부 창 — 업무 워크시트(영업 정산 칸)에서도 띄운다 (팀장님 2026-12-03). */
+export function LedgerModal({ id, onClose }: { id: string; onClose: () => void }) {
   const detailQuery = usePrepayment(id)
   const d: PrepaymentDetail | undefined = detailQuery.data
   const table = d ? ledgerTable(d) : null

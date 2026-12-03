@@ -154,6 +154,8 @@ import {
 } from './labels'
 import css from './PmSheet.module.css'
 import { SheetPoModal } from './SheetPoModal'
+import { prepayUse, salesArchiveKind } from './settle'
+import { LedgerModal } from '@/features/prepayments/PrepaymentsView'
 import { PortalJump, type PortalTarget } from './PortalJump'
 import { PoRequestMailFlow } from '@/features/purchaseorders/PoRequestMailFlow'
 import { useImeTyping } from './imeTyping'
@@ -328,6 +330,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const [archiveAsk, setArchiveAsk] = useState(false)
   /** 영업 시트 [아카이빙] 을 누를 때 고른 행 (2026-12-03) — 정산된 행과 함께 옮긴다. */
   const [archivePicked, setArchivePicked] = useState<string[]>([])
+  /** 영업 시트 아카이빙 범위 (팀장님 2026-12-03) — 정산 완료(계산서 발행·카드 결제·나라빌 청구) / 선결제 소진. */
+  const [archiveScope, setArchiveScope] = useState({ settled: true, prepay: true })
   const [archiving, setArchiving] = useState(false)
   const mouse = useRef({ x: 200, y: 200 })
   /* 오늘/지금 색칠이 시간이 흐르면 바뀌도록 1분마다 시계를 다시 읽는다. */
@@ -1112,6 +1116,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const po = poOfGroup(row, column.spec.source === 'rv' ? 'rv' : 'tr')
     return po ? { poId: po.poId, projectId: row.projectId } : null
   }
+  /** 정산 칸의 선결제 코드를 눌러 띄운 장부 (팀장님 2026-12-03). */
+  const [ledgerOf, setLedgerOf] = useState<string | null>(null)
   const [sheetPo, setSheetPo] = useState<{
     action: PoAction
     projectId: string
@@ -1209,11 +1215,18 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const inLabel = new Set(spans.flatMap((sp) => [sp.start, ...sp.members, sp.end]))
   const archiveSpans = spans.filter((sp) => labelStateOf.get(sp.id)?.shown === '완료')
   /*
-   * 영업 업무 워크시트 (팀장님 2026-12-03): 진행 상태 칸이 없으니 '정산' 이 채워진(방식·날짜 모두) 행 + 누를 때 고른 행.
+   * 영업 업무 워크시트 (팀장님 2026-12-03): 진행 상태 칸이 없으니 아카이빙 창에서 고른 범위 + 누를 때 고른 행.
+   *   범위: 정산 완료(계산서 발행·카드 결제·나라빌 청구에 날짜까지) / 선결제 소진(선결제로 다 소진) — `salesArchiveKind`.
    * 정산은 프로젝트 단위라 같은 프로젝트의 행이 함께 넘어간다.
    */
-  const settled = (r: PmSheetRow) => !!r.prjPayMethod && !!r.prjPayDay
-  const salesArchivable = (r: PmSheetRow, picked: readonly string[]) => !inLabel.has(r.jobId) && (settled(r) || picked.includes(r.jobId))
+  const inScope = (r: PmSheetRow, scope: { settled: boolean; prepay: boolean }) => {
+    const kind = salesArchiveKind(r)
+    return (kind === 'settled' && scope.settled) || (kind === 'prepay' && scope.prepay)
+  }
+  const salesArchivable = (r: PmSheetRow, picked: readonly string[], scope = archiveScope) =>
+    !inLabel.has(r.jobId) && (inScope(r, scope) || picked.includes(r.jobId))
+  /** 창에 보일 범위별 행 수 (고른 행·별도관리 묶음 제외). */
+  const salesKindCount = (kind: 'settled' | 'prepay') => topJobs.filter((r) => !inLabel.has(r.jobId) && salesArchiveKind(r) === kind).length
   const archiveHeads =
     mode === 'sales'
       ? topJobs.filter((r) => salesArchivable(r, archivePicked))
@@ -2379,6 +2392,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           prefix: appendable && v.shown ? v.shown : undefined,
           extra: extra || undefined,
           onCopyText: column.key === 'path' && v.shown.trim() ? () => copyText(v.shown.trim()) : undefined,
+          // 영업 정산 칸: 선결제 소진이면 '선결제 소진·코드' — 코드를 누르면 장부 (팀장님 2026-12-03).
+          prepay:
+            column.key === 'settle' && row.prepays?.length
+              ? { codes: row.prepays, onOpen: setLedgerOf, partial: prepayUse(row) === 'partial' }
+              : undefined,
           href: v.href,
           internal: v.internal,
           onNavigate: (href) => void navigate(href),
@@ -2502,6 +2520,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     let lines = 1
     r.cells.forEach((cell, ci) => {
       const c = cell as SheetCell
+      // 선결제 일부 소진 정산 칸은 두 줄 (팀장님 2026-12-03).
+      if (c.prepay?.partial) lines = Math.max(lines, 2)
       if (c.wrap !== 'wrap' || !c.text) return
       const width = Math.max(20, (columns[ci]?.width ?? 100) - 12)
       let total = 0
@@ -2670,14 +2690,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       else onNotice("진행 상태가 '납품 완료' 인 행(별도관리 프로젝트는 시작 행이 '완료' 인 묶음)이 없습니다.")
       return
     }
-    const picked = selectedRowIds()
-    const n =
-      topJobs.filter((r) => salesArchivable(r, picked)).length +
-      freeRows.filter((f) => picked.includes(freeRowId(f.pos)) && !inLabel.has(freeRowId(f.pos))).length +
-      archiveGroupRows
-    setArchivePicked(picked)
-    if (n > 0) setArchiveAsk(true)
-    else onNotice('정산이 끝난 행(정산 칸에 날짜와 방식)이 없습니다. 옮길 행을 골라서 눌러도 됩니다.')
+    // 범위를 고르는 창을 늘 띄운다 — 옮길 행 수는 창에서 범위를 바꿀 때마다 다시 센다 (팀장님 2026-12-03).
+    setArchivePicked(selectedRowIds())
+    setArchiveAsk(true)
   }
 
   const mergeRows = async () => {
@@ -3207,6 +3222,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       {sheetMail ? (
         <PoRequestMailFlow poId={sheetMail.poId} projectId={sheetMail.projectId} onClose={() => setSheetMail(null)} onSent={onNotice} />
       ) : null}
+      {ledgerOf ? <LedgerModal id={ledgerOf} onClose={() => setLedgerOf(null)} /> : null}
       {sheetPo ? (
         <SheetPoModal
           action={sheetPo.action}
@@ -3226,9 +3242,32 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       {archiveAsk ? (
         <ConfirmDialog
           title="아카이빙"
-          message="완료된 업무를 완료 업무 시트로 보내시겠습니까?"
+          message={mode === 'sales' ? '어떤 업무를 완료 업무 시트로 보낼까요?' : '완료된 업무를 완료 업무 시트로 보내시겠습니까?'}
+          disabled={archiveCount === 0}
           detail={mode === 'sales'
-            ? `정산이 끝난 행과 고른 행, 모두 ${String(archiveHeads.length + archiveFrees.length)}행${archiveSpans.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpans.length)}묶음(${String(archiveGroupRows)}행)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. Ctrl+Z 로 되돌릴 수 있습니다.`
+            ? (
+                <>
+                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: '4px 0' }}>
+                    <input
+                      type="checkbox"
+                      checked={archiveScope.settled}
+                      onChange={(e) => setArchiveScope((s) => ({ ...s, settled: e.target.checked }))}
+                    />
+                    정산 완료 건 (계산서 발행 · 카드 결제 · 나라빌 청구) — {salesKindCount('settled').toLocaleString('ko-KR')}행
+                  </label>
+                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: '4px 0 8px' }}>
+                    <input
+                      type="checkbox"
+                      checked={archiveScope.prepay}
+                      onChange={(e) => setArchiveScope((s) => ({ ...s, prepay: e.target.checked }))}
+                    />
+                    선결제 소진 건 — {salesKindCount('prepay').toLocaleString('ko-KR')}행
+                  </label>
+                  {archiveCount > 0
+                    ? `${archivePicked.length > 0 ? '고른 행을 더해 ' : ''}모두 ${(archiveHeads.length + archiveFrees.length).toLocaleString('ko-KR')}행${archiveSpans.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpans.length)}묶음(${String(archiveGroupRows)}행)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. Ctrl+Z 로 되돌릴 수 있습니다. 선결제 일부 소진 건은 나머지를 계산서 발행·카드 결제·나라빌 청구로 정산하면 '정산 완료' 에 들어갑니다.`
+                    : '옮길 행이 없습니다. 범위를 고르거나, 옮길 행을 고른 뒤 다시 눌러 주세요.'}
+                </>
+              )
             : `진행 상태가 '납품 완료' 인 ${String(archiveHeads.length + archiveFrees.length)}행(프로젝트 행 ${String(archiveHeads.length)} · 직접 만든 행 ${String(archiveFrees.length)})${archiveSpans.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpans.length)}묶음(${String(archiveGroupRows)}행 — 묶음 통째로, 시작 행 인계일의 달에)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. 별도관리 프로젝트에 속한 행은 낱개로 옮기지 않습니다.`}
           confirmLabel="보내기"
           pending={archiving}

@@ -11,7 +11,8 @@ import {
   mayOpenSheetOf,
   pmSheetAccess,
 } from "../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsSheetAccess";
-import { parseSettle, settleText } from "../frontend/src/features/pmsheet/settle";
+import { toSalesSheetRow } from "../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops";
+import { parseSettle, prepayUse, salesArchiveKind, settleText } from "../frontend/src/features/pmsheet/settle";
 import { parseSheetDate } from "../frontend/src/features/pmsheet/sheetFormat";
 import { isSheetAdmin, SHEET_KINDS, sheetKindAt, sheetKindsFor } from "../frontend/src/shared/sheetKinds";
 
@@ -126,7 +127,7 @@ describe("영업 시트 탭·완료 업무 (2026-12-03, db/025)", () => {
     expect(src("frontend/src/routes.tsx")).toContain('<PmSheetView key="sales" mode="sales" />');
   });
   test("archive: 정산된 행 + 고른 행, kept apart by sheet kind", () => {
-    expect(src("frontend/src/features/pmsheet/PmSheet.tsx")).toContain("const settled = (r: PmSheetRow) => !!r.prjPayMethod && !!r.prjPayDay");
+    expect(src("frontend/src/features/pmsheet/PmSheet.tsx")).toContain("!inLabel.has(r.jobId) && (inScope(r, scope) || picked.includes(r.jobId))");
     expect(src("db/025_archive_sheet_kind.sql")).toContain("ADD COLUMN IF NOT EXISTS sheet text NOT NULL DEFAULT 'pm'");
     const d = src("lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops.ts");
     expect(d).toContain("WHERE staff_id = :staff_id AND sheet = :sheet");
@@ -159,5 +160,42 @@ describe("날짜 칸 서식 (2026-12-03)", () => {
     expect(s).toContain("text: freeRead(c.key).shown,");
     expect(s).toContain("if (column.spec.kind === 'date') return { ...c, text: toYmd(c.text) ?? c.text }");
     expect(src("frontend/src/features/pmsheet/sheetModel.ts")).toContain("const raw = (freeByPos.get(nextPos)?.handoverAt ?? '').trim()");
+  });
+});
+
+describe("영업 정산 칸 선결제 소진 (2026-12-03)", () => {
+  const src = (p: string) => readFileSync(path.join(__dirname, "..", p), "utf8");
+  test("sales rows carry the project's prepayments", () => {
+    const row = toSalesSheetRow({ job_id: "1", project_id: "2", prepays: [{ id: "5", code: "PRE_000001" }] });
+    expect(row.prepays).toEqual([{ id: "5", code: "PRE_000001" }]);
+    expect(toSalesSheetRow({ job_id: "1", project_id: "2", prepays: null }).prepays).toEqual([]);
+    expect(src("lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops.ts")).toContain("JOIN prepayment pp ON pp.id = pj.prepay_id AND pp.deleted = false");
+  });
+  test("settle cell shows '선결제 소진·코드' and the code opens the ledger", () => {
+    const sheet = src("frontend/src/features/pmsheet/PmSheet.tsx");
+    expect(sheet).toContain("{ codes: row.prepays, onOpen: setLedgerOf, partial: prepayUse(row) === 'partial' }");
+    expect(sheet).toContain("<LedgerModal id={ledgerOf} onClose={() => setLedgerOf(null)} />");
+    expect(src("frontend/src/features/pmsheet/sheetCells.tsx")).toContain("선결제 소진·");
+  });
+});
+
+describe("영업 아카이빙 범위·선결제 일부 소진 (2026-12-03)", () => {
+  const pp = [{ id: "5", code: "PRE_000001" }];
+  test("prepayUse: full / partial / none", () => {
+    expect(prepayUse({ prepays: pp, prjPrepayShort: "0" })).toBe("full");
+    expect(prepayUse({ prepays: pp, prjPrepayShort: "120000" })).toBe("partial");
+    expect(prepayUse({ prepays: [], prjPrepayShort: null })).toBeNull();
+  });
+  test("salesArchiveKind: 계산서·카드·나라빌 + 날짜 = settled, 선결제 다 소진 = prepay, 미정산 = none", () => {
+    expect(salesArchiveKind({ prjPayMethod: "세금계산서", prjPayDay: "2026-12-03" })).toBe("settled");
+    expect(salesArchiveKind({ prjPayMethod: "카드결제", prjPayDay: "2026-12-03" })).toBe("settled");
+    expect(salesArchiveKind({ prjPayMethod: "나라빌", prjPayDay: "2026-12-03" })).toBe("settled");
+    expect(salesArchiveKind({ prjPayMethod: "세금계산서", prjPayDay: null })).toBeNull();
+    expect(salesArchiveKind({ prepays: pp, prjPrepayShort: "0" })).toBe("prepay");
+    expect(salesArchiveKind({ prepays: pp, prjPrepayShort: "5000" })).toBeNull();
+    expect(salesArchiveKind({ prepays: pp, prjPrepayShort: "5000", prjPayMethod: "카드결제", prjPayDay: "2026-12-03" })).toBe("settled");
+  });
+  test("sales rows carry the shortfall", () => {
+    expect(toSalesSheetRow({ job_id: "1", project_id: "2", prj_prepay_short: "1500.00" }).prjPrepayShort).toBe("1500.00");
   });
 });
