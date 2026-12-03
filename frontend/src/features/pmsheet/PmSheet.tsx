@@ -3054,7 +3054,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       >
         {dataCount === 0 ? (
           <p style={{ padding: 16 }}>
-            {sheet.rows.length === 0 ? '이 시트에 아직 작업이 없습니다. "인계" 탭에서 인계를 받으면 여기에 들어옵니다.' : '필터에 맞는 행이 없습니다.'}
+            {sheet.rows.length === 0
+              ? mode === 'sales'
+                ? '이 시트에 아직 작업이 없습니다. 내가 영업 담당인 프로젝트에 작업을 등록하면 여기에 들어옵니다.'
+                : '이 시트에 아직 작업이 없습니다. "인계" 탭에서 인계를 받으면 여기에 들어옵니다.'
+              : '필터에 맞는 행이 없습니다.'}
           </p>
         ) : null}
         <ReactGrid
