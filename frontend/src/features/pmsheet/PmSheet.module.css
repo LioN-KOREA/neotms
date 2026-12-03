@@ -555,7 +555,7 @@
   background: radial-gradient(circle at 30% 25%, #8b7cf6 0%, #6a4fe0 55%, #4b32b8 100%);
   box-shadow: 0 4px 12px rgba(74, 50, 184, 0.35), 0 1px 3px rgba(0, 0, 0, 0.18);
   transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.15s ease;
-  opacity: 0.45; /* 평소엔 반투명 — 커서를 올리거나 누르면 또렷하게 (팀장님 2026-12-03) */
+  opacity: 0.3; /* 평소엔 70% 비치게 — 커서를 올리거나 누르면 또렷하게 (팀장님 2026-12-03) */
 }
 .portalBtn:hover, .portalBtn:focus-visible, .portalBtn[aria-expanded='true'] { opacity: 1; }
 .portalBtn:hover { transform: translateY(-1px) scale(1.05); box-shadow: 0 6px 16px rgba(74, 50, 184, 0.42), 0 1px 3px rgba(0, 0, 0, 0.2); }

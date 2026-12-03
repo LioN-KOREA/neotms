@@ -128,6 +128,10 @@ export type ProjectRow = {
   prjState: string | null;
   prjInvoiceState: string | null;
   prjMoneyState: string | null;
+  /** 정산 결제 방식 — 세금계산서 | 카드결제 | 나라빌 (db/024, 영업 업무 워크시트). */
+  prjPayMethod?: string | null;
+  /** 정산일 — 세금계산서 발행일·카드결제일 (db/024). */
+  prjPayDay?: string | null;
   /** 선결제 밖에서 더 받아야 할 금액 (db/018, 트리거가 계산). 선결제 작업이 없으면 null. */
   prjPrepayShort?: string | null;
   /** Set by the invoicing module, not editable here. */
@@ -164,6 +168,8 @@ const projectColumns = (q: string): string => `
   ${q}.prj_state           AS prj_state,
   ${q}.prj_invoice_state   AS prj_invoice_state,
   ${q}.prj_money_state     AS prj_money_state,
+  ${q}.prj_pay_method      AS prj_pay_method,
+  ${q}.prj_pay_day         AS prj_pay_day,
   ${q}.prj_prepay_short    AS prj_prepay_short,
   ${q}.inv_code            AS inv_code,
   ${q}.inv_dt              AS inv_dt,
@@ -204,6 +210,8 @@ export const toProjectRow = (row: SqlRow): ProjectRow => ({
   prjState: readText(row, "prj_state"),
   prjInvoiceState: readText(row, "prj_invoice_state"),
   prjMoneyState: readText(row, "prj_money_state"),
+  prjPayMethod: readText(row, "prj_pay_method"),
+  prjPayDay: readText(row, "prj_pay_day"),
   prjPrepayShort: readMoney(row, "prj_prepay_short"),
   invCode: readText(row, "inv_code"),
   invDt: readText(row, "inv_dt"),
@@ -495,6 +503,8 @@ const PROJECT_FIELDS: readonly FieldSpec<ProjectUpdate>[] = [
   { column: "prj_state", kind: "text", read: (i) => i.prjState },
   { column: "prj_invoice_state", kind: "text", read: (i) => i.prjInvoiceState },
   { column: "prj_money_state", kind: "text", read: (i) => i.prjMoneyState },
+  { column: "prj_pay_method", kind: "text", read: (i) => i.prjPayMethod },
+  { column: "prj_pay_day", kind: "date", read: (i) => i.prjPayDay },
   { column: "prj_sday", kind: "date", read: (i) => i.prjSday },
   { column: "prj_sday_time", kind: "time", read: (i) => i.prjSdayTime },
   { column: "prj_eday", kind: "date", read: (i) => i.prjEday },

@@ -65,6 +65,18 @@ export interface PmSheetRow {
   changedKeys: string[]
   /** 이 작업의 기다리는 재인계 (있으면). */
   rehandoverId: string | null
+  /* 영업 업무 워크시트에서만 오는 값 (팀장님 2026-12-03). */
+  jobSday?: string | null
+  jobCoin?: string | null
+  jobPrice?: string | null
+  jobPriceDis?: string | null
+  /** 공급가액 (작업 통화). */
+  jobPriceSum?: string | null
+  prjPmName?: string | null
+  cusMgrEmail?: string | null
+  cusMgrTel?: string | null
+  prjPayMethod?: string | null
+  prjPayDay?: string | null
 }
 
 export interface PmSheetCell {
@@ -257,6 +269,23 @@ const qs = (staffId?: string | null) => (staffId ? `?staffId=${encodeURIComponen
 export const fetchPmSheet = (staffId: string | null, signal?: AbortSignal) =>
   neotmsApi<PmSheetView>(`/api/v0/pm-sheet${qs(staffId)}`, { signal })
 
+/**
+ * 영업 업무 워크시트 (팀장님 2026-12-03). 서버는 설정을 종류 이름 그대로 주므로, 화면이 쓰는 모양
+ * (`columns`·`cf`·`filters`·`view` = 영업 것, `shortcuts` = 함께 쓰는 것)으로 바꿔 돌려준다.
+ */
+export const fetchSalesSheet = async (staffId: string | null, signal?: AbortSignal): Promise<PmSheetView> => {
+  const raw = await neotmsApi<PmSheetView>(`/api/v0/pm-sheet${qs(staffId)}${staffId ? '&' : '?'}sheet=sales`, { signal })
+  const p = raw.prefs as Record<string, unknown>
+  const prefs: PmPrefs = {
+    columns: p.sales_columns as PmPrefs['columns'],
+    cf: p.sales_cf as PmPrefs['cf'],
+    filters: p.sales_filters as PmPrefs['filters'],
+    shortcuts: p.shortcuts as PmPrefs['shortcuts'],
+    view: p.sales_view as PmPrefs['view'],
+  }
+  return { ...raw, prefs }
+}
+
 export const fetchPmStaff = (signal?: AbortSignal) => neotmsApi<PmStaff[]>('/api/v0/pm-sheet/staff', { signal })
 
 export const fetchPendingHandovers = (staffId: string | null, signal?: AbortSignal) =>
@@ -311,7 +340,13 @@ export const orderPmRows = (staffId: string | undefined, items: { jobId: string;
 export const confirmPmSeen = (staffId: string | undefined, jobIds: string[], keys?: string[]) =>
   neotmsApi<{ confirmed: number; rehandoversConfirmed: number }>('/api/v0/pm-sheet/seen', { method: 'POST', body: { staffId, jobIds, keys } })
 
-export const writePmPref = (staffId: string | undefined, kind: keyof PmPrefs, data: unknown) =>
+/** 설정 문서 종류 — 영업 시트는 `sales_` 를 붙인 따로의 문서 (db/024, 단축키는 함께). */
+export type PmPrefKind = keyof PmPrefs | 'sales_columns' | 'sales_cf' | 'sales_filters' | 'sales_view'
+/** 시트 종류에 맞는 설정 문서 이름. */
+export const prefKindFor = (mode: 'pm' | 'sales', kind: keyof PmPrefs): PmPrefKind =>
+  mode === 'sales' && kind !== 'shortcuts' ? `sales_${kind}` : kind
+
+export const writePmPref = (staffId: string | undefined, kind: PmPrefKind, data: unknown) =>
   neotmsApi<{ saved: boolean }>(`/api/v0/pm-sheet/prefs/${kind}`, { method: 'PUT', body: { staffId, data } })
 
 export const createHandovers = (jobIds: string[], message: string | null) =>
@@ -368,6 +403,8 @@ export const readNotices = (ids: string[] | null) =>
 export const pmKeys = {
   all: ['workspace', 'pm'] as const,
   sheet: (staffId: string | null) => ['workspace', 'pm', 'sheet', staffId ?? 'me'] as const,
+  /** 영업 업무 워크시트 — 'workspace','pm' 아래라 pmKeys.all 로 함께 새로 읽힌다. */
+  salesSheet: (staffId: string | null) => ['workspace', 'pm', 'sales', staffId ?? 'me'] as const,
   staff: ['workspace', 'pm', 'staff'] as const,
   handovers: (staffId: string | null) => ['workspace', 'pm', 'handovers', staffId ?? 'me'] as const,
   notices: ['workspace', 'pm', 'notices'] as const,
@@ -452,6 +489,15 @@ export function useCellHistory(jobId: string, colKeys: string[]) {
     queryKey: ['workspace', 'pm', 'history', jobId, colKeys.join(',')] as const,
     queryFn: ({ signal }) => fetchCellHistory(jobId, colKeys, signal),
     staleTime: 0,
+  })
+}
+
+export function useSalesSheet(staffId: string | null) {
+  return useQuery({
+    queryKey: pmKeys.salesSheet(staffId),
+    queryFn: ({ signal }) => fetchSalesSheet(staffId, signal),
+    staleTime: 15_000,
+    refetchInterval: 120_000,
   })
 }
 

@@ -144,6 +144,9 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
     prjEdayTime: project?.prjEdayTime ?? '',
     prjContent: project?.prjContent ?? '',
     prjPath: project?.prjPath ?? '',
+    /** 정산 (db/024, 팀장님 2026-12-03) — 영업 업무 워크시트의 정산 칸과 같은 값. */
+    prjPayMethod: project?.prjPayMethod ?? '',
+    prjPayDay: toDateInputValue(project?.prjPayDay),
   })
   const [dirty, setDirty] = useState(false)
 
@@ -269,6 +272,8 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
       prjEdayTime: form.prjEdayTime || null,
       prjContent: form.prjContent.trim() || null,
       prjPath: form.prjPath.trim() || null,
+      prjPayMethod: (form.prjPayMethod || null) as ProjectInput['prjPayMethod'],
+      prjPayDay: form.prjPayDay || null,
       cusMgrName: form.cusMgrName.trim() || null,
       customerContactId: mgrName ? contactId : null,
       /*
@@ -552,6 +557,20 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
             </select>
           </div>
         ) : null}
+
+        {/* 정산 — 결제 방식·정산일 (팀장님 2026-12-03, db/024). 영업 업무 워크시트의 '정산' 칸과 같은 값. */}
+        <div className={ui.field}>
+          <label className={ui.label} htmlFor="prj-pay-method">
+            정산 방식
+          </label>
+          <select id="prj-pay-method" className={ui.select} value={form.prjPayMethod} onChange={(e) => set('prjPayMethod', e.target.value)} disabled={pending}>
+            <option value="">(아직 없음)</option>
+            <option value="세금계산서">세금계산서 발행</option>
+            <option value="카드결제">카드결제</option>
+            <option value="나라빌">나라빌 청구</option>
+          </select>
+        </div>
+        <DateField id="prj-pay-day" label="정산일" value={form.prjPayDay} onChange={(v) => set('prjPayDay', v)} disabled={pending} />
 
         {/*
          * 시작일·마감일을 날짜와 시각 두 칸으로 나눈 것은 컬럼이 그렇게 생겼기 때문이다

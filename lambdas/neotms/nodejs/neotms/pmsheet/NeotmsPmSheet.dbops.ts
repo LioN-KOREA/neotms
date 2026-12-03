@@ -88,6 +88,22 @@ export type PmSheetRow = {
   changedKeys: string[];
   /** A waiting re-handover of this job to the sheet's owner, if any. */
   rehandoverId: string | null;
+  /*
+   * 영업 업무 워크시트에서만 채우는 값 (팀장님 2026-12-03, SalesSheetRowsOps). PM 시트에서는 없다.
+   */
+  jobSday?: string | null;
+  /** 작업 통화 — 단가·금액이 이 통화. */
+  jobCoin?: string | null;
+  jobPrice?: string | null;
+  jobPriceDis?: string | null;
+  /** 공급가액 (작업 통화). */
+  jobPriceSum?: string | null;
+  prjPmName?: string | null;
+  cusMgrEmail?: string | null;
+  /** 고객사 담당자 전화 — 휴대전화가 있으면 그것, 없으면 일반 전화. */
+  cusMgrTel?: string | null;
+  prjPayMethod?: string | null;
+  prjPayDay?: string | null;
 };
 
 export type PmSheetCell = {
@@ -239,6 +255,23 @@ export function toPmSheetRow(row: SqlRow): PmSheetRow {
   };
 }
 
+/** 영업 시트 행 — PM 시트 행에 영업 칸을 더한다. */
+export function toSalesSheetRow(row: SqlRow): PmSheetRow {
+  return {
+    ...toPmSheetRow(row),
+    jobSday: readDate(row, "job_sday"),
+    jobCoin: readText(row, "job_coin"),
+    jobPrice: readNum(row, "job_price"),
+    jobPriceDis: readNum(row, "job_price_dis"),
+    jobPriceSum: readNum(row, "job_price_sum"),
+    prjPmName: readText(row, "prj_pm_name"),
+    cusMgrEmail: readText(row, "cus_mgr_email"),
+    cusMgrTel: readText(row, "cus_mgr_tel"),
+    prjPayMethod: readText(row, "prj_pay_method"),
+    prjPayDay: readDate(row, "prj_pay_day"),
+  };
+}
+
 /**
  * The linked values of a sheet row, keyed by sheet column - what pm_sheet_seen stores and what a
  * changed cell is measured against. Only values that come from the job / project / POs.
@@ -373,6 +406,41 @@ export const PmSheetRowsOps = (staffId: string): SqlOps<PmSheetRow[]> => ({
   mapper: (rows) => rows.map(toPmSheetRow),
 });
 
+/**
+ * 영업 업무 워크시트 (팀장님 2026-12-03) — 시트 주인이 프로젝트의 영업담당자(prj_mgr_id)인 프로젝트의 작업.
+ * 인계와 상관없이 등록하면 바로 들어온다. 행 꾸밈·순서·행 값은 PM 시트와 같은 pm_sheet_row 를 쓴다
+ * (영업 칸 키는 PM 칸 키와 겹치지 않는다).
+ */
+export const SalesSheetRowsOps = (staffId: string): SqlOps<PmSheetRow[]> => ({
+  sql: `
+    SELECT j.id AS job_id, j.job_code, j.job_name, j.work_code, j.job_type, j.job_eday, j.job_eday_time,
+           j.job_state, j.job_group, j.job_sday, j.coin_code AS job_coin, j.job_price_sum,
+           jdl.job_slang, jdl.job_elang, jdl.job_volume, jdl.job_price, jdl.job_price_dis,
+           p.id AS project_id, p.prj_code, p.prj_name, p.prj_state, p.customer_id, p.cus_code_name,
+           p.cus_mgr_name, p.prj_mgr_name, p.prj_pm_name, p.prj_pay_method, p.prj_pay_day,
+           cc.cus_mgr_email, COALESCE(NULLIF(cc.cus_mgr_hphone, ''), cc.cus_mgr_phone) AS cus_mgr_tel,
+           p.created_at AS handover_at,
+           ${poSelect("tr")},
+           ${poSelect("rv")},
+           r.pm_state, r.fields, r.row_style, r.ord_no, r.group_monthly, r.merged_into,
+           NULL::bigint AS rehandover_id
+      FROM job j
+      JOIN project p ON p.id = j.project_id AND p.deleted = false
+      LEFT JOIN customer_contact cc ON cc.id = p.customer_contact_id
+      LEFT JOIN job_detail_linguistic jdl ON jdl.job_id = j.id
+      ${poLateral("tr", "po.po_work_code IS DISTINCT FROM '감수'")}
+      ${poLateral("rv", "po.po_work_code = '감수'")}
+      LEFT JOIN pm_sheet_row r ON r.staff_id = :staff_id AND r.job_id = j.id
+     WHERE j.deleted = false
+       AND COALESCE(r.hidden, false) = false
+       AND p.prj_mgr_id = :staff_id
+     ORDER BY r.ord_no NULLS LAST, p.created_at, j.id
+     LIMIT 2000
+  `,
+  parameters: [param("staff_id", staffId, "id"), param("po_cancelled", PO_STATE_CANCELLED, "text")],
+  mapper: (rows) => rows.map(toSalesSheetRow),
+});
+
 /** Whether a job is on a sheet - the gate for every write to that sheet's row and cells. */
 /** 시트 주인의 그 작업 비고 칸 (없으면 null). 재인계 비고를 덧붙일 때 읽는다. */
 export const SheetRemarkOps = (staffId: string, jobId: string): SqlOps<string | null> => ({
@@ -394,6 +462,8 @@ export const PmSheetHasJobOps = (staffId: string, jobId: string): SqlOps<boolean
        AND (
              (hv.id IS NOT NULL AND hv.to_staff_id = :staff_id AND hv.status = 1)
           OR (hv.id IS NULL AND j.job_pm_id = :staff_id AND p.acceptance_status = 1)
+          -- 영업 업무 워크시트 (2026-12-03): 영업담당자인 프로젝트의 작업.
+          OR p.prj_mgr_id = :staff_id
        )
   `,
   parameters: [param("staff_id", staffId, "id"), param("job_id", jobId, "id")],

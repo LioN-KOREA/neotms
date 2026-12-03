@@ -6,9 +6,13 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
   canUsePmSheet,
+  canUseSalesSheet,
   isSheetAdmin as serverAdmin,
   mayOpenSheetOf,
+  pmSheetAccess,
 } from "../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsSheetAccess";
+import { parseSettle, settleText } from "../frontend/src/features/pmsheet/settle";
+import { parseSheetDate } from "../frontend/src/features/pmsheet/sheetFormat";
 import { isSheetAdmin, SHEET_KINDS, sheetKindAt, sheetKindsFor } from "../frontend/src/shared/sheetKinds";
 
 const SUPER = "NEOTMS_USER_ATTRIBUTE_SUPERUSER";
@@ -45,15 +49,17 @@ describe("server: who may use the PM sheet", () => {
 });
 
 describe("screen: sheet kinds", () => {
-  test("only built kinds; PM sheet at /workspace", () => {
-    expect(SHEET_KINDS.map((k) => k.kind)).toEqual(["pm"]);
+  test("only built kinds; PM sheet at /workspace, 영업 sheet at /workspace/sales", () => {
+    expect(SHEET_KINDS.map((k) => k.kind)).toEqual(["pm", "sales"]);
     expect(sheetKindAt("/workspace")?.kind).toBe("pm");
+    expect(sheetKindAt("/workspace/sales")?.kind).toBe("sales");
   });
   test("PM gets the PM sheet, admin gets every kind, others none", () => {
     expect(sheetKindsFor(profile("PRJ_MGR")).map((k) => k.kind)).toEqual(["pm"]);
     expect(sheetKindsFor(profile("NEOTMS_SYSADMIN"))).toEqual(SHEET_KINDS);
     expect(sheetKindsFor(profile("SALES_MGR", [SUPER]))).toEqual(SHEET_KINDS);
-    expect(sheetKindsFor(profile("SALES_MGR"))).toEqual([]);
+    expect(sheetKindsFor(profile("SALES_MGR")).map((k) => k.kind)).toEqual(["sales"]);
+    expect(sheetKindsFor(profile("ROLE_IMC"))).toEqual([]);
     expect(sheetKindsFor(undefined)).toEqual([]);
     expect(isSheetAdmin(profile("ROLE_X", [SUPER]))).toBe(true);
   });
@@ -62,5 +68,51 @@ describe("screen: sheet kinds", () => {
     expect(src("shared/permissions.ts")).toContain("(!item.workSheet || sheetKindsFor(profile).length > 0)");
     expect(src("NeotmsApp.tsx")).toContain("{full && isSheetAdmin(profile) ? <SheetKindSwitcher /> : null}");
     expect(src("routes.tsx")).toContain("<RequireSheetKind>");
+  });
+});
+
+describe("영업 업무 워크시트 (2026-12-03)", () => {
+  test("server: sales role and administrators", async () => {
+    expect(canUseSalesSheet(who("SALES_MGR"))).toBe(true);
+    expect(canUseSalesSheet(who("NEOTMS_SYSADMIN"))).toBe(true);
+    expect(canUseSalesSheet(who("PRJ_MGR"))).toBe(false);
+    const caller = (roleCode: string) => ({ ...who(roleCode), staffId: "5" }) as unknown as Parameters<typeof pmSheetAccess>[0];
+    expect(await pmSheetAccess(caller("SALES_MGR"), undefined, "sales")).toBeNull();
+    expect((await pmSheetAccess(caller("PRJ_MGR"), undefined, "sales"))?.status).toBe(403);
+    expect((await pmSheetAccess(caller("SALES_MGR"), undefined, "pm"))?.status).toBe(403);
+    // 시트 공통 경로(종류 없음)는 영업담당자도 쓴다 — 행 값·칸·설정 쓰기
+    expect(await pmSheetAccess(caller("SALES_MGR"), undefined, undefined)).toBeNull();
+    expect((await pmSheetAccess(caller("ROLE_IMC"), undefined, undefined))?.status).toBe(403);
+    expect((await pmSheetAccess(caller("SALES_MGR"), undefined, "x"))?.status).toBe(400);
+  });
+  test("columns in the order of the request", () => {
+    const src = readFileSync(path.join(__dirname, "../frontend/src/features/pmsheet/sheetColumns.ts"), "utf8");
+    const part = src.slice(src.indexOf("export const SALES_COLUMNS"), src.indexOf("export const fixedColumnsOf"));
+    const labels = [...part.matchAll(/label: '([^']+)'/g)].map((m) => m[1]);
+    expect(labels).toEqual([
+      "행ID", "Proj. No", "Proj Code.", "착수일", "납품일", "운영PM", "업체명", "프로젝트명", "담당자",
+      "Email", "연락처", "물량", "단가", "할인액", "금액", "정산", "비고",
+    ]);
+  });
+  test("정산: MM/DD + 발행 / 카드결제 / 나라빌 청구", () => {
+    const pd = (t: string) => parseSheetDate(t, false, new Date(2026, 11, 3));
+    expect(settleText("세금계산서", "2026-12-03")).toBe("12/03 발행");
+    expect(settleText("카드결제", "2026-11-30")).toBe("11/30 카드결제");
+    expect(settleText("나라빌", null)).toBe("나라빌 청구");
+    expect(settleText(null, null)).toBe("");
+    expect(parseSettle("12/3 발행", pd)).toEqual({ ok: true, method: "세금계산서", day: "2026-12-03" });
+    expect(parseSettle("12.03 카드", pd)).toEqual({ ok: true, method: "카드결제", day: "2026-12-03" });
+    expect(parseSettle("나라빌 청구", pd)).toEqual({ ok: true, method: "나라빌", day: null });
+    expect(parseSettle("", pd)).toEqual({ ok: true, method: null, day: null });
+    expect(parseSettle("12/03 현금", pd).ok).toBe(false);
+  });
+  test("rows: projects whose 영업담당자 is the owner; writes allowed on them", () => {
+    const d = readFileSync(path.join(__dirname, "../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops.ts"), "utf8");
+    expect(d).toContain("export const SalesSheetRowsOps");
+    expect(d).toContain("AND p.prj_mgr_id = :staff_id");
+    expect(d).toContain("OR p.prj_mgr_id = :staff_id");
+    const sql = readFileSync(path.join(__dirname, "../db/024_project_pay_and_sales_sheet.sql"), "utf8");
+    expect(sql).toContain("prj_pay_method IN ('세금계산서', '카드결제', '나라빌')");
+    expect(sql).toContain("'sales_columns', 'sales_cf', 'sales_filters', 'sales_view'");
   });
 });

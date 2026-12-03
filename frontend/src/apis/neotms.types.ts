@@ -848,6 +848,10 @@ export interface ProjectRow {
   prjState: string | null
   prjInvoiceState: string | null
   prjMoneyState: string | null
+  /** 정산 결제 방식 — 세금계산서 | 카드결제 | 나라빌 (db/024, 영업 업무 워크시트). */
+  prjPayMethod?: string | null
+  /** 정산일 — 세금계산서 발행일·카드결제일 (db/024). */
+  prjPayDay?: string | null
   /** 선결제 밖에서 더 받아야 할 금액 (db/018). 선결제 작업이 없으면 null. */
   prjPrepayShort?: string | null
   invCode: string | null
@@ -900,6 +904,9 @@ export interface ProjectInput {
   prjState?: string | null
   prjInvoiceState?: string | null
   prjMoneyState?: string | null
+  /** 정산 결제 방식·정산일 (db/024). */
+  prjPayMethod?: '세금계산서' | '카드결제' | '나라빌' | null
+  prjPayDay?: string | null
   invCode?: string | null
   invDt?: string | null
   prjSday?: string | null

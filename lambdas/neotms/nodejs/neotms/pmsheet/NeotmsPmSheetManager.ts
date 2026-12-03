@@ -60,6 +60,7 @@ import {
   PmSheetPrefsOps,
   PmSheetRowWriteOps,
   PmSheetRowsOps,
+  SalesSheetRowsOps,
   PmSheetStaffOps,
   PmStaffNameOps,
   PendingRehandoverOps,
@@ -121,9 +122,17 @@ export async function getPmSheet(
 ): Promise<ResponseData<PmSheetView | string>> {
   const owner = ownerOf(caller, request.queryParams["staffId"]);
   if (!owner) return badRequest("staffId must be a record id");
+  // 영업 업무 워크시트 (2026-12-03): 영업담당자인 프로젝트의 작업. 바뀐 칸 표시(seen)는 PM 시트만.
+  const sales = request.queryParams["sheet"] === "sales";
   return runDb("read pm sheet", async () => {
     const name = (await pgQuery(PmStaffNameOps(owner))).data;
     if (name === null) return notFound("staff");
+    if (sales) {
+      const rows = (await pgQuery(SalesSheetRowsOps(owner))).data;
+      const cells = (await pgQuery(PmSheetCellsOps(owner))).data;
+      const prefs = (await pgQuery(PmSheetPrefsOps(owner))).data;
+      return ok({ staff: { id: owner, name }, mine: owner === caller.staffId, rows, cells, prefs, pendingHandovers: 0 });
+    }
     const rows = (await pgQuery(PmSheetRowsOps(owner))).data;
     // Changed cells: compare with what the owner last confirmed; start tracking new rows quietly.
     const seen = (await pgQuery(SeenReadOps(owner))).data;

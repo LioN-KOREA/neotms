@@ -8,7 +8,7 @@ import ui from '@/shared/ui/ui.module.css'
 import { COND_OP_LABELS, decodeFormula, encodeFormula, formulaProblem, isDateOp, needsValue, pickColumns, resolveDate, summarizeColumns, type FormulaColumns } from './conditional'
 import { columnLetter } from './freeRows'
 import { googleSheetRules } from './cfPresets'
-import { FIXED_COLUMNS, buildColumns, type SheetColumn } from './sheetColumns'
+import { buildColumns, fixedColumnsOf, type SheetColumn, type SheetMode } from './sheetColumns'
 import { ACTIONS, DEFAULT_SHORTCUTS, comboOf } from './shortcuts'
 import { ColorPalette } from './ColorPalette'
 import { DEFAULT_STATES } from './pmStates'
@@ -31,6 +31,8 @@ const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
  *   * 서식: 업무 시트 팔레트(칸 색·글자 색), 굵게·기울임·취소선, 테두리(변·굵기·색).
  */
 export function CondFormatModal(props: {
+  /** 시트 종류 (영업 시트는 다른 기본 열). */
+  mode?: SheetMode
   columns: SheetColumn[]
   rules: PmCondRule[]
   defaults: boolean
@@ -44,17 +46,17 @@ export function CondFormatModal(props: {
 
   const labels = useMemo(() => {
     const m = new Map<string, string>()
-    for (const c of FIXED_COLUMNS) m.set(c.label, c.key)
+    for (const c of fixedColumnsOf(props.mode)) m.set(c.label, c.key)
     for (const c of props.columns) m.set(c.label, c.key)
     return m
-  }, [props.columns])
+  }, [props.columns, props.mode])
   // 맞춤 수식: 저장은 열 키로, 화면은 입력한 모양(열 문자/이름)대로 지금 위치·이름에 맞춰 (팀장님 2026-12-03).
   const formulaCols = useMemo((): FormulaColumns => {
     const names = new Map<string, string>()
-    for (const c of FIXED_COLUMNS) names.set(c.key, c.label)
+    for (const c of fixedColumnsOf(props.mode)) names.set(c.key, c.label)
     for (const c of props.columns) names.set(c.key, c.label)
     return { order: props.columns.map((c) => c.key), labels, names }
-  }, [props.columns, labels])
+  }, [props.columns, labels, props.mode])
   /** 고치는 중인 수식의 화면 글 — 칸을 떠나면 지운다(그 뒤로는 저장 글에서 다시 그림). */
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const shownFormula = (rule: PmCondRule, ci: number) => drafts[`${rule.id}:${String(ci)}`] ?? decodeFormula(rule.clauses[ci]?.value ?? '', formulaCols)
@@ -459,13 +461,13 @@ export function ShortcutsModal(props: { current: Record<string, string>; onClose
 /* Columns                                                                    */
 /* -------------------------------------------------------------------------- */
 
-export function ColumnsModal(props: { pref: PmColumnsPref; onClose: () => void; onSave: (pref: PmColumnsPref) => void }) {
+export function ColumnsModal(props: { mode?: SheetMode; pref: PmColumnsPref; onClose: () => void; onSave: (pref: PmColumnsPref) => void }) {
   const [pref, setPref] = useState<PmColumnsPref>(props.pref)
   const [label, setLabel] = useState('')
-  const all = buildColumns({ ...pref, hidden: [] })
+  const all = buildColumns({ ...pref, hidden: [] }, props.mode)
   const hidden = new Set(pref.hidden ?? [])
   const custom = pref.custom ?? []
-  const fixedKeys = new Set(FIXED_COLUMNS.map((c) => c.key))
+  const fixedKeys = new Set(fixedColumnsOf(props.mode).map((c) => c.key))
 
   const move = (key: string, d: -1 | 1) => {
     const order = all.map((c) => c.key)

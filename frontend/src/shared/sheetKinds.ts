@@ -1,10 +1,12 @@
 /**
  * 업무 워크시트 종류 (팀장님 2026-12-03).
  *
- * 업무 워크시트는 사용자 분류(역할)마다 따로 둔다. 지금 있는 것은 PM 업무 워크시트뿐이고,
- * 영업 / 경지부 / IMC / MICE 시트는 만들 예정 — 만들면 여기에 한 줄 더한다(만든 시트만 보인다).
+ * 업무 워크시트는 사용자 분류(역할)마다 따로 둔다. 지금 있는 것은 PM·영업 업무 워크시트이고,
+ * 경지부 / IMC / MICE 시트는 만들 예정 — 만들면 여기에 한 줄 더한다(만든 시트만 보인다).
  *
  *   - PM 업무 워크시트: 역할 '프로젝트 매니저(PM)'(PRJ_MGR) 과 시스템관리자.
+ *   - 영업 업무 워크시트 (2026-12-03): 역할 '영업담당자'(SALES_MGR) 과 시스템관리자. 영업담당자에게는 이것이
+ *     '나의 업무' 다 — 메뉴의 나의 업무(/workspace)를 열면 이 시트로 간다.
  *   - 시스템관리자 = 역할 '시스템관리자' 또는 시스템관리자 속성 (둘 중 하나, 팀장님 "가/나 둘 다").
  *     모든 종류의 시트를 하나씩 가지며, 왼쪽 레일과 시트 사이 `›` 손잡이로 종류를 골라 옮겨 다닌다.
  *   - 어느 시트에도 해당하지 않는 사람에게는 '업무 워크시트' 메뉴가 보이지 않는다.
@@ -16,6 +18,7 @@ import type { ProfileView } from '../apis/neotms.types'
 
 export const SYSADMIN_ROLE = 'NEOTMS_SYSADMIN'
 export const PM_ROLE = 'PRJ_MGR'
+export const SALES_ROLE = 'SALES_MGR'
 const SUPERUSER_ATTRIBUTE = 'NEOTMS_USER_ATTRIBUTE_SUPERUSER'
 
 export interface SheetKind {
@@ -28,7 +31,10 @@ export interface SheetKind {
 }
 
 /** 만든 시트만, 메뉴 순서대로. */
-export const SHEET_KINDS: readonly SheetKind[] = [{ kind: 'pm', label: 'PM 업무 워크시트', role: PM_ROLE, path: '/workspace' }]
+export const SHEET_KINDS: readonly SheetKind[] = [
+  { kind: 'pm', label: 'PM 업무 워크시트', role: PM_ROLE, path: '/workspace' },
+  { kind: 'sales', label: '영업 업무 워크시트', role: SALES_ROLE, path: '/workspace/sales' },
+]
 
 type Who = Pick<ProfileView, 'roleCode' | 'attributes' | 'bootstrapAdmin'> | undefined
 

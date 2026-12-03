@@ -10,13 +10,18 @@
  *   * `tr`/`rv`  — 번역/감수 PO 가 바뀐다 (PATCH /purchase-orders/:id) — TMS 연동.
  *   * `row`      — 이 시트의 행 값 (진행 상태, 업무, 비고, 백업, 경로). 진행 상태는 프로젝트
  *                  진행상태를 함께 바꾼다(서버가 계산).
+ *   * `project`  — 프로젝트가 바뀐다 (PATCH /projects/:id) — 영업 업무 워크시트의 프로젝트명·담당자·정산.
  *   * `custom`   — 사용자가 만든 가제 열.
+ *
+ * 영업 업무 워크시트(팀장님 2026-12-03)는 `SALES_COLUMNS` 를 쓴다 — 같은 화면, 다른 열.
  */
 import type { PmColumnsPref, PmStyle } from '@/apis/pmsheet.api'
 import { DEFAULT_COLUMN_STYLES } from './columnDefaults'
 
 export type SheetKind = 'text' | 'date' | 'hour' | 'number' | 'dropdown' | 'combo' | 'picker' | 'link' | 'flag'
-export type SheetSource = 'readonly' | 'job' | 'tr' | 'rv' | 'row' | 'custom'
+export type SheetSource = 'readonly' | 'job' | 'tr' | 'rv' | 'row' | 'project' | 'custom'
+/** 시트 종류 — PM 업무 워크시트 / 영업 업무 워크시트. */
+export type SheetMode = 'pm' | 'sales'
 
 export interface SheetColumnSpec {
   key: string
@@ -60,8 +65,37 @@ export const FIXED_COLUMNS: readonly SheetColumnSpec[] = [
   { key: 'path', label: '경로', width: 180, kind: 'text', source: 'row' },
 ]
 
+/**
+ * 영업 업무 워크시트의 기본 열 (팀장님 2026-12-03). 한 행 = 작업 하나, 내가 영업담당자인 프로젝트의 작업.
+ * 금액 칸(물량·단가·할인액·금액)은 부가세·환율 계산이 얽혀 있어 작업 창에서만 고친다.
+ */
+export const SALES_COLUMNS: readonly SheetColumnSpec[] = [
+  { key: 'rowNo', label: '행ID', width: 56, kind: 'text', source: 'readonly' },
+  { key: 'jobGroup', label: 'Proj. No', width: 120, kind: 'text', source: 'readonly', hint: '작업 그룹 코드' },
+  { key: 'prjCode', label: 'Proj Code.', width: 112, kind: 'link', source: 'readonly', hint: 'PRCODE — 누르면 프로젝트 화면이 열립니다' },
+  { key: 'jobSday', label: '착수일', width: 104, kind: 'date', source: 'job', hint: '작업 시작일 (작업에 저장)' },
+  { key: 'jobEday', label: '납품일', width: 104, kind: 'date', source: 'job', defaultCf: 'date', hint: '작업 납품일 (작업에 저장)' },
+  { key: 'prjPmName', label: '운영PM', width: 84, kind: 'text', source: 'readonly' },
+  { key: 'cusCodeName', label: '업체명', width: 140, kind: 'text', source: 'readonly' },
+  { key: 'prjName', label: '프로젝트명', width: 200, kind: 'text', source: 'project', hint: '프로젝트에 저장 — 같은 프로젝트의 행이 함께 바뀝니다' },
+  { key: 'salesCusMgr', label: '담당자', width: 96, kind: 'text', source: 'project', hint: '업체 담당자 (프로젝트에 저장)' },
+  { key: 'cusMgrEmail', label: 'Email', width: 170, kind: 'text', source: 'readonly', hint: '고객사 담당자 정보 (고객사 화면에서 고칩니다)' },
+  { key: 'cusMgrTel', label: '연락처', width: 120, kind: 'text', source: 'readonly', hint: '고객사 담당자 정보 (고객사 화면에서 고칩니다)' },
+  { key: 'salesVolume', label: '물량', width: 84, kind: 'number', source: 'readonly', hint: '작업 창에서 고칩니다' },
+  { key: 'salesPrice', label: '단가', width: 84, kind: 'number', source: 'readonly', hint: '작업 창에서 고칩니다' },
+  { key: 'salesDis', label: '할인액', width: 84, kind: 'number', source: 'readonly', hint: '작업 창에서 고칩니다' },
+  { key: 'salesSum', label: '금액', width: 100, kind: 'number', source: 'readonly', hint: '공급가액 (작업 창에서 고칩니다)' },
+  { key: 'settle', label: '정산', width: 120, kind: 'text', source: 'project', hint: '예: 12/03 발행 · 12/03 카드결제 · 12/03 나라빌 청구 (프로젝트 단위로 저장)' },
+  { key: 'salesRemark', label: '비고', width: 180, kind: 'text', source: 'row' },
+]
+
+/** 시트 종류의 기본 열. */
+export const fixedColumnsOf = (mode: SheetMode = 'pm'): readonly SheetColumnSpec[] => (mode === 'sales' ? SALES_COLUMNS : FIXED_COLUMNS)
+
+export { PAY_WORDS, SETTLE_OPTIONS, parseSettle, settleText, type PayMethod } from './settle'
+
 /** 행 값(`fields`)에 저장되는 기본 열. */
-export const ROW_FIELD_KEYS = new Set(['task', 'remark', 'backup', 'path'])
+export const ROW_FIELD_KEYS = new Set(['task', 'remark', 'backup', 'path', 'salesRemark'])
 
 /**
  * 고칠 수 없는 열에 덧붙이는 글 (팀장님 2026-11-26). 원래 글자는 그대로 두고, 시트에만 남는 덧붙임
@@ -89,11 +123,11 @@ export const CUSTOM_WIDTH = 140
  * 코드의 기본 열 + 사용자 설정(순서·너비·열 꾸밈·가제 열·숨긴 열)을 합친다.
  * 설정에 없는 기본 열은 코드 순서대로 뒤에 붙는다 — 새 기본 열이 남의 시트 맨 앞에 끼어들지 않게.
  */
-export function buildColumns(pref: PmColumnsPref | undefined): SheetColumn[] {
+export function buildColumns(pref: PmColumnsPref | undefined, mode: SheetMode = 'pm'): SheetColumn[] {
   const custom = (pref?.custom ?? []).map(
     (c): SheetColumnSpec => ({ key: `${CUSTOM_PREFIX}${c.id}`, label: c.label, width: CUSTOM_WIDTH, kind: 'text', source: 'custom' }),
   )
-  const all = [...FIXED_COLUMNS, ...custom]
+  const all = [...fixedColumnsOf(mode), ...custom]
   const byKey = new Map(all.map((s) => [s.key, s]))
   const hidden = new Set(pref?.hidden ?? [])
   const order: string[] = []

@@ -6,7 +6,7 @@
 import { type PmSheetCell, type PmSheetRow, type PmStyle } from '@/apis/pmsheet.api'
 import { evaluateFormula, isFormula, type FormulaValue } from './sheetFormula'
 import { asNumber, formatHour, formatNumber, formatSheetDate, isYmd, todayYmd } from './sheetFormat'
-import { isCustomKey, type SheetColumn } from './sheetColumns'
+import { isCustomKey, settleText, type SheetColumn } from './sheetColumns'
 import type { LabelRole } from './labels'
 
 export interface CellValue {
@@ -142,6 +142,33 @@ export function fixedRaw(row: PmSheetRow, key: string, ctx: Pick<DisplayContext,
       return row.fields[key] ?? ''
     case 'prjCode':
       return row.prjCode
+    // 영업 업무 워크시트 (팀장님 2026-12-03)
+    case 'jobGroup':
+      return row.jobGroup ?? ''
+    case 'jobSday':
+      return row.jobSday ?? ''
+    case 'prjPmName':
+      return row.prjPmName ?? ''
+    case 'prjName':
+      return row.prjName ?? ''
+    case 'salesCusMgr':
+      return row.cusMgrName ?? ''
+    case 'cusMgrEmail':
+      return row.cusMgrEmail ?? ''
+    case 'cusMgrTel':
+      return row.cusMgrTel ?? ''
+    case 'salesVolume':
+      return row.jobVolume ?? ''
+    case 'salesPrice':
+      return row.jobPrice ?? ''
+    case 'salesDis':
+      return row.jobPriceDis ?? ''
+    case 'salesSum':
+      return row.jobPriceSum ?? ''
+    case 'settle':
+      return settleText(row.prjPayMethod, row.prjPayDay)
+    case 'salesRemark':
+      return row.fields.salesRemark ?? ''
     default:
       return ''
   }

@@ -108,6 +108,9 @@ const text = (max = 500) => v.pipe(v.string(), v.trim(), v.maxLength(max));
  * are needed and they are not the same: without the first a due date could never be removed once
  * set, and without the second a PATCH of one field would blank every other.
  */
+/** 프로젝트 정산 결제 방식 (db/024 CHECK 와 같다). */
+export const PROJECT_PAY_METHODS = ["세금계산서", "카드결제", "나라빌"] as const;
+
 const settable = <S extends v.GenericSchema>(schema: S) => v.optional(v.nullable(schema));
 
 /* -------------------------------------------------------------------------- */
@@ -246,6 +249,9 @@ export const ProjectCreateSchema = v.object({
   prjState: settable(text(50)),
   prjInvoiceState: settable(text(50)),
   prjMoneyState: settable(text(50)),
+  /** 정산 결제 방식·정산일 (팀장님 2026-12-03, db/024) — 영업 업무 워크시트의 정산 칸. */
+  prjPayMethod: settable(v.picklist(PROJECT_PAY_METHODS)),
+  prjPayDay: settable(DateSchema),
   prjSday: settable(DateSchema),
   prjSdayTime: settable(TimeSchema),
   prjEday: settable(DateSchema),

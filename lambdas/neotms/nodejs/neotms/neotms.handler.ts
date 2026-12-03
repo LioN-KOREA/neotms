@@ -841,7 +841,7 @@ const pmSheetOnly =
   (handler: RRHandler): RRHandler =>
   async (request) => {
     const body = request.body as { staffId?: unknown } | null | undefined;
-    const denied = await pmSheetAccess(callerOf(request), request.queryParams["staffId"] ?? body?.staffId);
+    const denied = await pmSheetAccess(callerOf(request), request.queryParams["staffId"] ?? body?.staffId, request.queryParams["sheet"]);
     return denied ?? handler(request);
   };
 const handlePatchPmRow: RRHandler = async (request) => {
