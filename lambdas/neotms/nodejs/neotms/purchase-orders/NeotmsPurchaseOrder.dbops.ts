@@ -513,6 +513,11 @@ export type PoFilters = Partial<Record<keyof typeof PO_FILTERS, string>> & {
    */
   approved?: string;
   /**
+   * 지급 상태 여러 개, 쉼표로 (팀장님 2026-12-03 — PO 승인·정산 화면의 미정산·부분정산·정산완료 중복 선택 토글).
+   * 비어 있던 옛 행은 미정산으로 본다.
+   */
+  moneyStates?: string;
+  /**
    * `'true'` means "has no invoice yet". The invoice form's PO picker is built from this.
    *
    * Tests `invoice_translator_id IS NULL`, which no equality filter can express.
@@ -548,6 +553,18 @@ export const PO_SCOPE_COLUMNS = ["po.po_pm_id", "j.job_pm_id", "p.prj_mgr_id", "
  * the string `'false'` as true. Only the two exact spellings do anything here, so a stray
  * `?approved=` or `?approved=maybe` widens the list rather than narrowing it to the wrong half.
  */
+const MONEY_STATE_VALUES = ["미정산", "부분정산", "정산완료"] as const;
+export const moneyStatesClause = (value: string | undefined): SqlClause => {
+  const picked = [...new Set((value ?? "").split(",").map((s) => s.trim()))].filter((s): s is (typeof MONEY_STATE_VALUES)[number] =>
+    (MONEY_STATE_VALUES as readonly string[]).includes(s),
+  );
+  if (picked.length === 0 || picked.length === MONEY_STATE_VALUES.length) return EMPTY_CLAUSE;
+  return {
+    fragment: `AND COALESCE(NULLIF(po.po_money_state, ''), '미정산') IN (${picked.map((_, i) => `:f_ms${String(i)}`).join(", ")})`,
+    parameters: picked.map((s, i) => param(`f_ms${String(i)}`, s, "text")),
+  };
+};
+
 const approvedClause = (value: string | undefined): SqlClause => {
   if (value !== "true" && value !== "false") return EMPTY_CLAUSE;
   return {
@@ -630,6 +647,7 @@ export const PoListOps: (
     rangeClause("start", "po.po_sday", filters.startFrom, filters.startTo),
     fieldSearchClause(filters.searchField, filters.searchTerm),
     approvedClause(filters.approved),
+    moneyStatesClause(filters.moneyStates),
     uninvoicedClause(filters.uninvoiced),
   );
   const limit = limitClause(query);

@@ -4624,7 +4624,8 @@ describe("the 결제 print documents", () => {
      */
     const view = frontendFile("features", "payment", "PoPaymentView.tsx");
     expect(view).toContain("해제된 PO는 출력도 정산도 할 수 없습니다");
-    expect(view).toContain("<PoDocButtons po={row} onPick={setPrinting} />");
+    // 2026-12-03 개편: 승인·정산 표에는 PO 문서 단추가 없다(출력은 업무 > PO·프로젝트 상세에서, 같은 PoDocButtons).
+    expect(view).not.toContain("PoDocButtons");
     // No local copy of the gate left behind. `setPrinting` must have exactly one caller - the
     // component - rather than a button this screen still owns.
     expect(view).not.toMatch(/onClick=\{\(\) => setPrinting\(/);
@@ -4651,16 +4652,16 @@ describe("the 결제 print documents", () => {
       expect(view).toMatch(/const DEFAULT_FROM = dateKstOffsetDays\(-30\)/);
       expect(view).toMatch(/const DEFAULT_TO = dateKstOffsetDays\(30\)/);
       expect(view).toContain("const pristine = activeCount === 0");
-      // 전체 selects need a non-empty sentinel for exactly the reason above.
-      expect(view).toMatch(/const FILTER_ALL = 'all'/);
     }
+    // 전체 selects need a non-empty sentinel for exactly the reason above (PO 화면은 토글 — 'all' 값).
+    expect(frontendFile("features", "payment", "InvoicePaymentView.tsx")).toMatch(/const FILTER_ALL = 'all'/);
 
     /*
      * The PO screen's own default is 승인됨. It is the 결제 desk, not the approval queue - the work
      * done here (printing, settling) is only possible on an approved PO, so anything else is noise.
      */
     const po = frontendFile("features", "payment", "PoPaymentView.tsx");
-    expect(po).toMatch(/approved:\s*'true'/);
+    expect(po).toContain("const approved = filters.approved || 'true'");
   });
 
   test("the PO list can be cut by date, and sends only one of the two ranges", () => {
@@ -4680,8 +4681,10 @@ describe("the 결제 print documents", () => {
      * window AND paid inside it too") than the two boxes on screen appear to ask.
      */
     const po = frontendFile("features", "payment", "PoPaymentView.tsx");
-    expect(po).toContain("dueFrom: onDue ? chosen.from || undefined : undefined");
-    expect(po).toContain("paidFrom: onPaid ? chosen.from || undefined : undefined");
+    // 2026-12-03: 기준 토글(시작일·마감일·지급일) 하나가 한 쌍만 고른다.
+    expect(po).toContain("? { startFrom: from || undefined, startTo: to || undefined }");
+    expect(po).toContain("? { paidFrom: from || undefined, paidTo: to || undefined }");
+    expect(po).toContain(": { dueFrom: from || undefined, dueTo: to || undefined }");
   });
 
   test("결제 is two menu items under one menu id", () => {
@@ -5835,7 +5838,6 @@ describe("date defaults, bulk operations and in-place editing", () => {
     expect(buttons).toContain("button(PRINT_LANG_ENG, '영')");
 
     for (const view of [
-      frontendCode("features", "payment", "PoPaymentView.tsx"),
       frontendCode("features", "purchaseorders", "PurchaseOrdersView.tsx"),
       frontendCode("features", "projects", "ProjectDetailView.tsx"),
     ]) {
@@ -6506,7 +6508,11 @@ describe("approving purchase orders in bulk", () => {
      * which twenty-eight were already approved would report "30건을 승인했습니다", which is a
      * sentence about work that did not happen.
      */
-    for (const source of [payment(), project()]) {
+    // 승인·정산 화면(2026-12-03)은 업무 > PO 화면과 같은 승인/미승인 흐름.
+    expect(payment()).toContain("const chosen = next ? unapprovedOf(sel.selected)");
+    expect(payment()).toContain("approvalPrompt(chosen, sel.selected.length)");
+    expect(payment()).toContain("ALL_ALREADY_APPROVED");
+    for (const source of [project()]) {
       expect(source).toMatch(/const pending = unapprovedOf\(\w+\.selected\)/);
       expect(source).toMatch(/pending\.length === 0/);
       expect(source).toContain("ALL_ALREADY_APPROVED");
@@ -6571,7 +6577,7 @@ describe("approving purchase orders in bulk", () => {
     expect(payment()).toContain("mayDelete = may(profile, NEOTMS_PERMISSION_PO_DELETE)");
     // The buttons read those flags, not each other's.
     expect(project()).toMatch(/poSel\.selected\.length > 0 && mayApprovePo/);
-    expect(payment()).toMatch(/sel\.selected\.length > 0 && mayDelete/);
+    expect(payment()).toMatch(/n > 0 && mayDelete/);
   });
 
   test("the payment table gained a checkbox column and its colSpan kept up", () => {
@@ -6583,8 +6589,8 @@ describe("approving purchase orders in bulk", () => {
     const source = payment();
     const thead = /<thead>([\s\S]*?)<\/thead>/.exec(source)?.[1] ?? "";
     expect(thead).not.toBe("");
-    expect((thead.match(/<th[\s/>]/g) ?? []).length).toBe(10);
-    expect(source).toContain("colSpan={10}");
+    expect((thead.match(/<th[\s/>]/g) ?? []).length).toBe(12);
+    expect(source).toContain("colSpan={12}");
     expect(source).toContain('aria-label="PO 전체 선택"');
     expect(source).toContain("el.indeterminate = sel.someSelected");
   });

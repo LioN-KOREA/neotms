@@ -718,6 +718,8 @@ export interface PurchaseOrderListQuery extends ListQuery {
   pmId?: string | null
   invoiceState?: string | null
   moneyState?: string | null
+  /** 지급 상태 여러 개, 쉼표로 — 비면 모두 (팀장님 2026-12-03). 옛 빈 값은 미정산. */
+  moneyStates?: string | null
   /**
    * 승인 여부. `'true'` 또는 `'false'` — **불리언이 아니라 문자열이다.**
    *

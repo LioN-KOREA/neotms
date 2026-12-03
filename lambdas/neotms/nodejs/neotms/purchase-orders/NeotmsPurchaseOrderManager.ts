@@ -48,6 +48,7 @@ function readFilters(request: RequestData): PoFilters {
     state: read("state"),
     invoiceState: read("invoiceState"),
     moneyState: read("moneyState"),
+    moneyStates: read("moneyStates"),
     // The three the payment screens drive. `approved` and `uninvoiced` are the two halves of that
     // section's work - what is waiting for sign-off, and what has been delivered but not yet billed
     // - and `invoiceTranslatorId` is how an invoice's own lines are fetched, so the print document

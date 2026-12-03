@@ -148,7 +148,7 @@ describe("prepayment wiring (2026-11-30)", () => {
   test("project money states keep PO/invoice states separate", () => {
     const c = read("frontend/src/apis/neotms.codes.ts");
     expect(c).toContain("export const PROJECT_MONEY_STATES");
-    expect(read("frontend/src/features/payment/PoPaymentView.tsx")).toContain("codeOptions(MONEY_STATES,");
+    expect(read("frontend/src/features/payment/PoPaymentView.tsx")).toContain("const MONEY_ALL = [MONEY_STATE_UNPAID, MONEY_STATE_PARTIAL, MONEY_STATE_PAID] as const");
   });
 });
 

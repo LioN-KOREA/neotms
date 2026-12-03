@@ -44,29 +44,34 @@ export function SearchFieldPick<T extends string>({
 }
 
 /** 시작일·마감일 토글 색 — PO 목록과 같게 (팀장님 2026-11-30). */
-const DATE_KIND_COLOR = { start: '#1a73e8', due: '#EC9820' } as const
+const DATE_KIND_COLOR = { start: '#1a73e8', due: '#EC9820', paid: '#188038' } as const
+const DATE_KIND_LABEL = { start: '시작일', due: '마감일', paid: '지급일' } as const
+export type DateKind = keyof typeof DATE_KIND_LABEL
 
 /**
  * 목록 검색 줄의 [시작일|마감일] 기준 토글 — 누르면 바로 적용.
  * `onReset` 을 주면 토글 바로 밑에 같은 폭의 [검색 조건 초기화] (팀장님 2026-12-02 — 프로젝트·작업·PO 목록).
  */
-export function DateKindToggle({
+export function DateKindToggle<K extends DateKind = 'start' | 'due'>({
   value,
   onChange,
   onReset,
   resetTitle,
+  kinds = ['start', 'due'] as K[],
 }: {
-  value: 'start' | 'due'
-  onChange: (value: 'start' | 'due') => void
+  value: K
+  onChange: (value: K) => void
   onReset?: () => void
   resetTitle?: string
+  /** 고를 기준들 — PO 승인·정산은 시작일·마감일·지급일 (팀장님 2026-12-03). */
+  kinds?: K[]
 }) {
   return (
     <div className={ui.filterField}>
       <span className={ui.label}>기준</span>
       <span className={ui.kindStack}>
       <span className={ui.jobTabs} role="group" aria-label="날짜 기준">
-        {(['start', 'due'] as const).map((k) => (
+        {kinds.map((k) => (
           <button
             key={k}
             type="button"
@@ -75,7 +80,7 @@ export function DateKindToggle({
             aria-pressed={value === k}
             onClick={() => onChange(k)}
           >
-            {k === 'start' ? '시작일' : '마감일'}
+            {DATE_KIND_LABEL[k]}
           </button>
         ))}
       </span>
