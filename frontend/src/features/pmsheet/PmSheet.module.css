@@ -204,6 +204,26 @@
 .rule { border: 1px solid #e3e6ea; border-radius: 6px; padding: 8px; margin-bottom: 8px; }
 .ruleHead { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin-bottom: 6px; }
 .clause { display: flex; gap: 6px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+/* 조건부 서식 창 (팀장님 2026-12-03) */
+.ruleOver { border-color: #1a73e8; box-shadow: 0 -3px 0 #1a73e8; }
+.ruleDragging { opacity: .5; }
+.ruleGrip { cursor: grab; color: #9aa3ae; font-size: 15px; padding: 0 2px; user-select: none; }
+.ruleNo { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 20px; border-radius: 10px; background: #5f6368; color: #fff; font-size: 11px; font-weight: 700; }
+.cfWhole { border: 1px solid #c6cbd2; background: #fff; border-radius: 3px; padding: 3px 12px; font-size: 12px; font-weight: 600; cursor: pointer; }
+.cfCells { display: flex; flex-wrap: wrap; border-top: 1px solid #c6cbd2; border-left: 1px solid #c6cbd2; user-select: none; }
+.cfCellsOff { opacity: .45; }
+.cfCol { display: flex; flex-direction: column; align-items: stretch; min-width: 62px; padding: 0; border: none; border-right: 1px solid #c6cbd2; border-bottom: 1px solid #c6cbd2; background: #fff; cursor: pointer; font-size: 12px; }
+.cfCol:disabled { cursor: default; }
+.cfColLetter { background: #f1f3f4; color: #5f6368; font-size: 10px; line-height: 14px; border-bottom: 1px solid #e0e3e7; }
+.cfColName { padding: 3px 6px; white-space: nowrap; }
+.cfColOn { background: #e8f0fe !important; color: #1a5fb4; box-shadow: inset 0 0 0 1px #1a73e8; }
+.cfColOn .cfColLetter { background: #c9dcfb; color: #1a5fb4; }
+.cfSummary { font-size: 11.5px; color: #80868b; margin-top: 3px; }
+.cfFormula { flex: 1 1 100%; padding-left: 58px; }
+.cfBad { color: #d93025; font-size: 12px; }
+.cfOk { color: #188038; font-size: 12px; }
+.cfSide { border: 1px solid #c6cbd2; background: #fff; border-radius: 3px; padding: 1px 8px; font-size: 12px; cursor: pointer; }
+.cfSideOn { background: #e8f0fe; border-color: #1a73e8; color: #1a5fb4; }
 .colChecks { display: flex; flex-wrap: wrap; gap: 2px 10px; max-height: 96px; overflow: auto; padding: 4px; border: 1px solid #eceef1; border-radius: 4px; }
 .preview { display: inline-block; padding: 2px 10px; border: 1px solid #ddd; border-radius: 3px; }
 .kbd { display: inline-block; min-width: 110px; padding: 2px 8px; border: 1px solid #c6cbd2; border-radius: 4px; background: #f8f9fb; font-family: monospace; text-align: center; cursor: pointer; }

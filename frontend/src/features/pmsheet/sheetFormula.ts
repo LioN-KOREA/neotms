@@ -13,11 +13,14 @@
  *     =IF([진행 상태] = "납품 완료", "끝", "진행 중")
  *
  * 지원: 숫자, "글자", + - * / ^, & (글자 잇기), = <> < > <= >=, 괄호,
- *       SUM, AVERAGE, MIN, MAX, ROUND, IF, AND, OR, NOT, LEN, TODAY.
+ *       SUM, AVERAGE, MIN, MAX, ROUND, IF, AND, OR, NOT, LEN, TODAY, ISBLANK, CONTAINS,
+ *       NOW, HOUR, SEARCH, ISNUMBER (구글 시트 수식을 그대로 옮기려고, 2026-12-03).
+ * 날짜(`YYYY-MM-DD`)는 ± 숫자(일)로 옮기고(`TODAY()+1`), 날짜끼리 빼면 날 수. 날짜와 비교하는
+ * 글자는 날짜로 읽는다(`[납품일] <= "12/05"`). (조건부 서식 맞춤 수식, 팀장님 2026-12-03)
  * 계산할 수 없으면 `#오류` 를 보이고, 마우스를 올리면 이유를 보인다.
  */
 
-import { asNumber, todayYmd } from './sheetFormat'
+import { asNumber, isYmd, parseSheetDate, todayYmd } from './sheetFormat'
 
 export type FormulaValue = number | string | boolean
 
@@ -97,8 +100,23 @@ const toNum = (v: FormulaValue): number => {
 const toStr = (v: FormulaValue): string => (typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : String(v))
 const toBool = (v: FormulaValue): boolean => (typeof v === 'boolean' ? v : typeof v === 'number' ? v !== 0 : v.length > 0)
 
-/** 비교: 둘 다 숫자로 읽히면 숫자로, 아니면 글자로. */
+const DAY = 86_400_000
+const ymdDays = (ymd: string) => Date.UTC(Number(ymd.slice(0, 4)), Number(ymd.slice(5, 7)) - 1, Number(ymd.slice(8, 10))) / DAY
+const daysYmd = (n: number) => new Date(n * DAY).toISOString().slice(0, 10)
+const asYmd = (v: FormulaValue): string | null => {
+  if (typeof v !== 'string') return null
+  if (isYmd(v)) return v
+  const p = parseSheetDate(v, false)
+  return p.ok && p.value ? p.value : null
+}
+
+/** 비교: 한쪽이 날짜면 날짜로, 둘 다 숫자로 읽히면 숫자로, 아니면 글자로. */
 function compare(a: FormulaValue, b: FormulaValue): number {
+  if ((typeof a === 'string' && isYmd(a)) || (typeof b === 'string' && isYmd(b))) {
+    const da = asYmd(a)
+    const db = asYmd(b)
+    if (da && db) return da < db ? -1 : da > db ? 1 : 0
+  }
   const na = typeof a === 'number' ? a : asNumber(toStr(a))
   const nb = typeof b === 'number' ? b : asNumber(toStr(b))
   if (na !== null && nb !== null) return na - nb
@@ -110,9 +128,11 @@ class Parser {
   private i = 0
   private readonly tokens: Token[]
   private readonly ref: (name: string) => FormulaValue
-  constructor(tokens: Token[], ref: (name: string) => FormulaValue) {
+  private readonly now: Date
+  constructor(tokens: Token[], ref: (name: string) => FormulaValue, now: Date) {
     this.tokens = tokens
     this.ref = ref
+    this.now = now
   }
 
   private peek(): Token | undefined {
@@ -156,12 +176,15 @@ class Parser {
   private additive(): FormulaValue {
     let left = this.term()
     for (;;) {
-      if (this.isOp('+')) {
+      if (this.isOp('+') || this.isOp('-')) {
+        const sign = this.isOp('+') ? 1 : -1
         this.i += 1
-        left = toNum(left) + toNum(this.term())
-      } else if (this.isOp('-')) {
-        this.i += 1
-        left = toNum(left) - toNum(this.term())
+        const right = this.term()
+        // 날짜 ± 일수 → 날짜, 날짜 - 날짜 → 날 수
+        if (typeof left === 'string' && isYmd(left)) {
+          if (sign < 0 && typeof right === 'string' && isYmd(right)) left = ymdDays(left) - ymdDays(right)
+          else left = daysYmd(ymdDays(left) + sign * toNum(right))
+        } else left = toNum(left) + sign * toNum(right)
       } else return left
     }
   }
@@ -270,7 +293,36 @@ class Parser {
           return toStr(flat()[0] ?? '').length
         case 'TODAY':
           this.args()
-          return todayYmd()
+          return todayYmd(this.now)
+        case 'NOW':
+          // `YYYY-MM-DD HH:MM` — HOUR(NOW()) 로 지금 시를 본다.
+          this.args()
+          return `${todayYmd(this.now)} ${String(this.now.getHours()).padStart(2, '0')}:${String(this.now.getMinutes()).padStart(2, '0')}`
+        case 'HOUR': {
+          // 숫자(시간 칸 9.5 등)는 내림, 글자는 'HH:MM' 의 시.
+          const v = flat()[0] ?? ''
+          if (typeof v === 'number') return Math.floor(v)
+          const m = /(\d{1,2}):\d{2}/.exec(toStr(v))
+          if (m) return Number(m[1])
+          if (toStr(v).trim() === '') return 0
+          return Math.floor(toNum(v))
+        }
+        case 'SEARCH': {
+          // SEARCH(찾을 글, 글) — 위치(1부터), 없으면 빈 값(ISNUMBER 가 거짓)
+          const [n, h] = flat()
+          const at = toStr(h ?? '').toLowerCase().indexOf(toStr(n ?? '').toLowerCase())
+          return at < 0 ? '' : at + 1
+        }
+        case 'ISNUMBER':
+          return typeof (flat()[0] ?? '') === 'number'
+        case 'ISBLANK':
+          return toStr(flat()[0] ?? '').trim() === ''
+        case 'CONTAINS': {
+          // CONTAINS(글, 찾을 글) — 대소문자 구분 없이
+          const [h, n] = flat()
+          const needle = toStr(n ?? '').toLowerCase()
+          return needle !== '' && toStr(h ?? '').toLowerCase().includes(needle)
+        }
         default:
           throw new FormulaError(`모르는 함수: ${tk.v}`)
       }
@@ -289,6 +341,7 @@ export const isFormula = (text: string | null | undefined): text is string =>
 export function evaluateFormula(
   text: string,
   ref: (name: string) => FormulaValue,
+  now: Date = new Date(),
 ): { ok: true; value: FormulaValue } | { ok: false; reason: string } {
   try {
     const tokens = tokenize(text.trim().slice(1))
@@ -298,7 +351,7 @@ export function evaluateFormula(
       } catch (err) {
         throw new FormulaError(err instanceof Error ? err.message : `열 [${name}] 이 없습니다.`)
       }
-    }).parse()
+    }, now).parse()
     if (typeof value === 'number' && !Number.isFinite(value)) return { ok: false, reason: '계산 결과가 숫자가 아닙니다.' }
     return { ok: true, value }
   } catch (err) {

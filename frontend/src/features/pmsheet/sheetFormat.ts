@@ -52,7 +52,7 @@ export type Parsed = { ok: true; value: string } | { ok: false; reason: string }
 /**
  * 사람이 적은 날짜를 `YYYY-MM-DD` 로. 빈 값은 성공(지우기).
  *
- * 받는 형태: `mmdd`, `m/d`, `mm.dd`, `mm-dd`, `yymmdd`, `yyyymmdd`, `yy-mm-dd`, `yyyy-mm-dd`,
+ * 받는 형태: `mmdd`, `m/d`, `mm.dd`, `mm-dd`, `yymmdd`, `yyyymmdd`, `yy-mm-dd`, `yyyy-mm-dd`, `m월 d일`,
  * 그리고 뒤에 `(금)` 같은 요일이 붙은 것(이 시트가 보여 주는 형태를 그대로 다시 받을 수 있게).
  *
  * `bareDigits` 가 false 이면 구분자 없는 숫자(`1113`)는 날짜로 읽지 않는다 — 날짜 열이 아닌
@@ -82,6 +82,11 @@ export function parseSheetDate(text: string, bareDigits = true, now: Date = new 
   } else if ((m = /^(\d{1,2})[-./](\d{1,2})$/.exec(t))) {
     mo = Number(m[1])
     d = Number(m[2])
+  } else if ((m = /^(?:(\d{2}|\d{4})\s*년\s*)?(\d{1,2})\s*월\s*(\d{1,2})\s*일?$/.exec(t))) {
+    // 한국어: 12월5일, 12월 5일, 12월 05일, 2026년 12월 5일 (팀장님 2026-12-03)
+    y = m[1] ? (m[1].length === 2 ? 2000 + Number(m[1]) : Number(m[1])) : null
+    mo = Number(m[2])
+    d = Number(m[3])
   } else if (bareDigits && (m = /^(\d{8})$/.exec(t))) {
     y = Number(t.slice(0, 4))
     mo = Number(t.slice(4, 6))

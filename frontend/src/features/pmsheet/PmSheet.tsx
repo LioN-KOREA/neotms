@@ -241,6 +241,13 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const cells = useMemo(() => indexCells(sheet.cells), [sheet.cells])
   const rules: PmCondRule[] = prefs.cf?.rules ?? []
   const defaultsOn = prefs.cf?.defaults !== false
+  // 맞춤 수식의 [열 이름] → 열 키 — 숨긴 기본 열도 이름으로 찾는다 (팀장님 2026-12-03).
+  const condLabels = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const c of FIXED_COLUMNS) m.set(c.label, c.key)
+    for (const c of columns) m.set(c.label, c.key)
+    return m
+  }, [columns])
   const shortcuts = effectiveShortcuts(prefs.shortcuts?.map)
   const stateDefs = effectiveStates(prefs.columns?.states)
   // 예전 '별도 관리 프로젝트(시작·끝)' 상태는 라벨로 바뀌어 목록에서 뺀다 (팀장님 2026-11-30).
@@ -2113,6 +2120,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           defaultState: doneRow ? null : state,
           defaults: defaultsOn,
           now,
+          labels: condLabels,
         })
         let style = mergeStyle(cf, stateStyleFor(row.pmState, column.key, columnOrder, stateDefs), manual)
         const groupColor = labelColorOf(entry.label?.id)

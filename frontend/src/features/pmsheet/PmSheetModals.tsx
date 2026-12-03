@@ -1,11 +1,13 @@
 /**
  * PM 시트의 대화상자 — 조건부 서식, 단축키, 열 관리, 칸 메모.
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import type { PmColumnsPref, PmCondClause, PmCondOp, PmCondRule, PmStateDef, PmStyle } from '@/apis/pmsheet.api'
 import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
-import { COND_OP_LABELS, isDateOp, needsValue } from './conditional'
+import { COND_OP_LABELS, decodeFormula, encodeFormula, formulaProblem, isDateOp, needsValue, pickColumns, resolveDate, summarizeColumns, type FormulaColumns } from './conditional'
+import { columnLetter } from './freeRows'
+import { googleSheetRules } from './cfPresets'
 import { FIXED_COLUMNS, buildColumns, type SheetColumn } from './sheetColumns'
 import { ACTIONS, DEFAULT_SHORTCUTS, comboOf } from './shortcuts'
 import { ColorPalette } from './ColorPalette'
@@ -19,6 +21,15 @@ const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slic
 /* Conditional formatting                                                     */
 /* -------------------------------------------------------------------------- */
 
+/**
+ * 조건부 서식 창 (2026-12-03 개편, 팀장님):
+ *   * 적용할 열: [행 전체] 다음 줄에 시트 머리글처럼 붙은 열 칸 — 누르면 그 열, Ctrl 여러 개, Shift 이어서.
+ *     아래 회색 요약(`업체명~번역가·T-PO`).
+ *   * 조건: "이 열의 값이 ~이면 → 적용할 열에 서식". 열을 비우면 적용할 열의 각 칸이 자기 값을 본다.
+ *     맞춤 수식 `=AND([업무]="번역", [납품일]<=TODAY()+1)` — 열 문자(G)는 [열 이름]으로 바꿔 저장.
+ *   * 규칙 순서: ⠿ 끌기 / ▲▼. 한 칸에 여러 규칙이 걸리면 가장 위의 것만.
+ *   * 서식: 업무 시트 팔레트(칸 색·글자 색), 굵게·기울임·취소선, 테두리(변·굵기·색).
+ */
 export function CondFormatModal(props: {
   columns: SheetColumn[]
   rules: PmCondRule[]
@@ -28,16 +39,35 @@ export function CondFormatModal(props: {
 }) {
   const [rules, setRules] = useState<PmCondRule[]>(props.rules)
   const [defaults, setDefaults] = useState(props.defaults)
+  const [drag, setDrag] = useState<number | null>(null)
+  const [over, setOver] = useState<number | null>(null)
+
+  const labels = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const c of FIXED_COLUMNS) m.set(c.label, c.key)
+    for (const c of props.columns) m.set(c.label, c.key)
+    return m
+  }, [props.columns])
+  // 맞춤 수식: 저장은 열 키로, 화면은 입력한 모양(열 문자/이름)대로 지금 위치·이름에 맞춰 (팀장님 2026-12-03).
+  const formulaCols = useMemo((): FormulaColumns => {
+    const names = new Map<string, string>()
+    for (const c of FIXED_COLUMNS) names.set(c.key, c.label)
+    for (const c of props.columns) names.set(c.key, c.label)
+    return { order: props.columns.map((c) => c.key), labels, names }
+  }, [props.columns, labels])
+  /** 고치는 중인 수식의 화면 글 — 칸을 떠나면 지운다(그 뒤로는 저장 글에서 다시 그림). */
+  const [drafts, setDrafts] = useState<Record<string, string>>({})
+  const shownFormula = (rule: PmCondRule, ci: number) => drafts[`${rule.id}:${String(ci)}`] ?? decodeFormula(rule.clauses[ci]?.value ?? '', formulaCols)
 
   const update = (id: string, patch: Partial<PmCondRule>) => setRules((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)))
   const updateClause = (rule: PmCondRule, i: number, patch: Partial<PmCondClause>) =>
     update(rule.id, { clauses: rule.clauses.map((c, j) => (j === i ? { ...c, ...patch } : c)) })
-  const move = (i: number, d: -1 | 1) =>
+  const moveTo = (from: number, to: number) =>
     setRules((rs) => {
-      const j = i + d
-      if (j < 0 || j >= rs.length) return rs
+      if (from === to || to < 0 || to >= rs.length) return rs
       const next = [...rs]
-      ;[next[i], next[j]] = [next[j]!, next[i]!]
+      const [r] = next.splice(from, 1)
+      next.splice(to, 0, r!)
       return next
     })
 
@@ -47,15 +77,25 @@ export function CondFormatModal(props: {
       { id: newId(), name: `규칙 ${String(rs.length + 1)}`, columns: [], join: 'and', clauses: [{ column: null, op: 'contains', value: '' }], style: { bg: '#FFF2CC' }, enabled: true },
     ])
 
+  const clauseProblem = (c: PmCondClause): string | null =>
+    c.op === 'formula' ? formulaProblem(c.value ?? '', labels) : isDateOp(c.op) && !resolveDate(c.value) ? '날짜로 읽을 수 없습니다' : null
+  const bad = rules.some((r) => r.enabled !== false && r.clauses.some((c) => clauseProblem(c) !== null))
+  const save = () =>
+    props.onSave(
+      rules.map((r) => ({ ...r, clauses: r.clauses.map((c) => (c.op === 'formula' ? { ...c, column: null } : c)) })),
+      defaults,
+    )
+
   return (
     <Modal
       title="조건부 서식"
-      width={760}
+      width={860}
       onClose={props.onClose}
       footer={
         <>
+          {bad ? <span className={css.cfBad} style={{ marginRight: 'auto' }}>틀린 조건이 있어 저장할 수 없습니다 (빨간 글씨)</span> : null}
           <button type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={props.onClose}>취소</button>
-          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => props.onSave(rules, defaults)}>저장</button>
+          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} disabled={bad} onClick={save}>저장</button>
         </>
       }
     >
@@ -66,74 +106,156 @@ export function CondFormatModal(props: {
           <b style={{ background: '#3271EA', color: '#fff', padding: '0 4px' }}>지난 날/지난 시각</b> 이면 파랑 (납품 완료·홀딩/캔슬 행은 제외)
         </span>
       </label>
-      <p className={css.small}>위에 있는 규칙이 먼저 적용됩니다. 조건부 서식은 손으로 칠한 서식보다 우선합니다.</p>
+      <p className={css.small}>
+        규칙은 위에서부터 봅니다. 한 칸에 여러 규칙이 걸리면 <b>가장 위의 규칙 서식만</b> 적용됩니다(아래 규칙은 그 칸에서 무시). 순서는 ⠿ 를 끌거나 ▲▼ 로
+        바꿉니다. 조건부 서식은 손으로 칠한 서식보다 우선합니다.
+      </p>
+      <div className={css.clause} style={{ marginBottom: 8 }}>
+        <button
+          type="button"
+          className={`${ui.btn} ${ui.btnSm}`}
+          title="구글 'PM 스케줄 시트'와 같은 규칙으로 바꾸고 기본 규칙은 끕니다. [저장]을 눌러야 적용됩니다."
+          onClick={() => {
+            setRules(googleSheetRules(newId))
+            setDefaults(false)
+          }}
+        >
+          구글 시트 규칙 불러오기
+        </button>
+        <span className={css.small}>지금 목록을 구글 PM 스케줄 시트와 같은 규칙 {googleSheetRules(newId).length}개로 바꿉니다 (기본 규칙은 꺼짐). [저장]을 눌러야 적용되고, [취소]하면 그대로입니다.</span>
+      </div>
 
       {rules.map((rule, i) => (
-        <div key={rule.id} className={css.rule}>
+        <div
+          key={rule.id}
+          className={`${css.rule} ${drag !== null && over === i && drag !== i ? css.ruleOver : ''} ${drag === i ? css.ruleDragging : ''}`}
+          onDragOver={(e) => {
+            if (drag === null) return
+            e.preventDefault()
+            setOver(i)
+          }}
+          onDrop={(e) => {
+            e.preventDefault()
+            if (drag !== null) moveTo(drag, i)
+            setDrag(null)
+            setOver(null)
+          }}
+        >
           <div className={css.ruleHead}>
+            <span
+              className={css.ruleGrip}
+              draggable
+              title="끌어서 순서 바꾸기 (위에 있을수록 먼저)"
+              onDragStart={(e) => {
+                setDrag(i)
+                e.dataTransfer.effectAllowed = 'move'
+                e.dataTransfer.setData('text/plain', String(i))
+              }}
+              onDragEnd={() => {
+                setDrag(null)
+                setOver(null)
+              }}
+            >
+              ⠿
+            </span>
+            <span className={css.ruleNo} title="우선순위 (1 이 가장 먼저)">{i + 1}</span>
             <input type="checkbox" title="사용" checked={rule.enabled !== false} onChange={(e) => update(rule.id, { enabled: e.target.checked })} />
             <input className={css.toolSelect} style={{ width: 140 }} value={rule.name ?? ''} onChange={(e) => update(rule.id, { name: e.target.value.slice(0, 40) })} />
-            <button type="button" className={css.tool} onClick={() => move(i, -1)} title="위로">▲</button>
-            <button type="button" className={css.tool} onClick={() => move(i, 1)} title="아래로">▼</button>
+            <button type="button" className={css.tool} disabled={i === 0} onClick={() => moveTo(i, i - 1)} title="위로">▲</button>
+            <button type="button" className={css.tool} disabled={i === rules.length - 1} onClick={() => moveTo(i, i + 1)} title="아래로">▼</button>
             <span style={{ marginLeft: 'auto' }} />
             <span className={css.preview} style={previewStyle(rule.style)}>미리보기 11/24(화)</span>
             <button type="button" className={css.tool} onClick={() => setRules((rs) => rs.filter((r) => r.id !== rule.id))}>삭제</button>
           </div>
 
-          <div className={css.small}>적용할 열 (범위)</div>
-          <div className={css.colChecks}>
-            <label className={css.popItem}>
-              <input type="checkbox" checked={!!rule.wholeRow} onChange={(e) => update(rule.id, { wholeRow: e.target.checked })} />
-              <b>행 전체</b>
-            </label>
-            {props.columns.map((c) => (
-              <label key={c.key} className={css.popItem}>
-                <input
-                  type="checkbox"
-                  disabled={!!rule.wholeRow}
-                  checked={rule.columns.includes(c.key)}
-                  onChange={(e) =>
-                    update(rule.id, { columns: e.target.checked ? [...rule.columns, c.key] : rule.columns.filter((k) => k !== c.key) })
-                  }
-                />
-                {c.label}
-              </label>
-            ))}
+          <div className={css.small}>적용할 열 (범위) — 누르면 그 열, Ctrl+클릭 여러 개, Shift+클릭 이어서</div>
+          <div style={{ margin: '3px 0' }}>
+            <button
+              type="button"
+              className={`${css.cfWhole} ${rule.wholeRow ? css.cfColOn : ''}`}
+              onClick={() => update(rule.id, { wholeRow: !rule.wholeRow })}
+            >
+              행 전체
+            </button>
           </div>
+          <ColumnCells columns={props.columns} selected={rule.columns} disabled={!!rule.wholeRow} onChange={(columns) => update(rule.id, { columns })} />
+          <div className={css.cfSummary}>{summarizeColumns(rule.columns, props.columns, rule.wholeRow)}</div>
 
-          <div style={{ marginTop: 6 }}>
-            {rule.clauses.map((clause, ci) => (
-              <div key={ci} className={css.clause}>
-                {ci === 0 ? <span style={{ width: 52 }}>조건</span> : (
-                  <select className={css.toolSelect} style={{ width: 52 }} value={rule.join} onChange={(e) => update(rule.id, { join: e.target.value as 'and' | 'or' })}>
-                    <option value="and">그리고</option>
-                    <option value="or">또는</option>
-                  </select>
-                )}
-                <select className={css.toolSelect} value={clause.column ?? ''} onChange={(e) => updateClause(rule, ci, { column: e.target.value || null })}>
-                  <option value="">(서식을 칠할 그 칸)</option>
-                  {props.columns.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-                </select>
-                <select className={css.toolSelect} value={clause.op} onChange={(e) => {
-                  const op = e.target.value as PmCondOp
-                  updateClause(rule, ci, { op, value: isDateOp(op) && !isDateOp(clause.op) ? 'today' : clause.value })
-                }}>
-                  {(Object.keys(COND_OP_LABELS) as PmCondOp[]).map((op) => <option key={op} value={op}>{COND_OP_LABELS[op]}</option>)}
-                </select>
-                {needsValue(clause.op) ? (
-                  <input
+          <div className={css.small} style={{ marginTop: 8 }}>조건 — 고른 열의 값이 조건에 맞으면, 위 '적용할 열'에 서식을 칠합니다</div>
+          <div>
+            {rule.clauses.map((clause, ci) => {
+              const problem = clauseProblem(clause)
+              return (
+                <div key={ci} className={css.clause}>
+                  {ci === 0 ? <span style={{ width: 52 }}>조건</span> : (
+                    <select className={css.toolSelect} style={{ width: 52 }} value={rule.join} onChange={(e) => update(rule.id, { join: e.target.value as 'and' | 'or' })}>
+                      <option value="and">그리고</option>
+                      <option value="or">또는</option>
+                    </select>
+                  )}
+                  {clause.op !== 'formula' ? (
+                    <select className={css.toolSelect} value={clause.column ?? ''} onChange={(e) => updateClause(rule, ci, { column: e.target.value || null })}>
+                      <option value="">(적용할 열의 각 칸 자기 값)</option>
+                      {props.columns.map((c, k) => <option key={c.key} value={c.key}>{`${columnLetter(k)} · ${c.label}`}</option>)}
+                    </select>
+                  ) : null}
+                  <select
                     className={css.toolSelect}
-                    style={{ width: 150 }}
-                    placeholder={isDateOp(clause.op) ? 'today, today+1, 2026-12-01' : '값'}
-                    value={clause.value ?? ''}
-                    onChange={(e) => updateClause(rule, ci, { value: e.target.value.slice(0, 200) })}
-                  />
-                ) : null}
-                {rule.clauses.length > 1 ? (
-                  <button type="button" className={css.tool} onClick={() => update(rule.id, { clauses: rule.clauses.filter((_, j) => j !== ci) })}>✕</button>
-                ) : null}
-              </div>
-            ))}
+                    value={clause.op}
+                    onChange={(e) => {
+                      const op = e.target.value as PmCondOp
+                      const value =
+                        op === 'formula' ? (clause.op === 'formula' ? clause.value : '=') : isDateOp(op) && !isDateOp(clause.op) ? 'today' : clause.op === 'formula' ? '' : clause.value
+                      updateClause(rule, ci, { op, value })
+                    }}
+                  >
+                    {(Object.keys(COND_OP_LABELS) as PmCondOp[]).map((op) => <option key={op} value={op}>{COND_OP_LABELS[op]}</option>)}
+                  </select>
+                  {needsValue(clause.op) && clause.op !== 'formula' ? (
+                    <input
+                      className={css.toolSelect}
+                      style={{ width: 170 }}
+                      placeholder={isDateOp(clause.op) ? 'today+1, =today()+1, 1205, 12월 5일' : '값'}
+                      value={clause.value ?? ''}
+                      onChange={(e) => updateClause(rule, ci, { value: e.target.value.slice(0, 200) })}
+                    />
+                  ) : null}
+                  {isDateOp(clause.op) ? (
+                    problem ? <span className={css.cfBad}>{problem}</span> : <span className={css.small}>= {resolveDate(clause.value)}</span>
+                  ) : null}
+                  {rule.clauses.length > 1 ? (
+                    <button type="button" className={css.tool} onClick={() => update(rule.id, { clauses: rule.clauses.filter((_, j) => j !== ci) })}>✕</button>
+                  ) : null}
+                  {clause.op === 'formula' ? (
+                    <div className={css.cfFormula}>
+                      <input
+                        className={css.toolSelect}
+                        style={{ width: '100%', fontFamily: 'Consolas, monospace' }}
+                        placeholder='=AND([업무]="번역", [납품일]<=TODAY()+1)'
+                        value={shownFormula(rule, ci)}
+                        onChange={(e) => {
+                          const text = e.target.value.slice(0, 500)
+                          setDrafts((d) => ({ ...d, [`${rule.id}:${String(ci)}`]: text }))
+                          updateClause(rule, ci, { value: encodeFormula(text, formulaCols) })
+                        }}
+                        onBlur={() =>
+                          setDrafts((d) => {
+                            const next = { ...d }
+                            delete next[`${rule.id}:${String(ci)}`]
+                            return next
+                          })
+                        }
+                      />
+                      <div className={problem ? css.cfBad : css.cfOk}>{problem ?? '✓ 수식 맞음'}</div>
+                      <div className={css.small}>
+                        열은 시트의 열 문자(<code>G</code>) 또는 <code>[열 이름]</code> 으로 — 열을 옮기거나 끼워 넣거나 이름을 바꾸면 수식도 따라 바뀝니다. 쓸 수 있는 것: AND · OR · NOT · IF ·
+                        TODAY() · ISBLANK · CONTAINS(글, 찾을 글) · LEN, 비교 = &lt;&gt; &lt; &gt; &lt;= &gt;=, 날짜 ± 일수. 결과가 참이면 서식을 칠합니다.
+                      </div>
+                    </div>
+                  ) : null}
+                </div>
+              )
+            })}
             {rule.clauses.length < 8 ? (
               <button type="button" className={css.tool} onClick={() => update(rule.id, { clauses: [...rule.clauses, { column: null, op: 'contains', value: '' }] })}>+ 조건 추가</button>
             ) : null}
@@ -149,33 +271,116 @@ export function CondFormatModal(props: {
   )
 }
 
+/** 시트 머리글처럼 붙은 열 칸 — 누르면 그 열, Ctrl 여러 개, Shift 이어서 (팀장님 2026-12-03). */
+function ColumnCells(props: { columns: SheetColumn[]; selected: string[]; disabled: boolean; onChange: (keys: string[]) => void }) {
+  const [anchor, setAnchor] = useState<number | null>(null)
+  const order = props.columns.map((c) => c.key)
+  return (
+    <div className={`${css.cfCells} ${props.disabled ? css.cfCellsOff : ''}`}>
+      {props.columns.map((c, i) => (
+        <button
+          key={c.key}
+          type="button"
+          disabled={props.disabled}
+          className={`${css.cfCol} ${props.selected.includes(c.key) ? css.cfColOn : ''}`}
+          title={`${columnLetter(i)} · ${c.label}`}
+          onMouseDown={(e) => {
+            if (e.shiftKey) e.preventDefault()
+          }}
+          onClick={(e) => {
+            props.onChange(pickColumns(order, props.selected, i, anchor, { ctrl: e.ctrlKey || e.metaKey, shift: e.shiftKey }))
+            if (!e.shiftKey || anchor === null) setAnchor(i)
+          }}
+        >
+          <span className={css.cfColLetter}>{columnLetter(i)}</span>
+          <span className={css.cfColName}>{c.label}</span>
+        </button>
+      ))}
+    </div>
+  )
+}
+
+const BORDER_SIDES: [string, string][] = [
+  ['t', '위'],
+  ['b', '아래'],
+  ['l', '왼쪽'],
+  ['r', '오른쪽'],
+]
+
 function StylePicker({ style, onChange }: { style: PmStyle; onChange: (s: PmStyle) => void }) {
   const set = (patch: PmStyle) => {
     const next = { ...style, ...patch }
     for (const k of Object.keys(next) as (keyof PmStyle)[]) if (next[k] === null || next[k] === undefined || next[k] === false) delete next[k]
     onChange(next)
   }
+  const sides = style.borderSides ?? ''
+  const weight = style.border === 'thick' ? 'thick' : 'thin'
+  const setSides = (next: string) =>
+    set(next ? { borderSides: next, border: weight } : { borderSides: null, border: null, borderColor: null })
+  const box = ['t', 'b', 'l', 'r'].every((k) => sides.includes(k))
   return (
-    <div className={css.clause} style={{ marginTop: 6 }}>
-      <span style={{ width: 52 }}>서식</span>
-      칸 색 <input type="color" value={style.bg ?? '#FFFFFF'} onChange={(e) => set({ bg: e.target.value.toUpperCase() })} />
-      <button type="button" className={css.tool} onClick={() => set({ bg: null })}>✕</button>
-      글자색 <input type="color" value={style.fg ?? '#000000'} onChange={(e) => set({ fg: e.target.value.toUpperCase() })} />
-      <button type="button" className={css.tool} onClick={() => set({ fg: null })}>✕</button>
-      <label><input type="checkbox" checked={!!style.bold} onChange={(e) => set({ bold: e.target.checked })} /> 굵게</label>
-      <label><input type="checkbox" checked={!!style.italic} onChange={(e) => set({ italic: e.target.checked })} /> 기울임</label>
-      <label><input type="checkbox" checked={!!style.strike} onChange={(e) => set({ strike: e.target.checked })} /> 취소선</label>
-    </div>
+    <>
+      <div className={css.clause} style={{ marginTop: 6 }}>
+        <span style={{ width: 52 }}>서식</span>
+        칸 색
+        <ColorPalette
+          title="칸 색"
+          value={style.bg}
+          button={<span className={css.hexPreview} style={{ background: style.bg ?? 'transparent', display: 'inline-block' }} />}
+          onPick={(c) => set({ bg: c })}
+        />
+        글자 색
+        <ColorPalette title="글자 색" value={style.fg} noneLabel="자동" button={<b style={{ color: style.fg ?? '#000' }}>가</b>} onPick={(c) => set({ fg: c })} />
+        <label><input type="checkbox" checked={!!style.bold} onChange={(e) => set({ bold: e.target.checked })} /> 굵게</label>
+        <label><input type="checkbox" checked={!!style.italic} onChange={(e) => set({ italic: e.target.checked })} /> 기울임</label>
+        <label><input type="checkbox" checked={!!style.strike} onChange={(e) => set({ strike: e.target.checked })} /> 취소선</label>
+      </div>
+      <div className={css.clause}>
+        <span style={{ width: 52 }}>테두리</span>
+        <button type="button" className={`${css.cfSide} ${box ? css.cfSideOn : ''}`} onClick={() => setSides(box ? '' : 'tblr')} title="칸마다 네 변">
+          상자
+        </button>
+        {BORDER_SIDES.map(([k, label]) => (
+          <button
+            key={k}
+            type="button"
+            className={`${css.cfSide} ${sides.includes(k) ? css.cfSideOn : ''}`}
+            onClick={() => setSides(sides.includes(k) ? sides.replace(k, '') : sides + k)}
+          >
+            {label}
+          </button>
+        ))}
+        <select className={css.toolSelect} value={weight} disabled={!sides} onChange={(e) => set({ border: e.target.value as 'thin' | 'thick' })}>
+          <option value="thin">얇게</option>
+          <option value="thick">굵게</option>
+        </select>
+        선 색
+        <ColorPalette
+          title="테두리 색"
+          value={style.borderColor ?? '#000000'}
+          noneLabel="검정 (기본)"
+          button={<span className={css.hexPreview} style={{ background: style.borderColor ?? '#000000', display: 'inline-block' }} />}
+          onPick={(c) => set({ borderColor: c })}
+        />
+        {sides ? <button type="button" className={css.tool} onClick={() => setSides('')}>✕ 테두리 없음</button> : null}
+      </div>
+    </>
   )
 }
 
 function previewStyle(s: PmStyle): React.CSSProperties {
+  const line = s.border && s.border !== 'none' && s.borderSides ? `${s.border === 'thick' ? 2 : 1}px solid ${s.borderColor ?? '#000000'}` : undefined
+  const side = (k: string) => (line && s.borderSides!.includes(k) ? line : undefined)
   return {
     background: s.bg ?? undefined,
     color: s.fg ?? undefined,
     fontWeight: s.bold ? 700 : undefined,
     fontStyle: s.italic ? 'italic' : undefined,
     textDecoration: [s.underline ? 'underline' : '', s.strike ? 'line-through' : ''].filter(Boolean).join(' ') || undefined,
+    borderTop: side('t'),
+    borderBottom: side('b'),
+    borderLeft: side('l'),
+    borderRight: side('r'),
   }
 }
 

@@ -32,12 +32,14 @@ export type PmCondOp =
   | 'dateBefore'
   | 'dateOn'
   | 'dateAfter'
+  /** 맞춤 수식 — value 가 `=` 로 시작하는 수식, 열은 `[열 이름]` (팀장님 2026-12-03). */
+  | 'formula'
 
 export interface PmCondClause {
-  /** 조건을 볼 열. 비우면 서식을 칠할 그 칸 자신. */
+  /** 조건을 볼 열. 비우면 적용할 열의 각 칸이 자기 값을 본다. 맞춤 수식에서는 쓰지 않는다. */
   column?: string | null
   op: PmCondOp
-  /** 글자 조건의 값, 또는 날짜 조건의 기준일(`today` 또는 `YYYY-MM-DD`). */
+  /** 글자 조건의 값, 날짜 조건의 기준일(`today+1`·`=today()+1`·`1205`·`12월 5일` …), 또는 맞춤 수식. */
   value?: string
 }
 
