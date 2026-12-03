@@ -173,8 +173,8 @@ describe("목록 날짜 기준 기본 = 시작일 (2026-12-02)", () => {
 describe("타PM 시트 묶음 (2026-12-02)", () => {
   const v = read("frontend/src/features/pmsheet/PmSheetView.tsx");
   test("타PM 업무는 위로 펼치는 목록, 고르면 탭 줄 오른쪽에 묶음 — 여럿·새로고침 뒤에도", () => {
-    expect(v).toContain("<OthersPicker open={pickOpen}");
-    expect(v).toContain("<PmGroupTabs key={id} staffId={id}");
+    expect(v).toContain("<OthersPicker sales={sales} open={pickOpen}");
+    expect(v).toContain("<PmGroupTabs key={id} kinds={kinds} sales={sales} staffId={id}");
     expect(v).toContain("prefs.data?.view?.otherPms");
     expect(v).toContain("saveOthers.mutate([...opened, id])");
     expect(v).not.toContain("function OthersPane");

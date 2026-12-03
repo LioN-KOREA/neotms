@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { useLocation } from 'react-router'
+import { Navigate, useLocation } from 'react-router'
 import { useProfile } from '@/apis/queries/neotms.query'
 import { sheetKindAt, sheetKindsFor } from '@/shared/sheetKinds'
 import ui from '@/shared/ui/ui.module.css'
@@ -13,7 +13,10 @@ export function RequireSheetKind({ children }: { children: ReactNode }) {
   const { pathname } = useLocation()
   if (isLoading) return null
   const here = sheetKindAt(pathname)
-  if (here && sheetKindsFor(profile).some((k) => k.kind === here.kind)) return <>{children}</>
+  const mine = sheetKindsFor(profile)
+  if (here && mine.some((k) => k.kind === here.kind)) return <>{children}</>
+  // 이 종류는 못 쓰지만 다른 종류가 있으면 그리로 — 영업담당자가 '나의 업무'(/workspace)를 열면 영업 시트 (2026-12-03).
+  if (mine[0] && here?.path === '/workspace') return <Navigate to={mine[0].path} replace />
   return (
     <div className={ui.page}>
       <h1 className={ui.pageTitle}>접근 권한이 없습니다</h1>

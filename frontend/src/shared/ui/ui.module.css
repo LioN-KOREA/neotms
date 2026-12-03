@@ -2322,6 +2322,26 @@
 }
 .truncBtn:hover:not(:disabled) { border-color: #EC9820; color: #b86d00; }
 .truncBtn:disabled { opacity: 0.45; cursor: default; }
+/*
+ * [공급가 ⇄ 부가세 포함] 한 단추 전환 (팀장님 2026-12-03). 절사 단추와 같은 높이라 옆 칸들과 입력란 줄이 맞고,
+ * 폭을 고정해 글자가 바뀌어도 단추 크기가 그대로다. 공급가 = 파랑, 부가세 포함 = 주황(#EC9820).
+ */
+.inclLabelRow > .label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vatBasisBtn {
+  flex: 0 0 auto; width: 76px; box-sizing: border-box;
+  display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  padding: 0 4px; border: 1px solid; border-radius: 4px;
+  font: inherit; font-size: 10.5px; font-weight: 700; line-height: 1.45; white-space: nowrap; cursor: pointer;
+  transition: background-color 120ms, border-color 120ms, color 120ms;
+}
+.vatBasisBtn .vatBasisIcon { font-weight: 400; opacity: 0.7; }
+/* 비언어 합계 칸 머리에서는 오른쪽 끝으로 */
+.inclLabelRow > .vatBasisBtn { margin-left: auto; }
+.vatSupply { background: #e8f0fe; border-color: #a8c3f0; color: #1a56c4; }
+.vatSupply:hover:not(:disabled) { background: #d6e4fc; border-color: #1a56c4; }
+.vatIncl { background: #fdf0dc; border-color: #f0c27a; color: #b86d00; }
+.vatIncl:hover:not(:disabled) { background: #fbe3bd; border-color: #EC9820; }
+.vatBasisBtn:disabled { opacity: 0.5; cursor: default; }
 
 /* 프로젝트 상세 작업 목록 탭 · [그룹] 탭 (팀장님 2026-11-30) */
 .jobTabs { display: inline-flex; gap: 2px; padding: 2px; border-radius: 6px; background: #eef0f3; }

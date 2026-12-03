@@ -37,6 +37,7 @@ import {
   pmKeys,
   writePmCells,
   writePmPref,
+  prefKindFor,
   writePmRowStyles,
   type PmArchiveCell,
   type PmArchiveItem,
@@ -51,7 +52,7 @@ import {
   type PmStateDef,
   type PmStyle,
 } from '@/apis/pmsheet.api'
-import { useUpdateJob, useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
+import { useUpdateJob, useUpdateProject, useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import type { PoAction } from '@/features/purchaseorders/poDraft'
 import { useCodeOptions } from '@/apis/queries/neotms.query'
 import { CODE_DOMAIN } from '@/apis/neotms.codes'
@@ -59,17 +60,20 @@ import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { conditionalStyle } from './conditional'
 import {
   APPEND_KEYS,
-  FIXED_COLUMNS,
   ROW_FIELD_KEYS,
   appendKey,
   buildColumns,
+  fixedColumnsOf,
+  parseSettle,
+  settleText,
+  type SheetMode,
   isCustomKey,
   mergeStyle,
   type SheetColumn,
 } from './sheetColumns'
 import { SheetCellTemplate, SheetHeaderTemplate, selectWholeSheet, type SheetCell, type SheetHeaderCell } from './sheetCells'
 import { formatDate } from '@/shared/utils/format'
-import { asNumber, dayState, formatHour, formatSheetDate, hourState, isYmd, parseHour, parseSheetDate, todayYmd } from './sheetFormat'
+import { asNumber, dayState, formatHour, formatSheetDate, hourState, isYmd, parseHour, parseSheetDate, todayYmd, toYmd } from './sheetFormat'
 import { isFormula } from './sheetFormula'
 import {
   BLANK,
@@ -150,6 +154,7 @@ import {
 } from './labels'
 import css from './PmSheet.module.css'
 import { SheetPoModal } from './SheetPoModal'
+import { PortalJump, type PortalTarget } from './PortalJump'
 import { PoRequestMailFlow } from '@/features/purchaseorders/PoRequestMailFlow'
 import { useImeTyping } from './imeTyping'
 import { fetchProjects, updateProject } from '@/apis/neotms.api'
@@ -201,13 +206,18 @@ interface Props {
   toolbarStart?: ReactNode
   /** 시트 아래에 남길 높이 — 아래 탭 줄 자리 (px). */
   bottomGap?: number
+  /** 시트 종류 — 영업 업무 워크시트면 'sales' (팀장님 2026-12-03). 열·설정 문서가 다르다. */
+  mode?: SheetMode
 }
 
 type GridCell = SheetCell | SheetHeaderCell
 type HistoryEntry = { label: string; undo: () => Promise<void>; redo: () => Promise<void> }
 type Target = { jobId: string; colKey: string }
 
-export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, bottomGap = 12 }: Props) {
+export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, bottomGap = 12, mode = 'pm' }: Props) {
+  const sheetKey = mode === 'sales' ? pmKeys.salesSheet(ownerId ?? null) : pmKeys.sheet(ownerId ?? null)
+  const FIXED_COLUMNS = fixedColumnsOf(mode)
+  const saveProject = useUpdateProject()
   const qc = useQueryClient()
   const navigate = useNavigate()
   const updateJob = useUpdateJob()
@@ -226,16 +236,16 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const before = prefs
     setPrefs({ ...prefs, [kind]: data })
     try {
-      await writePmPref(ownerId, kind, data)
+      await writePmPref(ownerId, prefKindFor(mode, kind), data)
       // 다시 읽기가 끝날 때까지 기다린다 — 실행취소·재실행을 연달아 할 때 늦게 온 예전 값이 새 값을 덮지 않게 (2026-12-01).
-      await qc.invalidateQueries({ queryKey: pmKeys.sheet(ownerId ?? null) })
+      await qc.invalidateQueries({ queryKey: sheetKey })
     } catch (err) {
       setPrefs(before)
       onError(messageOf(err))
     }
   }
 
-  const columns = useMemo(() => buildColumns(prefs.columns), [prefs.columns])
+  const columns = useMemo(() => buildColumns(prefs.columns, mode), [prefs.columns, mode])
   /** 시트 배율 — 100 기준 5 단위, 시트 주인 기준 (팀장님 2026-11-25). */
   const zoom = Math.min(200, Math.max(50, prefs.view?.zoom ?? 100))
   const z = zoom / 100
@@ -250,7 +260,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     for (const c of FIXED_COLUMNS) m.set(c.label, c.key)
     for (const c of columns) m.set(c.label, c.key)
     return m
-  }, [columns])
+  }, [columns, FIXED_COLUMNS])
   const shortcuts = effectiveShortcuts(prefs.shortcuts?.map)
   const stateDefs = effectiveStates(prefs.columns?.states)
   // 예전 '별도 관리 프로젝트(시작·끝)' 상태는 라벨로 바뀌어 목록에서 뺀다 (팀장님 2026-11-30).
@@ -316,6 +326,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const workOptions = useCodeOptions(CODE_DOMAIN.WORK).options
   /** [아카이빙] 확인 창. */
   const [archiveAsk, setArchiveAsk] = useState(false)
+  /** 영업 시트 [아카이빙] 을 누를 때 고른 행 (2026-12-03) — 정산된 행과 함께 옮긴다. */
+  const [archivePicked, setArchivePicked] = useState<string[]>([])
   const [archiving, setArchiving] = useState(false)
   const mouse = useRef({ x: 200, y: 200 })
   /* 오늘/지금 색칠이 시간이 흐르면 바뀌도록 1분마다 시계를 다시 읽는다. */
@@ -408,7 +420,17 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
 
   /** 빈 줄 글 고치기 (여러 칸 한꺼번에). */
-  const writeFree = (changes: { pos: number; colKey: string; text: string }[], record = true): Promise<void> => {
+  const writeFree = (input: { pos: number; colKey: string; text: string }[], record = true): Promise<void> => {
+    // 날짜 칸은 저장할 때 날짜로 — 어떻게 적어도 YYYY-MM-DD (팀장님 2026-12-03). 못 읽는 글자는 적은 그대로.
+    const changes = input.map((c) => {
+      const column = columnOf(c.colKey)
+      if (!column) return c
+      if (column.spec.kind === 'date') return { ...c, text: toYmd(c.text) ?? c.text }
+      if (column.spec.source === 'custom' && !isFormula(c.text.trim()) && /[-./월]/.test(c.text) && /^\d/.test(c.text.trim())) {
+        return { ...c, text: toYmd(c.text, false) ?? c.text }
+      }
+      return c
+    })
     let next = freeRows
     const before = changes.map((c) => ({ ...c, text: freeRows.find((f) => f.pos === c.pos)?.values[c.colKey] ?? '' }))
     for (const c of changes) next = setFreeValue(next, c.pos, c.colKey, c.text)
@@ -457,7 +479,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       return { source: prev.source, values }
     })
 
-  const refresh = () => void qc.invalidateQueries({ queryKey: pmKeys.sheet(ownerId ?? null) })
+  const refresh = () => void qc.invalidateQueries({ queryKey: sheetKey })
 
   /**
    * 자리 목록대로 저장한다 — 자리가 바뀐 작업은 한 요청으로, 글이 있는 빈 줄은 개인 설정으로.
@@ -473,14 +495,14 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const layoutBusy = useRef(0)
   const holdLayout = async <T,>(jobPos: Map<string, number>, work: () => Promise<T>): Promise<T> => {
     layoutBusy.current += 1
-    qc.setQueryData<PmSheetView>(pmKeys.sheet(ownerId ?? null), (old) =>
+    qc.setQueryData<PmSheetView>(sheetKey, (old) =>
       old ? { ...old, rows: old.rows.map((r) => (jobPos.has(r.jobId) ? { ...r, ordNo: jobPos.get(r.jobId)! } : r)) } : old,
     )
     try {
       return await work()
     } finally {
       try {
-        await qc.refetchQueries({ queryKey: pmKeys.sheet(ownerId ?? null) })
+        await qc.refetchQueries({ queryKey: sheetKey })
       } finally {
         layoutBusy.current -= 1
       }
@@ -819,7 +841,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         const placed = placeNewJobs()
         if (placed) await saveSlots(placed, freeRows, true)
         else for (const m of layout.moves) await patchPmRow({ staffId: ownerId, jobId: m.jobId, ordNo: m.pos })
-        void qc.invalidateQueries({ queryKey: pmKeys.sheet(ownerId ?? null) })
+        void qc.invalidateQueries({ queryKey: sheetKey })
       } catch {
         // 화면 자리는 이미 맞다 — 다시 시도하지 않는다(볼 권한만 있는 시트 등). 자리가 또 바뀌면 그때 저장한다.
       }
@@ -874,6 +896,10 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       }
       return { ok: true, value: t }
     }
+    if (column.key === 'settle') {
+      const r = parseSettle(text, (t) => parseSheetDate(t, false))
+      return r.ok ? { ok: true, value: settleText(r.method, r.day) } : r
+    }
     if (column.key === 'pmState' && text && !stateDefs.some((d) => d.name === text)) {
       return { ok: false, reason: `'${text}' 는 진행 상태 목록에 없습니다.` }
     }
@@ -894,8 +920,22 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         await patchPmRow({ staffId: ownerId, jobId: row.jobId, fields: { [key]: value } })
       }
     } else if (src === 'job') {
-      const input = key === 'jobEday' ? { jobEday: value || null } : { jobEdayTime: value || null }
+      const input = key === 'jobEday' ? { jobEday: value || null } : key === 'jobSday' ? { jobSday: value || null } : { jobEdayTime: value || null }
       await updateJob.mutateAsync({ id: row.jobId, input })
+    } else if (src === 'project') {
+      // 영업 업무 워크시트 (팀장님 2026-12-03) — 프로젝트 값. 같은 프로젝트의 행이 함께 바뀐다.
+      if (key === 'settle') {
+        const r = parseSettle(value, (t) => parseSheetDate(t, false))
+        if (!r.ok) throw new Error(r.reason)
+        await saveProject.mutateAsync({ id: row.projectId, input: { prjPayMethod: r.method, prjPayDay: r.day } })
+      } else if (key === 'prjName') {
+        if (!value.trim()) throw new Error('프로젝트명은 비울 수 없습니다.')
+        await saveProject.mutateAsync({ id: row.projectId, input: { prjName: value } })
+      } else if (key === 'salesCusMgr') {
+        await saveProject.mutateAsync({ id: row.projectId, input: { cusMgrName: value || null } })
+      } else {
+        throw new Error('이 칸은 고칠 수 없습니다.')
+      }
     } else if (src === 'tr' || src === 'rv') {
       /*
        * PO 가 있으면 분량·도착일·시간은 그 PO 에 바로 쓴다(예전과 같다). 그 밖 — PO 가 없을 때의 모든 칸,
@@ -1072,7 +1112,36 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const po = poOfGroup(row, column.spec.source === 'rv' ? 'rv' : 'tr')
     return po ? { poId: po.poId, projectId: row.projectId } : null
   }
-  const [sheetPo, setSheetPo] = useState<{ action: PoAction; projectId: string; free?: { pos: number; group: PoGroup } } | null>(null)
+  const [sheetPo, setSheetPo] = useState<{
+    action: PoAction
+    projectId: string
+    free?: { pos: number; group: PoGroup }
+    /** [보기] 에서 같은 칸의 다른 PO 도 골라 볼 수 있게 (팀장님 2026-12-03). */
+    siblingsOf?: { jobId: string; group: PoGroup }
+  } | null>(null)
+  /** 새 PO 창 — 시트에 보이는 값(번역가·분량·마감일·시간)과 작업 정보를 채운 채로. [발행] 과 [PO 추가 발행] 이 같이 쓴다. */
+  const newPoAction = (row: PmSheetRow, group: PoGroup): PoAction => {
+    const val = (k: string) => fixedRaw(row, k, { merged: [], inGroup: false, rowNo: 0 }).trim()
+    const name = val(group === 'tr' ? 'translator' : 'reviewer')
+    const po = poOfGroup(row, group)
+    const tid = sheetOverride(row, `${group}Tid`) ?? (po && name === (po.tranName ?? '').trim() ? po.translatorId : null)
+    return {
+      mode: 'new',
+      jobId: row.jobId,
+      jobTitle: row.jobName || row.jobCode,
+      draft: {
+        translatorId: tid,
+        translatorName: name || null,
+        poWorkCode: group === 'tr' ? '번역' : '감수',
+        poType: row.jobType,
+        poSlang: row.slang,
+        poElang: row.elang,
+        poVolume: val(`${group}Volume`).replace(/,/g, '') || null,
+        poEday: val(`${group}Eday`) || null,
+        poEdayTime: val(`${group}Time`) || null,
+      },
+    }
+  }
   const openPoFor = (row: PmSheetRow, group: PoGroup) => {
     const action = personAction(row, group)
     const po = poOfGroup(row, group)
@@ -1081,28 +1150,23 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const tid = sheetOverride(row, `${group}Tid`) ?? null
     let poAction: PoAction
     if (action === 'issue' || !po) {
-      poAction = {
-        mode: 'new',
-        jobId: row.jobId,
-        jobTitle: row.jobName || row.jobCode,
-        draft: {
-          translatorId: tid,
-          translatorName: name || null,
-          poWorkCode: group === 'tr' ? '번역' : '감수',
-          poType: row.jobType,
-          poSlang: row.slang,
-          poElang: row.elang,
-          poVolume: val(`${group}Volume`).replace(/,/g, '') || null,
-          poEday: val(`${group}Eday`) || null,
-          poEdayTime: val(`${group}Time`) || null,
-        },
-      }
+      poAction = newPoAction(row, group)
     } else if (action === 'change') {
       poAction = { mode: 'edit', poId: po.poId, draft: { translatorId: tid, translatorName: name } }
     } else {
       poAction = { mode: 'edit', poId: po.poId }
     }
-    setSheetPo({ action: poAction, projectId: row.projectId })
+    setSheetPo({ action: poAction, projectId: row.projectId, siblingsOf: { jobId: row.jobId, group } })
+  }
+  /** 우클릭 [PO 추가 발행] — PO 가 이미 있는 번역가·감수자 칸에 PO 를 하나 더 (팀장님 2026-12-03). */
+  const menuAddPo = (m: { key: string; jobId: string | null }): (() => void) | null => {
+    if (!m.jobId) return null
+    const row = rowById.get(m.jobId)
+    const column = columnOf(m.key)
+    if (!row || !column || column.spec.kind !== 'picker') return null
+    const group: PoGroup = column.spec.source === 'rv' ? 'rv' : 'tr'
+    if (!poOfGroup(row, group)) return null
+    return () => setSheetPo({ action: newPoAction(row, group), projectId: row.projectId })
   }
 
   /** 업무 칸 목록에서 고른 작업 종류 — 프로젝트의 작업(통합 행이면 합쳐진 작업까지)에도 반영. 직접 입력한 글자는 지운다. */
@@ -1144,14 +1208,26 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const labelArchiveStyle = (color: string): PmStyle => ({ bg: color, fg: textOn(color), bold: true })
   const inLabel = new Set(spans.flatMap((sp) => [sp.start, ...sp.members, sp.end]))
   const archiveSpans = spans.filter((sp) => labelStateOf.get(sp.id)?.shown === '완료')
-  const archiveHeads = topJobs.filter((r) => (r.pmState ?? '') === DONE_STATE && !inLabel.has(r.jobId))
-  const archiveFrees = freeRows.filter((f) => (f.values.pmState ?? '').trim() === DONE_STATE && !inLabel.has(freeRowId(f.pos)))
+  /*
+   * 영업 업무 워크시트 (팀장님 2026-12-03): 진행 상태 칸이 없으니 '정산' 이 채워진(방식·날짜 모두) 행 + 누를 때 고른 행.
+   * 정산은 프로젝트 단위라 같은 프로젝트의 행이 함께 넘어간다.
+   */
+  const settled = (r: PmSheetRow) => !!r.prjPayMethod && !!r.prjPayDay
+  const salesArchivable = (r: PmSheetRow, picked: readonly string[]) => !inLabel.has(r.jobId) && (settled(r) || picked.includes(r.jobId))
+  const archiveHeads =
+    mode === 'sales'
+      ? topJobs.filter((r) => salesArchivable(r, archivePicked))
+      : topJobs.filter((r) => (r.pmState ?? '') === DONE_STATE && !inLabel.has(r.jobId))
+  const archiveFrees =
+    mode === 'sales'
+      ? freeRows.filter((f) => archivePicked.includes(freeRowId(f.pos)) && !inLabel.has(freeRowId(f.pos)))
+      : freeRows.filter((f) => (f.values.pmState ?? '').trim() === DONE_STATE && !inLabel.has(freeRowId(f.pos)))
   const archiveGroupRows = archiveSpans.reduce((n, sp) => n + 1 + sp.members.length, 0)
   const archiveCount = archiveHeads.length + archiveFrees.length + archiveGroupRows
 
   const runArchive = async () => {
     // 숨긴 열까지 — 완료 업무 시트는 나의 업무와 같은 열 구성이다. 행ID 는 그 시트에서 다시 매긴다.
-    const all = buildColumns({ ...(prefs.columns ?? {}), hidden: [] }).filter((c) => c.key !== 'rowNo')
+    const all = buildColumns({ ...(prefs.columns ?? {}), hidden: [] }, mode).filter((c) => c.key !== 'rowNo')
     const items: PmArchiveItem[] = []
     const alsoHide: string[] = []
     const groupJobs: string[] = []
@@ -1215,10 +1291,10 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const jobIds = [...groupJobs, ...archiveHeads.map((r) => r.jobId), ...alsoHide]
     const after = removeSlots(before, [...jobIds, ...groupSlots, ...archiveFrees.map((f) => freeRowId(f.pos))])
     const doArchive = async () => {
-      const r = await archivePmRows(ownerId, items, alsoHide)
+      const r = await archivePmRows(ownerId, items, alsoHide, mode)
       await saveSlots(after, baseFree, true)
       refresh()
-      void qc.invalidateQueries({ queryKey: pmKeys.archive(ownerId ?? null) })
+      void qc.invalidateQueries({ queryKey: pmKeys.archive(ownerId ?? null, mode) })
       return r.ids
     }
     setArchiving(true)
@@ -1233,7 +1309,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           await undoArchivePmRows(ownerId, made, jobIds)
           await saveSlots(before, baseFree, true)
           refresh()
-          void qc.invalidateQueries({ queryKey: pmKeys.archive(ownerId ?? null) })
+          void qc.invalidateQueries({ queryKey: pmKeys.archive(ownerId ?? null, mode) })
         },
         redo: async () => {
           made = await doArchive()
@@ -1314,7 +1390,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
   const commitPaint = async (plan: PaintPlan) => {
     if (planSize(plan) === 0) return
-    const key = pmKeys.sheet(ownerId ?? null)
+    const key = sheetKey
     const basePrefs = latest.current?.prefs ?? prefs
     const colKeys = Object.keys(plan.cols)
     const nextPrefs: PmPrefs = { ...basePrefs }
@@ -1364,8 +1440,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       for (let i = 0; i < plan.rows.length; i += 2000) {
         jobs.push(writePmRowStyles(ownerId, plan.rows.slice(i, i + 2000).map((r) => ({ jobId: r.jobId, rowStyle: cleanStyle(r.style) }))))
       }
-      if (colKeys.length > 0 && nextPrefs.columns) jobs.push(writePmPref(ownerId, 'columns', nextPrefs.columns))
-      if (plan.free.length > 0 && nextPrefs.view) jobs.push(writePmPref(ownerId, 'view', nextPrefs.view))
+      if (colKeys.length > 0 && nextPrefs.columns) jobs.push(writePmPref(ownerId, prefKindFor(mode, 'columns'), nextPrefs.columns))
+      if (plan.free.length > 0 && nextPrefs.view) jobs.push(writePmPref(ownerId, prefKindFor(mode, 'view'), nextPrefs.view))
       await Promise.all(jobs)
     } finally {
       // 3) 한 번만 다시 읽는다 (실패했으면 서버 상태로 돌아간다).
@@ -1538,7 +1614,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const order = columns.map((c) => c.key)
     return [...picked].sort((a, b) => order.indexOf(a) - order.indexOf(b))
   }
-  const fullOrder = () => buildColumns({ ...(prefs.columns ?? {}), hidden: [] }).map((c) => c.key)
+  const fullOrder = () => buildColumns({ ...(prefs.columns ?? {}), hidden: [] }, mode).map((c) => c.key)
 
   const hideColumns = async (keys: string[]) => {
     if (keys.length >= columns.length) {
@@ -1569,7 +1645,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const addColumnBeside = async (keys: string[], side: 'left' | 'right') => {
     const pref = prefs.columns ?? {}
     const custom = pref.custom ?? []
-    const labels = new Set(buildColumns({ ...pref, hidden: [] }).map((c) => c.label))
+    const labels = new Set(buildColumns({ ...pref, hidden: [] }, mode).map((c) => c.label))
     const made: { id: string; label: string }[] = []
     for (let i = 0; i < keys.length; i += 1) {
       let n = 1
@@ -1609,6 +1685,30 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     })
   }
 
+  /** 추가한 열의 서식 — 날짜 / 일반 (팀장님 2026-12-03). 실행취소 됨. */
+  const setColumnFormat = async (key: string, date: boolean) => {
+    const pref = prefs.columns ?? {}
+    const custom = pref.custom ?? []
+    const target = custom.find((c) => `c:${c.id}` === key)
+    if (!target || (target.format === 'date') === date) return
+    const next = {
+      ...pref,
+      custom: custom.map((c) => {
+        if (c !== target) return c
+        const { format: _drop, ...rest } = c
+        void _drop
+        return date ? { ...rest, format: 'date' as const } : rest
+      }),
+    }
+    await savePref('columns', next)
+    pushHistory({
+      label: date ? '열 서식: 날짜' : '열 서식: 일반',
+      undo: async () => latest.current?.savePref('columns', pref),
+      redo: async () => latest.current?.savePref('columns', next),
+    })
+    onNotice(date ? `'${target.label}' 열을 날짜 열로 바꿨습니다 — 어떻게 적어도 mm/dd(요일) 로 보입니다.` : `'${target.label}' 열을 일반 열로 바꿨습니다.`)
+  }
+
   const deleteColumns = async (keys: string[]) => {
     const removable = keys.filter(isCustomKey)
     if (removable.length === 0) {
@@ -1638,7 +1738,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const settle = async () => {
     const frame = () => new Promise<void>((r) => requestAnimationFrame(() => r()))
     // 자리 저장이 끝나고, 시트 다시 읽기도 끝날 때까지 (최대 약 8초).
-    const busy = () => layoutBusy.current > 0 || qc.isFetching({ queryKey: pmKeys.sheet(ownerId ?? null) }) > 0 || qc.isMutating() > 0
+    const busy = () => layoutBusy.current > 0 || qc.isFetching({ queryKey: sheetKey }) > 0 || qc.isMutating() > 0
     for (let i = 0; i < 320 && busy(); i++) await new Promise<void>((r) => setTimeout(r, 25))
     // 다시 그려지고 latest ref 가 새 값으로 바뀔 때까지 (렌더 → 이펙트).
     await frame()
@@ -1928,7 +2028,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const onColumnsReordered = (targetColumnId: Id, columnIds: Id[], dropPosition: string) => {
     const moving = columnIds.map(String).filter((k) => k !== RH)
     if (moving.length === 0) return
-    const all = buildColumns({ ...(prefs.columns ?? {}), hidden: [] }).map((c) => c.key)
+    const all = buildColumns({ ...(prefs.columns ?? {}), hidden: [] }, mode).map((c) => c.key)
     const rest = all.filter((k) => !moving.includes(k))
     const target = String(targetColumnId) === RH ? 0 : rest.indexOf(String(targetColumnId))
     const at = String(targetColumnId) === RH ? 0 : target < 0 ? rest.length : dropPosition === 'before' ? target : target + 1
@@ -2094,9 +2194,13 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       // 빈 줄(직접 입력한 행)도 조건부 서식을 계산한다 — 진행 상태를 바꾸면 다른 열까지 칠해지게 (팀장님 2026-12-03).
       const freeRead = (key: string) => {
         if (key === 'rowNo') return { raw: entry.rowNo !== undefined ? String(entry.rowNo) : '', shown: entry.rowNo !== undefined ? String(entry.rowNo) : '' }
-        const raw = entry.values[key] ?? ''
-        const kind = (columnOf(key)?.spec ?? FIXED_COLUMNS.find((f) => f.key === key))?.kind
-        const shown = kind === 'date' && isYmd(raw) ? formatSheetDate(raw, now) : kind === 'hour' ? formatHour(raw) || raw : raw
+        const given = entry.values[key] ?? ''
+        const spec = columnOf(key)?.spec ?? FIXED_COLUMNS.find((f) => f.key === key)
+        const kind = spec?.kind
+        // 날짜 칸은 어떻게 적었든 mm/dd(ddd) (팀장님 2026-12-03). 추가 열은 저장된 날짜만.
+        const ymd = kind === 'date' ? toYmd(given) : spec?.source === 'custom' && isYmd(given) ? given : null
+        const raw = ymd ?? given
+        const shown = ymd ? formatSheetDate(ymd, now) : kind === 'hour' ? formatHour(raw) || raw : raw
         return { raw, shown }
       }
       const freeDone = isClosedState(entry.values.pmState, stateDefs)
@@ -2124,8 +2228,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         cells: columns.map(
           (c, ci): SheetCell => ({
             type: 'sheet',
-            text: entry.values[c.key] ?? '',
-            raw: entry.values[c.key] ?? '',
+            text: freeRead(c.key).shown,
+            raw: freeRead(c.key).raw,
             nonEditable: false,
             person: c.spec.kind === 'picker' ? { jobId: null, which: c.spec.source === 'rv' ? 'rv' : 'tr' } : undefined,
             // PRCODE 를 적은 행은 [발행]·[보기] — 그 프로젝트의 PO 창, 작업은 창에서 고른다 (팀장님 2026-11-30).
@@ -2482,6 +2586,45 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   })
   const gridIndex = new Map(gridRows.map((r, i) => [String(r.rowId), i]))
 
+  /*
+   * 순간이동 버튼 (팀장님 2026-12-03) — 별도관리 프로젝트(라벨)의 시작 행이 화면 위에서 30% 지점(위쪽 70%)에 오게 굴린다.
+   * 필터·정렬에 가려진 묶음이면 필터·정렬을 풀고 다시 그린 뒤에 굴린다(그때의 줄 위치로 — jumpNow 는 매번 새로 둔다).
+   */
+  /** 순간이동 목록 이름 — 시작 행의 PRCODE · 업체명 · 업체 담당 (담당이 비면 앞의 둘, 팀장님 2026-12-03). */
+  const portalName = (sp: LabelSpan): string => {
+    const r = rowById.get(sp.start)
+    const v = r ? { prjCode: r.prjCode, cusCodeName: r.cusCodeName, cusMgrName: r.cusMgrName } : (freeAt(sp.start)?.values ?? {})
+    return [v.prjCode, v.cusCodeName, v.cusMgrName].map((x) => (x ?? '').trim()).filter(Boolean).join(' · ') || labelName(sp)
+  }
+  const portalTargets: PortalTarget[] = spans.map((sp) => ({
+    id: sp.id,
+    name: portalName(sp),
+    color: sp.label.color || GROUP_COLOR,
+    hidden: !gridIndex.has(sp.start),
+  }))
+  const scrollToSlot = (slot: string): boolean => {
+    const box = gridBox.current
+    const at = gridIndex.get(slot)
+    if (!box || at === undefined) return false
+    const head = (lettersRow.height ?? rowH) + (headerRow.height ?? rowH)
+    const top = head + gridRows.slice(0, at).reduce((n, r) => n + (r.height ?? rowH), 0)
+    box.scrollTo({ top: Math.max(0, top - box.clientHeight * 0.3), behavior: 'smooth' })
+    return true
+  }
+  const jumpNow = useRef<(slot: string) => boolean>(() => false)
+  useEffect(() => {
+    jumpNow.current = scrollToSlot
+  })
+  const jumpToLabel = (id: string) => {
+    const span = spans.find((sp) => sp.id === id)
+    if (!span) return
+    if (scrollToSlot(span.start)) return
+    setFilters({})
+    setSort(null)
+    onNotice('필터에 가려진 별도관리 프로젝트라 필터·정렬을 풀었습니다.')
+    window.setTimeout(() => jumpNow.current(span.start), 80)
+  }
+
   const highlights: Highlight[] = focus && flash ? [{ rowId: flash, columnId: focus.colKey, borderColor: '#FF6D01' }] : []
 
   /* ----------------------------------------------------------------------- */
@@ -2518,6 +2661,23 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     for (const c of selection.cells) ids.add(c.jobId)
     if (ids.size === 0 && focus) ids.add(focus.jobId)
     return [...ids]
+  }
+
+  /** [아카이빙] — PM 시트는 '납품 완료' 행, 영업 시트는 정산된 행 + 고른 행 (2026-12-03). */
+  const askArchive = () => {
+    if (mode !== 'sales') {
+      if (archiveCount > 0) setArchiveAsk(true)
+      else onNotice("진행 상태가 '납품 완료' 인 행(별도관리 프로젝트는 시작 행이 '완료' 인 묶음)이 없습니다.")
+      return
+    }
+    const picked = selectedRowIds()
+    const n =
+      topJobs.filter((r) => salesArchivable(r, picked)).length +
+      freeRows.filter((f) => picked.includes(freeRowId(f.pos)) && !inLabel.has(freeRowId(f.pos))).length +
+      archiveGroupRows
+    setArchivePicked(picked)
+    if (n > 0) setArchiveAsk(true)
+    else onNotice('정산이 끝난 행(정산 칸에 날짜와 방식)이 없습니다. 옮길 행을 골라서 눌러도 됩니다.')
   }
 
   const mergeRows = async () => {
@@ -2874,8 +3034,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           <button
             type="button"
             className={css.iconTool}
-            title="진행 상태가 '납품 완료' 인 행을 모두 '완료 업무' 시트로 옮깁니다"
-            onClick={() => (archiveCount > 0 ? setArchiveAsk(true) : onNotice("진행 상태가 '납품 완료' 인 행(별도관리 프로젝트는 시작 행이 '완료' 인 묶음)이 없습니다."))}
+            title={mode === 'sales' ? "정산이 끝난 행과 고른 행을 '완료 업무' 시트로 옮깁니다" : "진행 상태가 '납품 완료' 인 행을 모두 '완료 업무' 시트로 옮깁니다"}
+            onClick={askArchive}
           >
             {TOOL_ICONS.archive}아카이빙
           </button>
@@ -2955,7 +3115,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         onCommit={commitFx}
       />
 
-      {/* 시트 */}
+      {/* 시트 — 순간이동 버튼이 그 위에 떠 있다 (sheetStage 기준 왼쪽 아래). */}
+      <div className={css.sheetStage}>
       <div
         className={css.gridWrap}
         ref={gridBox}
@@ -2968,7 +3129,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       >
         {dataCount === 0 ? (
           <p style={{ padding: 16 }}>
-            {sheet.rows.length === 0 ? '이 시트에 아직 작업이 없습니다. "인계" 탭에서 인계를 받으면 여기에 들어옵니다.' : '필터에 맞는 행이 없습니다.'}
+            {sheet.rows.length === 0
+              ? mode === 'sales'
+                ? '이 시트에 아직 작업이 없습니다. 내가 영업 담당인 프로젝트에 작업을 등록하면 여기에 들어옵니다.'
+                : '이 시트에 아직 작업이 없습니다. "인계" 탭에서 인계를 받으면 여기에 들어옵니다.'
+              : '필터에 맞는 행이 없습니다.'}
           </p>
         ) : null}
         <ReactGrid
@@ -2994,6 +3159,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           enableColumnResizeOnAllHeaders
           moveRightOnEnter
         />
+      </div>
+      <PortalJump targets={portalTargets} onJump={jumpToLabel} />
       </div>
 
       {filterPop ? (
@@ -3044,6 +3211,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         <SheetPoModal
           action={sheetPo.action}
           projectId={sheetPo.projectId}
+          siblingsOf={sheetPo.siblingsOf}
           onClose={() => setSheetPo(null)}
           onSaved={(message, saved) => {
             onNotice(message)
@@ -3059,7 +3227,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         <ConfirmDialog
           title="아카이빙"
           message="완료된 업무를 완료 업무 시트로 보내시겠습니까?"
-          detail={`진행 상태가 '납품 완료' 인 ${String(archiveHeads.length + archiveFrees.length)}행(프로젝트 행 ${String(archiveHeads.length)} · 직접 만든 행 ${String(archiveFrees.length)})${archiveSpans.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpans.length)}묶음(${String(archiveGroupRows)}행 — 묶음 통째로, 시작 행 인계일의 달에)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. 별도관리 프로젝트에 속한 행은 낱개로 옮기지 않습니다.`}
+          detail={mode === 'sales'
+            ? `정산이 끝난 행과 고른 행, 모두 ${String(archiveHeads.length + archiveFrees.length)}행${archiveSpans.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpans.length)}묶음(${String(archiveGroupRows)}행)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. Ctrl+Z 로 되돌릴 수 있습니다.`
+            : `진행 상태가 '납품 완료' 인 ${String(archiveHeads.length + archiveFrees.length)}행(프로젝트 행 ${String(archiveHeads.length)} · 직접 만든 행 ${String(archiveFrees.length)})${archiveSpans.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpans.length)}묶음(${String(archiveGroupRows)}행 — 묶음 통째로, 시작 행 인계일의 달에)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. 별도관리 프로젝트에 속한 행은 낱개로 옮기지 않습니다.`}
           confirmLabel="보내기"
           pending={archiving}
           onConfirm={() => void runArchive()}
@@ -3069,6 +3239,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
       {modal === 'cf' ? (
         <CondFormatModal
+          mode={mode}
           columns={columns}
           rules={rules}
           defaults={defaultsOn}
@@ -3109,6 +3280,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           y={colMenu.y}
           label={columnOf(colMenu.key)?.label ?? ''}
           sortable={columnOf(colMenu.key)?.spec.kind !== 'hour'}
+          dateFormat={isCustomKey(colMenu.key) ? columnOf(colMenu.key)?.spec.kind === 'date' : null}
+          onDateFormat={(on) => {
+            void setColumnFormat(colMenu.key, on)
+            setColMenu(null)
+          }}
           sort={sort?.key === colMenu.key ? sort.dir : null}
           filtered={(filters[colMenu.key]?.length ?? 0) > 0}
           anyFilter={Object.values(filters).some((v) => v.length > 0)}
@@ -3164,6 +3340,14 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             colMenu.jobId
               ? () => {
                   setHistoryAt({ jobId: colMenu.jobId!, colKey: colMenu.key })
+                  setColMenu(null)
+                }
+              : undefined
+          }
+          onAddPo={
+            menuAddPo(colMenu)
+              ? () => {
+                  menuAddPo(colMenu)?.()
                   setColMenu(null)
                 }
               : undefined
@@ -3320,6 +3504,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       ) : null}
       {modal === 'columns' ? (
         <ColumnsModal
+          mode={mode}
           pref={prefs.columns ?? {}}
           onClose={() => setModal(null)}
           onSave={(next) => {
@@ -3903,8 +4088,13 @@ function ColumnMenu(props: {
   onCopyPath?: () => void
   /** PO 가 발행된 번역가·감수자 칸이면 [의뢰메일 보내기] (팀장님 2026-12-01). */
   onRequestMail?: () => void
+  /** PO 가 있는 번역가·감수자 칸이면 [PO 추가 발행] — 의뢰메일 보내기 바로 밑 (팀장님 2026-12-03). */
+  onAddPo?: () => void
   /** 작업 행의 칸이면 [수정 기록 보기] (팀장님 2026-12-02). */
   onHistory?: () => void
+  /** 추가한 열의 서식 — true 날짜 / false 일반, 기본 열이면 null (메뉴 없음, 팀장님 2026-12-03). */
+  dateFormat?: boolean | null
+  onDateFormat?: (on: boolean) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const { onClose } = props
@@ -3937,6 +4127,11 @@ function ColumnMenu(props: {
       {props.onRequestMail ? (
         <>
           <button type="button" className={css.ctxItem} onClick={props.onRequestMail}>✉ 의뢰메일 보내기</button>
+          {props.onAddPo ? (
+            <button type="button" className={css.ctxItem} onClick={props.onAddPo} title="이 칸의 값을 채운 새 PO 창을 엽니다">
+              ＋ PO 추가 발행
+            </button>
+          ) : null}
           <div className={css.ctxSep} />
         </>
       ) : null}
@@ -3958,6 +4153,19 @@ function ColumnMenu(props: {
         <>
           <button type="button" className={css.ctxItem} onClick={() => props.onOnly(props.value!)}>이 값만 보기: <b>{short(props.value)}</b></button>
           <button type="button" className={css.ctxItem} onClick={() => props.onExcept(props.value!)}>이 값 빼고 보기: <b>{short(props.value)}</b></button>
+        </>
+      ) : null}
+      {props.dateFormat !== null && props.dateFormat !== undefined ? (
+        <>
+          <button
+            type="button"
+            className={`${css.ctxItem} ${props.dateFormat ? css.ctxOn : ''}`}
+            onClick={() => props.onDateFormat?.(!props.dateFormat)}
+            title="날짜 열: 1203, 12/3, 12월 3일 … 어떻게 적어도 12/03(목) 모양으로 보입니다 (올해가 아니면 25/12/03(수))"
+          >
+            📅 서식: 날짜{props.dateFormat ? ' ✓' : ''}
+          </button>
+          <div className={css.ctxSep} />
         </>
       ) : null}
       <button type="button" className={css.ctxItem} onClick={props.onFilterDialog}>필터…</button>

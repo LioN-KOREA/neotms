@@ -7,18 +7,43 @@
  * [보기] 는 PO 문서 보기 창을 먼저 띄우고, 그 창의 [PO 수정] 으로 수정 창에 들어간다 (팀장님 2026-12-01).
  * [보기] = 바꿀 값(draft) 없이 연 'edit', [변경] 은 draft 가 있어 바로 수정 창.
  */
-import { useState } from 'react'
-import { usePurchaseOrder } from '@/apis/queries/neotms.query'
+import { useMemo, useState } from 'react'
+import { usePurchaseOrder, usePurchaseOrders } from '@/apis/queries/neotms.query'
+import { PO_STATE_CANCELLED } from '@/apis/neotms.codes'
 import { PoPrintModal } from '@/features/payment/print/PoPrintModal'
 import { PurchaseOrderFormModal } from '@/features/purchaseorders/PurchaseOrderFormModal'
 import type { PoAction } from '@/features/purchaseorders/poDraft'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 
-export function SheetPoModal(props: { action: PoAction; projectId: string; onClose: () => void; onSaved: (message: string, saved?: { id: string; poCode: string }) => void }) {
-  const { action, projectId, onClose, onSaved } = props
-  const po = usePurchaseOrder(action.mode === 'edit' ? action.poId : null)
-  const [editing, setEditing] = useState(!(action.mode === 'edit' && !action.draft))
+export function SheetPoModal(props: {
+  action: PoAction
+  projectId: string
+  onClose: () => void
+  onSaved: (message: string, saved?: { id: string; poCode: string }) => void
+  /**
+   * [보기] 한 칸의 작업·번역/감수 — 그 칸에 PO 가 둘 이상이면(추가 발행) 보기 창에서 골라 본다 (팀장님 2026-12-03).
+   * 시트가 고르는 것과 같은 기준: 감수 칸 = 업무 '감수', 번역가 칸 = 그 밖, 취소된 PO 는 뺀다. 발행 순서대로.
+   */
+  siblingsOf?: { jobId: string; group: 'tr' | 'rv' }
+}) {
+  const { action, projectId, onClose, onSaved, siblingsOf } = props
+  const [pickedId, setPickedId] = useState<string | null>(null)
+  const viewing = action.mode === 'edit' && !action.draft
+  const po = usePurchaseOrder(pickedId ?? (action.mode === 'edit' ? action.poId : null))
+  const [editing, setEditing] = useState(!viewing)
+  const siblingsQuery = usePurchaseOrders({ jobId: siblingsOf?.jobId ?? null, limit: 100 }, viewing && !!siblingsOf)
+  const siblings = useMemo(() => {
+    if (!siblingsOf) return []
+    const all = siblingsQuery.data?.pages.flatMap((pg) => pg.items) ?? []
+    return all
+      .filter((r) => r.poState !== PO_STATE_CANCELLED && (siblingsOf.group === 'rv') === (r.poWorkCode === '감수'))
+      .sort((a, b) => Number(a.id) - Number(b.id))
+  }, [siblingsQuery.data, siblingsOf])
+  /** PO 를 바꾸는 동안 앞 PO 를 그대로 보여 준다 — 창이 '불러오는 중' 으로 깜빡이지 않게. */
+  const [lastShown, setLastShown] = useState<typeof po.data>(undefined)
+  if (po.data && po.data !== lastShown) setLastShown(po.data)
+  const shown = po.data ?? (pickedId ? lastShown : undefined)
 
   if (action.mode === 'new') {
     return (
@@ -36,8 +61,17 @@ export function SheetPoModal(props: { action: PoAction; projectId: string; onClo
     // 직접 입력한 행: PRCODE 의 프로젝트 안에서 작업을 고른다 (팀장님 2026-11-30).
     return <PurchaseOrderFormModal purchaseOrder={null} jobScopeProjectId={projectId} draft={action.draft} onClose={onClose} onSaved={onSaved} />
   }
-  if (po.data && !editing) {
-    return <PoPrintModal po={po.data} onClose={onClose} onEdit={() => setEditing(true)} onMailSent={(m) => onSaved(m)} />
+  if (shown && !editing) {
+    return (
+      <PoPrintModal
+        po={shown}
+        onClose={onClose}
+        onEdit={() => setEditing(true)}
+        onMailSent={(m) => onSaved(m)}
+        choices={siblings}
+        onPick={setPickedId}
+      />
+    )
   }
   if (po.data) {
     return <PurchaseOrderFormModal purchaseOrder={po.data} jobScopeProjectId={projectId} draft={action.draft ?? null} onClose={onClose} onSaved={onSaved} />

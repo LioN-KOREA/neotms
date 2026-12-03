@@ -43,6 +43,8 @@ export const PM_STATES = [
  */
 export const PM_ROW_FIELDS = [
   "task", "remark", "backup", "path",
+  // 영업 업무 워크시트의 비고 (2026-12-03) — PM 시트의 비고와 따로.
+  "salesRemark",
   "translator", "trVolume", "trPo", "trEday", "trTime", "trFor", "trTid",
   "reviewer", "rvVolume", "rvPo", "rvEday", "rvTime", "rvFor", "rvTid",
 ] as const;
@@ -112,7 +114,8 @@ export const PmCellsSchema = v.object({
   ),
 });
 
-export const PM_PREF_KINDS = ["columns", "cf", "filters", "shortcuts", "view"] as const;
+/** 시트 설정 종류 — 영업 시트는 sales_ 를 붙인 따로의 문서 (db/024, 단축키는 함께). */
+export const PM_PREF_KINDS = ["columns", "cf", "filters", "shortcuts", "view", "sales_columns", "sales_cf", "sales_filters", "sales_view"] as const;
 
 /**
  * A preference document. Its inner shape belongs to the screen; the server bounds its size (and the
@@ -189,6 +192,8 @@ export const PmNoticesReadSchema = v.object({
  */
 export const PmArchiveSchema = v.object({
   ...SheetOwner,
+  /** 어느 시트의 완료 업무인지 (db/025) — 없으면 PM. */
+  sheet: v.optional(v.picklist(["pm", "sales"])),
   items: v.pipe(
     v.array(
       v.object({

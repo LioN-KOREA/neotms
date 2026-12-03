@@ -117,7 +117,8 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
         : null
     }
     const mine = profile?.staffId
-    const eligible = profile?.attributes.includes(SALES_MANAGER_ATTRIBUTE) ?? false
+    // 영업담당 속성 또는 역할 '영업담당자'(SALES_MGR) — 서버의 지정 가능 기준과 같다 (팀장님 2026-12-03). 고칠 수 있다.
+    const eligible = (profile?.attributes.includes(SALES_MANAGER_ATTRIBUTE) ?? false) || profile?.roleCode === 'SALES_MGR'
     return mine && eligible ? { id: mine, title: profile?.name ?? mine } : null
   })
 
@@ -144,6 +145,9 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
     prjEdayTime: project?.prjEdayTime ?? '',
     prjContent: project?.prjContent ?? '',
     prjPath: project?.prjPath ?? '',
+    /** 정산 (db/024, 팀장님 2026-12-03) — 영업 업무 워크시트의 정산 칸과 같은 값. */
+    prjPayMethod: project?.prjPayMethod ?? '',
+    prjPayDay: toDateInputValue(project?.prjPayDay),
   })
   const [dirty, setDirty] = useState(false)
 
@@ -183,6 +187,8 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
   /** [추가하지 않기] 를 누른 이름 — 그 이름은 목록에 넣지 않고 이름만 저장한다. */
   const [skipName, setSkipName] = useState<string | null>(null)
   const [contactError, setContactError] = useState<string | null>(null)
+  /** 새 담당자 입력란에서 [확인] 을 누른 이름 (팀장님 2026-12-03) — 입력란은 닫히고, 저장할 때 그 내용으로 추가한다. */
+  const [confirmedName, setConfirmedName] = useState<string | null>(null)
   const askNewContact = unknownName && mayAddContact && skipName !== mgrName
   const setNew = (key: keyof typeof newContact, value: string) => {
     setDirty(true)
@@ -213,7 +219,9 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
     /* 목록에 없는 업체 담당자 — 저장 전에 새 담당자 입력란을 채우게 하고, 고객사 담당자로 추가한다. */
     let contactId: string | null = matchedContact?.id ?? null
     if (askNewContact) {
-      if (!showNewContact || newContact.email.trim() === '') {
+      // [확인] 을 눌렀거나, 입력란이 열린 채 이메일을 적었으면 그대로 추가한다 — 확인을 안 눌러도 저장하면 등록 (팀장님 2026-12-03).
+      const ready = newContact.email.trim() !== '' && (showNewContact || confirmedName === mgrName)
+      if (!ready) {
         setShowNewContact(true)
         setContactError(`'${mgrName}' 님은 고객사 담당자 목록에 없습니다. 이메일을 적어 담당자로 추가하거나, [추가하지 않기] 를 눌러 주세요.`)
         return
@@ -269,6 +277,8 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
       prjEdayTime: form.prjEdayTime || null,
       prjContent: form.prjContent.trim() || null,
       prjPath: form.prjPath.trim() || null,
+      prjPayMethod: (form.prjPayMethod || null) as ProjectInput['prjPayMethod'],
+      prjPayDay: form.prjPayDay || null,
       cusMgrName: form.cusMgrName.trim() || null,
       customerContactId: mgrName ? contactId : null,
       /*
@@ -374,7 +384,7 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
               setContactError(null)
             }}
             onBlur={() => {
-              if (askNewContact) setShowNewContact(true)
+              if (askNewContact && confirmedName !== mgrName) setShowNewContact(true)
             }}
             disabled={pending}
             list="prj-cus-mgr-list"
@@ -390,6 +400,14 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
           </datalist>
           {matchedContact ? (
             <span className={ui.hint}>{[matchedContact.position, matchedContact.email].filter(Boolean).join(' · ') || '고객사 담당자'}</span>
+          ) : null}
+          {askNewContact && !showNewContact && confirmedName === mgrName ? (
+            <span className={ui.hint}>
+              새 담당자로 추가 예정 · {newContact.email.trim()}{' '}
+              <button type="button" className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`} onClick={() => setShowNewContact(true)} disabled={pending}>
+                고치기
+              </button>
+            </span>
           ) : null}
         </div>
 
@@ -423,19 +441,38 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
                   />
                 </div>
               ))}
-              <div className={ui.field} style={{ alignSelf: 'end' }}>
-                <button
-                  type="button"
-                  className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
-                  onClick={() => {
-                    setSkipName(mgrName)
-                    setShowNewContact(false)
-                    setContactError(null)
-                  }}
-                >
-                  추가하지 않기
-                </button>
-              </div>
+            </div>
+            {/* [추가하지 않기] [확인] — 오른쪽 정렬, 확인은 색 단추 (팀장님 2026-12-03). */}
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, padding: '0 10px 10px' }}>
+              <button
+                type="button"
+                className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+                onClick={() => {
+                  setSkipName(mgrName)
+                  setConfirmedName(null)
+                  setShowNewContact(false)
+                  setContactError(null)
+                }}
+                disabled={pending}
+              >
+                추가하지 않기
+              </button>
+              <button
+                type="button"
+                className={`${ui.btn} ${ui.btnPrimary} ${ui.btnSm}`}
+                onClick={() => {
+                  if (newContact.email.trim() === '') {
+                    setContactError('새 담당자의 이메일을 적어 주세요.')
+                    return
+                  }
+                  setConfirmedName(mgrName)
+                  setShowNewContact(false)
+                  setContactError(null)
+                }}
+                disabled={pending}
+              >
+                확인
+              </button>
             </div>
           </div>
         ) : null}
@@ -552,6 +589,20 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
             </select>
           </div>
         ) : null}
+
+        {/* 정산 — 결제 방식·정산일 (팀장님 2026-12-03, db/024). 영업 업무 워크시트의 '정산' 칸과 같은 값. */}
+        <div className={ui.field}>
+          <label className={ui.label} htmlFor="prj-pay-method">
+            정산 방식
+          </label>
+          <select id="prj-pay-method" className={ui.select} value={form.prjPayMethod} onChange={(e) => set('prjPayMethod', e.target.value)} disabled={pending}>
+            <option value="">(아직 없음)</option>
+            <option value="세금계산서">세금계산서 발행</option>
+            <option value="카드결제">카드결제</option>
+            <option value="나라빌">나라빌 청구</option>
+          </select>
+        </div>
+        <DateField id="prj-pay-day" label="정산일" value={form.prjPayDay} onChange={(v) => set('prjPayDay', v)} disabled={pending} />
 
         {/*
          * 시작일·마감일을 날짜와 시각 두 칸으로 나눈 것은 컬럼이 그렇게 생겼기 때문이다

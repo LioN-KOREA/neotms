@@ -545,3 +545,34 @@
 .archiveMoveBtn:hover:not(:disabled) { border-color: #EC9820; color: #b06d00; background: #fff8ec; }
 .archiveMoveBtn:disabled { opacity: 0.5; cursor: default; }
 .archiveSep { width: 1px; align-self: stretch; background: #d9dde3; margin: 2px 2px; }
+
+/* 순간이동 버튼 (팀장님 2026-12-03) — 시트 위에 떠 있고 끌어서 옮긴다. 누르면 별도관리 프로젝트 목록. */
+.sheetStage { position: relative; }
+.portalBtn {
+  position: absolute; z-index: 30; width: 40px; height: 40px; padding: 0; border-radius: 50%;
+  display: inline-flex; align-items: center; justify-content: center; cursor: grab; touch-action: none;
+  color: #fff; border: 1px solid rgba(255, 255, 255, 0.55);
+  background: radial-gradient(circle at 30% 25%, #8b7cf6 0%, #6a4fe0 55%, #4b32b8 100%);
+  box-shadow: 0 4px 12px rgba(74, 50, 184, 0.35), 0 1px 3px rgba(0, 0, 0, 0.18);
+  transition: transform 0.12s ease, box-shadow 0.12s ease, opacity 0.15s ease;
+  opacity: 0.3; /* 평소엔 70% 비치게 — 커서를 올리거나 누르면 또렷하게 (팀장님 2026-12-03) */
+}
+.portalBtn:hover, .portalBtn:focus-visible, .portalBtn[aria-expanded='true'] { opacity: 1; }
+.portalBtn:hover { transform: translateY(-1px) scale(1.05); box-shadow: 0 6px 16px rgba(74, 50, 184, 0.42), 0 1px 3px rgba(0, 0, 0, 0.2); }
+.portalBtn:active { cursor: grabbing; transform: scale(0.97); }
+.portalBtn:focus-visible { outline: 2px solid #EC9820; outline-offset: 2px; }
+.portalMenu {
+  position: fixed; z-index: 1000; min-width: 240px; max-width: 420px; max-height: 320px; overflow: auto;
+  background: #fff; border: 1px solid #dadce0; border-radius: 8px; padding: 4px 0;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+.portalHead { padding: 6px 12px 5px; font-size: 11px; font-weight: 700; color: #5f6368; border-bottom: 1px solid #eee; margin-bottom: 2px; }
+.portalEmpty { padding: 10px 12px; font-size: 12px; color: #80868b; }
+.portalItem {
+  display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 12px; border: 0; background: none;
+  font-size: 12.5px; text-align: left; cursor: pointer; color: #202124;
+}
+.portalItem:hover { background: #f1effd; }
+.portalDot { flex: none; width: 10px; height: 10px; border-radius: 3px; }
+.portalName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.portalHidden { flex: none; font-size: 10.5px; color: #b06000; }

@@ -9,16 +9,20 @@
  *     묶음이 생긴다 (팀장님 2026-12-02). 여러 PM 을 함께 열 수 있고 ✕ 로 닫는다. 열어 둔 묶음은 개인 설정
  *     (prefs.view.otherPms)에 남아 새로고침 뒤에도 그대로. 고친 값·인계 받기는 그 PM 의 시트에 저장된다(휴가·대리 처리).
  *
+ * 영업 업무 워크시트(`mode="sales"`, 팀장님 2026-12-03)도 이 화면이다 — 탭은 [내 업무][완료 업무][타 영업 업무].
+ * 인계 탭은 없고, 타 영업 업무는 다른 영업담당자의 영업 시트(열어 둔 묶음은 prefs.view.otherSales).
+ *
  * 'PO 시트(이전)' 탭은 없앴다. PO 한 건이 한 행이던 개편 전 시트이고, 이 시트가 그 일을
  * 대신한다 — 비교할 것이 없어진 뒤로는 같은 일을 하는 화면이 둘 있다는 사실만 남았다.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { useMyPmPrefs, usePendingHandovers, usePmSheet, usePmStaff, useSaveOtherPms } from '@/apis/pmsheet.api'
+import { useMyPmPrefs, usePendingHandovers, usePmStaff, useSaveOtherPms, useSheetOf } from '@/apis/pmsheet.api'
 import { ERROR_HIDE_MS, ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { ArchiveSheet } from './ArchiveSheet'
 import { HandoverSheet } from './HandoverSheet'
 import { PmSheet } from './PmSheet'
 import css from './PmSheet.module.css'
+import type { SheetMode } from './sheetColumns'
 
 type Kind = 'mine' | 'handover' | 'archive'
 /** 지금 보는 시트 — owner 가 null 이면 내 것, 아니면 그 PM 의 것. */
@@ -42,21 +46,23 @@ const KINDS: [Kind, string][] = [
   ['archive', '완료 업무'],
 ]
 
-export function PmSheetView() {
+export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
+  const sales = mode === 'sales'
+  const kinds = sales ? KINDS.filter(([id]) => id !== 'handover') : KINDS
   const [tab, setTab] = useState<Tab>({ owner: null, kind: 'mine' })
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pickOpen, setPickOpen] = useState(false)
   const pending = usePendingHandovers(null)
   const pendingCount = pending.data?.length ?? 0
-  const staff = usePmStaff()
-  const me = usePmSheet(null)
+  const staff = usePmStaff(true, mode)
+  const me = useSheetOf(mode, null)
   const myId = me.data?.staff.id
   const prefs = useMyPmPrefs()
-  const saveOthers = useSaveOtherPms()
+  const saveOthers = useSaveOtherPms(sales ? 'otherSales' : 'otherPms')
   const others = (staff.data ?? []).filter((s) => s.id !== myId)
   // 열어 둔 묶음 — 직원 목록에 있는 사람만 (그만둔 사람은 저절로 빠진다).
-  const opened = (prefs.data?.view?.otherPms ?? []).filter((id) => others.some((s) => s.id === id))
+  const opened = ((sales ? prefs.data?.view?.otherSales : prefs.data?.view?.otherPms) ?? []).filter((id) => others.some((s) => s.id === id))
   const openedKey = opened.join(',')
   const nameOf = (id: string) => others.find((s) => s.id === id)?.name ?? ''
   // 직원 목록 순서로 색을 붙인다 — 같은 사람은 늘 같은 색.
@@ -89,7 +95,7 @@ export function PmSheetView() {
 
   const tabs = (
     <div className={css.bottomTabs} role="tablist">
-      {KINDS.map(([id, label]) => (
+      {kinds.map(([id, label]) => (
         <button
           key={id}
           type="button"
@@ -102,9 +108,9 @@ export function PmSheetView() {
           {id === 'handover' && pendingCount > 0 ? <span className={css.badge}>{pendingCount}</span> : null}
         </button>
       ))}
-      <OthersPicker open={pickOpen} setOpen={setPickOpen} loading={staff.isLoading} list={others} opened={opened} onPick={openPm} />
+      <OthersPicker sales={sales} open={pickOpen} setOpen={setPickOpen} loading={staff.isLoading} list={others} opened={opened} onPick={openPm} />
       {opened.map((id) => (
-        <PmGroupTabs key={id} staffId={id} name={nameOf(id)} tag={tagOf(id)} tab={view} onTab={setTab} onClose={() => closePm(id)} />
+        <PmGroupTabs key={id} kinds={kinds} sales={sales} staffId={id} name={nameOf(id)} tag={tagOf(id)} tab={view} onTab={setTab} onClose={() => closePm(id)} />
       ))}
     </div>
   )
@@ -131,13 +137,14 @@ export function PmSheetView() {
         {view.kind === 'mine' ? (
           <SheetPane
             key={owner ?? 'me'}
+            mode={mode}
             staffId={owner}
             onNotice={show}
             onError={fail}
             toolbarStart={owner ? <OwnerBadge name={nameOf(owner)} /> : undefined}
           />
         ) : null}
-        {view.kind === 'handover' ? (
+        {view.kind === 'handover' && !sales ? (
           <div className={css.handoverPane} key={owner ?? 'me'}>
             {owner ? (
               <p className={css.ownerNote}>
@@ -147,7 +154,7 @@ export function PmSheetView() {
             <HandoverSheet staffId={owner} onNotice={show} onError={fail} />
           </div>
         ) : null}
-        {view.kind === 'archive' ? <ArchiveSheet key={owner ?? 'me'} staffId={owner} onNotice={show} onError={fail} /> : null}
+        {view.kind === 'archive' ? <ArchiveSheet key={owner ?? 'me'} mode={mode} staffId={owner} onNotice={show} onError={fail} /> : null}
       </div>
 
       {tabs}
@@ -170,6 +177,8 @@ function OwnerBadge(props: { name: string }) {
 
 /** [타PM 업무 ▴] — 누르면 위로 PM 목록이 펼쳐진다. */
 function OthersPicker(props: {
+  /** 영업 시트 — '타 영업 업무', 다른 영업담당자 목록. */
+  sales?: boolean
   open: boolean
   setOpen: (open: boolean) => void
   loading: boolean
@@ -201,15 +210,15 @@ function OthersPicker(props: {
         className={`${css.bottomTab} ${open ? css.bottomTabOpen : ''}`}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="PM 을 고르면 탭 줄 오른쪽에 그 PM 의 시트 묶음이 열립니다"
+        title={props.sales ? '영업담당자를 고르면 탭 줄 오른쪽에 그 사람의 영업 시트 묶음이 열립니다' : 'PM 을 고르면 탭 줄 오른쪽에 그 PM 의 시트 묶음이 열립니다'}
         onClick={() => setOpen(!open)}
       >
-        타PM 업무 <span style={{ fontSize: 10 }}>▴</span>
+        {props.sales ? '타 영업 업무' : '타PM 업무'} <span style={{ fontSize: 10 }}>▴</span>
       </button>
       {open ? (
         <div className={css.pmDrop} role="menu">
           {props.loading ? <div className={css.pmDropEmpty}>직원 목록을 불러오는 중…</div> : null}
-          {!props.loading && props.list.length === 0 ? <div className={css.pmDropEmpty}>다른 PM 이 없습니다.</div> : null}
+          {!props.loading && props.list.length === 0 ? <div className={css.pmDropEmpty}>{props.sales ? '다른 영업담당자가 없습니다.' : '다른 PM 이 없습니다.'}</div> : null}
           {props.list.map((s) => (
             <button key={s.id} type="button" role="menuitem" className={css.pmDropItem} onClick={() => props.onPick(s.id)}>
               <span>{s.name}</span>
@@ -226,16 +235,25 @@ function OthersPicker(props: {
 }
 
 /** 탭 줄 오른쪽의 PM 묶음 — 이름 [내 업무][인계][완료 업무] ✕ */
-function PmGroupTabs(props: { staffId: string; name: string; tag: [string, string]; tab: Tab; onTab: (t: Tab) => void; onClose: () => void }) {
+function PmGroupTabs(props: {
+  kinds: [Kind, string][]
+  sales: boolean
+  staffId: string
+  name: string
+  tag: [string, string]
+  tab: Tab
+  onTab: (t: Tab) => void
+  onClose: () => void
+}) {
   const pending = usePendingHandovers(props.staffId)
-  const count = pending.data?.length ?? 0
+  const count = props.sales ? 0 : (pending.data?.length ?? 0)
   const active = props.tab.owner === props.staffId
   return (
     <div className={`${css.pmGroup} ${active ? css.pmGroupOn : ''}`}>
       <span className={css.pmGroupName} style={{ background: props.tag[0], color: props.tag[1] }}>
         {props.name}
       </span>
-      {KINDS.map(([id, label]) => (
+      {props.kinds.map(([id, label]) => (
         <button
           key={id}
           type="button"
@@ -265,12 +283,13 @@ function PmGroupTabs(props: { staffId: string; name: string; tag: [string, strin
 const TAB_BAR_GAP = 35
 
 function SheetPane(props: {
+  mode: SheetMode
   staffId: string | null
   onNotice: (m: string) => void
   onError: (m: string) => void
   toolbarStart?: ReactNode
 }) {
-  const q = usePmSheet(props.staffId)
+  const q = useSheetOf(props.mode, props.staffId)
   if (q.isLoading) return <p style={{ padding: 16 }}>시트를 불러오는 중…</p>
   if (q.error || !q.data) return <ErrorNotice error={q.error ?? new Error('시트를 불러오지 못했습니다.')} sticky />
   return (
@@ -278,6 +297,7 @@ function SheetPane(props: {
       <PmSheet
         key={props.staffId ?? 'me'}
         sheet={q.data}
+        mode={props.mode}
         ownerId={props.staffId ?? undefined}
         onNotice={props.onNotice}
         onError={props.onError}

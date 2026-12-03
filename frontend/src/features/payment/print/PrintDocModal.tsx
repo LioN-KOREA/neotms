@@ -70,6 +70,10 @@ interface PrintDocModalProps {
    * PDF저장 바로 오른쪽에 붙는 단추들 — PO 보기의 [의뢰메일] · 시트의 [PO 수정] (팀장님 2026-12-01).
    */
   extraActions?: readonly { label: string; onClick: () => void }[]
+  /** 서식 국문/영문 토글 오른쪽에 붙는 것 — 시트에서 한 칸에 PO 가 여럿일 때 PO 선택 (팀장님 2026-12-03). */
+  barExtra?: ReactNode
+  /** 서식 줄 위의 안내문 (같은 때 — "PO 가 N개 있습니다"). */
+  notice?: ReactNode
 }
 
 export function PrintDocModal({
@@ -80,6 +84,8 @@ export function PrintDocModal({
   children,
   previewScale = 1,
   extraActions = [],
+  barExtra,
+  notice,
 }: PrintDocModalProps) {
   /**
    * 캡처 대상. 서식을 **딱 감싸는** 상자를 가리킨다(`styles.docFrame`).
@@ -149,6 +155,7 @@ export function PrintDocModal({
       }
     >
       <ErrorNotice error={error} />
+      {notice}
 
       <div className={styles.docBar}>
         <span className={ui.label}>
@@ -168,6 +175,7 @@ export function PrintDocModal({
             </button>
           ))}
         </span>
+        {barExtra}
         <span className={ui.spacer} />
         <span className={styles.docNote}>
           PDF 는 A4 세로로 저장됩니다. 출력은 브라우저의 인쇄 대화상자를 엽니다.

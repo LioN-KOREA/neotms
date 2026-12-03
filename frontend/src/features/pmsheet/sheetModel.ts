@@ -5,8 +5,8 @@
  */
 import { type PmSheetCell, type PmSheetRow, type PmStyle } from '@/apis/pmsheet.api'
 import { evaluateFormula, isFormula, type FormulaValue } from './sheetFormula'
-import { asNumber, formatHour, formatNumber, formatSheetDate, isYmd, todayYmd } from './sheetFormat'
-import { isCustomKey, type SheetColumn } from './sheetColumns'
+import { asNumber, formatHour, formatNumber, formatSheetDate, isYmd, parseSheetDate, todayYmd, toYmd } from './sheetFormat'
+import { isCustomKey, settleText, type SheetColumn } from './sheetColumns'
 import type { LabelRole } from './labels'
 
 export interface CellValue {
@@ -142,6 +142,33 @@ export function fixedRaw(row: PmSheetRow, key: string, ctx: Pick<DisplayContext,
       return row.fields[key] ?? ''
     case 'prjCode':
       return row.prjCode
+    // 영업 업무 워크시트 (팀장님 2026-12-03)
+    case 'jobGroup':
+      return row.jobGroup ?? ''
+    case 'jobSday':
+      return row.jobSday ?? ''
+    case 'prjPmName':
+      return row.prjPmName ?? ''
+    case 'prjName':
+      return row.prjName ?? ''
+    case 'salesCusMgr':
+      return row.cusMgrName ?? ''
+    case 'cusMgrEmail':
+      return row.cusMgrEmail ?? ''
+    case 'cusMgrTel':
+      return row.cusMgrTel ?? ''
+    case 'salesVolume':
+      return row.jobVolume ?? ''
+    case 'salesPrice':
+      return row.jobPrice ?? ''
+    case 'salesDis':
+      return row.jobPriceDis ?? ''
+    case 'salesSum':
+      return row.jobPriceSum ?? ''
+    case 'settle':
+      return settleText(row.prjPayMethod, row.prjPayDay)
+    case 'salesRemark':
+      return row.fields.salesRemark ?? ''
     default:
       return ''
   }
@@ -150,7 +177,10 @@ export function fixedRaw(row: PmSheetRow, key: string, ctx: Pick<DisplayContext,
 /** 저장된 값을 보이는 글자로. `decimals` 는 이 칸에 걸린 소수 자릿수. */
 export function shownOf(column: SheetColumn, raw: string, decimals: number | null | undefined): string {
   const kind = column.spec.kind
-  if (kind === 'date') return formatSheetDate(raw)
+  if (kind === 'date') {
+    const ymd = toYmd(raw)
+    return ymd ? formatSheetDate(ymd) : raw
+  }
   if (kind === 'hour') return formatHour(raw)
   if (kind === 'number') {
     const n = asNumber(raw)
@@ -176,9 +206,11 @@ export function cellValue(
   visiting: Set<string> = new Set(),
 ): CellValue {
   const override = ctx.overrides.get(cellKey(row.jobId, column.key))
-  const raw =
+  const given =
     override ??
     (isCustomKey(column.key) ? (ctx.cells.get(cellKey(row.jobId, column.key))?.value ?? '') : fixedRaw(row, column.key, ctx))
+  // 날짜 칸에 글자로 들어간 날짜(1203, 12월3일 …)도 날짜로 — 보이기·정렬·조건부 서식 모두 (팀장님 2026-12-03).
+  const raw = column.spec.kind === 'date' ? (toYmd(given) ?? given) : given
 
   if (column.key === 'prjCode') {
     return { raw, shown: raw, href: `/projects/${row.projectId}`, internal: true }
@@ -364,6 +396,16 @@ export function buildEntries(args: {
       const id = `f:${String(nextPos)}`
       const label = labelOf.get(id)
       const no = rowNoOf.get(id)
+      // 별도관리 묶음 안의 임의 행도 인계일 칸의 날짜로 월별 머리행을 받는다 (팀장님 2026-12-03).
+      if (monthly && label && label.role !== 'start' && label.role !== 'end') {
+        const raw = (freeByPos.get(nextPos)?.handoverAt ?? '').trim()
+        const parsed = raw ? parseSheetDate(raw, true) : null
+        const month = parsed?.ok ? parsed.value.slice(0, 7) : ''
+        if (month && month !== lastMonth) {
+          lastMonth = month
+          out.push({ kind: 'month', id: `m:${id}`, label: `${month.slice(2, 4)}년 ${Number(month.slice(5, 7))}월` })
+        }
+      }
       out.push({
         kind: 'free',
         id,

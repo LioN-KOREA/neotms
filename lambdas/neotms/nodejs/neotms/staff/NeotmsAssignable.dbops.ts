@@ -64,6 +64,12 @@ export type AssignableStaff = {
  * to a project and must not be listable here, or this endpoint becomes "who are the administrators"
  * for every staff member in the company.
  */
+/**
+ * 영업담당(prj_mgr_id) 으로 지정할 수 있는 사람 = 영업담당 속성을 가진 사람 **또는 역할이 영업담당자(SALES_MGR)** 인 사람
+ * (팀장님 2026-12-03 — 영업 업무 워크시트가 역할 기준이고, 영업담당자가 프로젝트를 등록하면 자신이 기본 영업담당).
+ */
+const SALES_ROLE_CODE = "SALES_MGR";
+
 export const AssignableStaffOps: (attribute: string) => SqlOps<AssignableStaff[]> = (
   attribute,
 ) => ({
@@ -74,15 +80,23 @@ export const AssignableStaffOps: (attribute: string) => SqlOps<AssignableStaff[]
       FROM staff s
      WHERE s.deleted = false
        AND s.active = true
-       AND EXISTS (
-             SELECT 1
-               FROM staff_attribute a
-              WHERE a.staff_id = s.id
-                AND a.attribute = :attribute
+       AND (
+             EXISTS (
+               SELECT 1
+                 FROM staff_attribute a
+                WHERE a.staff_id = s.id
+                  AND a.attribute = :attribute
+             )
+          OR (:attribute = :sales_attribute
+              AND EXISTS (SELECT 1 FROM sys_role r WHERE r.id = s.role_id AND r.role_code = :sales_role))
            )
      ORDER BY s.mgr_name NULLS LAST, s.mgr_id
   `,
-  parameters: [param("attribute", attribute, "text")],
+  parameters: [
+    param("attribute", attribute, "text"),
+    param("sales_attribute", NEOTMS_USER_ATTRIBUTE_SALES_MANAGER, "text"),
+    param("sales_role", SALES_ROLE_CODE, "text"),
+  ],
   mapper: (rows) =>
     rows.map((row) => ({
       id: readId(row, "staff_id") ?? "",
@@ -130,15 +144,18 @@ export const ProjectAssigneeCheckOps: (
       (SELECT count(*) FROM staff s
         WHERE s.id = :mgr_id AND s.deleted = false)                    AS mgr_exists,
       (SELECT count(*) FROM staff s
-         JOIN staff_attribute a ON a.staff_id = s.id
         WHERE s.id = :mgr_id AND s.deleted = false
-          AND a.attribute = :mgr_attribute)                            AS mgr_eligible
+          AND (EXISTS (SELECT 1 FROM staff_attribute a
+                        WHERE a.staff_id = s.id AND a.attribute = :mgr_attribute)
+               OR EXISTS (SELECT 1 FROM sys_role r
+                           WHERE r.id = s.role_id AND r.role_code = :sales_role))) AS mgr_eligible
   `,
   parameters: [
     param("pm_id", pmId, "id"),
     param("mgr_id", mgrId, "id"),
     param("pm_attribute", NEOTMS_USER_ATTRIBUTE_PM, "text"),
     param("mgr_attribute", NEOTMS_USER_ATTRIBUTE_SALES_MANAGER, "text"),
+    param("sales_role", SALES_ROLE_CODE, "text"),
   ],
   mapper: (rows) => {
     const row = rows[0] ?? {};

@@ -275,6 +275,17 @@ export const neotmsRouter = createBrowserRouter([
         ),
       },
       {
+        // 영업 업무 워크시트 (팀장님 2026-12-03) — 영업담당자의 '나의 업무'. 탭: 내 업무·완료 업무·타 영업 업무 (인계 없음).
+        path: 'workspace/sales',
+        element: (
+          <RequireMenu permission={NEOTMS_PERMISSION_WORKSPACE_READ}>
+            <RequireSheetKind>
+              <PmSheetView key="sales" mode="sales" />
+            </RequireSheetKind>
+          </RequireMenu>
+        ),
+      },
+      {
         /*
          * 결제. 두 경로이고 **게이트는 같다** — 대시보드와 정확히 반대의 경우다: 저쪽은 두 화면의
          * 권한이 서로 달라서 경로를 나눴고, 여기는 두 화면의 권한이 같은데도 경로를 나눴다.

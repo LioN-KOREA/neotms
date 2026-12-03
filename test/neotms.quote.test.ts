@@ -162,7 +162,7 @@ describe("부가세 포함 단가 (2026-12-02, db/023)", () => {
     expect(f).toContain("plan.sums.map((g) => splitInclusive(g))");
     expect(f).toContain("jobPriceSum: inclOn ? ksum : toDecimalInput(form.jobPriceSum)");
     expect(f).toContain("jobPriceVatIncl: full.jobPriceVatIncl");
-    expect(f).toContain("{on ? '부가세 포함' : '공급가'}");
+    expect(f).toContain("{vatIncl ? '부가세 포함' : '공급가'}");
     expect(read("db/023_job_vat_inclusive.sql")).toContain("ALTER TABLE job ADD COLUMN IF NOT EXISTS job_price_vat_incl boolean NOT NULL DEFAULT false");
     const ops = read("lambdas/neotms/nodejs/neotms/jobs/NeotmsJob.dbops.ts");
     expect(ops).toContain('{ column: "job_price_vat_incl", kind: "bool", read: (i) => i.jobPriceVatIncl }');

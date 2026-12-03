@@ -4,6 +4,7 @@ import { PoRequestMailFlow } from '@/features/purchaseorders/PoRequestMailFlow'
 import { pdfFileName } from './exportPdf'
 import { PoPrintDoc } from './PoPrintDoc'
 import { PrintDocModal, printLangOf, type PrintLang } from './PrintDocModal'
+import ui from '@/shared/ui/ui.module.css'
 
 /**
  * PO 문서 출력 창. **조회가 없는 컴포넌트다** — 목록이 이미 들고 있는 행 하나로 다 그린다.
@@ -43,6 +44,8 @@ export function PoPrintModal({
   onClose,
   onEdit,
   onMailSent,
+  choices,
+  onPick,
 }: {
   po: PurchaseOrderRow
   /** 열면서 고르는 서식. 생략하면 `po_lang` 을 따른다 — 위 1번 참고. */
@@ -52,12 +55,20 @@ export function PoPrintModal({
   onEdit?: () => void
   /** [의뢰메일] 로 보낸 뒤 알림 — 주지 않으면 창만 닫힌다. */
   onMailSent?: (message: string) => void
+  /**
+   * 한 칸(같은 작업·같은 번역/감수)에 PO 가 둘 이상일 때 그 PO 들 (팀장님 2026-12-03, 업무 시트 [보기]).
+   * 둘 이상이면 서식 토글 옆에 PO 선택 칸과 안내문을 띄운다.
+   */
+  choices?: readonly PurchaseOrderRow[]
+  onPick?: (id: string) => void
 }) {
   /*
    * PDF저장 오른쪽 [의뢰메일] — 이 PO 가 골라진 PO 선택창으로 넘어간다 (팀장님 2026-12-01).
    * 선택창·편집창을 닫으면 이 보기 창도 닫힌다(돌아오지 않는다).
    */
   const [mailing, setMailing] = useState(false)
+  const list = choices ?? []
+  const multi = list.length > 1 && !!onPick
   if (mailing) {
     return <PoRequestMailFlow poId={po.id} projectId={po.projectId} onClose={onClose} onSent={onMailSent} />
   }
@@ -68,6 +79,35 @@ export function PoPrintModal({
       initialLang={lang ?? printLangOf(po.poLang)}
       onClose={onClose}
       previewScale={0.6}
+      notice={
+        multi ? (
+          <div className={`${ui.alert} ${ui.alertInfo}`} role="note" style={{ marginBottom: 10 }}>
+            이 칸에는 PO 가 <b>{list.length}개</b> 발행되어 있습니다. 서식 옆 <b>PO</b> 칸에서 골라 보세요.
+          </div>
+        ) : null
+      }
+      barExtra={
+        multi ? (
+          <>
+            <span className={ui.label} style={{ marginLeft: 14 }}>
+              PO
+            </span>
+            <select
+              className={ui.select}
+              style={{ width: 'auto', minWidth: 220, height: 30 }}
+              value={po.id}
+              onChange={(e) => onPick?.(e.target.value)}
+              aria-label="볼 PO 고르기"
+            >
+              {list.map((c, i) => (
+                <option key={c.id} value={c.id}>
+                  {`${String(i + 1)}. ${c.poCode} · ${c.poTranName ?? '번역가 없음'}`}
+                </option>
+              ))}
+            </select>
+          </>
+        ) : null
+      }
       extraActions={[
         ...(po.projectId ? [{ label: '의뢰메일', onClick: () => setMailing(true) }] : []),
         ...(onEdit ? [{ label: 'PO 수정', onClick: onEdit }] : []),

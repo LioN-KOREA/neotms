@@ -10,12 +10,14 @@
 import { useState, type CSSProperties } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
-  fetchPmSheet,
+  fetchSheetOf,
   orderPmRows,
   pmKeys,
+  prefKindFor,
+  sheetKeyOf,
   undoArchivePmRows,
   usePmArchive,
-  usePmSheet,
+  useSheetOf,
   writePmPref,
   type PmArchiveRow,
   type PmFreeRow,
@@ -26,7 +28,7 @@ import { ErrorNotice } from '@/shared/ui/Feedback'
 import { todayKst } from '@/shared/utils/format'
 import { COPY_STATE, firstEmptySlots, freeRowOfArchive } from './archiveActions'
 import { archiveLines, defaultCollapsed, visibleLines } from './archiveModel'
-import { buildColumns, mergeStyle } from './sheetColumns'
+import { buildColumns, mergeStyle, type SheetMode } from './sheetColumns'
 import css from './PmSheet.module.css'
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -59,15 +61,22 @@ function cellCss(style: PmStyle): CSSProperties {
   return out
 }
 
-export function ArchiveSheet(props: { staffId: string | null; onNotice?: (m: string) => void; onError?: (m: string) => void }) {
-  const sheet = usePmSheet(props.staffId)
+export function ArchiveSheet(props: {
+  staffId: string | null
+  onNotice?: (m: string) => void
+  onError?: (m: string) => void
+  /** 영업 업무 워크시트의 완료 업무 (2026-12-03, db/025). */
+  mode?: SheetMode
+}) {
+  const sheetMode: SheetMode = props.mode ?? 'pm'
+  const sheet = useSheetOf(sheetMode, props.staffId)
   const qc = useQueryClient()
   const [picked, setPicked] = useState<Set<string>>(() => new Set())
   const [anchor, setAnchor] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   // 올해 — 반기 줄이 생기는 기준. 화면을 여는 동안 바뀌지 않는다.
   const [thisYear] = useState(() => new Date().getFullYear())
-  const archive = usePmArchive(props.staffId)
+  const archive = usePmArchive(props.staffId, sheetMode)
   const [collapsed, setCollapsed] = useState<Set<string> | null>(() => {
     const stored = readStored()
     return stored ? new Set(stored) : null
@@ -76,7 +85,7 @@ export function ArchiveSheet(props: { staffId: string | null; onNotice?: (m: str
   if (archive.isLoading || sheet.isLoading) return <p style={{ padding: 16 }}>완료 업무를 불러오는 중…</p>
   if (archive.error) return <ErrorNotice error={archive.error} sticky />
 
-  const columns = buildColumns(sheet.data?.prefs.columns)
+  const columns = buildColumns(sheet.data?.prefs.columns, sheetMode)
   const rows: PmArchiveRow[] = archive.data ?? []
   const lines = archiveLines(rows, thisYear)
   const shut = collapsed ?? defaultCollapsed(lines)
@@ -120,7 +129,7 @@ export function ArchiveSheet(props: { staffId: string | null; onNotice?: (m: str
 
   /* [내 업무 이동]·[추가 업무] — 고른 행(줄 순서대로)을 내 업무의 비어 있는 첫 자리부터. */
   const owner = props.staffId ?? undefined
-  const kinds = buildColumns({ ...(sheet.data?.prefs.columns ?? {}), hidden: [] }).map((c) => ({ key: c.key, kind: c.spec.kind, source: c.spec.source }))
+  const kinds = buildColumns({ ...(sheet.data?.prefs.columns ?? {}), hidden: [] }, sheetMode).map((c) => ({ key: c.key, kind: c.spec.kind, source: c.spec.source }))
   const inOrder = (list: readonly PmArchiveRow[]) => {
     const order = lines.flatMap((l) => (l.kind === 'row' ? [l.row.id] : []))
     return [...list].sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id))
@@ -147,7 +156,7 @@ export function ArchiveSheet(props: { staffId: string | null; onNotice?: (m: str
     setBusy(true)
     try {
       const items = inOrder(list)
-      const fresh = await fetchPmSheet(props.staffId)
+      const fresh = await fetchSheetOf(sheetMode, props.staffId)
       const slots = firstEmptySlots(fresh.rows, fresh.prefs.view?.freeRows, items.length)
       const today = todayKst()
       const made: PmFreeRow[] = []
@@ -163,7 +172,7 @@ export function ArchiveSheet(props: { staffId: string | null; onNotice?: (m: str
       })
       // 빈 줄을 먼저 쓰고 그다음 보관 행을 지운다 — 중간에 끊겨도 잃지 않게(두 군데 남을 뿐).
       if (made.length > 0) {
-        await writePmPref(owner, 'view', { ...(fresh.prefs.view ?? {}), freeRows: [...(fresh.prefs.view?.freeRows ?? []), ...made] })
+        await writePmPref(owner, prefKindFor(sheetMode, 'view'), { ...(fresh.prefs.view ?? {}), freeRows: [...(fresh.prefs.view?.freeRows ?? []), ...made] })
       }
       if (jobs.length > 0) {
         await undoArchivePmRows(owner, jobs.map((j) => j.id), jobs.map((j) => j.jobId))
@@ -172,8 +181,8 @@ export function ArchiveSheet(props: { staffId: string | null; onNotice?: (m: str
       if (freeIds.length > 0) await undoArchivePmRows(owner, freeIds, [])
       if (mode === 'move') setPicked(new Set([...picked].filter((x) => !list.some((r) => r.id === x))))
       await Promise.all([
-        qc.invalidateQueries({ queryKey: pmKeys.sheet(props.staffId) }),
-        qc.invalidateQueries({ queryKey: pmKeys.archive(props.staffId) }),
+        qc.invalidateQueries({ queryKey: sheetKeyOf(sheetMode, props.staffId) }),
+        qc.invalidateQueries({ queryKey: pmKeys.archive(props.staffId, sheetMode) }),
       ])
       props.onNotice?.(mode === 'move' ? `${n}건을 내 업무로 옮겼습니다.` : `${n}건을 내 업무에 복사했습니다.`)
     } catch (err) {
