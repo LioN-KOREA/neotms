@@ -150,6 +150,7 @@ import {
 } from './labels'
 import css from './PmSheet.module.css'
 import { SheetPoModal } from './SheetPoModal'
+import { PortalJump, type PortalTarget } from './PortalJump'
 import { PoRequestMailFlow } from '@/features/purchaseorders/PoRequestMailFlow'
 import { useImeTyping } from './imeTyping'
 import { fetchProjects, updateProject } from '@/apis/neotms.api'
@@ -1072,7 +1073,36 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const po = poOfGroup(row, column.spec.source === 'rv' ? 'rv' : 'tr')
     return po ? { poId: po.poId, projectId: row.projectId } : null
   }
-  const [sheetPo, setSheetPo] = useState<{ action: PoAction; projectId: string; free?: { pos: number; group: PoGroup } } | null>(null)
+  const [sheetPo, setSheetPo] = useState<{
+    action: PoAction
+    projectId: string
+    free?: { pos: number; group: PoGroup }
+    /** [보기] 에서 같은 칸의 다른 PO 도 골라 볼 수 있게 (팀장님 2026-12-03). */
+    siblingsOf?: { jobId: string; group: PoGroup }
+  } | null>(null)
+  /** 새 PO 창 — 시트에 보이는 값(번역가·분량·마감일·시간)과 작업 정보를 채운 채로. [발행] 과 [PO 추가 발행] 이 같이 쓴다. */
+  const newPoAction = (row: PmSheetRow, group: PoGroup): PoAction => {
+    const val = (k: string) => fixedRaw(row, k, { merged: [], inGroup: false, rowNo: 0 }).trim()
+    const name = val(group === 'tr' ? 'translator' : 'reviewer')
+    const po = poOfGroup(row, group)
+    const tid = sheetOverride(row, `${group}Tid`) ?? (po && name === (po.tranName ?? '').trim() ? po.translatorId : null)
+    return {
+      mode: 'new',
+      jobId: row.jobId,
+      jobTitle: row.jobName || row.jobCode,
+      draft: {
+        translatorId: tid,
+        translatorName: name || null,
+        poWorkCode: group === 'tr' ? '번역' : '감수',
+        poType: row.jobType,
+        poSlang: row.slang,
+        poElang: row.elang,
+        poVolume: val(`${group}Volume`).replace(/,/g, '') || null,
+        poEday: val(`${group}Eday`) || null,
+        poEdayTime: val(`${group}Time`) || null,
+      },
+    }
+  }
   const openPoFor = (row: PmSheetRow, group: PoGroup) => {
     const action = personAction(row, group)
     const po = poOfGroup(row, group)
@@ -1081,28 +1111,23 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const tid = sheetOverride(row, `${group}Tid`) ?? null
     let poAction: PoAction
     if (action === 'issue' || !po) {
-      poAction = {
-        mode: 'new',
-        jobId: row.jobId,
-        jobTitle: row.jobName || row.jobCode,
-        draft: {
-          translatorId: tid,
-          translatorName: name || null,
-          poWorkCode: group === 'tr' ? '번역' : '감수',
-          poType: row.jobType,
-          poSlang: row.slang,
-          poElang: row.elang,
-          poVolume: val(`${group}Volume`).replace(/,/g, '') || null,
-          poEday: val(`${group}Eday`) || null,
-          poEdayTime: val(`${group}Time`) || null,
-        },
-      }
+      poAction = newPoAction(row, group)
     } else if (action === 'change') {
       poAction = { mode: 'edit', poId: po.poId, draft: { translatorId: tid, translatorName: name } }
     } else {
       poAction = { mode: 'edit', poId: po.poId }
     }
-    setSheetPo({ action: poAction, projectId: row.projectId })
+    setSheetPo({ action: poAction, projectId: row.projectId, siblingsOf: { jobId: row.jobId, group } })
+  }
+  /** 우클릭 [PO 추가 발행] — PO 가 이미 있는 번역가·감수자 칸에 PO 를 하나 더 (팀장님 2026-12-03). */
+  const menuAddPo = (m: { key: string; jobId: string | null }): (() => void) | null => {
+    if (!m.jobId) return null
+    const row = rowById.get(m.jobId)
+    const column = columnOf(m.key)
+    if (!row || !column || column.spec.kind !== 'picker') return null
+    const group: PoGroup = column.spec.source === 'rv' ? 'rv' : 'tr'
+    if (!poOfGroup(row, group)) return null
+    return () => setSheetPo({ action: newPoAction(row, group), projectId: row.projectId })
   }
 
   /** 업무 칸 목록에서 고른 작업 종류 — 프로젝트의 작업(통합 행이면 합쳐진 작업까지)에도 반영. 직접 입력한 글자는 지운다. */
@@ -2482,6 +2507,39 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   })
   const gridIndex = new Map(gridRows.map((r, i) => [String(r.rowId), i]))
 
+  /*
+   * 순간이동 버튼 (팀장님 2026-12-03) — 별도관리 프로젝트(라벨)의 시작 행이 화면 위에서 30% 지점(위쪽 70%)에 오게 굴린다.
+   * 필터·정렬에 가려진 묶음이면 필터·정렬을 풀고 다시 그린 뒤에 굴린다(그때의 줄 위치로 — jumpNow 는 매번 새로 둔다).
+   */
+  const portalTargets: PortalTarget[] = spans.map((sp) => ({
+    id: sp.id,
+    name: labelName(sp),
+    color: sp.label.color || GROUP_COLOR,
+    hidden: !gridIndex.has(sp.start),
+  }))
+  const scrollToSlot = (slot: string): boolean => {
+    const box = gridBox.current
+    const at = gridIndex.get(slot)
+    if (!box || at === undefined) return false
+    const head = (lettersRow.height ?? rowH) + (headerRow.height ?? rowH)
+    const top = head + gridRows.slice(0, at).reduce((n, r) => n + (r.height ?? rowH), 0)
+    box.scrollTo({ top: Math.max(0, top - box.clientHeight * 0.3), behavior: 'smooth' })
+    return true
+  }
+  const jumpNow = useRef<(slot: string) => boolean>(() => false)
+  useEffect(() => {
+    jumpNow.current = scrollToSlot
+  })
+  const jumpToLabel = (id: string) => {
+    const span = spans.find((sp) => sp.id === id)
+    if (!span) return
+    if (scrollToSlot(span.start)) return
+    setFilters({})
+    setSort(null)
+    onNotice('필터에 가려진 별도관리 프로젝트라 필터·정렬을 풀었습니다.')
+    window.setTimeout(() => jumpNow.current(span.start), 80)
+  }
+
   const highlights: Highlight[] = focus && flash ? [{ rowId: flash, columnId: focus.colKey, borderColor: '#FF6D01' }] : []
 
   /* ----------------------------------------------------------------------- */
@@ -2955,7 +3013,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         onCommit={commitFx}
       />
 
-      {/* 시트 */}
+      {/* 시트 — 순간이동 버튼이 그 위에 떠 있다 (sheetStage 기준 왼쪽 아래). */}
+      <div className={css.sheetStage}>
       <div
         className={css.gridWrap}
         ref={gridBox}
@@ -2994,6 +3053,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           enableColumnResizeOnAllHeaders
           moveRightOnEnter
         />
+      </div>
+      <PortalJump targets={portalTargets} onJump={jumpToLabel} />
       </div>
 
       {filterPop ? (
@@ -3044,6 +3105,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         <SheetPoModal
           action={sheetPo.action}
           projectId={sheetPo.projectId}
+          siblingsOf={sheetPo.siblingsOf}
           onClose={() => setSheetPo(null)}
           onSaved={(message, saved) => {
             onNotice(message)
@@ -3164,6 +3226,14 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             colMenu.jobId
               ? () => {
                   setHistoryAt({ jobId: colMenu.jobId!, colKey: colMenu.key })
+                  setColMenu(null)
+                }
+              : undefined
+          }
+          onAddPo={
+            menuAddPo(colMenu)
+              ? () => {
+                  menuAddPo(colMenu)?.()
                   setColMenu(null)
                 }
               : undefined
@@ -3903,6 +3973,8 @@ function ColumnMenu(props: {
   onCopyPath?: () => void
   /** PO 가 발행된 번역가·감수자 칸이면 [의뢰메일 보내기] (팀장님 2026-12-01). */
   onRequestMail?: () => void
+  /** PO 가 있는 번역가·감수자 칸이면 [PO 추가 발행] — 의뢰메일 보내기 바로 밑 (팀장님 2026-12-03). */
+  onAddPo?: () => void
   /** 작업 행의 칸이면 [수정 기록 보기] (팀장님 2026-12-02). */
   onHistory?: () => void
 }) {
@@ -3937,6 +4009,11 @@ function ColumnMenu(props: {
       {props.onRequestMail ? (
         <>
           <button type="button" className={css.ctxItem} onClick={props.onRequestMail}>✉ 의뢰메일 보내기</button>
+          {props.onAddPo ? (
+            <button type="button" className={css.ctxItem} onClick={props.onAddPo} title="이 칸의 값을 채운 새 PO 창을 엽니다">
+              ＋ PO 추가 발행
+            </button>
+          ) : null}
           <div className={css.ctxSep} />
         </>
       ) : null}
