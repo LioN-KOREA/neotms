@@ -67,7 +67,7 @@ import {
   mergeStyle,
   type SheetColumn,
 } from './sheetColumns'
-import { SheetCellTemplate, SheetHeaderTemplate, type SheetCell, type SheetHeaderCell } from './sheetCells'
+import { SheetCellTemplate, SheetHeaderTemplate, selectWholeSheet, type SheetCell, type SheetHeaderCell } from './sheetCells'
 import { formatDate } from '@/shared/utils/format'
 import { asNumber, dayState, formatHour, formatSheetDate, hourState, isYmd, parseHour, parseSheetDate, todayYmd } from './sheetFormat'
 import { isFormula } from './sheetFormula'
@@ -2959,6 +2959,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       <div
         className={css.gridWrap}
         ref={gridBox}
+        onClick={(e) => {
+          // 왼쪽 위 모서리 칸 → 시트 전체 선택 (팀장님 2026-12-03). 클릭은 표의 바깥 칸(rg-cell)에서 일어나므로 여기서 받는다.
+          const cell = (e.target as HTMLElement).closest('.rg-cell')
+          if (cell?.querySelector('[data-select-all]')) selectWholeSheet(cell as HTMLElement)
+        }}
         style={{ ...(gridHeight ? { height: gridHeight, maxHeight: 'none' } : {}), ['--pm-zoom' as string]: String(z) } as CSSProperties}
       >
         {dataCount === 0 ? (

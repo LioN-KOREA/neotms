@@ -428,11 +428,15 @@ export interface SheetHeaderCell extends Cell {
 export function selectWholeSheet(from: HTMLElement) {
   const hidden = from.closest('.reactgrid-content')?.querySelector<HTMLInputElement>('.rg-hidden-element')
   if (!hidden) return
-  hidden.focus({ preventScroll: true })
-  const ev = new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', ctrlKey: true, bubbles: true, cancelable: true })
-  Object.defineProperty(ev, 'keyCode', { get: () => 65 })
-  Object.defineProperty(ev, 'which', { get: () => 65 })
-  hidden.dispatchEvent(ev)
+  // 표가 마우스로 고른 범위(모서리 칸 = 행 번호 열)를 다 반영한 뒤에 보낸다 — 클릭 안에서 바로 보내면
+  // 표의 마우스 처리가 뒤이어 선택을 덮었다 (2026-12-03 배포 뒤 확인).
+  window.setTimeout(() => {
+    hidden.focus({ preventScroll: true })
+    const ev = new KeyboardEvent('keydown', { key: 'a', code: 'KeyA', ctrlKey: true, bubbles: true, cancelable: true })
+    Object.defineProperty(ev, 'keyCode', { get: () => 65 })
+    Object.defineProperty(ev, 'which', { get: () => 65 })
+    hidden.dispatchEvent(ev)
+  }, 30)
 }
 
 export class SheetHeaderTemplate implements CellTemplate<SheetHeaderCell> {
@@ -451,7 +455,7 @@ export class SheetHeaderTemplate implements CellTemplate<SheetHeaderCell> {
       <div
         className={css.headerCell}
         style={cell.selectAll ? { ...cell.inner, cursor: 'cell' } : cell.inner}
-        onClick={cell.selectAll ? (e) => selectWholeSheet(e.currentTarget) : undefined}
+        data-select-all={cell.selectAll ? '1' : undefined}
         title={cell.selectAll ? '눌러서 시트 전체 선택' : cell.hint ? `${cell.hint}
 (우클릭: 정렬·필터)` : '우클릭: 정렬·필터'}
         onContextMenu={(e) => {
