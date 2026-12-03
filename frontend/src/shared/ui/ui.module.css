@@ -782,15 +782,49 @@
  * 색" 이라는 신호가 한 군데에만 남는다. 좁은 면에서는 그라데이션의 각도 차이가 보이지 않으므로
  * 같은 토큰을 그대로 쓴다.
  */
+/*
+ * `background-color` 와 `background-image` 를 **따로** 적는다. `background:` 한 줄로 쓰면 안 된다.
+ *
+ * ## 마우스를 올리면 단추가 깜빡이던 이유
+ *
+ * `background: var(--nt-grad)` 는 단축 속성이므로 `background-image` 에 그라데이션을 넣고
+ * `background-color` 를 **`transparent` 로 되돌린다.** :hover 쪽도 단축 속성이었다 —
+ * `background: var(--nt-ind-d)` 는 `background-color` 를 인디고로 바꾸고 `background-image` 를
+ * `none` 으로 되돌린다.
+ *
+ * 그런데 `.btn` 의 전환 목록은 `background-color, border-color` 다. 그래서 마우스를 올리는 순간
+ * 이렇게 된다:
+ *
+ *   * `background-image` : 그라데이션 → `none`  **즉시** (전환 목록에 없다)
+ *   * `background-color` : `transparent` → 인디고  **0.12초에 걸쳐**
+ *
+ * 그 0.12초 동안 단추에는 색이 거의 없다. 그라데이션은 이미 사라졌고 색은 아직 투명에 가까우니
+ * 뒤 배경이 그대로 보이고, 흰 글자만 남는다 — 단추가 잠깐 사라진 것처럼 보이는 것이 이것이다.
+ *
+ * ## 고친 방법
+ *
+ * 그라데이션 **아래에 단색을 깔아 둔다**(`--nt-grad-mid`, 그라데이션의 가운데 색). 그러면
+ * :hover 에서 이미지가 사라져도 아래에 이미 같은 계열의 색이 있으므로 투명해지는 순간이 없고,
+ * 거기서 `--nt-ind-d` 로 0.12초 동안 **어두워지기만** 한다.
+ *
+ * 하는 일이 "색을 바꾸는 것" 하나로 줄었기 때문에, 전환 목록(`background-color`)과 실제로
+ * 변하는 것이 처음으로 일치한다.
+ */
 .btnPrimary {
-  background: var(--nt-grad);
+  background-color: var(--nt-grad-mid);
+  background-image: var(--nt-grad);
   border-color: transparent;
   color: #fff;
   box-shadow: var(--nt-sh-pri);
 }
 
 .btnPrimary:hover:not(:disabled) {
-  background: var(--nt-ind-d);
+  background-color: var(--nt-ind-d);
+  /*
+   * 그라데이션을 걷어내는 것은 원래 의도대로 둔다 — :hover 는 단색 짙은 인디고다. 아래에 깔린
+   * 색이 있으므로 이제 이 한 줄이 깜빡임을 만들지 않는다.
+   */
+  background-image: none;
   border-color: transparent;
 }
 
