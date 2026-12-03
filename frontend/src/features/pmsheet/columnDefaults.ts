@@ -10,4 +10,6 @@ export const DEFAULT_COLUMN_STYLES: Record<string, PmStyle> = Object.fromEntries
     (k) => [k, { align: 'center' } as PmStyle],
   ),
   ['remark', { wrap: 'wrap' } as PmStyle],
+  // 영업 업무 워크시트 금액 칸 — 셀은 오른쪽 정렬 (팀장님 2026-12-03, 머리글은 늘 가운데).
+  ...['salesVolume', 'salesPrice', 'salesDis', 'salesSum'].map((k) => [k, { align: 'right' } as PmStyle]),
 ])
