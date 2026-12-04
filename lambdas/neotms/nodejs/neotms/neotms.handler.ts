@@ -184,6 +184,7 @@ import {
   listQuotes,
   updateQuote,
 } from "./quotes/NeotmsQuote.js";
+import { BillingSaveSchema, getProjectBilling, saveProjectBilling } from "./projects/NeotmsProjectBilling.js";
 import { getDashboard } from "./dashboard/NeotmsDashboardManager.js";
 import {
   createWorkspaceColumn,
@@ -889,6 +890,16 @@ const handleListProjectHandovers: RRHandler = async (request) => {
 };
 // 견적서 (팀장님 2026-12-01, db/020).
 const QUOTES = "/api/v0/quotes";
+const handleGetBilling: RRHandler = async (request) => {
+  const id = recordId(request);
+  return id ? getProjectBilling(id) : NOT_A_RECORD_ID;
+};
+const handleSaveBilling: RRHandler = async (request) => {
+  const id = recordId(request);
+  if (!id) return NOT_A_RECORD_ID;
+  const parsed = parseBody(BillingSaveSchema, request.body);
+  return parsed.ok ? saveProjectBilling(id, parsed.value, writeContext(request)) : parsed.response;
+};
 const handleListQuotes: RRHandler = async (request) => {
   const id = recordId(request);
   return id ? listQuotes(id) : NOT_A_RECORD_ID;
@@ -1512,6 +1523,9 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: "/api/v0/pm-sheet/translator-suggestions", method: "GET", handler: handleTranslatorSuggestions, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: `${PROJECTS}/:id/job-handovers`, method: "GET", handler: handleListProjectHandovers, permission: NEOTMS_PERMISSION_PROJECT_READ },
   // 견적서 — 읽기는 프로젝트 읽기, 만들기·고치기·지우기는 프로젝트 수정 (팀장님 2026-12-01).
+  // 청구·정산 (팀장님 2026-12-04, db/026)
+  { path: `${PROJECTS}/:id/billing`, method: "GET", handler: handleGetBilling, permission: NEOTMS_PERMISSION_PROJECT_READ },
+  { path: `${PROJECTS}/:id/billing`, method: "PUT", handler: handleSaveBilling, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
   { path: `${PROJECTS}/:id/quotes`, method: "GET", handler: handleListQuotes, permission: NEOTMS_PERMISSION_PROJECT_READ },
   { path: `${PROJECTS}/:id/quotes`, method: "POST", handler: handleCreateQuote, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
   { path: `${QUOTES}/:id`, method: "GET", handler: handleGetQuote, permission: NEOTMS_PERMISSION_PROJECT_READ },

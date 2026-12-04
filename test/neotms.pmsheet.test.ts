@@ -209,11 +209,17 @@ describe("personal PM states (⚙)", () => {
       { name: "납품 완료", prj: "진행", hidden: true },
     ]);
     expect(merged[0]).toMatchObject({ name: "고객 확인 중", builtin: false, prj: "보류" });
-    expect(merged[1]).toMatchObject({ name: "납품 완료", builtin: true, prj: "완료", hidden: true });
+    expect(merged[1]).toMatchObject({ name: "납품 완료", builtin: true, prj: "납품", hidden: true });
     expect(merged.length).toBe(SERVER_STATES.length + 1);
     expect(selectableStates(merged)).not.toContain("납품 완료");
     expect(isClosedState("고객 확인 중", merged)).toBe(true);
     expect(isClosedState("번역 중", merged)).toBe(false);
+  });
+
+  it("reads a custom state saved with the old project word 완료 as 납품 (2026-12-04)", () => {
+    const merged = effectiveStates([{ name: "고객 납품", prj: "완료" }]);
+    expect(merged[0]).toMatchObject({ name: "고객 납품", prj: "납품" });
+    expect(isClosedState("고객 납품", merged)).toBe(true);
   });
 
   it("paints the chosen span: the cell, the row, or a column range in display order", () => {

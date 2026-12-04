@@ -8,3 +8,7 @@
 
 export const JOB_STATE_WAITING = "대기";
 export const JOB_STATE_IN_PROGRESS = "진행";
+
+/** 프로젝트 청구 단계 (팀장님 2026-12-04, db/026) — 청구·정산 탭 저장이 자동으로 바꾼다. */
+export const JOB_STATE_BILLED_PART = "일부청구";
+export const JOB_STATE_BILLED_ALL = "전체청구";

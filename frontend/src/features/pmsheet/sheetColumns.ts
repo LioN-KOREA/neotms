@@ -67,32 +67,35 @@ export const FIXED_COLUMNS: readonly SheetColumnSpec[] = [
 
 /**
  * 영업 업무 워크시트의 기본 열 (팀장님 2026-12-03). 한 행 = 작업 하나, 내가 영업담당자인 프로젝트의 작업.
- * 금액 칸(물량·단가·할인액·금액)은 부가세·환율 계산이 얽혀 있어 작업 창에서만 고친다.
+ * 2026-12-04: 진행 상태(작업 진행상태)·착수일·납품일·운영PM·물량·단가·할인액을 시트에서 고친다 — 작업·프로젝트에 저장.
+ *   금액은 물량 × 단가 − 할인액으로 다시 계산된다(직접 고치지 않음). 외화·부가세 포함 단가·비언어 작업의 금액은 작업 창에서.
+ *   운영PM 을 바꾸면 프로젝트의 총괄PM 이 바뀌고, 새 PM 이 인계 확인(수락)을 한다 — 프로젝트 창에서 PM 을 바꾸는 것과 같다.
+ *   정산 칸은 청구·정산 줄을 보여 주기만 한다 — 누르면 프로젝트 창의 [청구·정산] 탭.
  */
 export const SALES_COLUMNS: readonly SheetColumnSpec[] = [
   { key: 'rowNo', label: '행ID', width: 56, kind: 'text', source: 'readonly' },
-  { key: 'jobGroup', label: 'Proj. No', width: 120, kind: 'text', source: 'readonly', hint: '작업 그룹 코드' },
-  { key: 'prjCode', label: 'Proj Code.', width: 112, kind: 'link', source: 'readonly', hint: 'PRCODE — 누르면 프로젝트 화면이 열립니다' },
+  { key: 'jobGroup', label: '작업 그룹', width: 64, kind: 'text', source: 'readonly', hint: '작업 그룹 코드' },
+  { key: 'prjCode', label: 'PRCODE', width: 112, kind: 'link', source: 'readonly', hint: '누르면 프로젝트 화면이 열립니다' },
+  { key: 'jobState', label: '진행 상태', width: 84, kind: 'dropdown', source: 'job', hint: '작업 진행상태 (작업에 저장) — 청구는 프로젝트 청구·정산 탭이 자동으로 바꿉니다' },
   { key: 'jobSday', label: '착수일', width: 104, kind: 'date', source: 'job', hint: '작업 시작일 (작업에 저장)' },
   { key: 'jobEday', label: '납품일', width: 104, kind: 'date', source: 'job', defaultCf: 'date', hint: '작업 납품일 (작업에 저장)' },
-  { key: 'prjPmName', label: '운영PM', width: 84, kind: 'text', source: 'readonly' },
+  { key: 'prjPmName', label: '운영PM', width: 84, kind: 'dropdown', source: 'project', hint: '프로젝트 총괄PM — 바꾸면 새 PM 이 인계 확인(수락)을 합니다' },
   { key: 'cusCodeName', label: '업체명', width: 140, kind: 'text', source: 'readonly' },
   { key: 'prjName', label: '프로젝트명', width: 200, kind: 'text', source: 'project', hint: '프로젝트에 저장 — 같은 프로젝트의 행이 함께 바뀝니다' },
   { key: 'salesCusMgr', label: '담당자', width: 96, kind: 'text', source: 'project', hint: '업체 담당자 (프로젝트에 저장)' },
   { key: 'cusMgrEmail', label: 'Email', width: 170, kind: 'text', source: 'readonly', hint: '고객사 담당자 정보 (고객사 화면에서 고칩니다)' },
   { key: 'cusMgrTel', label: '연락처', width: 120, kind: 'text', source: 'readonly', hint: '고객사 담당자 정보 (고객사 화면에서 고칩니다)' },
-  { key: 'salesVolume', label: '물량', width: 84, kind: 'number', source: 'readonly', hint: '작업 창에서 고칩니다' },
-  { key: 'salesPrice', label: '단가', width: 84, kind: 'number', source: 'readonly', hint: '작업 창에서 고칩니다' },
-  { key: 'salesDis', label: '할인액', width: 84, kind: 'number', source: 'readonly', hint: '작업 창에서 고칩니다' },
-  { key: 'salesSum', label: '금액', width: 100, kind: 'number', source: 'readonly', hint: '공급가액 (작업 창에서 고칩니다)' },
-  { key: 'settle', label: '정산', width: 120, kind: 'text', source: 'project', hint: '예: 12/03 발행 · 12/03 카드결제 · 12/03 나라빌 청구 (프로젝트 단위로 저장)' },
+  { key: 'salesVolume', label: '물량', width: 84, kind: 'number', source: 'job', hint: '작업에 저장 — 금액이 다시 계산됩니다 (외화·부가세 포함 단가 작업은 작업 창에서)' },
+  { key: 'salesPrice', label: '단가', width: 84, kind: 'number', source: 'job', hint: '작업에 저장 — 금액이 다시 계산됩니다 (외화·부가세 포함 단가 작업은 작업 창에서)' },
+  { key: 'salesDis', label: '할인액', width: 84, kind: 'number', source: 'job', hint: '작업에 저장 — 금액이 다시 계산됩니다 (외화·부가세 포함 단가 작업은 작업 창에서)' },
+  { key: 'salesSum', label: '금액', width: 100, kind: 'number', source: 'readonly', hint: '공급가액 = 물량 × 단가 − 할인액 (자동 계산)' },
+  { key: 'settle', label: '정산', width: 120, kind: 'text', source: 'readonly', hint: '청구·정산 내역 — 누르면 프로젝트 창의 [청구·정산] 탭이 열립니다' },
   { key: 'salesRemark', label: '비고', width: 180, kind: 'text', source: 'row' },
 ]
 
 /** 시트 종류의 기본 열. */
 export const fixedColumnsOf = (mode: SheetMode = 'pm'): readonly SheetColumnSpec[] => (mode === 'sales' ? SALES_COLUMNS : FIXED_COLUMNS)
 
-export { PAY_WORDS, SETTLE_OPTIONS, parseSettle, settleText, type PayMethod } from './settle'
 
 /** 행 값(`fields`)에 저장되는 기본 열. */
 export const ROW_FIELD_KEYS = new Set(['task', 'remark', 'backup', 'path', 'salesRemark'])

@@ -73,6 +73,10 @@ export interface PmSheetRow {
   /** 공급가액 (작업 통화). */
   jobPriceSum?: string | null
   prjPmName?: string | null
+  /** 프로젝트 청구·정산 줄 (db/026) — 정산 칸. amount null = 전액. */
+  billing?: { kind: string; method: string; day: string | null; amount: string | null }[]
+  /** 정산 잔액 — 0 이하면 정산 완료, 정산 줄이 없으면 null. */
+  settleLeft?: string | null
   cusMgrEmail?: string | null
   cusMgrTel?: string | null
   prjPayMethod?: string | null

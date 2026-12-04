@@ -24,6 +24,9 @@ import { formatPhoneKr } from '@/shared/utils/inputText'
 import ui from '@/shared/ui/ui.module.css'
 import { CustomerPicker } from '@/features/customers/CustomerPicker'
 import { StaffPicker } from '@/features/staff/StaffPicker'
+import { useProjectBilling, useSaveProjectBilling } from '@/apis/billing.api'
+import { ProjectBillingTab } from './ProjectBillingTab'
+import { draftFromLines, linesFromDraft, type BillingDraft } from './billingDraft'
 
 /** Index 0 is sales manager and 1 is PM - see `ASSIGNABLE_ATTRIBUTES`, which the server shares. */
 const [SALES_MANAGER_ATTRIBUTE, PM_ATTRIBUTE] = ASSIGNABLE_ATTRIBUTES
@@ -33,6 +36,8 @@ interface Props {
   project: ProjectRow | null
   onClose: () => void
   onSaved: (message: string) => void
+  /** 처음 보일 탭 — 영업 시트의 정산 칸을 누르면 '청구·정산' (팀장님 2026-12-04). */
+  initialTab?: 'general' | 'billing'
 }
 
 /**
@@ -74,11 +79,21 @@ interface Props {
 /** 입금 칸을 보일지. 경영지원부 역할이 정해지면 그 역할 권한으로 바꾼다. */
 const SHOW_MONEY_STATE = false
 
-export function ProjectFormModal({ project, onClose, onSaved }: Props) {
+export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'general' }: Props) {
   const isEdit = !!project
   const createProject = useCreateProject()
   const updateProject = useUpdateProject()
-  const pending = createProject.isPending || updateProject.isPending
+  /*
+   * 청구·정산 탭 (팀장님 2026-12-04, db/026). 일반 탭에 있던 정산 방식·정산일은 여기로 옮겼다.
+   * 새 프로젝트는 작업(매출)이 아직 없어 탭을 쓸 수 없다 — 등록한 뒤 수정 창에서.
+   */
+  const [tab, setTab] = useState<'general' | 'billing'>(isEdit ? initialTab : 'general')
+  const billingQuery = useProjectBilling(project?.id ?? null)
+  const saveBilling = useSaveProjectBilling()
+  const [billingDraft, setBillingDraft] = useState<BillingDraft | null>(null)
+  const [billingError, setBillingError] = useState<string | null>(null)
+  const draft = billingDraft ?? (billingQuery.data ? draftFromLines(billingQuery.data.lines) : null)
+  const pending = createProject.isPending || updateProject.isPending || saveBilling.isPending
 
   /**
    * 고른 고객사. 수정 화면에서는 기존 값으로 시작한다.
@@ -145,9 +160,6 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
     prjEdayTime: project?.prjEdayTime ?? '',
     prjContent: project?.prjContent ?? '',
     prjPath: project?.prjPath ?? '',
-    /** 정산 (db/024, 팀장님 2026-12-03) — 영업 업무 워크시트의 정산 칸과 같은 값. */
-    prjPayMethod: project?.prjPayMethod ?? '',
-    prjPayDay: toDateInputValue(project?.prjPayDay),
   })
   const [dirty, setDirty] = useState(false)
 
@@ -215,6 +227,14 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
 
   const onSubmit = async () => {
     if (!customer || name.length === 0) return
+    // 청구·정산 줄을 먼저 확인한다 — 금액이 틀리면 아무것도 저장하지 않고 그 탭을 보인다.
+    const billingLines = project && billingDraft ? linesFromDraft(billingDraft) : null
+    if (billingLines && 'error' in billingLines) {
+      setBillingError(billingLines.error)
+      setTab('billing')
+      return
+    }
+    setBillingError(null)
 
     /* 목록에 없는 업체 담당자 — 저장 전에 새 담당자 입력란을 채우게 하고, 고객사 담당자로 추가한다. */
     let contactId: string | null = matchedContact?.id ?? null
@@ -277,8 +297,6 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
       prjEdayTime: form.prjEdayTime || null,
       prjContent: form.prjContent.trim() || null,
       prjPath: form.prjPath.trim() || null,
-      prjPayMethod: (form.prjPayMethod || null) as ProjectInput['prjPayMethod'],
-      prjPayDay: form.prjPayDay || null,
       cusMgrName: form.cusMgrName.trim() || null,
       customerContactId: mgrName ? contactId : null,
       /*
@@ -299,6 +317,13 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
 
     if (project) {
       await updateProject.mutateAsync({ id: project.id, input })
+      // 청구·정산은 프로젝트를 저장한 뒤에 — 서버가 진행상태를 맞추므로 일반 탭의 진행상태보다 뒤에 와야 한다.
+      if (billingLines) {
+        const saved = await saveBilling.mutateAsync({ projectId: project.id, lines: billingLines })
+        onSaved(`${name} 프로젝트를 수정했습니다.${saved.prjState && saved.prjState !== input.prjState ? ` 진행상태: ${saved.prjState}` : ''}`)
+        onClose()
+        return
+      }
       onSaved(`${name} 프로젝트를 수정했습니다.`)
     } else {
       const created = await createProject.mutateAsync(input)
@@ -329,7 +354,61 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
         </>
       }
     >
-      <ErrorNotice error={createProject.error ?? updateProject.error} />
+      <ErrorNotice error={createProject.error ?? updateProject.error ?? saveBilling.error ?? billingQuery.error} />
+      {billingError ? (
+        <p className={ui.hint} style={{ color: '#d93025' }} role="alert">
+          {billingError}
+        </p>
+      ) : null}
+
+      {/* 탭 — 일반 / 청구·정산 (팀장님 2026-12-04) */}
+      <div role="tablist" style={{ display: 'flex', gap: 2, borderBottom: '1px solid #d0d4da', marginBottom: 12 }}>
+        {(
+          [
+            ['general', '일반'],
+            ['billing', '청구·정산'],
+          ] as const
+        ).map(([key, label]) => (
+          <button
+            key={key}
+            type="button"
+            role="tab"
+            aria-selected={tab === key}
+            disabled={key === 'billing' && !isEdit}
+            title={key === 'billing' && !isEdit ? '프로젝트를 등록한 뒤 수정 창에서 적을 수 있습니다' : undefined}
+            onClick={() => setTab(key)}
+            style={{
+              border: 'none',
+              background: 'none',
+              padding: '6px 14px',
+              cursor: key === 'billing' && !isEdit ? 'not-allowed' : 'pointer',
+              fontWeight: tab === key ? 700 : 400,
+              color: key === 'billing' && !isEdit ? '#9aa0a6' : undefined,
+              borderBottom: tab === key ? '3px solid #EC9820' : '3px solid transparent',
+              marginBottom: -1,
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'billing' && project && draft ? (
+        <ProjectBillingTab
+          data={billingQuery.data}
+          loading={billingQuery.isLoading}
+          draft={draft}
+          onChange={(next) => {
+            setDirty(true)
+            setBillingDraft(next)
+          }}
+          disabled={pending}
+        />
+      ) : tab === 'billing' ? (
+        <p className={ui.hint}>청구·정산 내역을 읽는 중…</p>
+      ) : null}
+
+      <div style={tab === 'general' ? undefined : { display: 'none' }}>
 
       {isEdit ? (
         <p className={ui.hint}>
@@ -590,20 +669,6 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
           </div>
         ) : null}
 
-        {/* 정산 — 결제 방식·정산일 (팀장님 2026-12-03, db/024). 영업 업무 워크시트의 '정산' 칸과 같은 값. */}
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="prj-pay-method">
-            정산 방식
-          </label>
-          <select id="prj-pay-method" className={ui.select} value={form.prjPayMethod} onChange={(e) => set('prjPayMethod', e.target.value)} disabled={pending}>
-            <option value="">(아직 없음)</option>
-            <option value="세금계산서">세금계산서 발행</option>
-            <option value="카드결제">카드결제</option>
-            <option value="나라빌">나라빌 청구</option>
-          </select>
-        </div>
-        <DateField id="prj-pay-day" label="정산일" value={form.prjPayDay} onChange={(v) => set('prjPayDay', v)} disabled={pending} />
-
         {/*
          * 시작일·마감일을 날짜와 시각 두 칸으로 나눈 것은 컬럼이 그렇게 생겼기 때문이다
          * (`prj_sday` 는 date, `prj_sday_time` 은 별도 text). 하나의 datetime 입력으로 합치면
@@ -714,7 +779,7 @@ export function ProjectFormModal({ project, onClose, onSaved }: Props) {
           />
         </div>
       </div>
-
+      </div>
     </Modal>
   )
 }

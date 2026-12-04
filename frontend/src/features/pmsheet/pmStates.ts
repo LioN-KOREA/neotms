@@ -57,7 +57,7 @@ const DEFAULT_COLORS: Record<string, { bg: string; fg: string }> = {
 
 /** 기본 상태의 프로젝트 연동 (서버 `PmProjectStateSyncOps` 와 같은 규칙). */
 export function builtinProjectState(name: string): PmStateDef['prj'] {
-  if (name === '납품 완료') return '완료'
+  if (name === '납품 완료') return '납품'
   if (name === '홀딩/캔슬') return '보류'
   if (name.startsWith('별도 관리')) return null
   return '진행'
@@ -85,7 +85,7 @@ export function effectiveStates(saved: PmStateDef[] | undefined | null): PmState
   for (const def of saved) {
     if (!def?.name || seen.has(def.name)) continue
     seen.add(def.name)
-    out.push(isBuiltin(def.name) ? { ...def, builtin: true, prj: builtinProjectState(def.name) } : { ...def, builtin: false })
+    out.push(isBuiltin(def.name) ? { ...def, builtin: true, prj: builtinProjectState(def.name) } : { ...def, builtin: false, prj: def.prj === '완료' ? '납품' : def.prj })
   }
   for (const def of DEFAULT_STATES) if (!seen.has(def.name)) out.push(def)
   return out
@@ -99,7 +99,7 @@ export function isClosedState(name: string | null | undefined, defs: PmStateDef[
   if (!name) return false
   const def = defs.find((d) => d.name === name)
   const prj = def ? def.prj : isBuiltin(name) ? builtinProjectState(name) : null
-  return prj === '완료' || prj === '보류'
+  return prj === '납품' || prj === '완료' || prj === '보류'
 }
 
 /**

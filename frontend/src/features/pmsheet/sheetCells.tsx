@@ -85,6 +85,8 @@ export interface SheetCell extends Cell {
    * 칸 값(정산 방식·날짜)과는 따로다 — 고칠 때 입력란에는 들어가지 않는다.
    */
   prepay?: { codes: readonly { id: string; code: string }[]; onOpen: (id: string) => void; partial?: boolean }
+  /** 글자 안 줄바꿈을 그대로 — 영업 정산 칸(청구 줄 / 정산 줄, 팀장님 2026-12-04). */
+  multiline?: boolean
   /** 입력기에서 목록으로 고른 번역가 id (고친 결과에 실려 시트로 간다). */
   pickedId?: string | null
 }
@@ -178,9 +180,11 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           style={
             cell.wrap === 'wrap'
               ? { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textOverflow: 'clip' }
-              : cell.wrap === 'clip'
-                ? { textOverflow: 'clip' }
-                : undefined
+              : cell.multiline
+                ? { whiteSpace: 'pre', textOverflow: 'clip' }
+                : cell.wrap === 'clip'
+                  ? { textOverflow: 'clip' }
+                  : undefined
           }
         >
           {cell.prepay && cell.prepay.codes.length > 0 ? (
@@ -204,20 +208,23 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
                   </a>
                 </span>
               ))}
-              {/* 일부 소진이면 두 줄 — 둘째 줄은 나머지 금액의 정산 칸 (팀장님 2026-12-03). */}
+              {/* 일부 소진이면 아래 줄에 나머지 금액의 청구·정산 (없으면 '미정산', 팀장님 2026-12-03). 다 소진이어도 청구·정산 줄이 있으면 아래 줄에. */}
               {cell.prepay.partial ? (
                 <>
                   <br />
                   {cell.text || <i className={css.placeholder}>미정산</i>}
                 </>
               ) : cell.text ? (
-                ' · '
+                <>
+                  <br />
+                  {cell.text}
+                </>
               ) : (
                 ''
               )}
             </>
           ) : null}
-          {cell.prepay?.partial && cell.prepay.codes.length > 0
+          {cell.prepay && cell.prepay.codes.length > 0
             ? null
             : cell.text || (cell.placeholder && !cell.prepay?.codes.length ? <i className={css.placeholder}>{cell.placeholder}</i> : '')}
           {cell.extra ? <span style={{ color: '#1a73e8' }}>{cell.text ? ' ' : ''}{cell.extra}</span> : null}

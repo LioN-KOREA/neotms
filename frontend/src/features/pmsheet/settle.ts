@@ -1,53 +1,59 @@
 /**
- * 영업 업무 워크시트의 정산 칸 (팀장님 2026-12-03) — 프로젝트의 결제 방식·정산일 ↔ `MM/DD 발행` 글자.
+ * 영업 업무 워크시트의 정산 칸 (팀장님 2026-12-03, 2026-12-04 청구·정산으로 바뀜).
+ *
+ * 정산 칸은 프로젝트 청구·정산 줄(db/026 project_billing)을 보여 주기만 한다 — 고치는 곳은 프로젝트 창의
+ * [청구·정산] 탭. 첫 줄은 청구(`12/03 발행`), 둘째 줄은 정산(`12/10 계좌송금`). 일부 금액이면 금액을 붙인다.
  * 가져오는 것이 없다(서버 테스트가 그대로 시험한다).
  */
-export type PayMethod = '세금계산서' | '카드결제' | '나라빌'
-/** 정산 결제 방식 → 시트 글자 (팀장님 2026-12-03). */
-export const PAY_WORDS: Record<string, string> = { 세금계산서: '발행', 카드결제: '카드결제', 나라빌: '나라빌 청구' }
-/** 정산 칸 고르기 목록 (날짜 앞은 사람이 적는다). */
-export const SETTLE_OPTIONS = ['발행', '카드결제', '나라빌 청구']
 
-/** 정산 칸 글자 — `MM/DD 발행` (날짜만·방식만도 그대로). */
-export function settleText(method: string | null | undefined, day: string | null | undefined): string {
-  const m = /^\d{4}-(\d{2})-(\d{2})/.exec(day ?? '')
-  const d = m ? `${m[1]!}/${m[2]!}` : ''
-  const w = method ? (PAY_WORDS[method] ?? method) : ''
-  return [d, w].filter(Boolean).join(' ')
+/** 청구 방식 (db/026 kind='bill'). */
+export const BILL_METHODS = ['세금계산서', '나라빌', '현금영수증'] as const
+/** 정산 방식 (db/026 kind='settle'). */
+export const SETTLE_METHODS = ['카드결제', '계좌송금'] as const
+export type BillMethod = (typeof BILL_METHODS)[number]
+export type SettleMethod = (typeof SETTLE_METHODS)[number]
+
+/** 청구·정산 탭의 '여부' 목록 글자 (팀장님 2026-12-04). */
+export const BILL_LABELS: Record<BillMethod, string> = { 세금계산서: '세금계산서 발행', 나라빌: '나라빌 청구', 현금영수증: '현금영수증 발행' }
+export const SETTLE_LABELS: Record<SettleMethod, string> = { 카드결제: '카드결제', 계좌송금: '계좌송금' }
+
+/** 시트 정산 칸의 짧은 글자. */
+const SHEET_WORDS: Record<string, string> = { 세금계산서: '발행', 나라빌: '나라빌 청구', 현금영수증: '현금영수증', 카드결제: '카드결제', 계좌송금: '계좌송금' }
+
+export interface BillingLineLike {
+  kind: string
+  method: string
+  day: string | null
+  amount: string | null
 }
 
-/**
- * 정산 칸에 적은 글자 → 결제 방식·정산일. 날짜는 `parseDate`(시트 날짜 읽기)로.
- * '발행'·'세금계산서' → 세금계산서, '카드'·'카드결제' → 카드결제, '나라빌'·'나라빌 청구' → 나라빌.
- */
-export function parseSettle(
-  text: string,
-  parseDate: (t: string) => { ok: true; value: string } | { ok: false; reason: string },
-): { ok: true; method: PayMethod | null; day: string | null } | { ok: false; reason: string } {
-  const t = text.trim()
-  if (t === '') return { ok: true, method: null, day: null }
-  const m = /^([0-9][0-9./-]*(?:\([^)]*\))?)?\s*(.*)$/.exec(t)
-  const datePart = (m?.[1] ?? '').trim()
-  const word = (m?.[2] ?? '').replace(/\s+/g, '')
-  let method: PayMethod | null = null
-  if (word === '') method = null
-  else if (word === '발행' || word.startsWith('세금계산서')) method = '세금계산서'
-  else if (word.startsWith('카드')) method = '카드결제'
-  else if (word.startsWith('나라빌')) method = '나라빌'
-  else return { ok: false, reason: `'${text}' — 정산은 '12/03 발행', '12/03 카드결제', '12/03 나라빌 청구' 처럼 적어 주세요.` }
-  let day: string | null = null
-  if (datePart) {
-    const d = parseDate(datePart)
-    if (!d.ok) return d
-    day = d.value || null
-  }
-  return { ok: true, method, day }
+const mmdd = (day: string | null | undefined) => {
+  const m = /^\d{4}-(\d{2})-(\d{2})/.exec(day ?? '')
+  return m ? `${m[1]!}/${m[2]!}` : ''
+}
+
+const won = (amount: string | null) => {
+  if (amount === null || amount === '') return ''
+  const n = Number(amount)
+  return Number.isFinite(n) ? n.toLocaleString('ko-KR', { maximumFractionDigits: 2 }) : amount
+}
+
+/** 한 줄 — `12/03 발행` (일부 금액이면 `12/03 발행 1,000,000`). */
+export function billingLineText(l: BillingLineLike): string {
+  return [mmdd(l.day), SHEET_WORDS[l.method] ?? l.method, won(l.amount)].filter(Boolean).join(' ')
+}
+
+/** 정산 칸 글자 — 청구 줄들(` · ` 로 이어서) + 줄바꿈 + 정산 줄들. 없으면 ''. */
+export function settleCellText(lines: readonly BillingLineLike[] | undefined): string {
+  const bills = (lines ?? []).filter((l) => l.kind === 'bill').map(billingLineText)
+  const settles = (lines ?? []).filter((l) => l.kind === 'settle').map(billingLineText)
+  return [bills.join(' · '), settles.join(' · ')].filter(Boolean).join('\n')
 }
 
 /** 정산·선결제 판단에 쓰는 행 값 (PmSheetRow 의 일부). */
 export interface SettleFacts {
-  prjPayMethod?: string | null
-  prjPayDay?: string | null
+  billing?: readonly BillingLineLike[]
+  settleLeft?: string | null
   prepays?: readonly { id: string; code: string }[]
   prjPrepayShort?: string | null
 }
@@ -65,12 +71,12 @@ export function prepayUse(r: SettleFacts): 'full' | 'partial' | null {
 }
 
 /**
- * 영업 시트 아카이빙 범위 (팀장님 2026-12-03).
- *   * 'settled' — 정산 완료: 계산서 발행·카드 결제·나라빌 청구에 날짜까지 적힌 프로젝트 (선결제 일부 소진이면 나머지를 이렇게 정산한 것)
+ * 영업 시트 아카이빙 범위 (팀장님 2026-12-03, 2026-12-04 정산 잔액 기준으로).
+ *   * 'settled' — 정산 완료: 정산 줄이 있고 정산 잔액이 0 이하 (선결제 소진분은 정산된 것으로 본다)
  *   * 'prepay'  — 선결제로 다 소진한 프로젝트
  */
 export function salesArchiveKind(r: SettleFacts): 'settled' | 'prepay' | null {
   if (prepayUse(r) === 'full') return 'prepay'
-  if ((r.prjPayMethod === '세금계산서' || r.prjPayMethod === '카드결제' || r.prjPayMethod === '나라빌') && !!r.prjPayDay) return 'settled'
+  if (r.settleLeft !== null && r.settleLeft !== undefined && r.settleLeft !== '' && Number(r.settleLeft) <= 0) return 'settled'
   return null
 }

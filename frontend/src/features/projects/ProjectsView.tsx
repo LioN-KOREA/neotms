@@ -2,7 +2,7 @@ import { useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useProfile, useProjects } from '@/apis/queries/neotms.query'
 import { useDeleteProject } from '@/apis/queries/neotms.mutation'
-import { codeOptions, PROJECT_MONEY_STATES, PROJECT_STATES } from '@/apis/neotms.codes'
+import { codeOptions, PROJECT_MONEY_STATES, PROJECT_STATES, PROJECT_STATES_CLOSED } from '@/apis/neotms.codes'
 import {
   PROJECT_ACCEPTANCE_ACCEPTED,
   PROJECT_ACCEPTANCE_ASSIGNED,
@@ -413,7 +413,7 @@ export function ProjectsView() {
                     <div>{formatDate(row.prjSday)} →</div>
                     <div
                       className={
-                        isOverdue(row.prjEday) && row.prjState !== '완료' && row.prjState !== '취소'
+                        isOverdue(row.prjEday) && !PROJECT_STATES_CLOSED.includes(row.prjState ?? '')
                           ? ui.amountNeg
                           : undefined
                       }

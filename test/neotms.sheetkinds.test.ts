@@ -12,8 +12,9 @@ import {
   pmSheetAccess,
 } from "../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsSheetAccess";
 import { toSalesSheetRow } from "../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops";
-import { parseSettle, prepayUse, salesArchiveKind, settleText } from "../frontend/src/features/pmsheet/settle";
-import { parseSheetDate } from "../frontend/src/features/pmsheet/sheetFormat";
+import { billingLineText, prepayUse, salesArchiveKind, settleCellText } from "../frontend/src/features/pmsheet/settle";
+import { addLine, draftFromLines, dueOf, linesFromDraft, partTotals, togglePartial } from "../frontend/src/features/projects/billingDraft";
+import { sheetMoneyPatch } from "../frontend/src/features/jobs/sheetMoney";
 import { isSheetAdmin, SHEET_KINDS, sheetKindAt, sheetKindsFor } from "../frontend/src/shared/sheetKinds";
 
 const SUPER = "NEOTMS_USER_ATTRIBUTE_SUPERUSER";
@@ -91,21 +92,23 @@ describe("영업 업무 워크시트 (2026-12-03)", () => {
     const part = src.slice(src.indexOf("export const SALES_COLUMNS"), src.indexOf("export const fixedColumnsOf"));
     const labels = [...part.matchAll(/label: '([^']+)'/g)].map((m) => m[1]);
     expect(labels).toEqual([
-      "행ID", "Proj. No", "Proj Code.", "착수일", "납품일", "운영PM", "업체명", "프로젝트명", "담당자",
+      "행ID", "작업 그룹", "PRCODE", "진행 상태", "착수일", "납품일", "운영PM", "업체명", "프로젝트명", "담당자",
       "Email", "연락처", "물량", "단가", "할인액", "금액", "정산", "비고",
     ]);
   });
-  test("정산: MM/DD + 발행 / 카드결제 / 나라빌 청구", () => {
-    const pd = (t: string) => parseSheetDate(t, false, new Date(2026, 11, 3));
-    expect(settleText("세금계산서", "2026-12-03")).toBe("12/03 발행");
-    expect(settleText("카드결제", "2026-11-30")).toBe("11/30 카드결제");
-    expect(settleText("나라빌", null)).toBe("나라빌 청구");
-    expect(settleText(null, null)).toBe("");
-    expect(parseSettle("12/3 발행", pd)).toEqual({ ok: true, method: "세금계산서", day: "2026-12-03" });
-    expect(parseSettle("12.03 카드", pd)).toEqual({ ok: true, method: "카드결제", day: "2026-12-03" });
-    expect(parseSettle("나라빌 청구", pd)).toEqual({ ok: true, method: "나라빌", day: null });
-    expect(parseSettle("", pd)).toEqual({ ok: true, method: null, day: null });
-    expect(parseSettle("12/03 현금", pd).ok).toBe(false);
+  test("정산 칸: 청구 줄 / 정산 줄 (2026-12-04)", () => {
+    expect(billingLineText({ kind: "bill", method: "세금계산서", day: "2026-12-03", amount: null })).toBe("12/03 발행");
+    expect(billingLineText({ kind: "bill", method: "나라빌", day: null, amount: null })).toBe("나라빌 청구");
+    expect(billingLineText({ kind: "settle", method: "계좌송금", day: "2026-12-10", amount: "1500000.00" })).toBe("12/10 계좌송금 1,500,000");
+    expect(
+      settleCellText([
+        { kind: "bill", method: "세금계산서", day: "2026-12-03", amount: "300000" },
+        { kind: "bill", method: "현금영수증", day: "2026-12-04", amount: "200000" },
+        { kind: "settle", method: "카드결제", day: "2026-12-05", amount: null },
+      ]),
+    ).toBe("12/03 발행 300,000 · 12/04 현금영수증 200,000\n12/05 카드결제");
+    expect(settleCellText([])).toBe("");
+    expect(settleCellText(undefined)).toBe("");
   });
   test("rows: projects whose 영업담당자 is the owner; writes allowed on them", () => {
     const d = readFileSync(path.join(__dirname, "../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops.ts"), "utf8");
@@ -186,16 +189,95 @@ describe("영업 아카이빙 범위·선결제 일부 소진 (2026-12-03)", () 
     expect(prepayUse({ prepays: pp, prjPrepayShort: "120000" })).toBe("partial");
     expect(prepayUse({ prepays: [], prjPrepayShort: null })).toBeNull();
   });
-  test("salesArchiveKind: 계산서·카드·나라빌 + 날짜 = settled, 선결제 다 소진 = prepay, 미정산 = none", () => {
-    expect(salesArchiveKind({ prjPayMethod: "세금계산서", prjPayDay: "2026-12-03" })).toBe("settled");
-    expect(salesArchiveKind({ prjPayMethod: "카드결제", prjPayDay: "2026-12-03" })).toBe("settled");
-    expect(salesArchiveKind({ prjPayMethod: "나라빌", prjPayDay: "2026-12-03" })).toBe("settled");
-    expect(salesArchiveKind({ prjPayMethod: "세금계산서", prjPayDay: null })).toBeNull();
+  test("salesArchiveKind: 정산 잔액 0 = settled, 선결제 다 소진 = prepay, 그 밖 = none (2026-12-04)", () => {
+    expect(salesArchiveKind({ settleLeft: "0" })).toBe("settled");
+    expect(salesArchiveKind({ settleLeft: "-10" })).toBe("settled");
+    expect(salesArchiveKind({ settleLeft: "5000" })).toBeNull();
+    expect(salesArchiveKind({ settleLeft: null })).toBeNull();
+    expect(salesArchiveKind({})).toBeNull();
     expect(salesArchiveKind({ prepays: pp, prjPrepayShort: "0" })).toBe("prepay");
     expect(salesArchiveKind({ prepays: pp, prjPrepayShort: "5000" })).toBeNull();
-    expect(salesArchiveKind({ prepays: pp, prjPrepayShort: "5000", prjPayMethod: "카드결제", prjPayDay: "2026-12-03" })).toBe("settled");
+    expect(salesArchiveKind({ prepays: pp, prjPrepayShort: "5000", settleLeft: "0" })).toBe("settled");
   });
   test("sales rows carry the shortfall", () => {
     expect(toSalesSheetRow({ job_id: "1", project_id: "2", prj_prepay_short: "1500.00" }).prjPrepayShort).toBe("1500.00");
+  });
+});
+
+describe("프로젝트 청구·정산 탭 (2026-12-04)", () => {
+  test("draft ↔ lines: 한 줄 전액 / 일부 여러 줄", () => {
+    const d = draftFromLines([{ kind: "bill", method: "세금계산서", day: "2026-12-03", amount: null }]);
+    expect(d.bill).toEqual({ partial: false, lines: [{ method: "세금계산서", day: "2026-12-03", amount: "" }] });
+    expect(d.settle.partial).toBe(false);
+    expect(linesFromDraft(d)).toEqual([{ kind: "bill", method: "세금계산서", day: "2026-12-03", amount: null }]);
+    const p = draftFromLines([
+      { kind: "settle", method: "카드결제", day: null, amount: "1000.00" },
+      { kind: "settle", method: "계좌송금", day: null, amount: "500" },
+    ]);
+    expect(p.settle.partial).toBe(true);
+    expect(linesFromDraft(p)).toEqual([
+      { kind: "settle", method: "카드결제", day: null, amount: "1000" },
+      { kind: "settle", method: "계좌송금", day: null, amount: "500" },
+    ]);
+  });
+  test("미청구 줄은 저장하지 않고, 일부 금액이 숫자가 아니면 오류", () => {
+    expect(linesFromDraft(draftFromLines([]))).toEqual([]);
+    const bad = { bill: { partial: true, lines: [{ method: "나라빌", day: "", amount: "abc" }] }, settle: { partial: false, lines: [{ method: "", day: "", amount: "" }] } };
+    expect("error" in (linesFromDraft(bad) as object)).toBe(true);
+  });
+  test("잔액: 매출액 − 선결제 소진 − 일부 금액 합", () => {
+    expect(dueOf("1000000", "300000")).toBe(700000);
+    expect(dueOf("100", "300")).toBe(0);
+    const whole = { partial: false, lines: [{ method: "세금계산서", day: "", amount: "" }] };
+    expect(partTotals(whole, 700000)).toEqual({ amount: 700000, left: 0 });
+    expect(partTotals({ partial: false, lines: [{ method: "", day: "", amount: "" }] }, 700000)).toEqual({ amount: 0, left: 700000 });
+    const part = togglePartial(whole, true, 700000);
+    expect(part.lines[0]!.amount).toBe("700000");
+    const two = addLine({ partial: true, lines: [{ method: "세금계산서", day: "", amount: "400000" }] }, 700000);
+    expect(two.lines[1]!.amount).toBe("300000");
+    expect(partTotals({ ...two, lines: [two.lines[0]!, { ...two.lines[1]!, method: "나라빌" }] }, 700000)).toEqual({ amount: 700000, left: 0 });
+  });
+});
+
+describe("영업 시트 금액 고치기 (2026-12-04)", () => {
+  const job = { coinCode: "KRW", jobVolume: "1000", jobRawVolume: "1000", jobBasis: "1", jobPrice: "100", jobPriceMode: "unit", jobPriceDis: null, jobPriceVat: "10000.00", jobPriceKsum: "100000.00" };
+  test("물량·단가·할인 → 합계·원화·세액 (원 미만 반올림)", () => {
+    expect(sheetMoneyPatch(job, true, "salesVolume", "1500")).toEqual({
+      jobVolume: "1500", jobRawVolume: "1500", jobPriceSum: "150000.00", jobPriceKsum: "150000.00", jobPriceVat: "15000.00",
+    });
+    expect(sheetMoneyPatch(job, true, "salesPrice", "95")).toMatchObject({ jobPrice: "95", jobPriceSum: "95000.00", jobPriceVat: "9500.00" });
+    expect(sheetMoneyPatch(job, true, "salesDis", "5")).toMatchObject({ jobPriceDis: "5", jobPriceSum: "99995.00", jobPriceVat: "10000.00" });
+    expect(sheetMoneyPatch(job, true, "salesDis", "")).toMatchObject({ jobPriceDis: null, jobPriceSum: "100000.00" });
+  });
+  test("기준이 1 이 아니면 액면 물량만", () => {
+    expect(sheetMoneyPatch({ ...job, jobBasis: "250" }, true, "salesVolume", "10")).not.toHaveProperty("jobRawVolume");
+  });
+  test("영세율 원화는 세액 0 유지, 외화·부가세 포함·비언어·음수·초과 할인은 거절", () => {
+    expect(sheetMoneyPatch({ ...job, jobPriceVat: "0.00" }, true, "salesPrice", "200")).toMatchObject({ jobPriceVat: "0.00" });
+    expect(sheetMoneyPatch({ ...job, coinCode: "USD" }, true, "salesPrice", "1")).toHaveProperty("error");
+    expect(sheetMoneyPatch({ ...job, jobPriceVatIncl: true }, true, "salesPrice", "1")).toHaveProperty("error");
+    expect(sheetMoneyPatch(job, false, "salesPrice", "1")).toHaveProperty("error");
+    expect(sheetMoneyPatch(job, true, "salesPrice", "-1")).toHaveProperty("error");
+    expect(sheetMoneyPatch(job, true, "salesDis", "200000")).toHaveProperty("error");
+  });
+});
+
+describe("청구·정산 서버·DB (db/026)", () => {
+  const sql = readFileSync(path.join(__dirname, "../db/026_project_billing.sql"), "utf8");
+  test("상태 동기화 규칙과 '완료' → '납품'", () => {
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS project_billing");
+    expect(sql).toContain("neotms_billing_sync_project");
+    expect(sql).toContain("UPDATE project SET prj_state = '납품' WHERE prj_state = '완료'");
+    for (const w of ["'청구·정산'", "'종료'", "'일부청구'", "'전체청구'"]) expect(sql).toContain(w);
+  });
+  test("시트 상태 연동은 청구·정산·종료를 되돌리지 않는다", () => {
+    const d = readFileSync(path.join(__dirname, "../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops.ts"), "utf8");
+    expect(d).toContain("st_billing");
+    expect(d).toContain("st_done_legacy");
+  });
+  test("routes", () => {
+    const h = readFileSync(path.join(__dirname, "../lambdas/neotms/nodejs/neotms/neotms.handler.ts"), "utf8");
+    expect(h).toContain('path: `${PROJECTS}/:id/billing`, method: "GET"');
+    expect(h).toContain('path: `${PROJECTS}/:id/billing`, method: "PUT"');
   });
 });

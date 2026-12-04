@@ -12,4 +12,6 @@ export const DEFAULT_COLUMN_STYLES: Record<string, PmStyle> = Object.fromEntries
   ['remark', { wrap: 'wrap' } as PmStyle],
   // 영업 업무 워크시트 금액 칸 — 셀은 오른쪽 정렬 (팀장님 2026-12-03, 머리글은 늘 가운데).
   ...['salesVolume', 'salesPrice', 'salesDis', 'salesSum'].map((k) => [k, { align: 'right' } as PmStyle]),
+  // 작업 그룹·진행 상태·착수일은 가운데 (팀장님 2026-12-04) — 빈 줄도 열 꾸밈을 따른다.
+  ...['jobGroup', 'jobState', 'jobSday'].map((k) => [k, { align: 'center' } as PmStyle]),
 ])

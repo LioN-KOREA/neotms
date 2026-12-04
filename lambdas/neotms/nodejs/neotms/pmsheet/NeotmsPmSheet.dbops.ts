@@ -31,7 +31,7 @@
 // kind; the PO screen remains the place for the rest.
 
 import { PO_STATE_CANCELLED } from "../NeotmsPoStates.js";
-import { PROJECT_STATE_ACTIVE, PROJECT_STATE_DONE, PROJECT_STATE_HOLD } from "../NeotmsProjectStates.js";
+import { PROJECT_STATE_ACTIVE, PROJECT_STATE_DONE, PROJECT_STATE_DONE_LEGACY, PROJECT_STATE_HOLD, PROJECT_STATES_BILLING } from "../NeotmsProjectStates.js";
 import { PM_STATES } from "./NeotmsPmSheet.schemas.js";
 import { param, readBool, readId, readInt, readText, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
 
@@ -108,6 +108,10 @@ export type PmSheetRow = {
   prepays?: { id: string; code: string }[];
   /** 선결제 밖에서 더 받을 금액 (project.prj_prepay_short, db/018). 0 = 선결제로 다 소진, 0 보다 크면 일부 소진. */
   prjPrepayShort?: string | null;
+  /** 프로젝트 청구·정산 줄 (db/026, 팀장님 2026-12-04) — 정산 칸에 보인다. amount null = 전액. */
+  billing?: { kind: string; method: string; day: string | null; amount: string | null }[];
+  /** 정산 잔액 (공급가) — 0 이하면 정산 완료. 정산 줄이 없으면 null. */
+  settleLeft?: string | null;
 };
 
 export type PmSheetCell = {
@@ -275,6 +279,8 @@ export function toSalesSheetRow(row: SqlRow): PmSheetRow {
     prjPayDay: readDate(row, "prj_pay_day"),
     prepays: readJson<{ id: string; code: string }[]>(row, "prepays", []),
     prjPrepayShort: readNum(row, "prj_prepay_short"),
+    billing: readJson<{ kind: string; method: string; day: string | null; amount: string | null }[]>(row, "billing", []),
+    settleLeft: readNum(row, "settle_left"),
   };
 }
 
@@ -430,7 +436,7 @@ export const SalesSheetRowsOps = (staffId: string): SqlOps<PmSheetRow[]> => ({
            ${poSelect("rv")},
            r.pm_state, r.fields, r.row_style, r.ord_no, r.group_monthly, r.merged_into,
            NULL::bigint AS rehandover_id,
-           ppx.prepays, p.prj_prepay_short
+           ppx.prepays, p.prj_prepay_short, blx.billing, blx.settle_left
       FROM job j
       JOIN project p ON p.id = j.project_id AND p.deleted = false
       LEFT JOIN customer_contact cc ON cc.id = p.customer_contact_id
@@ -442,6 +448,14 @@ export const SalesSheetRowsOps = (staffId: string): SqlOps<PmSheetRow[]> => ({
                   JOIN prepayment pp ON pp.id = pj.prepay_id AND pp.deleted = false
                  WHERE pj.project_id = p.id AND pj.deleted = false) u
       ) ppx ON true
+      -- 청구·정산 (db/026, 팀장님 2026-12-04): 정산 칸에 청구 줄·정산 줄, 아카이빙의 '정산 완료' 는 정산 잔액 0.
+      LEFT JOIN LATERAL (
+        SELECT COALESCE(json_agg(json_build_object('kind', b.kind, 'method', b.method, 'day', b.day, 'amount', b.amount)
+                                 ORDER BY b.kind, b.sort, b.id), '[]'::json) AS billing,
+               CASE WHEN bool_or(b.kind = 'settle') THEN neotms_project_billing_balance(p.id, 'settle') END AS settle_left
+          FROM project_billing b
+         WHERE b.project_id = p.id
+      ) blx ON true
       LEFT JOIN job_detail_linguistic jdl ON jdl.job_id = j.id
       ${poLateral("tr", "po.po_work_code IS DISTINCT FROM '감수'")}
       ${poLateral("rv", "po.po_work_code = '감수'")}
@@ -646,8 +660,8 @@ export const PmStaffNameOps = (staffId: string): SqlOps<string | null> => ({
 
 /**
  * Re-derive a project's 진행상태 from the PM statuses of its jobs (기획서: 인계 수령~납품 대기 →
- * 진행, 납품 완료 → 완료, 홀딩/캔슬 → 보류). Any job in progress keeps the project 진행; otherwise
- * any 완료 makes it 완료; otherwise all on hold → 보류. The 별도 관리 markers carry no state.
+ * 진행, 납품 완료 → 납품(옛 '완료'), 홀딩/캔슬 → 보류). Any job in progress keeps the project 진행; otherwise
+ * any 납품 makes it 납품; otherwise all on hold → 보류. The 별도 관리 markers carry no state.
  * Touches the project only when the derived value differs, so it never bumps updated_at for nothing.
  */
 export const PmProjectStateSyncOps = (jobId: string, actor: string): SqlOps<string | null> => ({
@@ -663,6 +677,7 @@ export const PmProjectStateSyncOps = (jobId: string, actor: string): SqlOps<stri
                ELSE (SELECT CASE e->>'prj'
                               WHEN :st_active THEN :st_active
                               WHEN :st_done THEN :st_done
+                              WHEN :st_done_legacy THEN :st_done
                               WHEN :st_hold THEN :st_hold
                             END
                        FROM pm_sheet_pref pf,
@@ -689,6 +704,8 @@ export const PmProjectStateSyncOps = (jobId: string, actor: string): SqlOps<stri
      WHERE p.id = (SELECT project_id FROM job WHERE id = :job_id)
        AND d.s IS NOT NULL
        AND p.prj_state IS DISTINCT FROM d.s
+       -- 청구·정산 탭이 정한 상태(청구·정산·종료)는 시트 상태로 되돌리지 않는다 (db/026)
+       AND NOT (COALESCE(p.prj_state, '') = ANY(:st_billing))
     RETURNING p.prj_state
   `,
   parameters: [
@@ -696,6 +713,8 @@ export const PmProjectStateSyncOps = (jobId: string, actor: string): SqlOps<stri
     param("actor", actor, "text"),
     param("st_active", PROJECT_STATE_ACTIVE, "text"),
     param("st_done", PROJECT_STATE_DONE, "text"),
+    param("st_done_legacy", PROJECT_STATE_DONE_LEGACY, "text"),
+    param("st_billing", [...PROJECT_STATES_BILLING], "textArray"),
     param("st_hold", PROJECT_STATE_HOLD, "text"),
     param("builtin", [...PM_STATES], "textArray"),
   ],

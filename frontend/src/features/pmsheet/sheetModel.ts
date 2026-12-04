@@ -6,7 +6,8 @@
 import { type PmSheetCell, type PmSheetRow, type PmStyle } from '@/apis/pmsheet.api'
 import { evaluateFormula, isFormula, type FormulaValue } from './sheetFormula'
 import { asNumber, formatHour, formatNumber, formatSheetDate, isYmd, parseSheetDate, todayYmd, toYmd } from './sheetFormat'
-import { isCustomKey, settleText, type SheetColumn } from './sheetColumns'
+import { isCustomKey, type SheetColumn } from './sheetColumns'
+import { settleCellText } from './settle'
 import type { LabelRole } from './labels'
 
 export interface CellValue {
@@ -147,6 +148,8 @@ export function fixedRaw(row: PmSheetRow, key: string, ctx: Pick<DisplayContext,
       return row.jobGroup ?? ''
     case 'jobSday':
       return row.jobSday ?? ''
+    case 'jobState':
+      return row.jobState ?? ''
     case 'prjPmName':
       return row.prjPmName ?? ''
     case 'prjName':
@@ -166,7 +169,7 @@ export function fixedRaw(row: PmSheetRow, key: string, ctx: Pick<DisplayContext,
     case 'salesSum':
       return row.jobPriceSum ?? ''
     case 'settle':
-      return settleText(row.prjPayMethod, row.prjPayDay)
+      return settleCellText(row.billing)
     case 'salesRemark':
       return row.fields.salesRemark ?? ''
     default:

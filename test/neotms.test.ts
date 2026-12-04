@@ -3893,7 +3893,7 @@ describe("the 대시보드 aggregate", () => {
         /PROJECT_STATE_(\w+)/g,
       ),
     ].map((m) => new RegExp(`PROJECT_STATE_${m[1]!} = "([^"]+)"`).exec(states)?.[1]);
-    expect(server).toEqual(["견적", "진행", "완료", "보류", "취소"]);
+    expect(server).toEqual(["견적", "진행", "납품", "보류", "취소", "청구·정산", "종료"]);
 
     const codes = frontendFile("apis", "neotms.codes.ts");
     const block = /export const PROJECT_STATES[^=]*=\s*\[([\s\S]*?)\n\]/.exec(codes)?.[1] ?? "";

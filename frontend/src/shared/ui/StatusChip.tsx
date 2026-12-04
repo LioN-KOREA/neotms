@@ -58,6 +58,11 @@ const TONES: Readonly<Record<string, Tone>> = {
   완료: OK,
   보류: WAIT,
   취소: OFF,
+  // 청구·정산 (db/026) — 받을 돈이 남은 칸은 주황, 다 받은 끝은 초록. '납품' 은 아래 발주와 같은 뜻(일은 끝, 돈은 아직).
+  '청구·정산': WARN,
+  종료: OK,
+  일부청구: WARN,
+  전체청구: OK,
   // 작업
   대기: WAIT,
   검수: INFO,

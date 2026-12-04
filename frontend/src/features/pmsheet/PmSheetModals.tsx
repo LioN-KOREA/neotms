@@ -655,7 +655,7 @@ export function StatesModal(props: {
               onChange={(e) => update(i, { prj: (e.target.value || null) as PmStateDef['prj'] })}
             >
               <option value="진행">진행</option>
-              <option value="완료">완료</option>
+              <option value="납품">납품</option>
               <option value="보류">보류</option>
               <option value="">연동 안 함</option>
             </select>

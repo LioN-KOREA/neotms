@@ -55,7 +55,7 @@ import {
 import { useUpdateJob, useUpdateProject, useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import type { PoAction } from '@/features/purchaseorders/poDraft'
 import { useCodeOptions } from '@/apis/queries/neotms.query'
-import { CODE_DOMAIN } from '@/apis/neotms.codes'
+import { CODE_DOMAIN, JOB_STATES, PROJECT_STATE_BILLING, PROJECT_STATE_DONE, PROJECT_STATE_ENDED } from '@/apis/neotms.codes'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { conditionalStyle } from './conditional'
 import {
@@ -64,8 +64,6 @@ import {
   appendKey,
   buildColumns,
   fixedColumnsOf,
-  parseSettle,
-  settleText,
   type SheetMode,
   isCustomKey,
   mergeStyle,
@@ -155,6 +153,12 @@ import {
 import css from './PmSheet.module.css'
 import { SheetPoModal } from './SheetPoModal'
 import { prepayUse, salesArchiveKind } from './settle'
+import { sheetMoneyPatch, type SheetMoneyKey } from '@/features/jobs/sheetMoney'
+import { ProjectFormModal } from '@/features/projects/ProjectFormModal'
+import { useAssignableStaff, useProject } from '@/apis/queries/neotms.query'
+import { fetchJob } from '@/apis/neotms.api'
+import { ASSIGNABLE_ATTRIBUTES } from '@/apis/neotms.types'
+import { isLinguistic } from '@/apis/neotms.codes'
 import { LedgerModal } from '@/features/prepayments/PrepaymentsView'
 import { PortalJump, type PortalTarget } from './PortalJump'
 import { PoRequestMailFlow } from '@/features/purchaseorders/PoRequestMailFlow'
@@ -771,7 +775,12 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     if (todo.length === 0) return
     void (async () => {
       try {
-        for (const t of todo) if (t.row.prjState !== t.want) await updateProject(t.row.projectId, { prjState: t.want })
+        for (const t of todo) {
+          // 라벨의 '완료' 는 프로젝트 '납품' (팀장님 2026-12-04). 청구·정산·종료는 청구·정산 탭이 정한 것이라 건드리지 않는다.
+          const prj = t.want === '완료' ? PROJECT_STATE_DONE : t.want
+          if (t.row.prjState === PROJECT_STATE_BILLING || t.row.prjState === PROJECT_STATE_ENDED) continue
+          if (t.row.prjState !== prj) await updateProject(t.row.projectId, { prjState: prj })
+        }
         await savePref('view', {
           ...(prefs.view ?? {}),
           labels: labels.map((l) => {
@@ -900,10 +909,6 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       }
       return { ok: true, value: t }
     }
-    if (column.key === 'settle') {
-      const r = parseSettle(text, (t) => parseSheetDate(t, false))
-      return r.ok ? { ok: true, value: settleText(r.method, r.day) } : r
-    }
     if (column.key === 'pmState' && text && !stateDefs.some((d) => d.name === text)) {
       return { ok: false, reason: `'${text}' 는 진행 상태 목록에 없습니다.` }
     }
@@ -924,14 +929,30 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         await patchPmRow({ staffId: ownerId, jobId: row.jobId, fields: { [key]: value } })
       }
     } else if (src === 'job') {
+      if (key === 'salesVolume' || key === 'salesPrice' || key === 'salesDis') {
+        // 영업 시트 금액 (팀장님 2026-12-04) — 작업 창과 같은 계산으로 합계·원화·세액까지 (외화·부가세 포함 단가·비언어는 작업 창에서).
+        const job = await fetchJob(row.jobId)
+        const patch = sheetMoneyPatch(job, isLinguistic(job.jobType), key as SheetMoneyKey, value)
+        if ('error' in patch) throw new Error(patch.error)
+        await updateJob.mutateAsync({ id: row.jobId, input: patch })
+        return
+      }
+      if (key === 'jobState') {
+        await updateJob.mutateAsync({ id: row.jobId, input: { jobState: value || null } })
+        return
+      }
       const input = key === 'jobEday' ? { jobEday: value || null } : key === 'jobSday' ? { jobSday: value || null } : { jobEdayTime: value || null }
       await updateJob.mutateAsync({ id: row.jobId, input })
     } else if (src === 'project') {
       // 영업 업무 워크시트 (팀장님 2026-12-03) — 프로젝트 값. 같은 프로젝트의 행이 함께 바뀐다.
-      if (key === 'settle') {
-        const r = parseSettle(value, (t) => parseSheetDate(t, false))
-        if (!r.ok) throw new Error(r.reason)
-        await saveProject.mutateAsync({ id: row.projectId, input: { prjPayMethod: r.method, prjPayDay: r.day } })
+      if (key === 'prjPmName') {
+        // 운영PM = 프로젝트 총괄PM (팀장님 2026-12-04). 바꾸면 새 PM 이 인계 확인(수락)을 한다 — 프로젝트 창과 같다.
+        const name = value.trim()
+        if (!name) throw new Error('운영PM 은 비울 수 없습니다. 바꿀 PM 을 고르세요.')
+        const staff = (pmStaff.data?.items ?? []).find((p) => (p.name || p.mgrId) === name)
+        if (!staff) throw new Error(`'${name}' 님은 PM 목록에 없습니다.`)
+        await saveProject.mutateAsync({ id: row.projectId, input: { prjPmId: staff.id } })
+        onNotice(`프로젝트 ${row.prjCode} 운영PM 을 ${name} 님으로 바꿨습니다. ${name} 님이 인계 확인(수락)을 하게 됩니다.`)
       } else if (key === 'prjName') {
         if (!value.trim()) throw new Error('프로젝트명은 비울 수 없습니다.')
         await saveProject.mutateAsync({ id: row.projectId, input: { prjName: value } })
@@ -1118,6 +1139,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   }
   /** 정산 칸의 선결제 코드를 눌러 띄운 장부 (팀장님 2026-12-03). */
   const [ledgerOf, setLedgerOf] = useState<string | null>(null)
+  /** 정산 칸을 누르면 그 프로젝트의 수정 창을 [청구·정산] 탭으로 (팀장님 2026-12-04). */
+  const [billingOf, setBillingOf] = useState<string | null>(null)
+  /** 운영PM 칸 목록 — 총괄PM 이 될 수 있는 사람 (프로젝트 창의 PM 고르기와 같은 목록). */
+  const pmStaff = useAssignableStaff(ASSIGNABLE_ATTRIBUTES[1])
+  const pmChoices = (pmStaff.data?.items ?? []).map((p) => p.name || p.mgrId)
   const [sheetPo, setSheetPo] = useState<{
     action: PoAction
     projectId: string
@@ -1216,7 +1242,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const archiveSpans = spans.filter((sp) => labelStateOf.get(sp.id)?.shown === '완료')
   /*
    * 영업 업무 워크시트 (팀장님 2026-12-03): 진행 상태 칸이 없으니 아카이빙 창에서 고른 범위 + 누를 때 고른 행.
-   *   범위: 정산 완료(계산서 발행·카드 결제·나라빌 청구에 날짜까지) / 선결제 소진(선결제로 다 소진) — `salesArchiveKind`.
+   *   범위: 정산 완료(청구·정산 탭의 정산 잔액 0, 2026-12-04) / 선결제 소진(선결제로 다 소진) — `salesArchiveKind`.
    * 정산은 프로젝트 단위라 같은 프로젝트의 행이 함께 넘어간다.
    */
   const inScope = (r: PmSheetRow, scope: { settled: boolean; prepay: boolean }) => {
@@ -2397,6 +2423,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             column.key === 'settle' && row.prepays?.length
               ? { codes: row.prepays, onOpen: setLedgerOf, partial: prepayUse(row) === 'partial' }
               : undefined,
+          multiline: column.key === 'settle' || undefined,
           href: v.href,
           internal: v.internal,
           onNavigate: (href) => void navigate(href),
@@ -2407,14 +2434,23 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
               ? `${v.shown}${extra ? `\n덧붙인 글(시트에만): ${extra}` : ''}\n(글을 쳐서 덧붙일 수 있습니다 — 프로젝트에는 반영되지 않습니다)`
               : v.tooltip,
           nonEditable: !editable,
-          choices: column.key === 'pmState' ? stateNames : undefined,
+          choices:
+            column.key === 'pmState'
+              ? stateNames
+              : column.key === 'jobState'
+                ? JOB_STATES.map((o) => o.value)
+                : column.key === 'prjPmName'
+                  ? pmChoices
+                  : undefined,
           // 진행 상태·업무는 한 번 눌러 바로 목록을 연다 (팀장님 2026-11-25, 업무 2026-11-26). 업무를 더블클릭하면 직접 입력.
           onQuickPick:
             column.key === 'pmState' && editable
               ? (x: number, y: number) => setStateMenu({ jobId: row.jobId, x, y })
               : column.key === 'task' && editable
                 ? (x: number, y: number) => setTaskMenu({ jobId: row.jobId, x, y })
-                : undefined,
+                : column.key === 'settle'
+                  ? () => setBillingOf(row.projectId)
+                  : undefined,
           placeholder: column.spec.kind === 'picker' && po ? '미지정' : undefined,
           // 번역가·감수자: 더블클릭하면 찾기 입력기, 오른쪽 단추는 발행 / 보기 / 변경 (팀장님 2026-11-26).
           person: column.spec.kind === 'picker' ? { jobId: row.jobId, which: column.spec.source === 'rv' ? 'rv' : 'tr' } : undefined,
@@ -2520,8 +2556,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     let lines = 1
     r.cells.forEach((cell, ci) => {
       const c = cell as SheetCell
-      // 선결제 일부 소진 정산 칸은 두 줄 (팀장님 2026-12-03).
-      if (c.prepay?.partial) lines = Math.max(lines, 2)
+      // 정산 칸: 선결제 줄 + 청구 줄 + 정산 줄 (팀장님 2026-12-03·04).
+      if (c.prepay || c.multiline) {
+        const textLines = c.text ? c.text.split('\n').length : 0
+        lines = Math.max(lines, (c.prepay ? 1 : 0) + Math.max(textLines, c.prepay?.partial ? 1 : 0))
+      }
       if (c.wrap !== 'wrap' || !c.text) return
       const width = Math.max(20, (columns[ci]?.width ?? 100) - 12)
       let total = 0
@@ -3223,6 +3262,16 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         <PoRequestMailFlow poId={sheetMail.poId} projectId={sheetMail.projectId} onClose={() => setSheetMail(null)} onSent={onNotice} />
       ) : null}
       {ledgerOf ? <LedgerModal id={ledgerOf} onClose={() => setLedgerOf(null)} /> : null}
+      {billingOf ? (
+        <BillingOpener
+          projectId={billingOf}
+          onClose={() => setBillingOf(null)}
+          onSaved={(m) => {
+            onNotice(m)
+            refresh()
+          }}
+        />
+      ) : null}
       {sheetPo ? (
         <SheetPoModal
           action={sheetPo.action}
@@ -3253,7 +3302,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
                       checked={archiveScope.settled}
                       onChange={(e) => setArchiveScope((s) => ({ ...s, settled: e.target.checked }))}
                     />
-                    정산 완료 건 (계산서 발행 · 카드 결제 · 나라빌 청구) — {salesKindCount('settled').toLocaleString('ko-KR')}행
+                    정산 완료 건 (정산 잔액 0) — {salesKindCount('settled').toLocaleString('ko-KR')}행
                   </label>
                   <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: '4px 0 8px' }}>
                     <input
@@ -3264,7 +3313,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
                     선결제 소진 건 — {salesKindCount('prepay').toLocaleString('ko-KR')}행
                   </label>
                   {archiveCount > 0
-                    ? `${archivePicked.length > 0 ? '고른 행을 더해 ' : ''}모두 ${(archiveHeads.length + archiveFrees.length).toLocaleString('ko-KR')}행${archiveSpans.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpans.length)}묶음(${String(archiveGroupRows)}행)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. Ctrl+Z 로 되돌릴 수 있습니다. 선결제 일부 소진 건은 나머지를 계산서 발행·카드 결제·나라빌 청구로 정산하면 '정산 완료' 에 들어갑니다.`
+                    ? `${archivePicked.length > 0 ? '고른 행을 더해 ' : ''}모두 ${(archiveHeads.length + archiveFrees.length).toLocaleString('ko-KR')}행${archiveSpans.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpans.length)}묶음(${String(archiveGroupRows)}행)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. Ctrl+Z 로 되돌릴 수 있습니다. 정산 완료는 프로젝트 [청구·정산] 탭의 정산 잔액이 0 인 프로젝트입니다 (선결제 소진분은 정산된 것으로 봅니다).`
                     : '옮길 행이 없습니다. 범위를 고르거나, 옮길 행을 고른 뒤 다시 눌러 주세요.'}
                 </>
               )
@@ -3613,7 +3662,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
   function isEditable(column: SheetColumn, row: PmSheetRow): boolean {
     const src = column.spec.source
-    void row
+    // 영업 시트 금액 칸 — 외화 작업은 작업 창에서 (부가세 포함 단가·비언어는 저장할 때 알린다).
+    if ((column.key === 'salesVolume' || column.key === 'salesPrice' || column.key === 'salesDis') && (row.jobCoin ?? 'KRW').toUpperCase() !== 'KRW') return false
     return src !== 'readonly'
   }
 }
@@ -4411,3 +4461,10 @@ function messageOf(err: unknown): string {
 }
 
 export { ACTIONS, GROUP_END }
+
+/** 정산 칸에서 연 프로젝트 수정 창 — 프로젝트를 읽은 뒤 [청구·정산] 탭으로 (팀장님 2026-12-04). */
+function BillingOpener({ projectId, onClose, onSaved }: { projectId: string; onClose: () => void; onSaved: (message: string) => void }) {
+  const project = useProject(projectId)
+  if (!project.data) return null
+  return <ProjectFormModal project={project.data} initialTab="billing" onClose={onClose} onSaved={onSaved} />
+}

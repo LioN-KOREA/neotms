@@ -40,14 +40,28 @@ export const PROJECT_STATE_QUOTE = "견적";
 /** Live work. The in-progress projects tile. */
 export const PROJECT_STATE_ACTIVE = "진행";
 
-/** Delivered. */
-export const PROJECT_STATE_DONE = "완료";
+/**
+ * Delivered - work handed to the customer, money not yet asked for. Was "완료" until db/026 (팀장님
+ * 2026-12-04 renamed it); `PROJECT_STATE_DONE_LEGACY` is the old word, still found in PM sheet
+ * settings saved before the rename.
+ */
+export const PROJECT_STATE_DONE = "납품";
+export const PROJECT_STATE_DONE_LEGACY = "완료";
 
 /** Parked. The screenshot's "Holding" tile. */
 export const PROJECT_STATE_HOLD = "보류";
 
 /** Called off. */
 export const PROJECT_STATE_CANCELLED = "취소";
+
+/** Billing or settlement under way (db/026 - set by the billing tab's sync, or by hand). */
+export const PROJECT_STATE_BILLING = "청구·정산";
+
+/** Fully settled - the end of the ladder (db/026 sync: settlement balance reached 0). */
+export const PROJECT_STATE_ENDED = "종료";
+
+/** States the billing tab owns: the PM sheet's state sync must not pull a project back out of them. */
+export const PROJECT_STATES_BILLING: readonly string[] = [PROJECT_STATE_BILLING, PROJECT_STATE_ENDED];
 
 /**
  * Every state this build knows, in the order the client's dropdown offers them.
@@ -61,6 +75,8 @@ export const PROJECT_STATES: readonly string[] = [
   PROJECT_STATE_DONE,
   PROJECT_STATE_HOLD,
   PROJECT_STATE_CANCELLED,
+  PROJECT_STATE_BILLING,
+  PROJECT_STATE_ENDED,
 ];
 
 /**
@@ -80,4 +96,6 @@ export const PROJECT_STATES: readonly string[] = [
 export const PROJECT_STATES_CLOSED: readonly string[] = [
   PROJECT_STATE_DONE,
   PROJECT_STATE_CANCELLED,
+  PROJECT_STATE_BILLING,
+  PROJECT_STATE_ENDED,
 ];

@@ -67,7 +67,8 @@ export interface PmStateDef {
   builtin?: boolean
   /** 목록에서 뺀 기본 상태 (지운 것과 같지만 '기본값' 으로 되살릴 수 있게 남긴다). */
   hidden?: boolean
-  prj?: '진행' | '완료' | '보류' | null
+  /** '완료' 는 2026-12-04 전에 저장된 옛 이름 — 읽을 때 '납품' 으로 바꾼다(effectiveStates). */
+  prj?: '진행' | '납품' | '완료' | '보류' | null
   bg?: string | null
   fg?: string | null
   bold?: boolean | null

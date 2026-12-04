@@ -18,7 +18,7 @@ import {
   useUpdateJob,
   useUpdatePurchaseOrder,
 } from '@/apis/queries/neotms.mutation'
-import { CODE_DOMAIN, codeOptions, JOB_STATES, PO_STATES } from '@/apis/neotms.codes'
+import { CODE_DOMAIN, codeOptions, JOB_STATES, PO_STATES, PROJECT_STATES_CLOSED } from '@/apis/neotms.codes'
 import {
   PROJECT_ACCEPTANCE_ASSIGNED,
   type JobRow,
@@ -553,7 +553,7 @@ export function ProjectDetailView() {
   }
 
   const overdue =
-    isOverdue(project.prjEday) && project.prjState !== '완료' && project.prjState !== '취소'
+    isOverdue(project.prjEday) && !PROJECT_STATES_CLOSED.includes(project.prjState ?? '')
 
   return (
     <div className={ui.page}>
@@ -1129,7 +1129,9 @@ export function ProjectDetailView() {
                           className={
                             isOverdue(job.jobEday) &&
                             job.jobState !== '완료' &&
-                            job.jobState !== '취소'
+                            job.jobState !== '취소' &&
+                            job.jobState !== '일부청구' &&
+                            job.jobState !== '전체청구'
                               ? ui.amountNeg
                               : ui.cellMuted
                           }
