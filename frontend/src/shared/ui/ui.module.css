@@ -2040,7 +2040,20 @@
 
 /* 날짜 칸 오른쪽 안의 달력 아이콘 (2026-11-25). */
 .dateInputWrap { position: relative; }
-.dateInputWrap > input { padding-right: 30px; }
+/* 날짜 칸 안 양쪽 ‹ › — 하루씩 (팀장님 2026-12-04). 칸 글자는 두 단추 사이에. */
+.dateStepWrap { position: relative; display: block; flex: 1 1 auto; min-width: 0; }
+.dateStepWrap > input { padding-left: 22px !important; padding-right: 22px !important; }
+.dateStepWrapIcon > input { padding-right: 50px !important; }
+.dateStep {
+  position: absolute; top: 50%; transform: translateY(-50%); z-index: 1;
+  width: 18px; height: 22px; padding: 0; border: none; border-radius: 4px;
+  background: transparent; color: #a0a6ae; font-size: 15px; line-height: 1; cursor: pointer;
+}
+.dateStep:hover:not(:disabled) { color: var(--nt-ink, #111); background: rgba(127, 127, 127, 0.12); }
+.dateStep:disabled { opacity: 0.4; cursor: default; }
+.dateStepL { left: 2px; }
+.dateStepR { right: 2px; }
+.dateStepRIcon { right: 28px; }
 .dateIcon {
   position: absolute; right: 3px; top: 50%; transform: translateY(-50%);
   display: inline-flex; align-items: center; justify-content: center;

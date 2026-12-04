@@ -26,7 +26,7 @@ import { CustomerPicker } from '@/features/customers/CustomerPicker'
 import { StaffPicker } from '@/features/staff/StaffPicker'
 import { useProjectBilling, useSaveProjectBilling } from '@/apis/billing.api'
 import { ProjectBillingTab } from './ProjectBillingTab'
-import { draftFromLines, linesFromDraft, type BillingDraft } from './billingDraft'
+import { draftFromLines, dueOfBilling, linesFromDraft, type BillingDraft } from './billingDraft'
 
 /** Index 0 is sales manager and 1 is PM - see `ASSIGNABLE_ATTRIBUTES`, which the server shares. */
 const [SALES_MANAGER_ATTRIBUTE, PM_ATTRIBUTE] = ASSIGNABLE_ATTRIBUTES
@@ -92,7 +92,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
   const saveBilling = useSaveProjectBilling()
   const [billingDraft, setBillingDraft] = useState<BillingDraft | null>(null)
   const [billingError, setBillingError] = useState<string | null>(null)
-  const draft = billingDraft ?? (billingQuery.data ? draftFromLines(billingQuery.data.lines) : null)
+  const billingDue = billingQuery.data ? dueOfBilling(billingQuery.data) : 0
+  const draft = billingDraft ?? (billingQuery.data ? draftFromLines(billingQuery.data.lines, billingDue) : null)
   const pending = createProject.isPending || updateProject.isPending || saveBilling.isPending
 
   /**
@@ -228,7 +229,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
   const onSubmit = async () => {
     if (!customer || name.length === 0) return
     // 청구·정산 줄을 먼저 확인한다 — 금액이 틀리면 아무것도 저장하지 않고 그 탭을 보인다.
-    const billingLines = project && billingDraft ? linesFromDraft(billingDraft) : null
+    const billingLines = project && billingDraft ? linesFromDraft(billingDraft, billingDue) : null
     if (billingLines && 'error' in billingLines) {
       setBillingError(billingLines.error)
       setTab('billing')

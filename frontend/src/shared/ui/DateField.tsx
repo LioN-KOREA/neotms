@@ -89,10 +89,12 @@ interface TextProps {
    * 주지 않으면 Escape 를 아예 건드리지 않는다 — 서식 안에서는 모달이 받아야 하기 때문이다.
    */
   onCancel?: () => void
+  /** 오른쪽 안에 다른 단추(달력 아이콘)가 있을 때 › 를 그만큼 안쪽으로 — DateField 가 준다. */
+  iconSpace?: boolean
 }
 
 /**
- * 날짜 **글자칸** 하나. 달력도 버튼도 없다.
+ * 날짜 **글자칸** 하나. 달력은 없다 — 칸 안 양쪽의 ‹ › 가 하루씩 옮긴다 (팀장님 2026-12-04: 모든 날짜 입력란).
  *
  * `DateField` 와 `InlineDateCell` 이 함께 쓴다. 표 안의 칸에는 달력 팝업을 띄울 수 없는데
  * (`overflow: auto` 상자 안에서 잘린다 — `InlinePickerCell` 주석의 같은 이유), 명세가 주는
@@ -109,6 +111,7 @@ export function DateTextInput({
   onBlur,
   onDone,
   onCancel,
+  iconSpace = false,
 }: TextProps) {
   const [text, setText] = useState(() => formatDateField(value))
   const [error, setError] = useState<string | null>(null)
@@ -188,8 +191,38 @@ export function DateTextInput({
     onDone?.(ok)
   }
 
+  /*
+   * ‹ › — 하루 앞·뒤 (팀장님 2026-12-04). 지금 적힌 글자가 날짜로 읽히면 그 날짜에서, 아니면 들어온 값(없으면 오늘)에서.
+   * 누를 때 입력칸의 포커스를 빼앗지 않는다(mousedown 을 막음) — 표 안 칸이 blur 로 닫히지 않게.
+   */
+  const shift = (days: number) => {
+    const parsed = parseDateField(text)
+    const base = parsed.ok && parsed.value ? parsed.value : value || todayKst()
+    const next = addDays(base, days)
+    setText(formatDateField(next))
+    setSynced(next)
+    setError(null)
+    if (next !== value) onChange(next)
+  }
+  const arrow = (side: 'l' | 'r') => (
+    <button
+      type="button"
+      tabIndex={-1}
+      className={`${ui.dateStep} ${side === 'l' ? ui.dateStepL : iconSpace ? ui.dateStepRIcon : ui.dateStepR}`}
+      disabled={disabled}
+      aria-label={side === 'l' ? '하루 앞으로' : '하루 뒤로'}
+      title={side === 'l' ? '하루 앞으로' : '하루 뒤로'}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => shift(side === 'l' ? -1 : 1)}
+    >
+      {side === 'l' ? '‹' : '›'}
+    </button>
+  )
+
   return (
     <>
+      <span className={`${ui.dateStepWrap} ${iconSpace ? ui.dateStepWrapIcon : ''}`}>
+      {arrow('l')}
       <input
         id={id}
         className={className ?? `${ui.input} ${ui.dateText}`}
@@ -231,6 +264,8 @@ export function DateTextInput({
         }}
         onKeyDown={onKeyDown}
       />
+      {arrow('r')}
+      </span>
       {error ? (
         <span className={ui.hintWarn} role="alert">
           {error}
@@ -486,7 +521,8 @@ interface Props {
  * 다섯 개 사이에 영어 하나가 섞이면 그 하나가 다른 기능처럼 읽힌다 — 달력 안의 `오늘 선택` 과
  * 같은 일을 하는 버튼이므로 같은 말로 적는다.
  */
-const DAY_STEPS = [1, 3, 7] as const
+/** 팀장님 2026-12-04: +1 +3 +7 → +2 +4 +7. */
+const DAY_STEPS = [2, 4, 7] as const
 
 /**
  * 라벨 · 날짜칸 · 달력 · today · +1 · +3 · +7, 그리고 있으면 시각.
@@ -555,7 +591,7 @@ export function DateField({ value, onChange, id, label, disabled = false, childr
       <div className={`${ui.dateGrid} ${time ? ui.dateGridTime : ''}`}>
         {/* 달력은 칸 오른쪽 안의 아이콘으로 연다 (팀장님 2026-11-25 — 따로 있던 '달력' 단추 대신). */}
         <div className={ui.dateInputWrap}>
-          <DateTextInput id={id} value={value} onChange={onChange} disabled={disabled} />
+          <DateTextInput id={id} value={value} onChange={onChange} disabled={disabled} iconSpace />
           <button
             ref={iconRef}
             type="button"

@@ -13,7 +13,7 @@ import {
 } from "../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsSheetAccess";
 import { toSalesSheetRow } from "../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops";
 import { billingLineText, prepayUse, salesArchiveKind, settleCellText } from "../frontend/src/features/pmsheet/settle";
-import { addLine, draftFromLines, dueOf, linesFromDraft, partTotals, togglePartial } from "../frontend/src/features/projects/billingDraft";
+import { addLine, canAddLine, draftFromLines, dueOf, lineMax, linesFromDraft, partTotals, removeLine, setAmount, setMethod } from "../frontend/src/features/projects/billingDraft";
 import { sheetMoneyPatch } from "../frontend/src/features/jobs/sheetMoney";
 import { isSheetAdmin, SHEET_KINDS, sheetKindAt, sheetKindsFor } from "../frontend/src/shared/sheetKinds";
 
@@ -205,37 +205,41 @@ describe("영업 아카이빙 범위·선결제 일부 소진 (2026-12-03)", () 
 });
 
 describe("프로젝트 청구·정산 탭 (2026-12-04)", () => {
-  test("draft ↔ lines: 한 줄 전액 / 일부 여러 줄", () => {
-    const d = draftFromLines([{ kind: "bill", method: "세금계산서", day: "2026-12-03", amount: null }]);
-    expect(d.bill).toEqual({ partial: false, lines: [{ method: "세금계산서", day: "2026-12-03", amount: "" }] });
-    expect(d.settle.partial).toBe(false);
-    expect(linesFromDraft(d)).toEqual([{ kind: "bill", method: "세금계산서", day: "2026-12-03", amount: null }]);
-    const p = draftFromLines([
-      { kind: "settle", method: "카드결제", day: null, amount: "1000.00" },
-      { kind: "settle", method: "계좌송금", day: null, amount: "500" },
-    ]);
-    expect(p.settle.partial).toBe(true);
-    expect(linesFromDraft(p)).toEqual([
-      { kind: "settle", method: "카드결제", day: null, amount: "1000" },
-      { kind: "settle", method: "계좌송금", day: null, amount: "500" },
-    ]);
+  test("저장된 줄 → 입력: 옛 '전액' 줄은 청구·정산할 금액으로, 저장은 금액을 늘 적는다", () => {
+    const d = draftFromLines([{ kind: "bill", method: "세금계산서", day: "2026-12-03", amount: null }], 700000);
+    expect(d.bill.lines).toEqual([{ method: "세금계산서", day: "2026-12-03", amount: "700000" }]);
+    expect(d.settle.lines).toEqual([{ method: "", day: "", amount: "" }]);
+    expect(linesFromDraft(d, 700000)).toEqual([{ kind: "bill", method: "세금계산서", day: "2026-12-03", amount: "700000" }]);
+    expect(linesFromDraft(draftFromLines([], 100), 100)).toEqual([]);
   });
-  test("미청구 줄은 저장하지 않고, 일부 금액이 숫자가 아니면 오류", () => {
-    expect(linesFromDraft(draftFromLines([]))).toEqual([]);
-    const bad = { bill: { partial: true, lines: [{ method: "나라빌", day: "", amount: "abc" }] }, settle: { partial: false, lines: [{ method: "", day: "", amount: "" }] } };
-    expect("error" in (linesFromDraft(bad) as object)).toBe(true);
+  test("유형을 고르면 남은 잔액 전부, 금액은 잔액 안에서만, 잔액 0 이면 줄 추가 막음", () => {
+    const due = 700000;
+    let p = draftFromLines([], due).bill;
+    p = setMethod(p, 0, "세금계산서", due);
+    expect(p.lines[0]!.amount).toBe("700000");
+    expect(canAddLine(p, due)).toBe(false);
+    p = setAmount(p, 0, "400000", due);
+    expect(partTotals(p, due)).toEqual({ amount: 400000, left: 300000 });
+    expect(canAddLine(p, due)).toBe(true);
+    p = addLine(p);
+    expect(lineMax(p, 1, due)).toBe(300000);
+    p = setMethod(p, 1, "나라빌", due);
+    expect(p.lines[1]!.amount).toBe("300000");
+    p = setAmount(p, 1, "999999", due);
+    expect(p.lines[1]!.amount).toBe("300000");
+    p = setMethod(p, 1, "현금영수증", due);
+    expect(p.lines[1]!.amount).toBe("300000");
+    p = removeLine(p, 1);
+    expect(p.lines.length).toBe(1);
+    expect(setMethod(p, 0, "", due).lines[0]).toEqual({ method: "", day: "", amount: "" });
   });
-  test("잔액: 매출액 − 선결제 소진 − 일부 금액 합", () => {
+  test("검사: 숫자가 아니거나 합이 넘치면 오류, dueOf", () => {
+    const bad = { bill: { lines: [{ method: "나라빌", day: "", amount: "abc" }] }, settle: { lines: [] } };
+    expect("error" in (linesFromDraft(bad, 100) as object)).toBe(true);
+    const over = { bill: { lines: [{ method: "나라빌", day: "", amount: "150" }] }, settle: { lines: [] } };
+    expect("error" in (linesFromDraft(over, 100) as object)).toBe(true);
     expect(dueOf("1000000", "300000")).toBe(700000);
     expect(dueOf("100", "300")).toBe(0);
-    const whole = { partial: false, lines: [{ method: "세금계산서", day: "", amount: "" }] };
-    expect(partTotals(whole, 700000)).toEqual({ amount: 700000, left: 0 });
-    expect(partTotals({ partial: false, lines: [{ method: "", day: "", amount: "" }] }, 700000)).toEqual({ amount: 0, left: 700000 });
-    const part = togglePartial(whole, true, 700000);
-    expect(part.lines[0]!.amount).toBe("700000");
-    const two = addLine({ partial: true, lines: [{ method: "세금계산서", day: "", amount: "400000" }] }, 700000);
-    expect(two.lines[1]!.amount).toBe("300000");
-    expect(partTotals({ ...two, lines: [two.lines[0]!, { ...two.lines[1]!, method: "나라빌" }] }, 700000)).toEqual({ amount: 700000, left: 0 });
   });
 });
 
@@ -279,5 +283,20 @@ describe("청구·정산 서버·DB (db/026)", () => {
     const h = readFileSync(path.join(__dirname, "../lambdas/neotms/nodejs/neotms/neotms.handler.ts"), "utf8");
     expect(h).toContain('path: `${PROJECTS}/:id/billing`, method: "GET"');
     expect(h).toContain('path: `${PROJECTS}/:id/billing`, method: "PUT"');
+  });
+});
+
+describe("날짜 칸 ‹ › 와 +2 +4 +7 (2026-12-04)", () => {
+  const field = readFileSync(path.join(__dirname, "../frontend/src/shared/ui/DateField.tsx"), "utf8");
+  test("모든 날짜 글자칸(DateTextInput) 안 양쪽에 하루 앞·뒤 단추, 포커스를 빼앗지 않는다", () => {
+    const body = field.slice(field.indexOf("export function DateTextInput"), field.indexOf("function CalendarPopup"));
+    expect(body).toContain("shift(side === 'l' ? -1 : 1)");
+    expect(body).toContain("onMouseDown={(e) => e.preventDefault()}");
+    expect(body).toContain("{arrow('l')}");
+    expect(body).toContain("{arrow('r')}");
+    expect(field).toContain("iconSpace />");
+  });
+  test("보조 단추는 오늘 +2 +4 +7", () => {
+    expect(field).toContain("const DAY_STEPS = [2, 4, 7] as const");
   });
 });

@@ -5250,7 +5250,7 @@ describe("date defaults, bulk operations and in-place editing", () => {
      * "three days from today", and anything else would be a date out of nowhere.
      */
     const field = frontendCode("shared", "ui", "DateField.tsx");
-    expect(field).toContain("const DAY_STEPS = [1, 3, 7] as const");
+    expect(field).toContain("const DAY_STEPS = [2, 4, 7] as const");
     expect(field).toContain("onChange(addDays(value || todayKst(), days))");
     expect(field).not.toContain("dateKstOffsetDays");
     // Two `type="button"`s per step button is not checkable by count, so assert the attribute sits on

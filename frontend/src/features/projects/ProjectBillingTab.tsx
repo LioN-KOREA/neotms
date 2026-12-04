@@ -2,8 +2,8 @@
  * 프로젝트 등록·수정 창의 [청구·정산] 탭 (팀장님 2026-12-04, db/026).
  *
  *   * 맨 위: 프로젝트 전체 매출액(모든 작업 공급가 합, 취소 제외). 선결제로 소진된 금액이 있으면 빼고 남은 '청구·정산할 금액'.
- *   * 청구 파트: 청구일 / 청구 여부 / 청구액 / 잔액.   * 정산 파트: 정산일 / 정산 여부 / 정산액 / 잔액.
- *   * '일부 청구'·'일부 정산' 에 체크하면 방식별로 금액을 나눠 여러 줄.
+ *   * 청구: 청구 유형 / 발행일 / 청구액 (줄 추가로 여러 줄), 잔액.   * 정산: 정산 유형 / 정산일 / 정산액, 잔액 (팀장님 2026-12-04 2차).
+ *   * 유형을 고르면 금액은 남은 잔액 전부(고칠 수 있음), 금액은 잔액 안에서만, 잔액 0 이면 줄 추가 막음.
  * 저장은 창의 [저장] 이 한다(ProjectFormModal) — 이 탭은 입력 상태만 바꾼다.
  */
 import type { ProjectBilling } from '@/apis/billing.api'
@@ -11,7 +11,7 @@ import { DateField } from '@/shared/ui/DateField'
 import { NumberInput } from '@/shared/ui/NumberInput'
 import ui from '@/shared/ui/ui.module.css'
 import { BILL_LABELS, BILL_METHODS, SETTLE_LABELS, SETTLE_METHODS } from '@/features/pmsheet/settle'
-import { addLine, dueOf, partTotals, togglePartial, type BillingDraft, type BillingKind, type DraftLine, type DraftPart } from './billingDraft'
+import { addLine, canAddLine, dueOf, lineMax, partTotals, removeLine, setAmount, setMethod, type BillingDraft, type BillingKind, type DraftPart } from './billingDraft'
 
 const won = (n: number) => `${n.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}원`
 
@@ -58,38 +58,33 @@ function Part({ kind, part, due, onChange, disabled }: { kind: BillingKind; part
   const methods: readonly string[] = bill ? BILL_METHODS : SETTLE_METHODS
   const labels: Record<string, string> = bill ? BILL_LABELS : SETTLE_LABELS
   const totals = partTotals(part, due)
-  const setLine = (i: number, patch: Partial<DraftLine>) => onChange({ ...part, lines: part.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) })
-  const lines = part.partial ? part.lines : part.lines.slice(0, 1)
+  const addable = canAddLine(part, due)
 
   return (
     <div className={ui.tgPanel}>
       <div className={ui.tgTitle}>
         {word}
-        <label style={{ fontWeight: 400, display: 'inline-flex', gap: 4, alignItems: 'center' }}>
-          <input type="checkbox" checked={part.partial} disabled={disabled} onChange={(e) => onChange(togglePartial(part, e.target.checked, due))} />
-          일부 {word}
-        </label>
         <span className={ui.hint} style={{ marginLeft: 'auto' }}>
           {word}액 {won(totals.amount)} · 잔액{' '}
           <b style={{ color: totals.left > 0 ? '#EC9820' : totals.left < 0 ? '#d93025' : undefined }}>{won(totals.left)}</b>
         </span>
       </div>
       <div style={{ padding: '4px 10px 10px', display: 'flex', flexDirection: 'column', gap: 6 }}>
-        {lines.map((l, i) => (
-          <div key={i} style={{ display: 'grid', gridTemplateColumns: '1.1fr 1.4fr 1fr auto', gap: 8, alignItems: 'end' }}>
-            <DateField id={`bl-${kind}-day-${String(i)}`} label={`${word}일`} value={l.day} onChange={(v) => setLine(i, { day: v })} disabled={disabled || !l.method} />
+        {part.lines.map((l, i) => (
+          // 입력란 기준으로 가로 줄을 맞춘다 — 세 칸 모두 이름표가 위에 있고 위쪽 정렬 (날짜 단추는 날짜 칸 아래로).
+          <div key={i} style={{ display: 'grid', gridTemplateColumns: '1.4fr 1.1fr 1fr 32px', gap: 8, alignItems: 'start' }}>
             <div className={ui.field}>
               <label className={ui.label} htmlFor={`bl-${kind}-m-${String(i)}`}>
-                {word} 여부
+                {word} 유형
               </label>
               <select
                 id={`bl-${kind}-m-${String(i)}`}
                 className={ui.select}
                 value={l.method}
                 disabled={disabled}
-                onChange={(e) => setLine(i, { method: e.target.value, ...(e.target.value ? {} : { day: '' }) })}
+                onChange={(e) => onChange(setMethod(part, i, e.target.value, due))}
               >
-                <option value="">{bill ? '미청구' : '미정산'}</option>
+                <option value="">{i === 0 ? (bill ? '미청구' : '미정산') : '유형 고르기'}</option>
                 {methods.map((m) => (
                   <option key={m} value={m}>
                     {labels[m] ?? m}
@@ -97,23 +92,33 @@ function Part({ kind, part, due, onChange, disabled }: { kind: BillingKind; part
                 ))}
               </select>
             </div>
+            <DateField
+              id={`bl-${kind}-day-${String(i)}`}
+              label={bill ? '발행일' : '정산일'}
+              value={l.day}
+              onChange={(v) => onChange({ lines: part.lines.map((x, j) => (j === i ? { ...x, day: v } : x)) })}
+              disabled={disabled || !l.method}
+            />
             <div className={ui.field}>
               <label className={ui.label} htmlFor={`bl-${kind}-a-${String(i)}`}>
                 {word}액
               </label>
-              {part.partial ? (
-                <NumberInput id={`bl-${kind}-a-${String(i)}`} value={l.amount} onValueChange={(v) => setLine(i, { amount: v })} disabled={disabled || !l.method} />
-              ) : (
-                <input id={`bl-${kind}-a-${String(i)}`} className={ui.input} readOnly value={l.method ? `${due.toLocaleString('ko-KR', { maximumFractionDigits: 2 })} (전액)` : '-'} />
-              )}
+              <NumberInput
+                id={`bl-${kind}-a-${String(i)}`}
+                value={l.amount}
+                onValueChange={(v) => onChange(setAmount(part, i, v, due))}
+                disabled={disabled || !l.method}
+                title={`잔액 안에서만 적을 수 있습니다 (최대 ${won(lineMax(part, i, due))})`}
+              />
             </div>
-            {part.partial && part.lines.length > 1 ? (
+            {part.lines.length > 1 ? (
               <button
                 type="button"
                 className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+                style={{ marginTop: 22 }}
                 title="이 줄 지우기"
                 disabled={disabled}
-                onClick={() => onChange({ ...part, lines: part.lines.filter((_, j) => j !== i) })}
+                onClick={() => onChange(removeLine(part, i))}
               >
                 ✕
               </button>
@@ -122,13 +127,17 @@ function Part({ kind, part, due, onChange, disabled }: { kind: BillingKind; part
             )}
           </div>
         ))}
-        {part.partial ? (
-          <div>
-            <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={disabled} onClick={() => onChange(addLine(part, due))}>
-              + {word} 줄 추가
-            </button>
-          </div>
-        ) : null}
+        <div>
+          <button
+            type="button"
+            className={`${ui.btn} ${ui.btnSm}`}
+            disabled={disabled || !addable}
+            title={addable ? undefined : `잔액이 없어 ${word} 줄을 더할 수 없습니다`}
+            onClick={() => onChange(addLine(part))}
+          >
+            + {word} 줄 추가
+          </button>
+        </div>
       </div>
     </div>
   )
