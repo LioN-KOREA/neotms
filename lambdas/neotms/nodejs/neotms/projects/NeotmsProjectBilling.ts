@@ -2,9 +2,10 @@
 //
 // 프로젝트 청구·정산 (팀장님 2026-12-04, db/026_project_billing.sql).
 //
-// 프로젝트 등록·수정 창의 [청구·정산] 탭이 읽고 쓴다. 한 프로젝트의 청구 줄·정산 줄을 통째로 바꾼다
-// (화면이 늘 전체 목록을 보낸다). 저장한 뒤 같은 트랜잭션에서 neotms_billing_sync_project 가
-// 프로젝트 진행상태('청구·정산'/'종료')와 작업 진행상태('일부청구'/'전체청구')를 맞춘다.
+// 프로젝트 등록·수정 창의 [청구·정산] 탭이 읽고 쓴다 — 실제로 발행·정산된 것을 적는 곳 (청구 '요청' 은 NeotmsBillingRequest).
+// 한 프로젝트의 청구 줄·정산 줄을 통째로 바꾼다 (화면이 늘 전체 목록을 보낸다, 요청에서 온 줄은 requestId 를 함께).
+// 저장한 뒤 같은 트랜잭션에서 neotms_billing_sync_project 가 작업 진행상태('일부청구'/'전체청구')를 맞춘다.
+// 청구상태·정산상태는 저장하지 않고 읽을 때 계산한다 (db/027).
 //   * 금액은 공급가(원화). NULL = 전액 (일부 청구·정산이 아닌 줄).
 //   * 읽기: 프로젝트 읽기 권한.   * 쓰기: 프로젝트 수정 권한 (라우트에서 건다).
 
@@ -13,7 +14,8 @@ import { param, pgExecute, pgQuery, pgTransaction, readMoney, readText, type Sql
 import type { ResponseData } from "../../reqres/RequestResponse.js";
 import { notFound, ok, runDb } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
-import { DateSchema, MoneySchema } from "../neotms.schemas.js";
+import { DateSchema, IdSchema, MoneySchema } from "../neotms.schemas.js";
+import { ProjectRequestsOps, type BillingRequestRow } from "./NeotmsBillingRequest.js";
 
 export const BILL_METHODS = ["세금계산서", "나라빌", "현금영수증"] as const;
 export const SETTLE_METHODS = ["카드결제", "계좌송금"] as const;
@@ -24,12 +26,14 @@ const LineSchema = v.variant("kind", [
     method: v.picklist(BILL_METHODS),
     day: v.optional(v.nullable(DateSchema)),
     amount: v.optional(v.nullable(MoneySchema)),
+    requestId: v.optional(v.nullable(IdSchema)),
   }),
   v.object({
     kind: v.literal("settle"),
     method: v.picklist(SETTLE_METHODS),
     day: v.optional(v.nullable(DateSchema)),
     amount: v.optional(v.nullable(MoneySchema)),
+    requestId: v.optional(v.nullable(IdSchema)),
   }),
 ]);
 
@@ -38,7 +42,8 @@ export const BillingSaveSchema = v.object({
 });
 export type BillingSave = v.InferOutput<typeof BillingSaveSchema>;
 
-export type BillingLine = { kind: "bill" | "settle"; method: string; day: string | null; amount: string | null };
+/** requestId — 청구요청 처리로 생긴 줄 (db/027). 탭에서 저장해도 그대로 이어진다. */
+export type BillingLine = { kind: "bill" | "settle"; method: string; day: string | null; amount: string | null; requestId?: string | null };
 export type ProjectBilling = {
   projectId: string;
   prjState: string | null;
@@ -49,6 +54,15 @@ export type ProjectBilling = {
   billLeft: string;
   settleLeft: string;
   lines: BillingLine[];
+  /** 청구 요청 합 (반려 제외, db/027). */
+  requested: string;
+  /** 작업 세액 합 — 청구 요청 창의 부가세 어림 (청구액 × 세액/공급가). */
+  salesVat: string;
+  /** 청구상태·정산상태 (db/027). null = 미청구·미정산. */
+  billState: string | null;
+  settleState: string | null;
+  /** 이 프로젝트의 청구 요청 (오래된 것부터). */
+  requests: BillingRequestRow[];
 };
 
 export const BillingGetOps = (projectId: string): SqlOps<ProjectBilling | null> => ({
@@ -58,7 +72,10 @@ export const BillingGetOps = (projectId: string): SqlOps<ProjectBilling | null> 
            neotms_project_prepay_covered(p.id) AS prepay_covered,
            neotms_project_billing_balance(p.id, 'bill') AS bill_left,
            neotms_project_billing_balance(p.id, 'settle') AS settle_left,
-           COALESCE((SELECT json_agg(json_build_object('kind', b.kind, 'method', b.method, 'day', b.day, 'amount', b.amount)
+           neotms_project_requested(p.id) AS requested,
+           neotms_project_sales_vat(p.id) AS sales_vat,
+           neotms_project_bill_state(p.id) AS bill_state, neotms_project_settle_state(p.id) AS settle_state,
+           COALESCE((SELECT json_agg(json_build_object('kind', b.kind, 'method', b.method, 'day', b.day, 'amount', b.amount, 'request_id', b.request_id::text)
                                      ORDER BY b.kind, b.sort, b.id)
                        FROM project_billing b WHERE b.project_id = p.id), '[]'::json) AS lines
       FROM project p
@@ -68,7 +85,7 @@ export const BillingGetOps = (projectId: string): SqlOps<ProjectBilling | null> 
     const r = rows[0];
     if (!r) return null;
     const raw = r["lines"];
-    const list = (typeof raw === "string" ? JSON.parse(raw) : raw ?? []) as { kind: string; method: string; day: unknown; amount: unknown }[];
+    const list = (typeof raw === "string" ? JSON.parse(raw) : raw ?? []) as { kind: string; method: string; day: unknown; amount: unknown; request_id?: string | null }[];
     return {
       projectId: readText(r, "project_id") ?? projectId,
       prjState: readText(r, "prj_state"),
@@ -76,11 +93,17 @@ export const BillingGetOps = (projectId: string): SqlOps<ProjectBilling | null> 
       prepayCovered: readMoney(r, "prepay_covered") ?? "0",
       billLeft: readMoney(r, "bill_left") ?? "0",
       settleLeft: readMoney(r, "settle_left") ?? "0",
+      requested: readMoney(r, "requested") ?? "0",
+      salesVat: readMoney(r, "sales_vat") ?? "0",
+      billState: readText(r, "bill_state"),
+      settleState: readText(r, "settle_state"),
+      requests: [],
       lines: list.map((l) => ({
         kind: l.kind === "settle" ? "settle" : "bill",
         method: l.method,
         day: l.day === null || l.day === undefined ? null : String(l.day).slice(0, 10),
         amount: l.amount === null || l.amount === undefined ? null : String(l.amount),
+        requestId: l.request_id ?? null,
       })),
     };
   },
@@ -94,8 +117,9 @@ const BillingClearOps = (projectId: string): SqlOps<null> => ({
 
 const BillingInsertOps = (projectId: string, line: BillingSave["lines"][number], sort: number, ctx: WriteContext): SqlOps<null> => ({
   sql: `
-    INSERT INTO project_billing (project_id, kind, method, day, amount, sort, created_by)
-    VALUES (:project_id, :kind, :method, :day, :amount, :sort, :actor)`,
+    INSERT INTO project_billing (project_id, kind, method, day, amount, sort, created_by, request_id)
+    VALUES (:project_id, :kind, :method, :day, :amount, :sort, :actor,
+            (SELECT id FROM billing_request WHERE id = :request_id AND project_id = :project_id))`,
   parameters: [
     param("project_id", projectId, "id"),
     param("kind", line.kind),
@@ -104,6 +128,7 @@ const BillingInsertOps = (projectId: string, line: BillingSave["lines"][number],
     param("amount", line.amount ?? null, "money"),
     param("sort", sort, "int"),
     param("actor", ctx.actor),
+    param("request_id", line.requestId ?? null, "id"),
   ],
   mapper: () => null,
 });
@@ -135,7 +160,7 @@ export function lineSorts(lines: readonly { kind: string }[]): number[] {
 export async function getProjectBilling(projectId: string): Promise<ResponseData<ProjectBilling | string>> {
   return runDb("get project billing", async () => {
     const row = (await pgQuery(BillingGetOps(projectId))).data;
-    return row ? ok(row) : notFound("project");
+    return row ? ok({ ...row, requests: (await pgQuery(ProjectRequestsOps(projectId))).data }) : notFound("project");
   });
 }
 
@@ -157,6 +182,6 @@ export async function saveProjectBilling(
     });
     if (!found) return notFound("project");
     const row = (await pgQuery(BillingGetOps(projectId))).data;
-    return row ? ok(row) : notFound("project");
+    return row ? ok({ ...row, requests: (await pgQuery(ProjectRequestsOps(projectId))).data }) : notFound("project");
   });
 }

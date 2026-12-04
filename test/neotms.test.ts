@@ -3893,7 +3893,7 @@ describe("the 대시보드 aggregate", () => {
         /PROJECT_STATE_(\w+)/g,
       ),
     ].map((m) => new RegExp(`PROJECT_STATE_${m[1]!} = "([^"]+)"`).exec(states)?.[1]);
-    expect(server).toEqual(["견적", "진행", "납품", "보류", "취소", "청구·정산", "종료"]);
+    expect(server).toEqual(["견적", "진행", "납품", "보류", "취소"]);
 
     const codes = frontendFile("apis", "neotms.codes.ts");
     const block = /export const PROJECT_STATES[^=]*=\s*\[([\s\S]*?)\n\]/.exec(codes)?.[1] ?? "";
@@ -4704,7 +4704,9 @@ describe("the 결제 print documents", () => {
     expect(perms).toContain("path: '/payment/purchase-orders'");
     expect(perms).toContain("path: '/payment/invoices'");
     // 셋째는 선결제 (2026-11-30) — 같은 결제 묶음이지만 권한은 anyStaff (PM 유저에게는 숨김).
-    expect(perms.match(/menuId: NeotmsMenuId\.PAYMENT/g)?.length).toBe(3);
+    // 넷째는 청구요청 (2026-12-04, db/027) — anyStaff + financeOnly (경영지원부·시스템관리자).
+    expect(perms.match(/menuId: NeotmsMenuId\.PAYMENT/g)?.length).toBe(4);
+    expect(perms).toContain("path: '/payment/billing-requests'");
     expect(perms).toContain("path: '/payment/prepayments'");
 
     const routes = frontendFile("routes.tsx");

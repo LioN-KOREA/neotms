@@ -854,6 +854,10 @@ export interface ProjectRow {
   prjPayDay?: string | null
   /** 선결제 밖에서 더 받아야 할 금액 (db/018). 선결제 작업이 없으면 null. */
   prjPrepayShort?: string | null
+  /** 청구상태 (db/027, 서버 계산): null=미청구 · 일부 청구 요청 · 전체 청구 요청 · 일부 발행 · 전체 발행. */
+  prjBillState?: string | null
+  /** 정산상태 (db/027, 서버 계산): null=미정산 · 일부 정산 · 전체 정산. */
+  prjSettleState?: string | null
   invCode: string | null
   invDt: string | null
   prjSday: string | null

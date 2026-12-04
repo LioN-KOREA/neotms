@@ -89,7 +89,8 @@ export const SALES_COLUMNS: readonly SheetColumnSpec[] = [
   { key: 'salesPrice', label: '단가', width: 84, kind: 'number', source: 'job', hint: '작업에 저장 — 금액이 다시 계산됩니다 (외화·부가세 포함 단가 작업은 작업 창에서)' },
   { key: 'salesDis', label: '할인액', width: 84, kind: 'number', source: 'job', hint: '작업에 저장 — 금액이 다시 계산됩니다 (외화·부가세 포함 단가 작업은 작업 창에서)' },
   { key: 'salesSum', label: '금액', width: 100, kind: 'number', source: 'readonly', hint: '공급가액 = 물량 × 단가 − 할인액 (자동 계산)' },
-  { key: 'settle', label: '정산', width: 120, kind: 'text', source: 'readonly', hint: '청구·정산 내역 — 누르면 프로젝트 창의 [청구·정산] 탭이 열립니다' },
+  { key: 'bill', label: '청구', width: 150, kind: 'text', source: 'readonly', hint: '청구상태 (자동) — 오른쪽 [청구] 로 경영지원부에 청구 요청' },
+  { key: 'settle', label: '정산', width: 120, kind: 'text', source: 'readonly', hint: '정산상태 (자동) — [선] 은 선결제 장부, 칸을 누르면 프로젝트 창의 [청구·정산] 탭이 열립니다' },
   { key: 'salesRemark', label: '비고', width: 180, kind: 'text', source: 'row' },
 ]
 

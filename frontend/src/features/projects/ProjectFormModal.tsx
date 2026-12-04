@@ -27,6 +27,8 @@ import { StaffPicker } from '@/features/staff/StaffPicker'
 import { useProjectBilling, useSaveProjectBilling } from '@/apis/billing.api'
 import { ProjectBillingTab } from './ProjectBillingTab'
 import { draftFromLines, dueOfBilling, linesFromDraft, type BillingDraft } from './billingDraft'
+import { billStateText, settleStateText } from './billingRequestMath'
+import { StatusChip } from '@/shared/ui/StatusChip'
 
 /** Index 0 is sales manager and 1 is PM - see `ASSIGNABLE_ATTRIBUTES`, which the server shares. */
 const [SALES_MANAGER_ATTRIBUTE, PM_ATTRIBUTE] = ASSIGNABLE_ATTRIBUTES
@@ -618,6 +620,24 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
             ))}
           </select>
         </div>
+
+        {/* 청구상태·정산상태 (팀장님 2026-12-04, db/027) — 고치는 칸이 아니라 청구 요청·청구·정산 탭에서 자동으로 정해진다. */}
+        {project ? (
+          <>
+            <div className={ui.field}>
+              <span className={ui.label}>청구상태</span>
+              <span title="[청구] 요청과 청구·정산 탭의 발행 기록으로 자동으로 정해집니다">
+                <StatusChip value={billStateText(project.prjBillState)} />
+              </span>
+            </div>
+            <div className={ui.field}>
+              <span className={ui.label}>정산상태</span>
+              <span title="청구·정산 탭의 정산 기록과 선결제로 자동으로 정해집니다">
+                <StatusChip value={settleStateText(project.prjSettleState)} />
+              </span>
+            </div>
+          </>
+        ) : null}
 
         <div className={ui.field}>
           <label className={ui.label} htmlFor="prj-coin">

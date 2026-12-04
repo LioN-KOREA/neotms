@@ -7,7 +7,7 @@ import { type PmSheetCell, type PmSheetRow, type PmStyle } from '@/apis/pmsheet.
 import { evaluateFormula, isFormula, type FormulaValue } from './sheetFormula'
 import { asNumber, formatHour, formatNumber, formatSheetDate, isYmd, parseSheetDate, todayYmd, toYmd } from './sheetFormat'
 import { isCustomKey, type SheetColumn } from './sheetColumns'
-import { settleCellText } from './settle'
+import { settleSheetText } from './settle'
 import type { LabelRole } from './labels'
 
 export interface CellValue {
@@ -169,7 +169,10 @@ export function fixedRaw(row: PmSheetRow, key: string, ctx: Pick<DisplayContext,
     case 'salesSum':
       return row.jobPriceSum ?? ''
     case 'settle':
-      return settleCellText(row.billing)
+      return settleSheetText(row)
+    case 'bill':
+      // 청구상태 (db/027) — 없으면 '미청구'. 칸 오른쪽 [청구] 단추로 청구 요청.
+      return row.billState || '미청구'
     case 'salesRemark':
       return row.fields.salesRemark ?? ''
     default:

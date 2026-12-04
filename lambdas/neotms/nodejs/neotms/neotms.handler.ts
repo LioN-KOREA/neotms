@@ -185,6 +185,13 @@ import {
   updateQuote,
 } from "./quotes/NeotmsQuote.js";
 import { BillingSaveSchema, getProjectBilling, saveProjectBilling } from "./projects/NeotmsProjectBilling.js";
+import {
+  actOnBillingRequest,
+  BillingRequestActionSchema,
+  BillingRequestCreateSchema,
+  createBillingRequest,
+  listBillingRequests,
+} from "./projects/NeotmsBillingRequest.js";
 import { getDashboard } from "./dashboard/NeotmsDashboardManager.js";
 import {
   createWorkspaceColumn,
@@ -900,6 +907,21 @@ const handleSaveBilling: RRHandler = async (request) => {
   const parsed = parseBody(BillingSaveSchema, request.body);
   return parsed.ok ? saveProjectBilling(id, parsed.value, writeContext(request)) : parsed.response;
 };
+// 청구 요청 (팀장님 2026-12-04, db/027). 요청은 영업담당·시스템관리자, 목록·처리는 경영지원부·시스템관리자 — 매니저가 거른다.
+const BILLING_REQUESTS = "/api/v0/billing-requests";
+const handleCreateBillingRequest: RRHandler = async (request) => {
+  const id = recordId(request);
+  if (!id) return NOT_A_RECORD_ID;
+  const parsed = parseBody(BillingRequestCreateSchema, request.body);
+  return parsed.ok ? createBillingRequest(callerOf(request), id, parsed.value, writeContext(request)) : parsed.response;
+};
+const handleListBillingRequests: RRHandler = async (request) => listBillingRequests(callerOf(request), request);
+const handleActOnBillingRequest: RRHandler = async (request) => {
+  const id = recordId(request);
+  if (!id) return NOT_A_RECORD_ID;
+  const parsed = parseBody(BillingRequestActionSchema, request.body);
+  return parsed.ok ? actOnBillingRequest(callerOf(request), id, parsed.value, writeContext(request)) : parsed.response;
+};
 const handleListQuotes: RRHandler = async (request) => {
   const id = recordId(request);
   return id ? listQuotes(id) : NOT_A_RECORD_ID;
@@ -1526,6 +1548,9 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   // 청구·정산 (팀장님 2026-12-04, db/026)
   { path: `${PROJECTS}/:id/billing`, method: "GET", handler: handleGetBilling, permission: NEOTMS_PERMISSION_PROJECT_READ },
   { path: `${PROJECTS}/:id/billing`, method: "PUT", handler: handleSaveBilling, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
+  { path: `${PROJECTS}/:id/billing-requests`, method: "POST", handler: handleCreateBillingRequest, permission: NEOTMS_PERMISSION_PROJECT_READ },
+  { path: BILLING_REQUESTS, method: "GET", handler: handleListBillingRequests, anyStaff: true },
+  { path: `${BILLING_REQUESTS}/:id`, method: "PATCH", handler: handleActOnBillingRequest, anyStaff: true },
   { path: `${PROJECTS}/:id/quotes`, method: "GET", handler: handleListQuotes, permission: NEOTMS_PERMISSION_PROJECT_READ },
   { path: `${PROJECTS}/:id/quotes`, method: "POST", handler: handleCreateQuote, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
   { path: `${QUOTES}/:id`, method: "GET", handler: handleGetQuote, permission: NEOTMS_PERMISSION_PROJECT_READ },

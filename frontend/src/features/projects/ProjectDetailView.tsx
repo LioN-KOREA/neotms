@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { BillingRequestModal } from './BillingRequestModal'
+import { progressColor, projectMoneyFacts } from './billingRequestMath'
+import { useProjectBilling } from '@/apis/billing.api'
+import { mayRequestBilling } from '@/shared/billingAccess'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { isPoAction, type PoAction, type PoDraft } from '@/features/purchaseorders/poDraft'
 import {
@@ -166,6 +170,7 @@ export function ProjectDetailView() {
   const subFieldName = useCodeNames(CODE_DOMAIN.FIELD)
 
   const [editingProject, setEditingProject] = useState(false)
+  const [requestingBilling, setRequestingBilling] = useState(false)
   /*
    * Which answer the dialog is open for: true accepting, false rejecting, null closed.
    *
@@ -254,6 +259,9 @@ export function ProjectDetailView() {
   const [editingGroup, setEditingGroup] = useState<JobRow[] | null>(null)
 
   const project = projectQuery.data
+  // 프로젝트 정보란의 청구·청구 유형·정산 (팀장님 2026-12-04).
+  const billingQuery = useProjectBilling(project?.id ?? null)
+  const money = billingQuery.data ? projectMoneyFacts(billingQuery.data) : null
   const jobs = useMemo(() => jobsQuery.data?.pages.flatMap((p) => p.items) ?? [], [jobsQuery.data])
   const pos = useMemo(() => posQuery.data?.pages.flatMap((p) => p.items) ?? [], [posQuery.data])
 
@@ -618,6 +626,12 @@ export function ProjectDetailView() {
               </button>
             </>
           ) : null}
+          {/* 청구 (팀장님 2026-12-04) — 영업담당 역할의 모든 사람과 시스템관리자. 경영지원부에 청구 요청. */}
+          {mayRequestBilling(profile) ? (
+            <button type="button" className={ui.btn} onClick={() => setRequestingBilling(true)}>
+              청구
+            </button>
+          ) : null}
           {mayUpdateProject ? (
             <button type="button" className={ui.btn} onClick={() => setEditingProject(true)}>
               <Icon name="pencil" size={13} />
@@ -753,14 +767,35 @@ export function ProjectDetailView() {
                 <StatusChip value={project.prjState} />
               </span>
             </div>
+            {/*
+             * 청구 · 청구 유형 · 정산 (팀장님 2026-12-04) — '금액/전체매출액', 다 되면 초록·일부면 주황·0 이면 그대로.
+             * 금액은 청구·정산 탭(발행·정산 기록)과 선결제 소진에서 나온다 — projectMoneyFacts.
+             */}
             <div className={ui.detailItem}>
-              <span className={ui.detailLabel}>입금</span>
+              <span className={ui.detailLabel}>청구</span>
               <span className={ui.detailValue}>
-                <StatusChip value={project.prjMoneyState} />
-                {/* 선결제 작업이 있으면 선결제 밖에서 더 받을 금액 (팀장님 2026-11-30). */}
-                {project.prjPrepayShort != null && Number(project.prjPrepayShort) > 0 ? (
-                  <span className={ui.hintWarn}> 추가 정산 {Number(project.prjPrepayShort).toLocaleString('ko-KR')}원</span>
-                ) : null}
+                {money ? (
+                  <MoneyOfSales value={money.billed} sales={money.sales} title="발행된 금액(선결제 소진 포함) / 전체 매출액(공급가)" />
+                ) : (
+                  '…'
+                )}
+                {project.prjBillState?.includes('요청') ? <span className={ui.hint}> ({project.prjBillState})</span> : null}
+              </span>
+            </div>
+            <div className={ui.detailItem}>
+              <span className={ui.detailLabel}>청구 유형</span>
+              <span className={ui.detailValue}>
+                {money && money.billTypes.length > 0 ? money.billTypes.join(', ') : <span className={ui.cellMuted}>-</span>}
+              </span>
+            </div>
+            <div className={ui.detailItem}>
+              <span className={ui.detailLabel}>정산</span>
+              <span className={ui.detailValue}>
+                {money ? (
+                  <MoneyOfSales value={money.settled} sales={money.sales} title="입금액(선결제 소진 포함) / 전체 매출액(공급가)" />
+                ) : (
+                  '…'
+                )}
               </span>
             </div>
             <div className={ui.detailItem}>
@@ -1572,6 +1607,10 @@ export function ProjectDetailView() {
         )}
       </div>
 
+      {requestingBilling ? (
+        <BillingRequestModal projectId={project.id} prjCode={project.prjCode} onClose={() => setRequestingBilling(false)} onDone={setNotice} />
+      ) : null}
+
       {editingProject ? (
         <ProjectFormModal
           project={project}
@@ -1679,5 +1718,15 @@ export function ProjectDetailView() {
         />
       ) : null}
     </div>
+  )
+}
+
+/** '금액/전체매출액' — 다 되면 초록, 일부면 주황, 0 이면 원래 글자색 (팀장님 2026-12-04). */
+function MoneyOfSales({ value, sales, title }: { value: number; sales: number; title: string }) {
+  const f = (n: number) => n.toLocaleString('ko-KR', { maximumFractionDigits: 2 })
+  return (
+    <span title={title} style={{ color: progressColor(value, sales), fontWeight: value > 0 ? 600 : undefined }}>
+      {f(value)}/{f(sales)}
+    </span>
   )
 }

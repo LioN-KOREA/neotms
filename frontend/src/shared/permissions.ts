@@ -1,4 +1,5 @@
 import type { ProfileView } from '@/apis/neotms.types'
+import { mayProcessBilling } from './billingAccess'
 import {
   NEOTMS_PERMISSION_CUSTOMER_READ,
   NEOTMS_PERMISSION_DASHBOARD_PM_READ,
@@ -99,6 +100,8 @@ export interface NeotmsNavItem {
   superuserOnly?: true
   /** PM 유저(isPmUser)에게는 숨긴다 — 선결제 메뉴 (팀장님 2026-11-30). */
   hideForPmUser?: true
+  /** 경영지원부·시스템관리자에게만 (청구요청, 팀장님 2026-12-04 — shared/billingAccess). */
+  financeOnly?: true
   /** 업무 워크시트 — 쓸 수 있는 시트 종류가 하나라도 있는 사람에게만 (팀장님 2026-12-03, shared/sheetKinds). */
   workSheet?: true
   path: string
@@ -342,6 +345,15 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
     group: 'payment',
   },
   {
+    menuId: NeotmsMenuId.PAYMENT,
+    readPermission: NEOTMS_NAV_ANY_STAFF,
+    financeOnly: true,
+    path: '/payment/billing-requests',
+    label: '청구요청',
+    hint: '영업담당의 발행·결제 요청 처리',
+    group: 'payment',
+  },
+  {
     menuId: NeotmsMenuId.REPORT,
     readPermission: NEOTMS_PERMISSION_REPORT_READ,
     path: '/reports',
@@ -464,6 +476,7 @@ export function readableNav(profile: ProfileView | undefined): readonly NeotmsNa
       // 두면 `superuserOnly` 를 빼먹은 항목이 권한만으로 열리는 쪽으로 실수하게 된다.
       (!item.superuserOnly || hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER)) &&
       (!item.hideForPmUser || !isPmUser(profile)) &&
+      (!item.financeOnly || mayProcessBilling(profile)) &&
       (!item.workSheet || sheetKindsFor(profile).length > 0),
   )
 }

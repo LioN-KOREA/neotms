@@ -439,7 +439,9 @@ describe("the Hiworks credential vault", () => {
      * prepayments for the job form's picker; the menu is hidden from PM users by `hideForPmUser`). A third would
      * be a permission somebody forgot. Counted in CODE, because the comment above the entry names the constant.
      */
-    expect([...code(navBody ?? "").matchAll(/NEOTMS_NAV_ANY_STAFF/g)]).toHaveLength(2);
+    // 셋째는 청구요청 (2026-12-04) — financeOnly 로 경영지원부·시스템관리자에게만.
+    expect([...code(navBody ?? "").matchAll(/NEOTMS_NAV_ANY_STAFF/g)]).toHaveLength(3);
+    expect(navBody).toContain("financeOnly: true");
     expect(navBody).toContain("hideForPmUser: true");
   });
 

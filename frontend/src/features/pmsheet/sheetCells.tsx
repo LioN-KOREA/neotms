@@ -187,41 +187,26 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
                   : undefined
           }
         >
+          {/* 선결제 정산: [선] 단추(누르면 그 선결제 장부) + '·전체 정산' / '·일부 정산' (팀장님 2026-12-04 2차). */}
           {cell.prepay && cell.prepay.codes.length > 0 ? (
             <>
-              {cell.prepay.partial ? '선결제 일부 소진·' : '선결제 소진·'}
-              {cell.prepay.codes.map((p, i) => (
-                <span key={p.id}>
-                  {i > 0 ? ', ' : ''}
-                  <a
-                    className={css.cellLink}
-                    href="#"
-                    title={`선결제 ${p.code} 장부 보기`}
-                    onPointerDown={(e) => e.stopPropagation()}
-                    onClick={(e) => {
-                      e.preventDefault()
-                      e.stopPropagation()
-                      cell.prepay?.onOpen(p.id)
-                    }}
-                  >
-                    {p.code}
-                  </a>
-                </span>
+              {cell.prepay.codes.map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={css.prepayChip}
+                  title={`선결제 ${p.code} 장부 보기`}
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    cell.prepay?.onOpen(p.id)
+                  }}
+                >
+                  선
+                </button>
               ))}
-              {/* 일부 소진이면 아래 줄에 나머지 금액의 청구·정산 (없으면 '미정산', 팀장님 2026-12-03). 다 소진이어도 청구·정산 줄이 있으면 아래 줄에. */}
-              {cell.prepay.partial ? (
-                <>
-                  <br />
-                  {cell.text || <i className={css.placeholder}>미정산</i>}
-                </>
-              ) : cell.text ? (
-                <>
-                  <br />
-                  {cell.text}
-                </>
-              ) : (
-                ''
-              )}
+              {cell.text ? `·${cell.text}` : ''}
             </>
           ) : null}
           {cell.prepay && cell.prepay.codes.length > 0

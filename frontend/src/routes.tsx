@@ -29,6 +29,7 @@ import { MaintenanceView } from '@/features/maintenance/MaintenanceView'
 import { MyInfoView } from '@/features/me/MyInfoView'
 import { InvoicePaymentView } from '@/features/payment/InvoicePaymentView'
 import { PrepaymentsView } from '@/features/prepayments/PrepaymentsView'
+import { BillingRequestsView } from '@/features/payment/BillingRequestsView'
 import { PoPaymentView } from '@/features/payment/PoPaymentView'
 import { ProjectDetailView } from '@/features/projects/ProjectDetailView'
 import { ProjectsView } from '@/features/projects/ProjectsView'
@@ -315,6 +316,11 @@ export const neotmsRouter = createBrowserRouter([
         /* 선결제 (팀장님 2026-11-30). 읽기는 등록된 직원 모두 — 메뉴만 PM 유저에게 숨긴다(permissions.ts). */
         path: 'payment/prepayments',
         element: <PrepaymentsView />,
+      },
+      {
+        /* 청구요청 (팀장님 2026-12-04, db/027). 경영지원부·시스템관리자 — 화면과 서버가 함께 막는다, 메뉴는 permissions.ts financeOnly. */
+        path: 'payment/billing-requests',
+        element: <BillingRequestsView />,
       },
       {
         /*

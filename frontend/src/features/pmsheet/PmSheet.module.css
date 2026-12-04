@@ -576,3 +576,12 @@
 .portalDot { flex: none; width: 10px; height: 10px; border-radius: 3px; }
 .portalName { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .portalHidden { flex: none; font-size: 10.5px; color: #b06000; }
+
+/* 영업 정산 칸의 [선] — 선결제 장부를 여는 작은 단추 (팀장님 2026-12-04 2차). */
+.prepayChip {
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 17px; min-width: 18px; padding: 0 4px; margin-right: 1px;
+  border: 1px solid #0f9d8a; border-radius: 4px; background: #e3f6f3; color: #0b7a6b;
+  font-size: 11px; font-weight: 700; line-height: 1; cursor: pointer; vertical-align: middle;
+}
+.prepayChip:hover { background: #0f9d8a; color: #fff; }

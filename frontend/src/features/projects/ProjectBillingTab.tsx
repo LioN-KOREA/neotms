@@ -11,6 +11,8 @@ import { DateField } from '@/shared/ui/DateField'
 import { NumberInput } from '@/shared/ui/NumberInput'
 import ui from '@/shared/ui/ui.module.css'
 import { BILL_LABELS, BILL_METHODS, SETTLE_LABELS, SETTLE_METHODS } from '@/features/pmsheet/settle'
+import { StatusChip } from '@/shared/ui/StatusChip'
+import { resultText } from './billingRequestMath'
 import { addLine, canAddLine, dueOf, lineMax, partTotals, removeLine, setAmount, setMethod, type BillingDraft, type BillingKind, type DraftPart } from './billingDraft'
 
 const won = (n: number) => `${n.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}원`
@@ -44,9 +46,28 @@ export function ProjectBillingTab({ data, loading, draft, onChange, disabled }: 
       </div>
       <Part kind="bill" part={draft.bill} due={due} onChange={(p) => setPart('bill', p)} disabled={disabled} />
       <Part kind="settle" part={draft.settle} due={due} onChange={(p) => setPart('settle', p)} disabled={disabled} />
+      {data.requests.length > 0 ? (
+        <div className={ui.tgPanel}>
+          <div className={ui.tgTitle}>청구 요청 (경영지원부 처리)</div>
+          <div style={{ padding: '4px 10px 10px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+            {data.requests.map((r) => (
+              <div key={r.id} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+                <StatusChip value={r.state} />
+                <span>
+                  {r.method} {won(Number(r.amount))}
+                </span>
+                <span className={ui.hint}>
+                  {r.requestedAt} {r.requestedName}
+                  {resultText(r) ? ` · ${resultText(r)}` : ''}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : null}
       <p className={ui.hint} style={{ margin: 0 }}>
-        금액은 공급가(부가세 제외) 기준입니다. 저장하면 프로젝트 진행상태가 '청구·정산'(정산 잔액이 0 이면 '종료')으로, 작업 진행상태가
-        '일부청구'·'전체청구'로 자동으로 바뀝니다.
+        여기는 실제로 발행·정산된 것을 적는 곳입니다 (청구 요청은 프로젝트 상세의 [청구]). 금액은 공급가(부가세 제외) 기준이고, 저장하면 청구상태·정산상태와
+        작업 진행상태('일부청구'·'전체청구')가 자동으로 바뀝니다. 경영지원부가 청구요청에서 처리한 줄도 여기에 보입니다.
       </p>
     </div>
   )

@@ -134,6 +134,10 @@ export type ProjectRow = {
   prjPayDay?: string | null;
   /** 선결제 밖에서 더 받아야 할 금액 (db/018, 트리거가 계산). 선결제 작업이 없으면 null. */
   prjPrepayShort?: string | null;
+  /** 청구상태 (db/027, 읽을 때 계산): null=미청구 · 일부 청구 요청 · 전체 청구 요청 · 일부 발행 · 전체 발행. */
+  prjBillState?: string | null;
+  /** 정산상태 (db/027, 읽을 때 계산): null=미정산 · 일부 정산 · 전체 정산. */
+  prjSettleState?: string | null;
   /** Set by the invoicing module, not editable here. */
   invCode: string | null;
   invDt: string | null;
@@ -171,6 +175,8 @@ const projectColumns = (q: string): string => `
   ${q}.prj_pay_method      AS prj_pay_method,
   ${q}.prj_pay_day         AS prj_pay_day,
   ${q}.prj_prepay_short    AS prj_prepay_short,
+  neotms_project_bill_state(${q}.id)   AS prj_bill_state,
+  neotms_project_settle_state(${q}.id) AS prj_settle_state,
   ${q}.inv_code            AS inv_code,
   ${q}.inv_dt              AS inv_dt,
   ${q}.prj_sday            AS prj_sday,
@@ -213,6 +219,8 @@ export const toProjectRow = (row: SqlRow): ProjectRow => ({
   prjPayMethod: readText(row, "prj_pay_method"),
   prjPayDay: readText(row, "prj_pay_day"),
   prjPrepayShort: readMoney(row, "prj_prepay_short"),
+  prjBillState: readText(row, "prj_bill_state"),
+  prjSettleState: readText(row, "prj_settle_state"),
   invCode: readText(row, "inv_code"),
   invDt: readText(row, "inv_dt"),
   prjSday: readText(row, "prj_sday"),

@@ -19,6 +19,9 @@ const KIND: Record<PmNotice['kind'], string> = {
   reject: '인계 거부',
   mail_sent: '메일 발송 완료',
   mail_failed: '메일 발송 실패',
+  billing_request: '청구 요청',
+  billing_issued: '청구 발행 완료',
+  billing_reject: '청구 반려',
 }
 
 /*
@@ -29,8 +32,15 @@ const KIND: Record<PmNotice['kind'], string> = {
  * 없는 시트가 열리고, 사용자는 자기가 무엇을 잘못 눌렀는지 생각하게 된다.
  */
 const MAIL_KINDS = new Set<PmNotice['kind']>(['mail_sent', 'mail_failed'])
-const destinationOf = (kind: PmNotice['kind']) =>
-  MAIL_KINDS.has(kind) ? '/purchase-orders' : '/workspace'
+/* 청구 알림 (db/027): 요청은 경영지원부의 결제 > 청구요청으로, 발행·반려는 영업담당의 프로젝트 상세로. */
+const destinationOf = (kind: PmNotice['kind'], projectId?: string | null) =>
+  kind === 'billing_request'
+    ? '/payment/billing-requests'
+    : (kind === 'billing_issued' || kind === 'billing_reject') && projectId
+      ? `/projects/${projectId}`
+      : MAIL_KINDS.has(kind)
+        ? '/purchase-orders'
+        : '/workspace'
 
 const SEEN_KEY = 'neotms.notice.lastSeen'
 
@@ -141,7 +151,7 @@ export function NoticeBell({ className }: { className?: string }) {
               onClick={() => {
                 if (!n.read) read.mutate([n.id])
                 setOpen(false)
-                void navigate(destinationOf(n.kind))
+                void navigate(destinationOf(n.kind, n.projectId))
               }}
             >
               <div>

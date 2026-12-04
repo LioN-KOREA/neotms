@@ -1,10 +1,11 @@
 /**
- * 프로젝트 청구·정산 API (팀장님 2026-12-04, db/026_project_billing.sql) — 서버 `projects/NeotmsProjectBilling.ts` 와 짝.
+ * 프로젝트 청구·정산 API (팀장님 2026-12-04, db/026·027) — 서버 `projects/NeotmsProjectBilling.ts`·`NeotmsBillingRequest.ts` 와 짝.
  *
- * 저장은 프로젝트의 청구·정산 줄 전체를 통째로 바꾼다. 서버가 저장한 뒤 프로젝트 진행상태('청구·정산'/'종료')와
- * 작업 진행상태('일부청구'/'전체청구')를 맞추므로, 프로젝트·작업·업무 시트를 모두 다시 읽는다.
+ * * 청구·정산 탭: 실제로 발행·정산된 것을 적는다. 저장은 줄 전체를 통째로 바꾸고, 서버가 작업 진행상태('일부청구'/'전체청구')를 맞춘다.
+ * * 청구 요청: 영업담당이 [청구] 로 경영지원부에 보낸다. 경영지원부가 결제 > 청구요청에서 발행·입금·반려로 처리한다.
+ * 청구상태·정산상태는 서버가 읽을 때 계산한다 — 바뀌면 프로젝트·작업·업무 시트를 모두 다시 읽는다.
  */
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { neotmsApi } from './neotms.client'
 import { neotmsKeys } from './queries/neotms.keys'
 
@@ -13,8 +14,43 @@ export interface BillingLine {
   method: string
   /** YYYY-MM-DD */
   day: string | null
-  /** 공급가 금액. null = 전액. */
+  /** 공급가 금액. null = 전액 (옛 줄). */
   amount: string | null
+  /** 청구요청 처리로 생긴 줄 (db/027). */
+  requestId?: string | null
+}
+
+export interface BillingRequest {
+  id: string
+  /** 요청 · 발행 · 입금 · 반려 */
+  state: string
+  method: string
+  amount: string
+  vat: string
+  dueDay: string | null
+  memo: string | null
+  requestedName: string | null
+  requestedAt: string | null
+  issuedDay: string | null
+  issueNo: string | null
+  issuedBy: string | null
+  paidDay: string | null
+  paidAmount: string | null
+  paidBy: string | null
+  rejectReason: string | null
+  rejectedBy: string | null
+  note: string | null
+  projectId: string
+  prjCode: string | null
+  prjName: string | null
+  customerName: string | null
+  contactName: string | null
+  contactEmail: string | null
+  contactTel: string | null
+  salesName: string | null
+  pmName: string | null
+  billState: string | null
+  settleState: string | null
 }
 
 export interface ProjectBilling {
@@ -27,16 +63,33 @@ export interface ProjectBilling {
   billLeft: string
   settleLeft: string
   lines: BillingLine[]
+  /** 청구 요청 합 (반려 제외). */
+  requested: string
+  /** 작업 세액 합 (부가세 어림용). */
+  salesVat: string
+  billState: string | null
+  settleState: string | null
+  requests: BillingRequest[]
 }
+
+export const REQUEST_METHODS = ['세금계산서', '나라빌', '현금영수증', '카드결제'] as const
+export const REQUEST_STATES = ['요청', '발행', '입금', '반려'] as const
 
 export const billingKeys = {
   project: (projectId: string) => ['billing', projectId] as const,
+  requests: ['billing', 'requests'] as const,
 }
 
 export const fetchProjectBilling = (projectId: string, signal?: AbortSignal) =>
   neotmsApi<ProjectBilling>(`/api/v0/projects/${encodeURIComponent(projectId)}/billing`, { signal })
 export const saveProjectBilling = (projectId: string, lines: BillingLine[]) =>
   neotmsApi<ProjectBilling>(`/api/v0/projects/${encodeURIComponent(projectId)}/billing`, { method: 'PUT', body: { lines } })
+
+function refreshAll(qc: QueryClient) {
+  for (const key of [['billing'], neotmsKeys.projects, neotmsKeys.jobs, neotmsKeys.dashboards, neotmsKeys.workspace]) {
+    void qc.invalidateQueries({ queryKey: key })
+  }
+}
 
 export function useProjectBilling(projectId: string | null) {
   return useQuery({
@@ -52,9 +105,73 @@ export function useSaveProjectBilling() {
     mutationFn: ({ projectId, lines }: { projectId: string; lines: BillingLine[] }) => saveProjectBilling(projectId, lines),
     onSuccess: (row) => {
       qc.setQueryData(billingKeys.project(row.projectId), row)
-      for (const key of [neotmsKeys.projects, neotmsKeys.jobs, neotmsKeys.dashboards, neotmsKeys.workspace]) {
-        void qc.invalidateQueries({ queryKey: key })
-      }
+      refreshAll(qc)
     },
   })
 }
+
+export interface BillingRequestInput {
+  method: string
+  amount: string
+  dueDay: string | null
+  memo: string | null
+  sendMail: boolean
+  hiworksId?: string
+  hiworksPassword?: string
+}
+export interface BillingRequestCreated {
+  request: BillingRequest
+  mail: { sent: boolean; recipients: string[]; error?: string } | null
+}
+
+export function useCreateBillingRequest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ projectId, input }: { projectId: string; input: BillingRequestInput }) =>
+      neotmsApi<BillingRequestCreated>(`/api/v0/projects/${encodeURIComponent(projectId)}/billing-requests`, { method: 'POST', body: input }),
+    onSuccess: () => refreshAll(qc),
+  })
+}
+
+export interface BillingRequestFilter {
+  states: string[]
+  from: string
+  to: string
+  method: string
+  q: string
+}
+
+export function useBillingRequests(f: BillingRequestFilter, enabled = true) {
+  const qs = new URLSearchParams()
+  if (f.states.length > 0) qs.set('state', f.states.join(','))
+  if (f.from) qs.set('from', f.from)
+  if (f.to) qs.set('to', f.to)
+  if (f.method) qs.set('method', f.method)
+  if (f.q.trim()) qs.set('q', f.q.trim())
+  const query = qs.toString()
+  return useQuery({
+    queryKey: [...billingKeys.requests, query],
+    queryFn: ({ signal }) => neotmsApi<{ items: BillingRequest[] }>(`/api/v0/billing-requests${query ? `?${query}` : ''}`, { signal }),
+    enabled,
+  })
+}
+
+export type BillingRequestAction =
+  | { action: 'issue'; day: string; issueNo?: string | null; note?: string | null }
+  | { action: 'card'; day: string; note?: string | null }
+  | { action: 'paid'; day: string; amount: string; note?: string | null }
+  | { action: 'reject'; reason: string }
+  | { action: 'undo' }
+  | { action: 'note'; note: string | null }
+
+export function useBillingRequestAction() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, body }: { id: string; body: BillingRequestAction }) =>
+      neotmsApi<BillingRequest>(`/api/v0/billing-requests/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+    onSuccess: () => refreshAll(qc),
+  })
+}
+
+/** 서버의 mayRequestBilling 과 같은 기준 — 영업담당 역할 또는 시스템관리자. */
+export const BILLING_SALES_ROLE = 'SALES_MGR'

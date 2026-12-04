@@ -77,6 +77,12 @@ export interface PmSheetRow {
   billing?: { kind: string; method: string; day: string | null; amount: string | null }[]
   /** 정산 잔액 — 0 이하면 정산 완료, 정산 줄이 없으면 null. */
   settleLeft?: string | null
+  /** 청구상태 (db/027): null=미청구 · 일부 청구 요청 · 전체 청구 요청 · 일부 발행 · 전체 발행. */
+  billState?: string | null
+  /** 정산상태 (db/027): null=미정산 · 일부 정산 · 전체 정산 (선결제 소진 포함). */
+  settleState?: string | null
+  /** 마지막 정산일 YYYY-MM-DD. */
+  settleDay?: string | null
   cusMgrEmail?: string | null
   cusMgrTel?: string | null
   prjPayMethod?: string | null
@@ -220,7 +226,7 @@ export interface PmNotice {
    * 발주 요청 메일의 결과이고(db/014) 둘 다 들고 오지 않는다 — 메일 한 통이 여러 PO 를
    * 덮으므로 PO 코드는 `message` 안에 적혀 온다.
    */
-  kind: 'handover' | 'rehandover' | 'revision' | 'reject' | 'accept' | 'mail_sent' | 'mail_failed'
+  kind: 'handover' | 'rehandover' | 'revision' | 'reject' | 'accept' | 'mail_sent' | 'mail_failed' | 'billing_request' | 'billing_issued' | 'billing_reject'
   jobId: string | null
   handoverId: string | null
   message: string | null
@@ -230,6 +236,8 @@ export interface PmNotice {
   jobCode: string | null
   jobName: string | null
   prjCode: string | null
+  /** 청구 알림(db/027)의 프로젝트. */
+  projectId?: string | null
 }
 
 export interface PmStaff {

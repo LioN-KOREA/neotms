@@ -55,12 +55,8 @@ export const PROJECT_STATE_QUOTE = '견적'
 
 /** 납품 — 일은 끝났고 청구는 아직 (팀장님 2026-12-04: 옛 '완료'). */
 export const PROJECT_STATE_DONE = '납품'
-/** 청구·정산 중 — 청구·정산 탭에 한 줄이라도 적으면 자동 (db/026). */
-export const PROJECT_STATE_BILLING = '청구·정산'
-/** 종료 — 정산 잔액 0 (db/026 자동). */
-export const PROJECT_STATE_ENDED = '종료'
-/** 늦었는지 따지지 않는 상태 (서버 PROJECT_STATES_CLOSED 와 같은 값). */
-export const PROJECT_STATES_CLOSED: readonly string[] = [PROJECT_STATE_DONE, '취소', PROJECT_STATE_BILLING, PROJECT_STATE_ENDED]
+/** 늦었는지 따지지 않는 상태 (서버 PROJECT_STATES_CLOSED 와 같은 값). '청구·정산'·'종료' 는 db/027 에서 빠짐 — 청구상태·정산상태로. */
+export const PROJECT_STATES_CLOSED: readonly string[] = [PROJECT_STATE_DONE, '취소']
 
 /** 프로젝트 진행 상태. 첫 항목이 등록 기본값이다 — `PROJECT_STATE_QUOTE` 주석 참고. */
 export const PROJECT_STATES: readonly CodeOption[] = [
@@ -69,8 +65,6 @@ export const PROJECT_STATES: readonly CodeOption[] = [
   opt('납품', '납품'),
   opt('보류', '보류'),
   opt('취소', '취소'),
-  opt('청구·정산', '청구·정산'),
-  opt('종료', '종료'),
 ]
 
 /**

@@ -54,14 +54,10 @@ export const PROJECT_STATE_HOLD = "보류";
 /** Called off. */
 export const PROJECT_STATE_CANCELLED = "취소";
 
-/** Billing or settlement under way (db/026 - set by the billing tab's sync, or by hand). */
-export const PROJECT_STATE_BILLING = "청구·정산";
-
-/** Fully settled - the end of the ladder (db/026 sync: settlement balance reached 0). */
-export const PROJECT_STATE_ENDED = "종료";
-
-/** States the billing tab owns: the PM sheet's state sync must not pull a project back out of them. */
-export const PROJECT_STATES_BILLING: readonly string[] = [PROJECT_STATE_BILLING, PROJECT_STATE_ENDED];
+/*
+ * '청구·정산'·'종료' 는 db/027 (팀장님 2026-12-04) 에서 진행 상태에서 빠졌다 — 납품과 청구·정산은 다른 곳에서 다룬다.
+ * 청구는 프로젝트의 청구상태(neotms_project_bill_state), 정산은 정산상태(neotms_project_settle_state) 가 말한다.
+ */
 
 /**
  * Every state this build knows, in the order the client's dropdown offers them.
@@ -75,8 +71,6 @@ export const PROJECT_STATES: readonly string[] = [
   PROJECT_STATE_DONE,
   PROJECT_STATE_HOLD,
   PROJECT_STATE_CANCELLED,
-  PROJECT_STATE_BILLING,
-  PROJECT_STATE_ENDED,
 ];
 
 /**
@@ -96,6 +90,4 @@ export const PROJECT_STATES: readonly string[] = [
 export const PROJECT_STATES_CLOSED: readonly string[] = [
   PROJECT_STATE_DONE,
   PROJECT_STATE_CANCELLED,
-  PROJECT_STATE_BILLING,
-  PROJECT_STATE_ENDED,
 ];

@@ -54,6 +54,10 @@ export function settleCellText(lines: readonly BillingLineLike[] | undefined): s
 export interface SettleFacts {
   billing?: readonly BillingLineLike[]
   settleLeft?: string | null
+  /** 정산상태 (db/027, 서버 계산 — 선결제 소진 포함): null=미정산 · 일부 정산 · 전체 정산. */
+  settleState?: string | null
+  /** 마지막 정산일. */
+  settleDay?: string | null
   prepays?: readonly { id: string; code: string }[]
   prjPrepayShort?: string | null
 }
@@ -77,6 +81,17 @@ export function prepayUse(r: SettleFacts): 'full' | 'partial' | null {
  */
 export function salesArchiveKind(r: SettleFacts): 'settled' | 'prepay' | null {
   if (prepayUse(r) === 'full') return 'prepay'
-  if (r.settleLeft !== null && r.settleLeft !== undefined && r.settleLeft !== '' && Number(r.settleLeft) <= 0) return 'settled'
+  if (r.settleState === '전체 정산') return 'settled'
   return null
+}
+
+/**
+ * 영업 시트 정산 칸 글자 (팀장님 2026-12-04 2차).
+ *   * 선결제 프로젝트: 칸 앞의 [선] 단추 뒤에 붙는 말 — '전체 정산' / '일부 정산' (그리는 쪽이 '·' 를 붙인다).
+ *   * 그 밖: 마지막 정산일 + 정산상태 — '12/10 전체 정산', 정산이 없으면 '미정산'.
+ */
+export function settleSheetText(r: SettleFacts): string {
+  if (r.prepays?.length) return r.settleState ?? (prepayUse(r) === 'full' ? '전체 정산' : '일부 정산')
+  if (!r.settleState) return '미정산'
+  return [mmdd(r.settleDay), r.settleState].filter(Boolean).join(' ')
 }

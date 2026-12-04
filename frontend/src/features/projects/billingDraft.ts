@@ -17,6 +17,8 @@ export interface DraftLine {
   day: string
   /** 쉼표 없는 숫자 글자. */
   amount: string
+  /** 청구요청 처리로 생긴 줄 (db/027) — 저장해도 이어지게 그대로 들고 다닌다. */
+  requestId?: string | null
 }
 
 export interface DraftPart {
@@ -33,6 +35,7 @@ export interface SavedLine {
   method: string
   day: string | null
   amount: string | null
+  requestId?: string | null
 }
 
 const emptyLine = (): DraftLine => ({ method: '', day: '', amount: '' })
@@ -47,7 +50,12 @@ export function draftFromLines(lines: readonly SavedLine[], due: number): Billin
     return {
       lines:
         mine.length > 0
-          ? mine.map((l) => ({ method: l.method, day: l.day ?? '', amount: l.amount === null || l.amount === '' ? text(due) : text(Number(l.amount)) }))
+          ? mine.map((l) => ({
+              method: l.method,
+              day: l.day ?? '',
+              amount: l.amount === null || l.amount === '' ? text(due) : text(Number(l.amount)),
+              ...(l.requestId ? { requestId: l.requestId } : {}),
+            }))
           : [emptyLine()],
     }
   }
@@ -107,15 +115,15 @@ export function removeLine(part: DraftPart, i: number): DraftPart {
 export function linesFromDraft(
   d: BillingDraft,
   due: number,
-): { kind: BillingKind; method: string; day: string | null; amount: string | null }[] | { error: string } {
-  const out: { kind: BillingKind; method: string; day: string | null; amount: string | null }[] = []
+): { kind: BillingKind; method: string; day: string | null; amount: string | null; requestId?: string | null }[] | { error: string } {
+  const out: { kind: BillingKind; method: string; day: string | null; amount: string | null; requestId?: string | null }[] = []
   for (const kind of ['bill', 'settle'] as const) {
     const word = kind === 'bill' ? '청구액' : '정산액'
     for (const l of d[kind].lines) {
       if (!l.method) continue
       const t = l.amount.replace(/,/g, '').trim()
       if (!/^\d{1,16}(\.\d{1,2})?$/.test(t)) return { error: `${word}을 숫자로 적어 주세요.` }
-      out.push({ kind, method: l.method, day: l.day || null, amount: t })
+      out.push({ kind, method: l.method, day: l.day || null, amount: t, ...(l.requestId ? { requestId: l.requestId } : {}) })
     }
     if (partSum(d[kind]) > due + 0.001) return { error: `${word} 합계가 청구·정산할 금액보다 큽니다.` }
   }

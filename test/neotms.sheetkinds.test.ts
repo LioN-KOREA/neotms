@@ -93,7 +93,7 @@ describe("영업 업무 워크시트 (2026-12-03)", () => {
     const labels = [...part.matchAll(/label: '([^']+)'/g)].map((m) => m[1]);
     expect(labels).toEqual([
       "행ID", "작업 그룹", "PRCODE", "진행 상태", "착수일", "납품일", "운영PM", "업체명", "프로젝트명", "담당자",
-      "Email", "연락처", "물량", "단가", "할인액", "금액", "정산", "비고",
+      "Email", "연락처", "물량", "단가", "할인액", "금액", "청구", "정산", "비고",
     ]);
   });
   test("정산 칸: 청구 줄 / 정산 줄 (2026-12-04)", () => {
@@ -189,15 +189,14 @@ describe("영업 아카이빙 범위·선결제 일부 소진 (2026-12-03)", () 
     expect(prepayUse({ prepays: pp, prjPrepayShort: "120000" })).toBe("partial");
     expect(prepayUse({ prepays: [], prjPrepayShort: null })).toBeNull();
   });
-  test("salesArchiveKind: 정산 잔액 0 = settled, 선결제 다 소진 = prepay, 그 밖 = none (2026-12-04)", () => {
-    expect(salesArchiveKind({ settleLeft: "0" })).toBe("settled");
-    expect(salesArchiveKind({ settleLeft: "-10" })).toBe("settled");
-    expect(salesArchiveKind({ settleLeft: "5000" })).toBeNull();
-    expect(salesArchiveKind({ settleLeft: null })).toBeNull();
+  test("salesArchiveKind: 전체 정산 = settled, 선결제 다 소진 = prepay, 그 밖 = none (2026-12-04 2차)", () => {
+    expect(salesArchiveKind({ settleState: "전체 정산" })).toBe("settled");
+    expect(salesArchiveKind({ settleState: "일부 정산" })).toBeNull();
+    expect(salesArchiveKind({ settleState: null })).toBeNull();
     expect(salesArchiveKind({})).toBeNull();
     expect(salesArchiveKind({ prepays: pp, prjPrepayShort: "0" })).toBe("prepay");
     expect(salesArchiveKind({ prepays: pp, prjPrepayShort: "5000" })).toBeNull();
-    expect(salesArchiveKind({ prepays: pp, prjPrepayShort: "5000", settleLeft: "0" })).toBe("settled");
+    expect(salesArchiveKind({ prepays: pp, prjPrepayShort: "5000", settleState: "전체 정산" })).toBe("settled");
   });
   test("sales rows carry the shortfall", () => {
     expect(toSalesSheetRow({ job_id: "1", project_id: "2", prj_prepay_short: "1500.00" }).prjPrepayShort).toBe("1500.00");
@@ -274,9 +273,9 @@ describe("청구·정산 서버·DB (db/026)", () => {
     expect(sql).toContain("UPDATE project SET prj_state = '납품' WHERE prj_state = '완료'");
     for (const w of ["'청구·정산'", "'종료'", "'일부청구'", "'전체청구'"]) expect(sql).toContain(w);
   });
-  test("시트 상태 연동은 청구·정산·종료를 되돌리지 않는다", () => {
+  test("시트 상태 연동: 옛 '완료' 는 납품으로 (청구·정산·종료는 db/027 에서 진행 상태에서 빠짐)", () => {
     const d = readFileSync(path.join(__dirname, "../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops.ts"), "utf8");
-    expect(d).toContain("st_billing");
+    expect(d).not.toContain("st_billing");
     expect(d).toContain("st_done_legacy");
   });
   test("routes", () => {

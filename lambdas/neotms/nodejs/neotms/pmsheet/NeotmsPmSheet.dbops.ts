@@ -31,7 +31,7 @@
 // kind; the PO screen remains the place for the rest.
 
 import { PO_STATE_CANCELLED } from "../NeotmsPoStates.js";
-import { PROJECT_STATE_ACTIVE, PROJECT_STATE_DONE, PROJECT_STATE_DONE_LEGACY, PROJECT_STATE_HOLD, PROJECT_STATES_BILLING } from "../NeotmsProjectStates.js";
+import { PROJECT_STATE_ACTIVE, PROJECT_STATE_DONE, PROJECT_STATE_DONE_LEGACY, PROJECT_STATE_HOLD } from "../NeotmsProjectStates.js";
 import { PM_STATES } from "./NeotmsPmSheet.schemas.js";
 import { param, readBool, readId, readInt, readText, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
 
@@ -112,6 +112,12 @@ export type PmSheetRow = {
   billing?: { kind: string; method: string; day: string | null; amount: string | null }[];
   /** 정산 잔액 (공급가) — 0 이하면 정산 완료. 정산 줄이 없으면 null. */
   settleLeft?: string | null;
+  /** 청구상태 (db/027): null=미청구 · 일부 청구 요청 · 전체 청구 요청 · 일부 발행 · 전체 발행. */
+  billState?: string | null;
+  /** 정산상태 (db/027): null=미정산 · 일부 정산 · 전체 정산 (선결제 소진 포함). */
+  settleState?: string | null;
+  /** 마지막 정산일. */
+  settleDay?: string | null;
 };
 
 export type PmSheetCell = {
@@ -154,6 +160,8 @@ export type PmNotice = {
   jobCode: string | null;
   jobName: string | null;
   prjCode: string | null;
+  /** 청구 알림(db/027)이 가리키는 프로젝트. */
+  projectId: string | null;
 };
 
 export type PmStaff = { id: string; name: string; rows: number };
@@ -281,6 +289,9 @@ export function toSalesSheetRow(row: SqlRow): PmSheetRow {
     prjPrepayShort: readNum(row, "prj_prepay_short"),
     billing: readJson<{ kind: string; method: string; day: string | null; amount: string | null }[]>(row, "billing", []),
     settleLeft: readNum(row, "settle_left"),
+    billState: readText(row, "bill_state"),
+    settleState: readText(row, "settle_state"),
+    settleDay: readDate(row, "settle_day"),
   };
 }
 
@@ -436,7 +447,9 @@ export const SalesSheetRowsOps = (staffId: string): SqlOps<PmSheetRow[]> => ({
            ${poSelect("rv")},
            r.pm_state, r.fields, r.row_style, r.ord_no, r.group_monthly, r.merged_into,
            NULL::bigint AS rehandover_id,
-           ppx.prepays, p.prj_prepay_short, blx.billing, blx.settle_left
+           ppx.prepays, p.prj_prepay_short, blx.billing, blx.settle_left,
+           neotms_project_bill_state(p.id) AS bill_state, neotms_project_settle_state(p.id) AS settle_state,
+           neotms_project_settle_day(p.id) AS settle_day
       FROM job j
       JOIN project p ON p.id = j.project_id AND p.deleted = false
       LEFT JOIN customer_contact cc ON cc.id = p.customer_contact_id
@@ -704,8 +717,6 @@ export const PmProjectStateSyncOps = (jobId: string, actor: string): SqlOps<stri
      WHERE p.id = (SELECT project_id FROM job WHERE id = :job_id)
        AND d.s IS NOT NULL
        AND p.prj_state IS DISTINCT FROM d.s
-       -- 청구·정산 탭이 정한 상태(청구·정산·종료)는 시트 상태로 되돌리지 않는다 (db/026)
-       AND NOT (COALESCE(p.prj_state, '') = ANY(:st_billing))
     RETURNING p.prj_state
   `,
   parameters: [
@@ -714,7 +725,6 @@ export const PmProjectStateSyncOps = (jobId: string, actor: string): SqlOps<stri
     param("st_active", PROJECT_STATE_ACTIVE, "text"),
     param("st_done", PROJECT_STATE_DONE, "text"),
     param("st_done_legacy", PROJECT_STATE_DONE_LEGACY, "text"),
-    param("st_billing", [...PROJECT_STATES_BILLING], "textArray"),
     param("st_hold", PROJECT_STATE_HOLD, "text"),
     param("builtin", [...PM_STATES], "textArray"),
   ],
@@ -929,10 +939,10 @@ export const NoticeInsertOps = (input: {
 export const NoticesOps = (staffId: string): SqlOps<PmNotice[]> => ({
   sql: `
     SELECT n.id, n.kind, n.job_id, n.handover_id, n.message, n.from_name, n.created_at,
-           n.read_at IS NOT NULL AS is_read, j.job_code, j.job_name, p.prj_code
+           n.read_at IS NOT NULL AS is_read, j.job_code, j.job_name, p.prj_code, p.id AS project_id
       FROM staff_notice n
       LEFT JOIN job j ON j.id = n.job_id
-      LEFT JOIN project p ON p.id = j.project_id
+      LEFT JOIN project p ON p.id = COALESCE(n.project_id, j.project_id)
      WHERE n.staff_id = :staff_id
        AND (n.read_at IS NULL OR n.created_at > now() - interval '14 days')
      ORDER BY n.id DESC
@@ -952,6 +962,7 @@ export const NoticesOps = (staffId: string): SqlOps<PmNotice[]> => ({
       jobCode: readText(row, "job_code"),
       jobName: readText(row, "job_name"),
       prjCode: readText(row, "prj_code"),
+      projectId: readId(row, "project_id"),
     })),
 });
 
