@@ -118,4 +118,6 @@ export interface PmLabel {
   monthly?: boolean
   /** 시작·끝 행과 테두리 색 (팀장님 2026-12-01, ⚙ 에서 고름). 없으면 기본 진한 빨강. */
   color?: string | null
+  /** 월별 머리행('26년 12월') 색 (팀장님 2026-12-07, ⚙ 에서 고름). 없으면 기본 주황. */
+  monthColor?: string | null
 }

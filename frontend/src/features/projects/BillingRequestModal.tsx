@@ -4,17 +4,22 @@
  * 프로젝트 상세의 [청구] 버튼과 영업 업무 워크시트 청구 칸의 [청구] 버튼이 같은 창을 띄운다.
  *   * 청구 방식: 세금계산서 / 나라빌 / 현금영수증 / 카드결제
  *   * 청구액: 기본은 남은 금액(매출 − 선결제 소진 − 이미 요청한 금액), 고칠 수 있지만 그보다 크게는 안 된다. 공급가 기준.
- *   * 요청 일정: 카드결제는 결제일, 나머지는 발행일. 비워 둘 수 있다.
+ *   * 청구 방식 기본값은 세금계산서, 빈 값 글자는 '선택' (팀장님 2026-12-07).
+ *   * 요청 일정: 카드결제는 결제요청일, 나머지는 발행요청일. 비워 둘 수 있다.
+ *   * 메일은 billingRequestMail.ts 양식으로 화면에서 만든다 — [메일 미리보기] 에서 제목·본문을 고칠 수 있다 (팀장님 2026-12-07).
  *   * 요청하면 경영지원부에 앱 알림, 그리고 (고르면) 본인 하이웍스 계정으로 메일.
  */
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { REQUEST_METHODS, useCreateBillingRequest, useProjectBilling } from '@/apis/billing.api'
-import { useHiworksCredential } from '@/apis/queries/neotms.query'
+import { useHiworksCredential, useMailSignature, useProject } from '@/apis/queries/neotms.query'
+import koTemplate from '@/features/purchaseorders/mail/requestMail.ko.html?raw'
 import { DateField } from '@/shared/ui/DateField'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import { NumberInput } from '@/shared/ui/NumberInput'
+import { StoredAccount } from '@/shared/ui/StoredAccount'
 import ui from '@/shared/ui/ui.module.css'
+import { billingMailBody, billingMailSubject, dueDayLabel, signatureHtml } from './billingRequestMail'
 import { requestDefaults, vatOfRequest } from './billingRequestMath'
 
 const won = (n: number) => `${n.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}원`
@@ -32,7 +37,9 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
   const billing = useProjectBilling(projectId)
   const credential = useHiworksCredential()
   const create = useCreateBillingRequest()
-  const [method, setMethod] = useState('')
+  const project = useProject(projectId)
+  const signature = useMailSignature()
+  const [method, setMethod] = useState('세금계산서')
   const [amount, setAmount] = useState<string | null>(null)
   const [dueDay, setDueDay] = useState('')
   const [memo, setMemo] = useState('')
@@ -41,6 +48,9 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
   const [hiworksId, setHiworksId] = useState('')
   const [hiworksPassword, setHiworksPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
+  /** [메일 미리보기] 에서 고친 메일 — 없으면 양식 그대로 보낸다. */
+  const [mailEdit, setMailEdit] = useState<{ subject: string; html: string } | null>(null)
+  const [previewing, setPreviewing] = useState(false)
 
   const data = billing.data
   const d = data ? requestDefaults(data) : null
@@ -51,8 +61,29 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
   const useStored = hasStored && !manual
   const pending = create.isPending
 
+  /* 양식대로 만든 메일 — 창의 값이 바뀌면 따라 바뀐다. */
+  const sender = signature.data ?? null
+  const composed = (() => {
+    if (!data) return null
+    const facts = {
+      method: method || '세금계산서',
+      prjCode: project.data?.prjCode ?? prjCode ?? '',
+      customer: project.data?.cusCodeName ?? '',
+      salesTotal: Number(data.salesTotal) || 0,
+      salesVat: Number(data.salesVat) || 0,
+      amount: amt,
+      dueDay: dueDay || null,
+      memo: memo.trim() || null,
+      sender: { name: sender?.name ?? null, position: sender?.position ?? null, phone: sender?.phone ?? null, email: sender?.email ?? null },
+    }
+    const sig = sender ? signatureHtml(koTemplate, facts.sender, `${window.location.origin}/mail-logo.png`) : ''
+    return { subject: billingMailSubject(facts), html: billingMailBody(facts, sig) }
+  })()
+  const mail = mailEdit ?? composed
+  const mailReady = !sendMail || (!!mail && !signature.isLoading)
+
   const canSend =
-    !!d && !!method && amt > 0 && amt <= d.left + 0.001 && !pending && (!sendMail || useStored || (hiworksId.trim().length > 0 && hiworksPassword.length > 0))
+    !!d && !!method && amt > 0 && amt <= d.left + 0.001 && !pending && mailReady && (!sendMail || useStored || (hiworksId.trim().length > 0 && hiworksPassword.length > 0))
 
   const submit = async () => {
     if (!d || !canSend) return
@@ -68,6 +99,8 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
           sendMail,
           hiworksId: sendMail && !useStored ? hiworksId.trim() : undefined,
           hiworksPassword: sendMail && !useStored ? hiworksPassword : undefined,
+          mailSubject: sendMail && mail ? mail.subject : undefined,
+          mailHtml: sendMail && mail ? mail.html : undefined,
         },
       })
       const mailText = !res.mail ? '' : res.mail.sent ? ` 경영지원부(${res.mail.recipients.join(', ')})에 메일도 보냈습니다.` : ` 메일은 보내지 못했습니다: ${res.mail.error ?? ''}`
@@ -83,7 +116,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
       title={`청구 요청${prjCode ? ` — ${prjCode}` : ''}`}
       onClose={onClose}
       width={600}
-      isDirty={!!method || amount !== null || !!memo}
+      isDirty={method !== '세금계산서' || amount !== null || !!memo || !!dueDay || mailEdit !== null}
       footer={
         <>
           <button type="button" className={ui.btn} onClick={onClose} disabled={pending}>
@@ -117,7 +150,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
                 청구 방식
               </label>
               <select id="brq-method" className={ui.select} value={method} onChange={(e) => setMethod(e.target.value)} disabled={pending}>
-                <option value="">고르기</option>
+                <option value="">선택</option>
                 {REQUEST_METHODS.map((m) => (
                   <option key={m} value={m}>
                     {m}
@@ -143,7 +176,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
                 부가세 {won(vat)} · 합계 {won(amt + vat)}
               </span>
             </div>
-            <DateField id="brq-day" label={method === '카드결제' ? '결제일' : '발행일'} value={dueDay} onChange={setDueDay} disabled={pending} />
+            <DateField id="brq-day" label={dueDayLabel(method)} value={dueDay} onChange={setDueDay} disabled={pending} />
           </div>
 
           <div className={ui.field}>
@@ -158,13 +191,25 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
             경영지원부에 하이웍스 메일도 보내기 (앱 알림은 늘 갑니다)
           </label>
           {sendMail ? (
+            <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+              <button type="button" className={ui.btn} onClick={() => setPreviewing(true)} disabled={pending || !composed}>
+                메일 미리보기
+              </button>
+              {mailEdit ? (
+                <span className={ui.hint}>
+                  미리보기에서 고친 메일로 보냅니다 (그 뒤 창에서 바꾼 값은 메일에 들어가지 않습니다).
+                  <button type="button" className={ui.btnLink} onClick={() => setMailEdit(null)} disabled={pending}>
+                    양식대로 되돌리기
+                  </button>
+                </span>
+              ) : signature.isLoading ? (
+                <span className={ui.hint}>내 정보(서명)를 불러오는 중…</span>
+              ) : null}
+            </div>
+          ) : null}
+          {sendMail ? (
             useStored ? (
-              <div className={ui.filterNote}>
-                보내는 계정: <strong>{credential.data?.hiworksIdHint ?? '-'}</strong>
-                <button type="button" className={ui.btnLink} onClick={() => setManual(true)} disabled={pending}>
-                  직접 입력
-                </button>
-              </div>
+              <StoredAccount id="brq-hw-stored" hint={credential.data?.hiworksIdHint} onManual={() => setManual(true)} disabled={pending} />
             ) : (
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
                 <div className={ui.field}>
@@ -208,6 +253,63 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
           {error ? <ErrorNotice error={error} /> : null}
         </div>
       )}
+      {previewing && mail ? (
+        <BillingMailPreview
+          subject={mail.subject}
+          html={mail.html}
+          onClose={() => setPreviewing(false)}
+          onApply={(m) => {
+            setMailEdit(m)
+            setPreviewing(false)
+          }}
+        />
+      ) : null}
+    </Modal>
+  )
+}
+
+/** 메일 미리보기 — 제목과 본문(서명 포함)을 고칠 수 있다. [적용] 하면 그 메일로 보낸다. */
+function BillingMailPreview(props: { subject: string; html: string; onClose: () => void; onApply: (m: { subject: string; html: string }) => void }) {
+  const [subject, setSubject] = useState(props.subject)
+  const [edited, setEdited] = useState(false)
+  const editor = useRef<HTMLDivElement>(null)
+  const { html } = props
+  useEffect(() => {
+    if (editor.current) editor.current.innerHTML = html
+  }, [html])
+  return (
+    <Modal
+      title="메일 미리보기"
+      onClose={props.onClose}
+      width={760}
+      isDirty={edited || subject !== props.subject}
+      footer={
+        <>
+          <button type="button" className={ui.btn} onClick={props.onClose}>
+            닫기
+          </button>
+          <button
+            type="button"
+            className={`${ui.btn} ${ui.btnPrimary}`}
+            onClick={() => props.onApply({ subject: subject.trim() || props.subject, html: editor.current?.innerHTML ?? props.html })}
+          >
+            적용
+          </button>
+        </>
+      }
+    >
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+        <div className={ui.field}>
+          <label className={ui.label} htmlFor="brq-mail-subject">
+            제목
+          </label>
+          <input id="brq-mail-subject" className={ui.input} value={subject} onChange={(e) => setSubject(e.target.value)} />
+        </div>
+        <div className={ui.field}>
+          <span className={ui.label}>본문 (바로 고칠 수 있습니다)</span>
+          <div ref={editor} className={ui.mailEditor} contentEditable suppressContentEditableWarning onInput={() => setEdited(true)} aria-label="메일 본문" />
+        </div>
+      </div>
     </Modal>
   )
 }

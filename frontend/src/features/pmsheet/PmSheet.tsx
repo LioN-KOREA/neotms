@@ -193,6 +193,8 @@ function textOn(bg: string): string {
   return lum > 0.6 ? '#000000' : '#FFFFFF'
 }
 const MONTH_COLOR = '#FF6D01'
+/** 월별 머리행의 연월 글자 자리 — I열 (팀장님 2026-12-07). */
+const MONTH_LABEL_COL = 8
 /** 머리글 색 (팀장님 2026-11-25, 모든 사람의 시트). */
 const HEADER_BG = '#FFD966'
 /** 사용자가 추가한 열의 머리글 색 (팀장님 2026-11-30). */
@@ -2331,16 +2333,24 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       }
     }
     if (entry.kind === 'month') {
+      /*
+       * 월별 머리행 (팀장님 2026-12-07): 색은 라벨 ⚙ 에서, 행 통합은 하지 않되 세로 열 줄은 숨긴다(좌우 테두리를 바탕색으로).
+       * 연월 글자는 늘 I열 가운데 — 정렬 명령은 이 행에 닿지 않는다(행 id 'm:' 는 꾸밈 대상이 아니고, 열 꾸밈도 쓰지 않음).
+       */
+      const bg = (entry.labelId ? spanById.get(entry.labelId)?.label.monthColor : null) || MONTH_COLOR
+      const fg = textOn(bg)
+      const hide = { color: bg, width: '1px', style: 'solid' }
+      const at = Math.min(MONTH_LABEL_COL, columns.length - 1)
       return {
         rowId: entry.id,
         reorderable: false,
         cells: columns.map(
           (_c, i): SheetCell => ({
             type: 'sheet',
-            text: i === 1 || (i === 0 && columns.length === 1) ? entry.label : '',
+            text: i === at ? entry.label : '',
             nonEditable: true,
-            style: { background: MONTH_COLOR, color: '#FFFFFF' },
-            inner: { fontWeight: 700 },
+            style: { background: bg, color: fg, border: { left: hide, right: hide } } as CellStyle,
+            inner: { fontWeight: 700, justifyContent: 'center', textAlign: 'center' },
           }),
         ),
       }
@@ -3559,6 +3569,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           onPlace={(place) => void patchLabel(labelOptions.id, { place }, '라벨 배치')}
           onMonthly={(monthly) => void patchLabel(labelOptions.id, { monthly }, '라벨 월별 정리')}
           onColor={(color) => void patchLabel(labelOptions.id, { color }, '라벨 색')}
+          onMonthColor={(monthColor) => void patchLabel(labelOptions.id, { monthColor }, '라벨 월 머리행 색')}
           onGather={(kind) => void gatherInto(labelOptions.id, kind)}
         />
       ) : null}
@@ -4011,6 +4022,7 @@ function LabelOptions(props: {
   onMonthly: (monthly: boolean) => void
   onGather: (kind: 'project' | 'group') => void
   onColor: (color: string | null) => void
+  onMonthColor: (color: string | null) => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const { onClose } = props
@@ -4071,6 +4083,17 @@ function LabelOptions(props: {
           noneLabel="기본 색 (진한 빨강)"
           onPick={props.onColor}
           button={<span style={{ display: 'inline-block', width: 28, height: 14, borderRadius: 3, border: '1px solid #c4c7cc', background: props.label?.color || GROUP_COLOR, verticalAlign: 'middle' }} />}
+        />
+      </div>
+      {/* 월별 머리행 색 (팀장님 2026-12-07). */}
+      <div className={css.stateItem} style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'default' }}>
+        <span>월 머리행 색깔</span>
+        <ColorPalette
+          title="월별 정리 머리행('26년 12월') 색"
+          value={props.label?.monthColor ?? MONTH_COLOR}
+          noneLabel="기본 색 (주황)"
+          onPick={props.onMonthColor}
+          button={<span style={{ display: 'inline-block', width: 28, height: 14, borderRadius: 3, border: '1px solid #c4c7cc', background: props.label?.monthColor || MONTH_COLOR, verticalAlign: 'middle' }} />}
         />
       </div>
     </div>

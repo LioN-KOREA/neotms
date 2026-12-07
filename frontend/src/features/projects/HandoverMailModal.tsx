@@ -11,6 +11,7 @@ import {
 } from '@/apis/neotms.types'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
+import { StoredAccount } from '@/shared/ui/StoredAccount'
 import ui from '@/shared/ui/ui.module.css'
 
 /**
@@ -349,17 +350,7 @@ export function HandoverMailModal({ project, onClose, onSent }: Props) {
       </InfoNotice>
 
       {useStored ? (
-        <div className={ui.filterNote}>
-          저장된 계정: <strong>{credential.data?.hiworksIdHint ?? '-'}</strong>
-          <button
-            type="button"
-            className={ui.btnLink}
-            onClick={() => setManual(true)}
-            disabled={sendMail.isPending}
-          >
-            직접 입력
-          </button>
-        </div>
+        <StoredAccount id="hm-hw-stored" hint={credential.data?.hiworksIdHint} onManual={() => setManual(true)} disabled={sendMail.isPending} />
       ) : (
         <>
           <div className={ui.datePair}>

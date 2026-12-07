@@ -17,6 +17,8 @@ import {
   vatOfRequest,
 } from "../frontend/src/features/projects/billingRequestMath";
 import { settleSheetText } from "../frontend/src/features/pmsheet/settle";
+import { addMonths, dayOfThisMonthKst } from "../frontend/src/shared/utils/format";
+import { billingMailBody, billingMailSubject, dueDayLabel, methodVerb, signatureHtml } from "../frontend/src/features/projects/billingRequestMail";
 import { draftFromLines, linesFromDraft } from "../frontend/src/features/projects/billingDraft";
 
 const who = (roleCode: string | null, attrs: string[] = []) => ({ roleCode, attributes: new Set(attrs), isSuperuser: false });
@@ -65,7 +67,7 @@ describe("요청 메일", () => {
     expect(m.subject).toBe("[청구 요청] PRJ_000031 라이온 — 세금계산서 1,000,000원");
     expect(m.html).toContain("&lt;b&gt;보고서");
     expect(m.html).toContain("1,100,000원");
-    expect(m.html).toContain("요청 발행일");
+    expect(m.html).toContain("발행요청일");
     expect(m.html).toContain("https://x.test/payment/billing-requests");
   });
 });
@@ -152,5 +154,71 @@ describe("db/027 · 라우트 · 화면", () => {
     expect(a).toBeLessThan(b);
     expect(b).toBeLessThan(c);
     expect(v).not.toContain(">입금</span>");
+  });
+});
+
+describe("청구 요청 메일 양식 (팀장님 2026-12-07)", () => {
+  const sender = { name: "김재윤", position: "팀장", phone: "010-1-2", email: "a@b.c" };
+  const base = { method: "세금계산서", prjCode: "PRJ_000031", customer: "라이온", salesTotal: 1500000, salesVat: 150000, amount: 1000000, dueDay: null, memo: null, sender };
+
+  test("인사·방식 문장·블릿·드림", () => {
+    const html = billingMailBody(base, "");
+    expect(html).toContain("안녕하세요, 김재윤 팀장입니다.");
+    expect(html).toContain("아래와 같이 세금계산서 발행 요청드리니 확인해주시기 바랍니다.");
+    expect(html).toContain("•&nbsp;프로젝트 코드: PRJ_000031");
+    expect(html).toContain("•&nbsp;프로젝트 매출액: 1,500,000원(공급가액) / 1,650,000원(부가세포함가)");
+    expect(html).toContain("•&nbsp;발행 요청액: 1,000,000원");
+    expect(html).not.toContain("비고");
+    expect(html).toContain("- 김재윤 드림");
+  });
+
+  test("나라빌은 청구, 카드결제는 말 없이 결제 요청액, 메모가 있으면 비고", () => {
+    const nara = billingMailBody({ ...base, method: "나라빌", memo: "<급함>" }, "");
+    expect(nara).toContain("아래와 같이 나라빌 청구 요청드리니");
+    expect(nara).toContain("청구 요청액: 1,000,000원");
+    expect(nara).toContain("비고: &lt;급함&gt;");
+    const card = billingMailBody({ ...base, method: "카드결제", dueDay: "2026-12-10" }, "");
+    expect(card).toContain("아래와 같이 카드결제 요청드리니");
+    expect(card).toContain("결제 요청액: 1,000,000원");
+    expect(card).toContain("결제요청일: 2026-12-10");
+    expect(methodVerb("현금영수증").phrase).toBe("현금영수증 발행");
+    expect(dueDayLabel("세금계산서")).toBe("발행요청일");
+  });
+
+  test("서명은 의뢰메일 국문 양식의 서명 표를 채워 쓴다", () => {
+    const tpl = readFileSync(path.join(__dirname, "../frontend/src/features/purchaseorders/mail/requestMail.ko.html"), "utf8");
+    const sig = signatureHtml(tpl, sender, "https://x.test/mail-logo.png");
+    expect(sig.startsWith("<table")).toBe(true);
+    expect(sig.endsWith("</table>")).toBe(true);
+    expect(sig).toContain("김 재 윤");
+    expect(sig).toContain("팀장");
+    expect(sig).not.toContain("{{");
+    expect(billingMailSubject(base)).toBe("[청구 요청] PRJ_000031 라이온 — 세금계산서 1,000,000원");
+  });
+
+  test("창: 기본 세금계산서·'선택'·미리보기 버튼, 서버는 화면 메일을 그대로", () => {
+    const modal = readFileSync(path.join(__dirname, "../frontend/src/features/projects/BillingRequestModal.tsx"), "utf8");
+    expect(modal).toContain("useState('세금계산서')");
+    expect(modal).toContain('<option value="">선택</option>');
+    expect(modal).toContain("메일 미리보기");
+    const server = readFileSync(path.join(__dirname, "../lambdas/neotms/nodejs/neotms/projects/NeotmsBillingRequest.ts"), "utf8");
+    expect(server).toContain("input.mailHtml?.trim()");
+  });
+});
+
+describe("날짜 칸 꾹 누르기·반달 단추 (팀장님 2026-12-07)", () => {
+  test("addMonths — 같은 날이 없으면 그 달 말일", () => {
+    expect(addMonths("2026-01-31", 1)).toBe("2026-02-28");
+    expect(addMonths("2026-12-07", 1)).toBe("2027-01-07");
+    expect(addMonths("2026-03-31", -1)).toBe("2026-02-28");
+    expect(addMonths("", 1)).toBe("");
+  });
+  test("반달 단추는 칸의 날짜의 달 기준", () => {
+    expect(dayOfThisMonthKst("last", "2026-06-10")).toBe("2026-06-30");
+    expect(dayOfThisMonthKst(16, "2026-02-03")).toBe("2026-02-16");
+    for (const f of ["payment/PoPaymentView", "prepayments/PrepaymentsView", "purchaseorders/PurchaseOrdersView"]) {
+      const v = readFileSync(path.join(__dirname, `../frontend/src/features/${f}.tsx`), "utf8");
+      expect(v).toContain("const pairTo = (first: boolean) => (v: string) => {");
+    }
   });
 });

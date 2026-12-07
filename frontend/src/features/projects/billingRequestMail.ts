@@ -1,0 +1,99 @@
+/**
+ * 청구 요청 메일 양식 (팀장님 2026-12-07). 가져오는 것이 없다 — 서버 쪽 테스트(jest)가 그대로 시험한다.
+ *
+ *   안녕하세요, [이름] [직위]입니다.
+ *   아래와 같이 [청구방식] 발행(세금계산서·현금영수증)/청구(나라빌)/(카드결제는 없음) 요청드리니 확인해주시기 바랍니다.
+ *   • 프로젝트 코드 / • 프로젝트 매출액 '공급가액 / 부가세포함가' / • 발행·청구·결제 요청액 / (발행·결제요청일 — 적었을 때만) / (• 비고 — 메모가 있을 때만)
+ *   추가 문의사항이나 … / 감사합니다. / - [이름] 드림 / [서명]
+ *
+ * 서명은 의뢰메일 국문 양식(requestMail.ko.html)의 서명 표를 그대로 잘라 쓴다 — 양식 글을 인자로 받는다.
+ */
+
+export interface BillingMailSender {
+  name: string | null
+  position: string | null
+  phone: string | null
+  email: string | null
+}
+
+export interface BillingMailFacts {
+  method: string
+  prjCode: string
+  customer: string
+  /** 프로젝트 매출액 (공급가 합). */
+  salesTotal: number
+  /** 프로젝트 매출 부가세 (작업 세액 합) — 매출액 줄의 부가세포함가 (팀장님 2026-12-07). */
+  salesVat: number
+  /** 요청액 (공급가). */
+  amount: number
+  dueDay: string | null
+  memo: string | null
+  sender: BillingMailSender
+}
+
+export const escHtml = (v: string): string =>
+  v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+const won = (n: number) => `${n.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}원`
+
+/** 방식에 붙는 말 — 세금계산서·현금영수증은 발행, 나라빌은 청구, 카드결제는 없음(요청액 줄은 결제). */
+export function methodVerb(method: string): { phrase: string; amountWord: string; dayWord: string } {
+  if (method === '나라빌') return { phrase: '나라빌 청구', amountWord: '청구 요청액', dayWord: '청구요청일' }
+  if (method === '카드결제') return { phrase: '카드결제', amountWord: '결제 요청액', dayWord: '결제요청일' }
+  return { phrase: `${method} 발행`, amountWord: '발행 요청액', dayWord: '발행요청일' }
+}
+
+/** 창의 날짜 칸 이름 — 카드결제는 결제요청일, 나머지는 발행요청일 (팀장님 2026-12-07). */
+export const dueDayLabel = (method: string) => (method === '카드결제' ? '결제요청일' : '발행요청일')
+
+export function billingMailSubject(f: Pick<BillingMailFacts, 'method' | 'prjCode' | 'customer' | 'amount'>): string {
+  return `[청구 요청] ${f.prjCode} ${f.customer} — ${f.method} ${won(f.amount)}`.replace(/\s+/g, ' ').trim()
+}
+
+const P = 'font-family:&quot;맑은 고딕&quot;,sans-serif;font-size:14px;line-height:1.6;margin:0;'
+const para = (html: string) => `<p style="${P}">${html}</p>`
+const blank = para('<br>')
+const bullet = (label: string, value: string) => para(`•&nbsp;${escHtml(label)}: ${escHtml(value).replace(/\n/g, '<br>')}`)
+
+/** 의뢰메일 국문 양식에서 서명 표만 잘라 칸을 채운다. 못 찾으면 ''. */
+export function signatureHtml(template: string, sender: BillingMailSender, logoUrl: string): string {
+  const after = template.indexOf('드림')
+  const start = after < 0 ? -1 : template.indexOf('<table', after)
+  const end = template.lastIndexOf('</table>')
+  if (start < 0 || end < start) return ''
+  const name = sender.name?.trim() || ''
+  const fields: Record<string, string> = {
+    sigName: escHtml(/^[가-힣]{2,4}$/.test(name) ? name.split('').join(' ') : name),
+    sigPosition: escHtml(sender.position?.trim() || ''),
+    sigPhone: escHtml(sender.phone?.trim() || '-'),
+    sigEmail: escHtml(sender.email?.trim() || '-'),
+    logoUrl: escHtml(logoUrl),
+  }
+  return template.slice(start, end + '</table>'.length).replace(/\{\{(\w+)\}\}/g, (all, key: string) => fields[key] ?? all)
+}
+
+export function billingMailBody(f: BillingMailFacts, signature: string): string {
+  const name = f.sender.name?.trim() || ''
+  const position = f.sender.position?.trim() || ''
+  const v = methodVerb(f.method)
+  const lines = [
+    para(escHtml(`안녕하세요, ${[name, position].filter(Boolean).join(' ')}입니다.`)),
+    para(escHtml(`아래와 같이 ${v.phrase} 요청드리니 확인해주시기 바랍니다.`)),
+    blank,
+    bullet('프로젝트 코드', f.prjCode),
+    bullet('프로젝트 매출액', `${won(f.salesTotal)}(공급가액) / ${won(f.salesTotal + f.salesVat)}(부가세포함가)`),
+    bullet(v.amountWord, won(f.amount)),
+  ]
+  if (f.dueDay) lines.push(bullet(v.dayWord, f.dueDay))
+  const memo = f.memo?.trim()
+  if (memo) lines.push(bullet('비고', memo))
+  lines.push(
+    blank,
+    para('추가 문의사항이나 요청사항이 있으시면 언제든 편히 말씀 주시기 바랍니다.'),
+    blank,
+    para('감사합니다.'),
+    para(escHtml(`- ${name} 드림`)),
+    blank,
+  )
+  return `<div style="font-family:&quot;맑은 고딕&quot;,sans-serif;font-size:14px;">${lines.join('')}${signature}</div>`
+}

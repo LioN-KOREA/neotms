@@ -281,6 +281,21 @@ function ymdFromUtc(ms: number): string {
  * 둘을 합치지 않은 이유는 두 기준이 쓰이는 자리가 다르기 때문이다 — 리포트 기본 기간은 오늘
  * 기준이어야 하고, 입력칸의 `+3` 은 그 칸에 적힌 날짜 기준이어야 한다(`DateField` 주석).
  */
+/**
+ * `YYYY-MM-DD` 에서 n 달 옮긴 날 — 그 달에 같은 날이 없으면 그 달 말일 (1월 31일 + 1달 = 2월 28일, 팀장님 2026-12-07).
+ * 날짜가 아니면 빈 문자열.
+ */
+export function addMonths(value: string, months: number): string {
+  const ymd = splitYmd(value)
+  if (!ymd) return ''
+  const [y, m, d] = ymd
+  const at = new Date(Date.UTC(y, m - 1 + months, 1))
+  const ny = at.getUTCFullYear()
+  const nm = at.getUTCMonth() + 1
+  const last = new Date(Date.UTC(ny, nm, 0)).getUTCDate()
+  return `${String(ny).padStart(4, '0')}-${String(nm).padStart(2, '0')}-${String(Math.min(d, last)).padStart(2, '0')}`
+}
+
 export function addDays(value: string, days: number): string {
   const ymd = splitYmd(value)
   if (!ymd) return ''

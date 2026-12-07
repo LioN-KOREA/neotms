@@ -191,14 +191,18 @@ export function PurchaseOrdersView() {
    * 날짜 단추 (팀장님 2026-12-02). 반달 단추는 짝을 함께 채운다 — 부터 1일 ↔ 까지 15일, 부터 16일 ↔ 까지 말일.
    * `pick` 은 누른 칸의 값을 돌려주고, 짝 칸은 여기서 바로 채운다.
    */
-  const half = (first: boolean) => ({ from: dayOfThisMonthKst(first ? 1 : 16), to: dayOfThisMonthKst(first ? 15 : 'last') })
-  const pairTo = (first: boolean) => () => {
-    const h = half(first)
+  /* 1일·16일·15일·말일은 누른 칸에 들어 있는 날짜의 달 기준, 비어 있으면 오늘의 달 (팀장님 2026-12-07). */
+  const half = (first: boolean, base: string) => {
+    const b = /^\d{4}-\d{2}-\d{2}$/.test(base) ? base : todayKst()
+    return { from: dayOfThisMonthKst(first ? 1 : 16, b), to: dayOfThisMonthKst(first ? 15 : 'last', b) }
+  }
+  const pairTo = (first: boolean) => (v: string) => {
+    const h = half(first, v)
     setDraft((p) => ({ ...p, to: h.to }))
     return h.from
   }
-  const pairFrom = (first: boolean) => () => {
-    const h = half(first)
+  const pairFrom = (first: boolean) => (v: string) => {
+    const h = half(first, v)
     setDraft((p) => ({ ...p, from: h.from }))
     return h.to
   }

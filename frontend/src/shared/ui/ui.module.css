@@ -2316,9 +2316,6 @@
 
 /* 인계정보 입력 — 칸 사이 간격 (팀장님 2026-11-26: 직접 입력란과 다음 제목이 붙어 보이던 것) */
 .hoBlock { margin-bottom: 16px; }
-.hoAccount { margin-top: 10px; display: flex; align-items: center; gap: 4px; }
-/* '직접 입력' 은 오른쪽 끝으로 (팀장님 2026-11-26) */
-.hoAccountBtn { margin-left: auto; }
 
 /* 작업 등록 — 부가세 포함금액 세팅 아래 절사 단추 (팀장님 2026-11-30) */
 .truncRow { display: inline-flex; align-items: center; gap: 3px; margin-left: auto; }
@@ -2476,3 +2473,7 @@
 .payActionsBulk { display: flex; gap: 4px; align-items: center; }
 .payActionsBulk > .btn { flex: 1 1 0; justify-content: center; white-space: nowrap; }
 .payActionsSep { color: #c4c7cc; padding: 0 2px; user-select: none; }
+
+/* 보내는 계정 — 회색 비활성 입력칸 + 약간 띄운 [직접 입력] 버튼 (팀장님 2026-12-07, StoredAccount) */
+.storedAccount { display: flex; align-items: center; gap: 8px; }
+.storedAccountInput { flex: 0 1 300px; min-width: 0; background: #f1f3f4 !important; color: #5f6368 !important; cursor: default; }

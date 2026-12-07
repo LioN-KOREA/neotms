@@ -270,16 +270,12 @@ describe("the database refuses what the application cannot send", () => {
 /* -------------------------------------------------------------------------- */
 
 describe("the screen offers the buttons to exactly the person the server will accept", () => {
-  test("the condition is the assigned PM's staff id, not their name", () => {
-    /*
-     * Two people can share a name; `prj_pm_name` is a denormalised copy that can lag a rename; and
-     * `prjPmId` is the column the server's own predicate uses. A name comparison here would sooner
-     * or later offer a button that answers 403, or hide it from the one person it belongs to -
-     * neither of which looks like a bug from the screen.
-     */
+  test("the project detail no longer offers the buttons - the dashboard list does (2026-12-07)", () => {
+    // 팀장님 2026-12-07: 상세창의 수락·거절 단추를 뺐다. 답은 대시보드 '인계받은 프로젝트 목록' 에서.
     const view = repoFile("frontend", "src", "features", "projects", "ProjectDetailView.tsx");
-    expect(view).toContain("project.prjPmId === profile.staffId");
-    expect(view).toContain("isAssignedPm && project.acceptanceStatus === PROJECT_ACCEPTANCE_ASSIGNED");
+    expect(view).not.toContain("ProjectAcceptanceModal");
+    const dash = repoFile("frontend", "src", "features", "dashboard", "DashboardView.tsx");
+    expect(dash).toContain("<ProjectAcceptanceModal");
   });
 
   test("the answer is fixed before the dialog opens", () => {
@@ -291,9 +287,6 @@ describe("the screen offers the buttons to exactly the person the server will ac
     const modal = repoFile("frontend", "src", "features", "projects", "ProjectAcceptanceModal.tsx");
     expect(modal).toContain("accepted: boolean");
     expect(modal).toContain("accepted ? ui.btnPrimary : ui.btnDanger");
-    // One state for the dialog, so "accepting and rejecting at once" is not expressible.
-    const view = repoFile("frontend", "src", "features", "projects", "ProjectDetailView.tsx");
-    expect(view).toContain("useState<boolean | null>(null)");
   });
 });
 

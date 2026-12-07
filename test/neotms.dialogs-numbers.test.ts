@@ -87,7 +87,7 @@ describe("업무 > PO 목록 2026-12-02", () => {
     // 반달 짝: 부터 1일 ↔ 까지 15일, 부터 16일 ↔ 까지 말일
     expect(v).toContain("{ label: '1일', pick: pairTo(true) }");
     expect(v).toContain("{ label: '말일', pick: pairFrom(false) }");
-    expect(v).toContain("to: dayOfThisMonthKst(first ? 15 : 'last')");
+    expect(v).toContain("to: dayOfThisMonthKst(first ? 15 : 'last', b)");
     expect(v).toContain('aria-label="PO 전체 선택"');
     expect(v).toContain("void onBulkApproval(true)");
     expect(v).toContain("void onBulkApproval(false)");

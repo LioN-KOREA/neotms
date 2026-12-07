@@ -28,7 +28,7 @@ import { billStateText, resultText, settleStateText } from '@/features/projects/
 const won = (n: number | string | null | undefined) =>
   n === null || n === undefined || n === '' ? '' : Number(n).toLocaleString('ko-KR', { maximumFractionDigits: 2 })
 const total = (r: BillingRequest) => Number(r.amount) + Number(r.vat)
-const dueWord = (m: string) => (m === '카드결제' ? '결제일' : '발행일')
+const dueWord = (m: string) => (m === '카드결제' ? '결제요청일' : '발행요청일')
 
 type Act = { kind: 'issue' | 'card' | 'paid' | 'reject' | 'undo'; row: BillingRequest }
 
@@ -325,7 +325,7 @@ function ActDialog({ act, onClose, onDone }: { act: Act; onClose: () => void; on
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
         <p className={ui.hint} style={{ margin: 0 }}>
           {r.customerName} · 공급가 {won(r.amount)}원 · 부가세 {won(r.vat)}원 · 합계 {won(total(r))}원
-          {r.dueDay ? ` · 요청 ${dueWord(r.method)} ${r.dueDay}` : ''}
+          {r.dueDay ? ` · ${dueWord(r.method)} ${r.dueDay}` : ''}
         </p>
         {act.kind === 'reject' ? (
           <div className={ui.field}>

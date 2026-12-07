@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import {
   addDays,
+  addMonths,
   calendarMonth,
   formatDateField,
   parseDateField,
@@ -195,14 +196,42 @@ export function DateTextInput({
    * ‹ › — 하루 앞·뒤 (팀장님 2026-12-04). 지금 적힌 글자가 날짜로 읽히면 그 날짜에서, 아니면 들어온 값(없으면 오늘)에서.
    * 누를 때 입력칸의 포커스를 빼앗지 않는다(mousedown 을 막음) — 표 안 칸이 blur 로 닫히지 않게.
    */
-  const shift = (days: number) => {
+  const baseDay = () => {
     const parsed = parseDateField(text)
-    const base = parsed.ok && parsed.value ? parsed.value : value || todayKst()
-    const next = addDays(base, days)
+    return parsed.ok && parsed.value ? parsed.value : value || todayKst()
+  }
+  const put = (next: string) => {
+    if (!next) return
     setText(formatDateField(next))
     setSynced(next)
     setError(null)
     if (next !== value) onChange(next)
+  }
+  const shift = (days: number) => put(addDays(baseDay(), days))
+
+  /*
+   * 꾹 누르기 (팀장님 2026-12-07): 0.5초 넘게 누르고 있으면 한 달씩, 계속 누르면 0.4초마다 한 달 더.
+   * 달은 처음 날짜에서 n 달로 센다 — 1월 31일 → 2월 28일 → 3월 31일 (말일에서 줄어든 날이 쌓이지 않게).
+   * 꾹 누른 뒤 손을 떼면 click 이 오지만 하루는 옮기지 않는다(held).
+   */
+  const hold = useRef<{ timer: number | null; origin: string; n: number; held: boolean }>({ timer: null, origin: '', n: 0, held: false })
+  const stopHold = () => {
+    if (hold.current.timer !== null) window.clearTimeout(hold.current.timer)
+    hold.current.timer = null
+  }
+  useEffect(() => stopHold, [])
+  const startHold = (dir: 1 | -1) => {
+    stopHold()
+    hold.current = { timer: null, origin: baseDay(), n: 0, held: false }
+    const tick = (delay: number) => {
+      hold.current.timer = window.setTimeout(() => {
+        hold.current.held = true
+        hold.current.n += dir
+        put(addMonths(hold.current.origin, hold.current.n))
+        tick(400)
+      }, delay)
+    }
+    tick(500)
   }
   const arrow = (side: 'l' | 'r') => (
     <button
@@ -210,10 +239,23 @@ export function DateTextInput({
       tabIndex={-1}
       className={`${ui.dateStep} ${side === 'l' ? ui.dateStepL : iconSpace ? ui.dateStepRIcon : ui.dateStepR}`}
       disabled={disabled}
-      aria-label={side === 'l' ? '하루 앞으로' : '하루 뒤로'}
-      title={side === 'l' ? '하루 앞으로' : '하루 뒤로'}
+      aria-label={side === 'l' ? '하루 앞으로 (꾹 누르면 한 달씩)' : '하루 뒤로 (꾹 누르면 한 달씩)'}
+      title={side === 'l' ? '하루 앞으로 · 꾹 누르면 한 달씩' : '하루 뒤로 · 꾹 누르면 한 달씩'}
       onMouseDown={(e) => e.preventDefault()}
-      onClick={() => shift(side === 'l' ? -1 : 1)}
+      onPointerDown={(e) => {
+        if (e.button === 0) startHold(side === 'l' ? -1 : 1)
+      }}
+      onPointerUp={stopHold}
+      onPointerLeave={stopHold}
+      onPointerCancel={stopHold}
+      onClick={() => {
+        stopHold()
+        if (hold.current.held) {
+          hold.current.held = false
+          return
+        }
+        shift(side === 'l' ? -1 : 1)
+      }}
     >
       {side === 'l' ? '‹' : '›'}
     </button>

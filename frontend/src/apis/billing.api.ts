@@ -118,6 +118,9 @@ export interface BillingRequestInput {
   sendMail: boolean
   hiworksId?: string
   hiworksPassword?: string
+  /** 화면에서 만든(또는 미리보기에서 고친) 메일 — 있으면 서버는 이것을 그대로 보낸다 (팀장님 2026-12-07). */
+  mailSubject?: string
+  mailHtml?: string
 }
 export interface BillingRequestCreated {
   request: BillingRequest

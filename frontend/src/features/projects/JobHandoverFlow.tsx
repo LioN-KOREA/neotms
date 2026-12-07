@@ -25,6 +25,7 @@ import { EmailChips, type EmailChip } from '@/shared/ui/EmailChips'
 import { parseEmailChip } from '@/shared/ui/emailChipParse'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
+import { StoredAccount } from '@/shared/ui/StoredAccount'
 import ui from '@/shared/ui/ui.module.css'
 import { toDateInputValue } from '@/shared/utils/format'
 import { PmPickCell } from '@/features/jobs/TargetLanguages'
@@ -546,12 +547,7 @@ function HandoverInfo(props: {
         {useStored ? ' 내 정보에 저장한 계정으로 보냅니다.' : ' 입력한 ID 와 비밀번호는 발송에 한 번 쓰이고 저장되지 않습니다.'}
       </InfoNotice>
       {useStored ? (
-        <div className={`${ui.filterNote} ${ui.hoAccount}`}>
-          저장된 계정: <strong>{credential.data?.hiworksIdHint ?? '-'}</strong>
-          <button type="button" className={`${ui.btnLink} ${ui.hoAccountBtn}`} onClick={() => setManual(true)} disabled={busy}>
-            직접 입력
-          </button>
-        </div>
+        <StoredAccount id="ho-hw-stored" hint={credential.data?.hiworksIdHint} onManual={() => setManual(true)} disabled={busy} style={{ marginTop: 10 }} />
       ) : (
         <div className={ui.datePair}>
         <div className={ui.field}>

@@ -15,6 +15,7 @@ import { parseEmailChip } from '@/shared/ui/emailChipParse'
 import { ReplyThreadPicker } from '@/features/mail/ReplyThreadPicker'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
+import { StoredAccount } from '@/shared/ui/StoredAccount'
 import ui from '@/shared/ui/ui.module.css'
 import koTemplate from './mail/requestMail.ko.html?raw'
 import enTemplate from './mail/requestMail.en.html?raw'
@@ -436,13 +437,7 @@ export function PoRequestMailModal({ pos, customerName, onClose, onSent }: Props
 
         {useStored ? (
           <div className={ui.fieldWide}>
-            <span className={ui.label}>보내는 계정</span>
-            <div className={ui.filterNote}>
-              저장된 계정: <strong>{credential.data?.hiworksIdHint ?? '-'}</strong>
-              <button type="button" className={ui.btnLink} onClick={() => setManual(true)} disabled={pending}>
-                직접 입력
-              </button>
-            </div>
+            <StoredAccount id="po-mail-stored" hint={credential.data?.hiworksIdHint} onManual={() => setManual(true)} disabled={pending} />
           </div>
         ) : (
           <>

@@ -272,6 +272,8 @@ export interface MonthEntry {
   kind: 'month'
   id: string
   label: string
+  /** 이 머리행이 속한 별도관리 라벨 — 머리행 색을 그 라벨 ⚙ 에서 고른다. */
+  labelId?: string
 }
 /** 빈 줄 — 작업이 아닌 행. 글을 적을 수 있다 (`values`). */
 export interface FreeEntry {
@@ -409,7 +411,7 @@ export function buildEntries(args: {
         const month = parsed?.ok ? parsed.value.slice(0, 7) : ''
         if (month && month !== lastMonth) {
           lastMonth = month
-          out.push({ kind: 'month', id: `m:${id}`, label: `${month.slice(2, 4)}년 ${Number(month.slice(5, 7))}월` })
+          out.push({ kind: 'month', id: `m:${id}`, label: `${month.slice(2, 4)}년 ${Number(month.slice(5, 7))}월`, labelId: label.id })
         }
       }
       out.push({
@@ -444,7 +446,7 @@ export function buildEntries(args: {
         const month = ymd.slice(0, 7)
         if (month && month !== lastMonth) {
           lastMonth = month
-          out.push({ kind: 'month', id: `m:${row.jobId}`, label: `${month.slice(2, 4)}년 ${Number(month.slice(5, 7))}월` })
+          out.push({ kind: 'month', id: `m:${row.jobId}`, label: `${month.slice(2, 4)}년 ${Number(month.slice(5, 7))}월`, labelId: labelOf.get(row.jobId)?.id })
         }
       }
       if (info.role === 'end') monthly = false

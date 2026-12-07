@@ -50,6 +50,9 @@ export const BillingRequestCreateSchema = v.object({
   sendMail: v.optional(v.boolean()),
   hiworksId: v.optional(v.string()),
   hiworksPassword: v.optional(v.string()),
+  /** 화면에서 만든(미리보기에서 고친) 메일 제목·본문 — 있으면 그대로 보낸다 (팀장님 2026-12-07). */
+  mailSubject: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500))),
+  mailHtml: v.optional(v.pipe(v.string(), v.maxLength(500_000))),
 });
 export type BillingRequestCreate = v.InferOutput<typeof BillingRequestCreateSchema>;
 
@@ -258,7 +261,7 @@ const SyncOps = (projectId: string, actor: string): SqlOps<null> => ({
 
 const won = (n: number | string) => `${Number(n).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}원`;
 const round2 = (n: number) => Math.round(n * 100) / 100;
-const dueWord = (method: string) => (method === "카드결제" ? "결제일" : "발행일");
+const dueWord = (method: string) => (method === "카드결제" ? "결제요청일" : "발행요청일");
 const esc = (value: string): string =>
   value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 
@@ -274,7 +277,7 @@ export function composeBillingRequestMail(r: BillingRequestRow, requester: strin
     ["청구액(공급가)", won(r.amount)],
     ["부가세", won(r.vat)],
     ["합계", won(total)],
-    [`요청 ${dueWord(r.method)}`, r.dueDay ?? "지정 안 함"],
+    [dueWord(r.method), r.dueDay ?? "지정 안 함"],
     ["메모", r.memo ?? "-"],
     ["요청자", requester],
   ];
@@ -333,7 +336,8 @@ export async function createBillingRequest(
           if (!signedIn.result) {
             mail = { sent: false, recipients, error: "하이웍스 로그인에 실패해 메일은 보내지 않았습니다 (요청은 만들어졌습니다)." };
           } else {
-            const m = composeBillingRequestMail(request, caller.name || caller.mgrId, NeotmsEnv.NEOTMS_PUBLIC_BASE_URL.replace(/\/+$/, ""));
+            const fallback = composeBillingRequestMail(request, caller.name || caller.mgrId, NeotmsEnv.NEOTMS_PUBLIC_BASE_URL.replace(/\/+$/, ""));
+            const m = input.mailHtml?.trim() ? { subject: input.mailSubject || fallback.subject, html: input.mailHtml } : fallback;
             const sent = await hiworksSendEmail(signedIn.result, recipients, [], [], m.subject, m.html);
             mail = sent.status === 200 ? { sent: true, recipients } : { sent: false, recipients, error: `하이웍스가 발송을 거절했습니다 (HTTP ${String(sent.status)}).` };
           }

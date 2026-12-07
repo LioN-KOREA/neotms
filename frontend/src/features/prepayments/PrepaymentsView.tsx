@@ -73,7 +73,7 @@ const STATE_CLASS: Record<PrepayState, string> = {
   소진완료: css.stateDone,
 }
 
-const plusOne = (v: string) => addDays(v || todayKst(), 1)
+const plusSeven = (v: string) => addDays(v || todayKst(), 7)
 
 function matchesTerm(r: PrepaymentRow, field: SearchField, term: string): boolean {
   const t = term.trim().toLowerCase()
@@ -137,26 +137,30 @@ export function PrepaymentsView() {
   }
 
   /* 날짜 단추 — 다른 목록과 같다. 반달 단추는 짝 칸도 채운다. */
-  const half = (first: boolean) => ({ from: dayOfThisMonthKst(first ? 1 : 16), to: dayOfThisMonthKst(first ? 15 : 'last') })
-  const pairTo = (first: boolean) => () => {
-    const h = half(first)
+  /* 1일·16일·15일·말일은 누른 칸에 들어 있는 날짜의 달 기준, 비어 있으면 오늘의 달 (팀장님 2026-12-07). */
+  const half = (first: boolean, base: string) => {
+    const b = /^\d{4}-\d{2}-\d{2}$/.test(base) ? base : todayKst()
+    return { from: dayOfThisMonthKst(first ? 1 : 16, b), to: dayOfThisMonthKst(first ? 15 : 'last', b) }
+  }
+  const pairTo = (first: boolean) => (v: string) => {
+    const h = half(first, v)
     setDraft((p) => ({ ...p, to: h.to }))
     return h.from
   }
-  const pairFrom = (first: boolean) => () => {
-    const h = half(first)
+  const pairFrom = (first: boolean) => (v: string) => {
+    const h = half(first, v)
     setDraft((p) => ({ ...p, from: h.from }))
     return h.to
   }
   const fromQuick = [
     { label: '오늘', pick: () => todayKst() },
-    { label: '+1', pick: plusOne },
+    { label: '+7', pick: plusSeven },
     { label: '1일', pick: pairTo(true) },
     { label: '16일', pick: pairTo(false) },
   ]
   const toQuick = [
     { label: '오늘', pick: () => todayKst() },
-    { label: '+1', pick: plusOne },
+    { label: '+7', pick: plusSeven },
     { label: '15일', pick: pairFrom(true) },
     { label: '말일', pick: pairFrom(false) },
   ]

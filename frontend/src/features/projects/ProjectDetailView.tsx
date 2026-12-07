@@ -24,7 +24,6 @@ import {
 } from '@/apis/queries/neotms.mutation'
 import { CODE_DOMAIN, codeOptions, JOB_STATES, PO_STATES, PROJECT_STATES_CLOSED } from '@/apis/neotms.codes'
 import {
-  PROJECT_ACCEPTANCE_ASSIGNED,
   type JobRow,
   type PurchaseOrderRow,
 } from '@/apis/neotms.types'
@@ -76,7 +75,6 @@ import { isLinguistic } from '@/apis/neotms.codes'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { PathCopy } from '@/shared/ui/PathCopy'
 import { useApplyJobGroup } from '@/apis/jobGroup.api'
-import { ProjectAcceptanceModal } from './ProjectAcceptanceModal'
 import { JobPmName, JobPmSwapModal } from '@/features/jobs/JobPmSwapModal'
 import { JobTypeSwapModal } from '@/features/jobs/JobTypeSwapModal'
 import { PoDocButtons, type PoPrintRequest } from '@/features/payment/print/PoDocButtons'
@@ -178,7 +176,6 @@ export function ProjectDetailView() {
    * is accepting and rejecting at once - and two flags would make that an invariant somebody has to
    * maintain instead of one the type states.
    */
-  const [answering, setAnswering] = useState<boolean | null>(null)
   const [editingJob, setEditingJob] = useState<JobRow | null | undefined>(undefined)
   const [editingPo, setEditingPo] = useState<PurchaseOrderRow | null | undefined>(undefined)
   /** 'PO 추가' 를 누른 작업. PO는 작업에 달리므로 어느 작업인지가 먼저 정해져야 한다. */
@@ -339,15 +336,6 @@ export function ProjectDetailView() {
   }, [pos])
 
   const mayUpdateProject = may(profile, NEOTMS_PERMISSION_PROJECT_UPDATE)
-  /*
-   * Is the person reading this the PM the project is assigned to?
-   *
-   * Compared on `staffId`, not on the name: two people can share a name, the names on `project` are
-   * denormalised copies that can lag a rename, and `prjPmId` is the column the server's own test
-   * uses. A name comparison would sooner or later offer somebody a button that answers 403, or hide
-   * it from the one person it belongs to.
-   */
-  const isAssignedPm = !!project && !!profile?.staffId && project.prjPmId === profile.staffId
   const acceptance = project?.acceptance ?? []
   const mayReadJob = may(profile, NEOTMS_PERMISSION_JOB_READ)
   const mayCreateJob = may(profile, NEOTMS_PERMISSION_JOB_CREATE)
@@ -597,35 +585,7 @@ export function ProjectDetailView() {
           <AcceptanceChip status={project.acceptanceStatus} />
         </div>
         <div className={ui.rowActions}>
-          {/*
-           * The PM's two buttons, and the condition is the whole access rule on this screen.
-           *
-           * Shown only to the person the project is ASSIGNED TO, and only while nobody has answered.
-           * There is no permission involved - the server's test is `prj_pm_id = <caller>`, which no
-           * permission can express - so the condition here has to be the same shape, or the screen
-           * offers a button that answers 403.
-           *
-           * The sales manager sees the chip and no buttons, which is correct: they can see what the
-           * PM said and, if it was no, reassign the project.
-           */}
-          {isAssignedPm && project.acceptanceStatus === PROJECT_ACCEPTANCE_ASSIGNED ? (
-            <>
-              <button
-                type="button"
-                className={`${ui.btn} ${ui.btnPrimary}`}
-                onClick={() => setAnswering(true)}
-              >
-                수락
-              </button>
-              <button
-                type="button"
-                className={ui.btn}
-                onClick={() => setAnswering(false)}
-              >
-                거절
-              </button>
-            </>
-          ) : null}
+          {/* 총괄PM 배정 수락·거절 단추는 상세창에서 뺐다 (팀장님 2026-12-07) — 대시보드 '인계받은 프로젝트 목록' 에서 답한다. */}
           {/* 청구 (팀장님 2026-12-04) — 영업담당 역할의 모든 사람과 시스템관리자. 경영지원부에 청구 요청. */}
           {mayRequestBilling(profile) ? (
             <button type="button" className={ui.btn} onClick={() => setRequestingBilling(true)}>
@@ -1616,15 +1576,6 @@ export function ProjectDetailView() {
           project={project}
           onClose={() => setEditingProject(false)}
           onSaved={setNotice}
-        />
-      ) : null}
-
-      {answering !== null ? (
-        <ProjectAcceptanceModal
-          project={project}
-          accepted={answering}
-          onClose={() => setAnswering(null)}
-          onDone={setNotice}
         />
       ) : null}
 
