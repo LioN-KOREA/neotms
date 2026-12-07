@@ -75,3 +75,7 @@ export function resultText(r: { state: string; method: string; rejectReason: str
   return parts.join(' · ')
 }
 
+/** 청구 확인 상태 (팀장님 2026-12-07) — 요청 / 처리완료(발행·입금) / 반려. */
+export function requestStateText(state: string): string {
+  return state === '발행' || state === '입금' ? '처리완료' : state
+}

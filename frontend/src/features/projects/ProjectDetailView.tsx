@@ -4,6 +4,7 @@ import { progressColor, projectMoneyFacts } from './billingRequestMath'
 import { useProjectBilling } from '@/apis/billing.api'
 import { mayProcessBilling, mayRequestBilling } from '@/shared/billingAccess'
 import { ProjectBillingRequests } from './ProjectBillingRequests'
+import { ProjectSettlements } from './ProjectSettlements'
 import { PM_ROLE } from '@/shared/sheetKinds'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { isPoAction, type PoAction, type PoDraft } from '@/features/purchaseorders/poDraft'
@@ -1522,14 +1523,18 @@ export function ProjectDetailView() {
         )}
       </div>
 
-      {/* ── 청구 및 정산 (팀장님 2026-12-07) — 프로젝트 매니저(PRJ_MGR) 역할에게는 숨김 ── */}
+      {/* ── 청구 확인·정산 확인 (팀장님 2026-12-07) — 프로젝트 매니저(PRJ_MGR) 역할에게는 둘 다 숨김 ── */}
       {profile?.roleCode !== PM_ROLE ? (
-        <ProjectBillingRequests
-          requests={billingQuery.data?.requests ?? []}
-          salesTotal={billingQuery.data?.salesTotal}
-          canProcess={mayProcessBilling(profile)}
-          loading={billingQuery.isLoading}
-        />
+        <>
+          <ProjectBillingRequests
+            projectId={project.id}
+            billing={billingQuery.data}
+            canProcess={mayProcessBilling(profile)}
+            canAdd={mayUpdateProject}
+            loading={billingQuery.isLoading}
+          />
+          <ProjectSettlements projectId={project.id} billing={billingQuery.data} canAdd={mayUpdateProject} loading={billingQuery.isLoading} />
+        </>
       ) : null}
 
       {requestingBilling ? (

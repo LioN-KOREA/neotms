@@ -139,3 +139,55 @@ export function dueOf(salesTotal: string | number, prepayCovered: string | numbe
 export function dueOfBilling(b: { salesTotal: string; prepayCovered: string }): number {
   return dueOf(b.salesTotal, b.prepayCovered)
 }
+
+/* ── 확정한 줄 표 (팀장님 2026-12-07) — 입력란은 새로 적을 때만, [확인] 을 누르면 바로 저장되어 표로 간다. ── */
+
+/** 빈 입력 상태 (청구·정산 모두 빈 줄 하나). */
+export function emptyDraft(): BillingDraft {
+  return { bill: { lines: [emptyLine()] }, settle: { lines: [emptyLine()] } }
+}
+
+/** 유형을 고른 입력 줄이 있는지 — [확인] 을 누르지 않고 닫으려 할 때 묻는다. */
+export function hasUnconfirmed(d: BillingDraft, kind?: BillingKind): boolean {
+  const kinds: BillingKind[] = kind ? [kind] : ['bill', 'settle']
+  return kinds.some((k) => d[k].lines.some((l) => !!l.method))
+}
+
+/** 저장된 줄의 금액 — 금액이 없는 옛 '전액' 줄은 청구·정산할 금액 전부. */
+export function savedAmount(l: SavedLine, due: number): number {
+  return l.amount === null || l.amount === '' ? due : round2(Number(l.amount))
+}
+
+/** 저장된 줄들의 합. */
+export function savedSum(lines: readonly SavedLine[], due: number): number {
+  return round2(lines.reduce((a, l) => a + savedAmount(l, due), 0))
+}
+
+/**
+ * 줄마다 일부/전체 — 앞줄부터 누적해서 청구·정산할 금액에 닿는 줄부터 '전체', 그 전은 '일부' (팀장님 2026-12-07).
+ * 청구할 금액이 0 이면 모두 '전체'.
+ */
+export function lineStates(lines: readonly SavedLine[], due: number): ('일부' | '전체')[] {
+  let sum = 0
+  return lines.map((l) => {
+    sum = round2(sum + savedAmount(l, due))
+    return sum >= due - 0.005 ? '전체' : '일부'
+  })
+}
+
+/** [확인] — 입력한 줄을 저장된 줄 뒤에 붙인 전체 목록. 고른 줄이 없거나 금액이 틀리면 `{ error }`. */
+export function confirmLines(
+  saved: readonly SavedLine[],
+  kind: BillingKind,
+  part: DraftPart,
+  due: number,
+): SavedLine[] | { error: string } {
+  const left = Math.max(0, round2(due - savedSum(saved.filter((l) => l.kind === kind), due)))
+  const word = kind === 'bill' ? '청구' : '정산'
+  const draft: BillingDraft = { bill: { lines: [] }, settle: { lines: [] }, [kind]: part }
+  const made = linesFromDraft(draft, left)
+  if ('error' in made) return made
+  if (made.length === 0) return { error: `${word} 유형을 골라 주세요.` }
+  if (made.some((l) => !(Number(l.amount) > 0))) return { error: `${word}액을 적어 주세요.` }
+  return [...saved.map((l) => ({ ...l })), ...made]
+}

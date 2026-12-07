@@ -15,7 +15,7 @@ import { useCustomer, useProfile } from '@/apis/queries/neotms.query'
 import { NEOTMS_PERMISSION_CUSTOMER_UPDATE } from '@/apis/neotms.authorities'
 import { may } from '@/shared/permissions'
 import { CodeSelect } from '@/shared/ui/CodeSelect'
-import { ErrorNotice } from '@/shared/ui/Feedback'
+import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import type { PickerOption } from '@/shared/ui/RecordPicker'
 import { alignPeriod, nowTimeKst, toDateInputValue, todayKst } from '@/shared/utils/format'
@@ -24,9 +24,11 @@ import { formatPhoneKr } from '@/shared/utils/inputText'
 import ui from '@/shared/ui/ui.module.css'
 import { CustomerPicker } from '@/features/customers/CustomerPicker'
 import { StaffPicker } from '@/features/staff/StaffPicker'
-import { useProjectBilling, useSaveProjectBilling } from '@/apis/billing.api'
+import { useProjectBilling } from '@/apis/billing.api'
+import { mayProcessBilling } from '@/shared/billingAccess'
 import { ProjectBillingTab } from './ProjectBillingTab'
-import { draftFromLines, dueOfBilling, linesFromDraft, type BillingDraft } from './billingDraft'
+import { askCloseUnconfirmed } from './billingClose'
+import { emptyDraft, hasUnconfirmed } from './billingDraft'
 import { billStateText, settleStateText } from './billingRequestMath'
 import { StatusChip } from '@/shared/ui/StatusChip'
 
@@ -91,12 +93,20 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
    */
   const [tab, setTab] = useState<'general' | 'billing'>(isEdit ? initialTab : 'general')
   const billingQuery = useProjectBilling(project?.id ?? null)
-  const saveBilling = useSaveProjectBilling()
-  const [billingDraft, setBillingDraft] = useState<BillingDraft | null>(null)
-  const [billingError, setBillingError] = useState<string | null>(null)
-  const billingDue = billingQuery.data ? dueOfBilling(billingQuery.data) : 0
-  const draft = billingDraft ?? (billingQuery.data ? draftFromLines(billingQuery.data.lines, billingDue) : null)
-  const pending = createProject.isPending || updateProject.isPending || saveBilling.isPending
+  // 청구·정산 입력란 (팀장님 2026-12-07) — [확인] 을 누르면 바로 저장된다. 확인하지 않은 입력이 있으면 닫을 때 묻는다.
+  const [billingInputs, setBillingInputs] = useState(emptyDraft)
+  const [billingNotice, setBillingNotice] = useState<string | null>(null)
+  const unconfirmed = hasUnconfirmed(billingInputs)
+  const pending = createProject.isPending || updateProject.isPending
+  const close = () => {
+    if (!unconfirmed) {
+      onClose()
+      return
+    }
+    void askCloseUnconfirmed('청구·정산').then((ok) => {
+      if (ok) onClose()
+    })
+  }
 
   /**
    * 고른 고객사. 수정 화면에서는 기존 값으로 시작한다.
@@ -230,14 +240,6 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
 
   const onSubmit = async () => {
     if (!customer || name.length === 0) return
-    // 청구·정산 줄을 먼저 확인한다 — 금액이 틀리면 아무것도 저장하지 않고 그 탭을 보인다.
-    const billingLines = project && billingDraft ? linesFromDraft(billingDraft, billingDue) : null
-    if (billingLines && 'error' in billingLines) {
-      setBillingError(billingLines.error)
-      setTab('billing')
-      return
-    }
-    setBillingError(null)
 
     /* 목록에 없는 업체 담당자 — 저장 전에 새 담당자 입력란을 채우게 하고, 고객사 담당자로 추가한다. */
     let contactId: string | null = matchedContact?.id ?? null
@@ -320,30 +322,24 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
 
     if (project) {
       await updateProject.mutateAsync({ id: project.id, input })
-      // 청구·정산은 프로젝트를 저장한 뒤에 — 서버가 진행상태를 맞추므로 일반 탭의 진행상태보다 뒤에 와야 한다.
-      if (billingLines) {
-        const saved = await saveBilling.mutateAsync({ projectId: project.id, lines: billingLines })
-        onSaved(`${name} 프로젝트를 수정했습니다.${saved.prjState && saved.prjState !== input.prjState ? ` 진행상태: ${saved.prjState}` : ''}`)
-        onClose()
-        return
-      }
+      // 청구·정산은 탭의 [확인] 이 바로 저장한다 (팀장님 2026-12-07) — 여기서는 저장하지 않는다.
       onSaved(`${name} 프로젝트를 수정했습니다.`)
     } else {
       const created = await createProject.mutateAsync(input)
       onSaved(`${name} 프로젝트를 등록했습니다. (코드: ${created.prjCode})`)
     }
-    onClose()
+    close()
   }
 
   return (
     <Modal
       title={isEdit ? '프로젝트 수정' : '프로젝트 등록'}
-      onClose={onClose}
-      isDirty={dirty && !pending}
+      onClose={close}
+      isDirty={dirty && !pending && !unconfirmed}
       width={720}
       footer={
         <>
-          <button type="button" className={ui.btn} onClick={onClose} disabled={pending}>
+          <button type="button" className={ui.btn} onClick={close} disabled={pending}>
             취소
           </button>
           <button
@@ -357,12 +353,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
         </>
       }
     >
-      <ErrorNotice error={createProject.error ?? updateProject.error ?? saveBilling.error ?? billingQuery.error} />
-      {billingError ? (
-        <p className={ui.hint} style={{ color: '#d93025' }} role="alert">
-          {billingError}
-        </p>
-      ) : null}
+      <ErrorNotice error={createProject.error ?? updateProject.error ?? billingQuery.error} />
+      {billingNotice && tab === 'billing' ? <SuccessNotice>{billingNotice}</SuccessNotice> : null}
 
       {/* 탭 — 일반 / 청구·정산 (팀장님 2026-12-04) */}
       <div role="tablist" style={{ display: 'flex', gap: 2, borderBottom: '1px solid #d0d4da', marginBottom: 12 }}>
@@ -396,19 +388,18 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
         ))}
       </div>
 
-      {tab === 'billing' && project && draft ? (
+      {tab === 'billing' && project ? (
         <ProjectBillingTab
+          projectId={project.id}
           data={billingQuery.data}
           loading={billingQuery.isLoading}
-          draft={draft}
-          onChange={(next) => {
-            setDirty(true)
-            setBillingDraft(next)
-          }}
+          inputs={billingInputs}
+          onInputs={setBillingInputs}
+          showRequests
+          canProcess={mayProcessBilling(profile)}
+          onNotice={setBillingNotice}
           disabled={pending}
         />
-      ) : tab === 'billing' ? (
-        <p className={ui.hint}>청구·정산 내역을 읽는 중…</p>
       ) : null}
 
       <div style={tab === 'general' ? undefined : { display: 'none' }}>

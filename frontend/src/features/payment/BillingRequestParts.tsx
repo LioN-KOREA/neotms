@@ -40,8 +40,13 @@ export function RowButtons({ row, onAct }: { row: BillingRequest; onAct: (a: Act
 
 /** 청구요청액 칸 — 공급가. 전체 매출보다 적으면(일부 청구) 전체 매출도 함께. */
 export function RequestAmount({ row, salesTotal }: { row: BillingRequest; salesTotal?: string | number | null }) {
-  const amt = Number(row.amount) || 0
-  const all = Number(salesTotal ?? row.salesTotal ?? '')
+  return <AmountWithTotal amount={row.amount} total={salesTotal ?? row.salesTotal} />
+}
+
+/** 금액 — 전체 매출보다 적으면(일부) 전체 매출도 함께. 청구 확인·정산 확인 표가 같이 쓴다. */
+export function AmountWithTotal({ amount, total }: { amount: string | number | null | undefined; total?: string | number | null }) {
+  const amt = Number(amount) || 0
+  const all = Number(total ?? '')
   const partial = Number.isFinite(all) && all > 0 && amt < all - 0.5
   return (
     <span style={{ whiteSpace: 'nowrap' }}>

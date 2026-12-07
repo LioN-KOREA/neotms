@@ -68,6 +68,7 @@ const TONES: Readonly<Record<string, Tone>> = {
   // 청구요청 처리 상태 (db/027)
   요청: INFO,
   입금: OK,
+  처리완료: OK,
   반려: OFF,
   일부청구: WARN,
   전체청구: OK,

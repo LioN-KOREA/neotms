@@ -20,7 +20,7 @@ import { settleSheetText } from "../frontend/src/features/pmsheet/settle";
 import { groupNumber } from "../frontend/src/apis/jobGroupCode";
 import { addMonths, dayOfThisMonthKst } from "../frontend/src/shared/utils/format";
 import { billingMailBody, billingMailSubject, dueDayLabel, methodVerb, signatureHtml } from "../frontend/src/features/projects/billingRequestMail";
-import { draftFromLines, linesFromDraft } from "../frontend/src/features/projects/billingDraft";
+import { confirmLines, draftFromLines, emptyDraft, hasUnconfirmed, lineStates, linesFromDraft } from "../frontend/src/features/projects/billingDraft";
 
 const who = (roleCode: string | null, attrs: string[] = []) => ({ roleCode, attributes: new Set(attrs), isSuperuser: false });
 
@@ -272,5 +272,42 @@ describe("작업 그룹 코드 두 자리·청구액 단추 (팀장님 2026-12-0
     const m = read("frontend/src/features/projects/BillingRequestModal.tsx");
     for (const l of ["'+천만', 10_000_000", "'+백만', 1_000_000", "'+십만', 100_000", "'+만', 10_000"]) expect(m).toContain(l);
     expect(m).toContain("setAmount(String(Math.min(d.left, amt + add)))");
+  });
+});
+
+describe("청구 확인·정산 확인 란, 청구·정산 탭 [확인] (팀장님 2026-12-07)", () => {
+  const read = (f: string) => readFileSync(path.join(__dirname, "..", f), "utf8");
+  test("줄마다 일부/전체 — 앞줄부터 누적", () => {
+    expect(lineStates([{ kind: "bill", method: "세금계산서", day: null, amount: "300" }, { kind: "bill", method: "나라빌", day: null, amount: "700" }], 1000)).toEqual(["일부", "전체"]);
+    expect(lineStates([{ kind: "settle", method: "카드결제", day: null, amount: null }], 1000)).toEqual(["전체"]);
+  });
+  test("[확인] — 저장된 줄 뒤에 붙이고, 잔액을 넘거나 고른 줄이 없으면 오류", () => {
+    const saved = [{ kind: "bill", method: "세금계산서", day: "2026-12-01", amount: "600", requestId: "3" }];
+    const d = emptyDraft();
+    expect(hasUnconfirmed(d)).toBe(false);
+    expect("error" in (confirmLines(saved, "bill", d.bill, 1000) as object)).toBe(true);
+    const part = { lines: [{ method: "나라빌", day: "2026-12-07", amount: "400" }] };
+    expect(hasUnconfirmed({ ...d, bill: part }, "bill")).toBe(true);
+    expect(hasUnconfirmed({ ...d, bill: part }, "settle")).toBe(false);
+    expect(confirmLines(saved, "bill", part, 1000)).toEqual([...saved, { kind: "bill", method: "나라빌", day: "2026-12-07", amount: "400" }]);
+    expect("error" in (confirmLines(saved, "bill", { lines: [{ method: "나라빌", day: "", amount: "500" }] }, 1000) as object)).toBe(true);
+  });
+  test("상세창 — 청구 확인·정산 확인, PM 에게 숨김, 추가 버튼", () => {
+    const d = read("frontend/src/features/projects/ProjectDetailView.tsx");
+    expect(d.indexOf("<ProjectSettlements")).toBeGreaterThan(d.indexOf("<ProjectBillingRequests"));
+    const c = read("frontend/src/features/projects/ProjectBillingRequests.tsx") + read("frontend/src/features/projects/ProjectSettlements.tsx");
+    const ths = [...c.matchAll(/<th[^>]*>([^<]+)<\/th>/g)].map((m) => m[1]);
+    expect(ths).toEqual(["청구요청일", "발행요청일", "청구방식", "청구요청액", "요청자", "메모", "상태", "관리", "정산일", "정산방식", "정산액", "상태"]);
+    expect(c).toContain("청구 확인 {count}건");
+    expect(c).toContain("+ {word} 확인 추가");
+    expect(c).not.toContain("처리내용");
+  });
+  test("수정창 탭 — [확인] 바로 저장, 발행된 요청은 숨김, 닫을 때 묻기", () => {
+    const t = read("frontend/src/features/projects/ProjectBillingTab.tsx");
+    expect(t).toContain("r.state === '요청' || r.state === '반려'");
+    expect(t).toContain("await save.mutateAsync({ projectId, lines })");
+    const f = read("frontend/src/features/projects/ProjectFormModal.tsx");
+    expect(f).toContain("askCloseUnconfirmed('청구·정산')");
+    expect(f).not.toContain("saveBilling");
   });
 });
