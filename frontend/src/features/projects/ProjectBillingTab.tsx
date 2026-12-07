@@ -2,7 +2,8 @@
  * 프로젝트 [청구·정산] 탭 (팀장님 2026-12-04, db/026) — 2026-12-07 개편.
  *
  *   * 맨 위: 프로젝트 전체 매출액(모든 작업 공급가 합, 취소 제외). 선결제로 소진된 금액이 있으면 빼고 남은 '청구·정산할 금액'.
- *   * 청구·정산 각각: 입력란(새로 적을 때만) → 확정한 줄 표 → [+ 줄 추가] [확인].
+ *   * 청구·정산 각각: 입력란(새로 적을 때만) → 확정한 줄 표 → [확인] [+ 줄 추가].
+ *   * 정산 유형이 카드결제면 입력란 아래에 견적서·결제 영수증 첨부 칸(CardFilesDrop). [확인] 으로 저장되는 카드결제 줄에 붙고, 표의 📎 로 연다 — db/030.
  *       [확인] 을 누르면 입력한 줄이 바로 저장되어 표로 간다. 표의 ✕ 도 바로 지운다(청구 요청에서 생긴 줄은 못 지움).
  *       표 열: 청구 방식 / 청구일 / 청구액 / 상태(일부 발행·전체 발행) — 정산도 같은 모양(일부 정산·전체 정산).
  *   * 청구 요청: 아직 처리하지 않은(요청)·반려된 요청만. 발행 완료되면 표에 줄로 들어가고 여기서는 사라진다.
@@ -10,8 +11,8 @@
  * 입력 상태는 부모가 들고 있다 — 확인하지 않은 입력이 있으면 창을 닫을 때 묻는다 (hasUnconfirmed).
  * 상세창의 [+ 청구 확인 추가]·[+ 정산 확인 추가] 창(BillingLinesModal)도 이 부품을 쓴다.
  */
-import { useState } from 'react'
-import { useSaveProjectBilling, type BillingLine, type ProjectBilling } from '@/apis/billing.api'
+import { useState, type ReactNode } from 'react'
+import { openBillingFile, useSaveProjectBilling, type BillingFile, type BillingLine, type ProjectBilling } from '@/apis/billing.api'
 import { ActDialog, RowButtons, type Act } from '@/features/payment/BillingRequestParts'
 import { BILL_LABELS, BILL_METHODS, SETTLE_LABELS, SETTLE_METHODS } from '@/features/pmsheet/settle'
 import { askConfirm } from '@/shared/ui/dialogs'
@@ -36,6 +37,7 @@ import {
   type BillingKind,
   type DraftPart,
 } from './billingDraft'
+import { CardFilesDrop } from './CardFilesDrop'
 
 const won = (n: number) => `${n.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}원`
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -61,6 +63,8 @@ export function ProjectBillingTab({ projectId, data, loading, inputs, onInputs, 
   const save = useSaveProjectBilling()
   const [error, setError] = useState<string | null>(null)
   const [act, setAct] = useState<Act | null>(null)
+  /** 카드결제 견적서·영수증 (확인 전, 이미 S3 에 올라간 것) — 팀장님 2026-12-07, db/030. */
+  const [cardFiles, setCardFiles] = useState<BillingFile[]>([])
   if (loading || !data) return <p className={ui.hint}>청구·정산 내역을 읽는 중…</p>
   const sales = Number(data.salesTotal)
   const covered = Number(data.prepayCovered)
@@ -79,15 +83,24 @@ export function ProjectBillingTab({ projectId, data, loading, inputs, onInputs, 
     }
   }
 
-  const confirm = async (kind: BillingKind) => {
+  /** [확인] — 적은 줄을 바로 저장. 카드결제 첨부는 이번에 생긴 첫 카드결제 줄에 붙는다. 저장되면 true. */
+  const confirm = async (kind: BillingKind): Promise<boolean> => {
     const all = confirmLines(data.lines, kind, inputs[kind], due)
     if ('error' in all) {
       setError(all.error)
-      return
+      return false
     }
-    if (await store(all as BillingLine[], kind === 'bill' ? '청구를 확정했습니다.' : '정산을 확정했습니다.')) {
+    const lines = all as BillingLine[]
+    if (kind === 'settle' && cardFiles.length) {
+      const first = lines.findIndex((l, i) => i >= data.lines.length && l.kind === 'settle' && l.method === '카드결제')
+      if (first >= 0) lines[first] = { ...lines[first]!, files: [...(lines[first]!.files ?? []), ...cardFiles] }
+    }
+    if (await store(lines, kind === 'bill' ? '청구를 확정했습니다.' : '정산을 확정했습니다.')) {
       onInputs({ ...inputs, [kind]: { lines: [{ method: '', day: '', amount: '' }] } })
+      if (kind === 'settle') setCardFiles([])
+      return true
     }
+    return false
   }
 
   const remove = async (index: number) => {
@@ -134,6 +147,14 @@ export function ProjectBillingTab({ projectId, data, loading, inputs, onInputs, 
           onConfirm={() => void confirm(kind)}
           onRemove={(i) => void remove(i)}
           disabled={busy}
+          onOpenFile={(key) => void openBillingFile(projectId, key).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))}
+          card={
+            kind === 'settle' && inputs.settle.lines.some((l) => l.method === '카드결제')
+              ? {
+                  drop: <CardFilesDrop projectId={projectId} files={cardFiles} onChange={setCardFiles} disabled={busy} />,
+                }
+              : null
+          }
         />
       ))}
       {showRequests && open.length > 0 ? (
@@ -179,6 +200,10 @@ function Part(props: {
   onConfirm: () => void
   onRemove: (index: number) => void
   disabled?: boolean
+  /** 첨부 보기 (db/030). */
+  onOpenFile?: (key: string) => void
+  /** 카드결제 줄을 적는 중일 때 — 견적서·영수증 첨부 칸 (팀장님 2026-12-07). */
+  card?: { drop: ReactNode } | null
 }) {
   const { kind, data, due, part, onChange, disabled } = props
   const bill = kind === 'bill'
@@ -269,6 +294,8 @@ function Part(props: {
             )}
           </div>
         ))}
+        {/* 카드결제: 입력란과 버튼 사이에 견적서·영수증 첨부 칸 (팀장님 2026-12-07) */}
+        {props.card ? props.card.drop : null}
         {saved.length > 0 ? (
           <table className={ui.table} style={{ marginTop: 4 }}>
             <thead>
@@ -283,7 +310,14 @@ function Part(props: {
             <tbody>
               {saved.map(({ l, index }, i) => (
                 <tr key={index}>
-                  <td>{labels[l.method] ?? l.method}</td>
+                  <td>
+                    {labels[l.method] ?? l.method}
+                    {(l.files ?? []).map((f) => (
+                      <button key={f.key} type="button" className={ui.btnLink} style={{ marginLeft: 6, fontSize: 12 }} title={`${f.name} 보기`} onClick={() => props.onOpenFile?.(f.key)}>
+                        📎{f.name.length > 14 ? `${f.name.slice(0, 13)}…` : f.name}
+                      </button>
+                    ))}
+                  </td>
                   <td style={{ whiteSpace: 'nowrap' }}>{l.day || <span className={ui.cellMuted}>-</span>}</td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{won(savedAmount(l, due))}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>
@@ -312,15 +346,7 @@ function Part(props: {
           </table>
         ) : null}
         <div style={{ display: 'flex', gap: 6 }}>
-          <button
-            type="button"
-            className={`${ui.btn} ${ui.btnSm}`}
-            disabled={disabled || !addable}
-            title={addable ? undefined : `잔액이 없어 ${word} 줄을 더할 수 없습니다`}
-            onClick={() => onChange(addLine(part))}
-          >
-            + {word} 줄 추가
-          </button>
+          {/* [확인] 이 앞, [+ 줄 추가] 가 뒤 (팀장님 2026-12-07) */}
           <button
             type="button"
             className={`${ui.btn} ${ui.btnSm} ${ui.btnPrimary}`}
@@ -329,6 +355,15 @@ function Part(props: {
             onClick={props.onConfirm}
           >
             확인
+          </button>
+          <button
+            type="button"
+            className={`${ui.btn} ${ui.btnSm}`}
+            disabled={disabled || !addable}
+            title={addable ? undefined : `잔액이 없어 ${word} 줄을 더할 수 없습니다`}
+            onClick={() => onChange(addLine(part))}
+          >
+            + {word} 줄 추가
           </button>
         </div>
       </div>

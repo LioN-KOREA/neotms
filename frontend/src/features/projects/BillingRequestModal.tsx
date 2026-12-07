@@ -364,8 +364,8 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
   )
 }
 
-/** 메일 미리보기 — 제목과 본문(서명 포함)을 고칠 수 있다. [적용] 하면 그 메일로 보낸다. */
-function BillingMailPreview(props: {
+/** 메일 미리보기 — 제목과 본문(서명 포함)을 고칠 수 있다. [적용] 하면 그 메일로 보낸다. 인보이스 제출 메일도 같이 쓴다. */
+export function BillingMailPreview(props: {
   subject: string
   html: string
   onClose: () => void
@@ -374,6 +374,8 @@ function BillingMailPreview(props: {
   onApplySend: (m: { subject: string; html: string }) => void
   canSend: boolean
   pending: boolean
+  /** 첫 버튼 글자 — 기본 '적용·청구요청' (인보이스 제출 메일은 '적용·제출'). */
+  sendLabel?: string
 }) {
   const [subject, setSubject] = useState(props.subject)
   const [edited, setEdited] = useState(false)
@@ -393,7 +395,7 @@ function BillingMailPreview(props: {
         <>
           {/* 적용·청구요청 | 적용 | 취소 — 취소 말고는 색 (팀장님 2026-12-07) */}
           <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => props.onApplySend(current())} disabled={!props.canSend || props.pending}>
-            적용·청구요청
+            {props.sendLabel ?? '적용·청구요청'}
           </button>
           <button type="button" className={`${ui.btn} ${ui.btnBilling}`} onClick={() => props.onApply(current())} disabled={props.pending}>
             적용

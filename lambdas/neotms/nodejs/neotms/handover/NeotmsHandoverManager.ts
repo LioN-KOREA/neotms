@@ -117,7 +117,8 @@ export async function sendHandoverMail(
      * echo back a quote this server wrapped - and that this body already carries a whole HTML mail
      * from the client in the PO case.
      */
-    const html = input.quotedHtml ? `${mail.html}${input.quotedHtml}` : mail.html;
+    // 서명은 인계 양식 바로 아래, 인용문 위 (팀장님 2026-12-07).
+    const html = `${mail.html}${input.signatureHtml ?? ""}${input.quotedHtml ?? ""}`;
     const subject = input.subject || mail.subject;
 
     const sent = await hiworksSendEmail(

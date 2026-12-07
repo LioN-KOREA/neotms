@@ -22,6 +22,10 @@ const KIND: Record<PmNotice['kind'], string> = {
   billing_request: '청구 요청',
   billing_issued: '청구 발행 완료',
   billing_reject: '청구 반려',
+  invoice_check: '인보이스 확인요청',
+  invoice_submit: '인보이스 제출',
+  invoice_return: '인보이스 돌려받음',
+  invoice_paid: '인보이스 지급 처리',
 }
 
 /*
@@ -32,9 +36,14 @@ const KIND: Record<PmNotice['kind'], string> = {
  * 없는 시트가 열리고, 사용자는 자기가 무엇을 잘못 눌렀는지 생각하게 된다.
  */
 const MAIL_KINDS = new Set<PmNotice['kind']>(['mail_sent', 'mail_failed'])
-/* 청구 알림 (db/027): 요청은 경영지원부의 결제 > 청구요청으로, 발행·반려는 영업담당의 프로젝트 상세로. */
+/* 청구 알림 (db/027): 요청은 경영지원부의 결제 > 청구 요청으로, 발행·반려는 영업담당의 프로젝트 상세로.
+   인보이스 알림 (db/029): 제출은 경영지원부의 결제 > 번역가 인보이스로, 나머지는 업무 > 인보이스 확인·제출로. */
 const destinationOf = (kind: PmNotice['kind'], projectId?: string | null) =>
-  kind === 'billing_request'
+  kind === 'invoice_submit'
+    ? '/payment/invoices'
+    : kind.startsWith('invoice_')
+      ? '/invoice-submissions'
+      : kind === 'billing_request'
     ? '/payment/billing-requests'
     : (kind === 'billing_issued' || kind === 'billing_reject') && projectId
       ? `/projects/${projectId}`

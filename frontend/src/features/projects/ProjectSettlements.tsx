@@ -4,6 +4,7 @@
  *   헤더 오른쪽 [+ 정산 확인 추가] → 수정 창 청구·정산 탭의 정산 부분만 담은 창(BillingLinesModal).
  */
 import { useState } from 'react'
+import { openBillingFile } from '@/apis/billing.api'
 import { AmountWithTotal } from '@/features/payment/BillingRequestParts'
 import { SETTLE_LABELS } from '@/features/pmsheet/settle'
 import { StatusChip } from '@/shared/ui/StatusChip'
@@ -51,7 +52,22 @@ export function ProjectSettlements(props: CardProps) {
               lines.map((l, i) => (
                 <tr key={i}>
                   <td style={{ whiteSpace: 'nowrap' }}>{l.day || <Muted />}</td>
-                  <td style={{ whiteSpace: 'nowrap' }}>{(SETTLE_LABELS as Record<string, string>)[l.method] ?? l.method}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>
+                    {(SETTLE_LABELS as Record<string, string>)[l.method] ?? l.method}
+                    {/* 카드결제 견적서·영수증 (db/030) — 누르면 새 탭 */}
+                    {(l.files ?? []).map((f) => (
+                      <button
+                        key={f.key}
+                        type="button"
+                        className={ui.btnLink}
+                        style={{ marginLeft: 6, fontSize: 12 }}
+                        title={`${f.name} 보기`}
+                        onClick={() => void openBillingFile(props.projectId, f.key).catch(() => undefined)}
+                      >
+                        📎
+                      </button>
+                    ))}
+                  </td>
                   <td style={{ textAlign: 'right' }}>
                     <AmountWithTotal amount={savedAmount(l, due)} total={billing?.salesTotal} />
                   </td>

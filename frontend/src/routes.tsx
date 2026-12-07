@@ -33,6 +33,7 @@ import { BillingRequestsView } from '@/features/payment/BillingRequestsView'
 import { PoPaymentView } from '@/features/payment/PoPaymentView'
 import { ProjectDetailView } from '@/features/projects/ProjectDetailView'
 import { ProjectsView } from '@/features/projects/ProjectsView'
+import { InvoiceSubmissionsView } from '@/features/invoices/InvoiceSubmissionsView'
 import { PurchaseOrdersView } from '@/features/purchaseorders/PurchaseOrdersView'
 import { ReportsView } from '@/features/reports/ReportsView'
 import { RolesView } from '@/features/roles/RolesView'
@@ -206,6 +207,15 @@ export const neotmsRouter = createBrowserRouter([
         element: (
           <RequireMenu permission={NEOTMS_PERMISSION_PO_READ}>
             <PurchaseOrdersView />
+          </RequireMenu>
+        ),
+      },
+      {
+        /* 인보이스 확인·제출 (팀장님 2026-12-07, db/029). */
+        path: 'invoice-submissions',
+        element: (
+          <RequireMenu permission={NEOTMS_PERMISSION_PO_READ}>
+            <InvoiceSubmissionsView />
           </RequireMenu>
         ),
       },

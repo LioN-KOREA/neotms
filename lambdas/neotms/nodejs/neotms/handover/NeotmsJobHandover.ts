@@ -169,7 +169,8 @@ export async function sendJobHandover(
         const recipients = typedTo.length > 0 ? typedTo : [...new Set(handedJobs.map((j) => (j.pmEmail ?? "").trim()).filter(Boolean))];
         const pmName = [...new Set(handedJobs.map((j) => j.jobPmName ?? j.pmEmail ?? ""))].join(", ");
         const mail = composeHandoverMail(project, handedJobs, mailChoices(input));
-        const sent = await hiworksSendEmail(login, recipients, [], input.cc, mail.subject, mail.html);
+        // 서명은 인계 양식 아래 (팀장님 2026-12-07).
+        const sent = await hiworksSendEmail(login, recipients, input.bcc ?? [], input.cc, mail.subject, `${mail.html}${input.signatureHtml ?? ""}`);
         const recipient = recipients.join(", ");
         result.mails.push(
           sent.status === 200
@@ -215,6 +216,6 @@ export async function previewJobHandover(
       typedTo.length > 0 ? typedTo : [...new Set(jobs.map((j) => (j.pmEmail ?? "").trim() || (j.jobPmName ?? "")).filter(Boolean))];
     // pmEmails — 화면의 '받는 사람' 기본값 (팀장님 2026-12-02).
     const pmEmails = [...new Set(jobs.map((j) => (j.pmEmail ?? "").trim()).filter((m) => EMAIL_SHAPE.test(m)))];
-    return ok({ ...mail, recipients, pmEmails });
+    return ok({ ...mail, html: `${mail.html}${input.signatureHtml ?? ""}`, recipients, pmEmails });
   });
 }

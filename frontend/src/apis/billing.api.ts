@@ -18,6 +18,41 @@ export interface BillingLine {
   amount: string | null
   /** 청구요청 처리로 생긴 줄 (db/027). */
   requestId?: string | null
+  /** 첨부 (db/030) — 카드결제 정산 줄의 견적서·결제 영수증. 저장할 때 그대로 다시 보내야 이어진다. */
+  files?: BillingFile[]
+}
+
+export interface BillingFile {
+  /** S3 키 (billing/<project id>/…). */
+  key: string
+  name: string
+  type: string | null
+  size: number | null
+}
+
+/** 정산 첨부 올리기 (팀장님 2026-12-07, db/030) — 서버가 준 주소로 S3 에 바로 PUT. */
+export async function uploadBillingFile(projectId: string, file: File): Promise<BillingFile> {
+  const type = file.type || 'application/octet-stream'
+  const { uploadUrl, key } = await neotmsApi<{ uploadUrl: string; key: string }>(`/api/v0/projects/${encodeURIComponent(projectId)}/billing/uploads`, {
+    method: 'POST',
+    body: { fileName: file.name, contentType: type, sizeBytes: file.size },
+  })
+  const res = await fetch(uploadUrl, { method: 'PUT', body: file, headers: { 'content-type': type } })
+  if (!res.ok) throw new Error(`${file.name} 을(를) 올리지 못했습니다 (${String(res.status)}).`)
+  return { key, name: file.name, type, size: file.size }
+}
+
+/** 첨부 보기 — 새 탭 (1분짜리 주소). */
+export async function openBillingFile(projectId: string, key: string): Promise<void> {
+  const tab = window.open('', '_blank')
+  try {
+    const { url } = await neotmsApi<{ url: string }>(`/api/v0/projects/${encodeURIComponent(projectId)}/billing/file?key=${encodeURIComponent(key)}`)
+    if (tab) tab.location.href = url
+    else window.location.href = url
+  } catch (e) {
+    tab?.close()
+    throw e
+  }
 }
 
 export interface BillingRequest {

@@ -10,6 +10,7 @@
  *
  * 프로젝트 화면에서 작업을 골라 둔 채 누르면 바로 2 로 간다 — 담당PM 이 빈 작업이 있으면 1 부터.
  */
+import { useSignatureHtml } from '@/shared/hooks/useSignatureHtml'
 import { useEffect, useMemo, useState } from 'react'
 import { CODE_DOMAIN, isLinguistic } from '@/apis/neotms.codes'
 import type { JobRow, JobUpdate } from '@/apis/neotms.types'
@@ -372,10 +373,16 @@ function HandoverInfo(props: {
   const pms = [...new Set(props.jobs.map((j) => j.pmName).filter(Boolean))]
   const choicesOk = (formats.length > 0 || formatText.trim().length > 0) && (layouts.length > 0 || layoutText.trim().length > 0)
   const ccBad = cc.some((c) => !c.valid)
+  /** 숨은 참조 — 참조 옆 ▼ 로 펼친다 (팀장님 2026-12-07). */
+  const [bcc, setBcc] = useState<EmailChip[]>([])
+  const [showBcc, setShowBcc] = useState(false)
+  const bccBad = bcc.some((c) => !c.valid)
   const toBad = to.some((c) => !c.valid)
   const canHandover = choicesOk && !send.isPending
-  const canSend = canHandover && !ccBad && !toBad && to.length > 0 && (useStored || (id.trim().length > 0 && hiworksPassword.length > 0))
+  const canSend = canHandover && !ccBad && !bccBad && !toBad && to.length > 0 && (useStored || (id.trim().length > 0 && hiworksPassword.length > 0))
 
+  /** 메일 서명 (팀장님 2026-12-07) — 인계 양식 아래에 붙는다. */
+  const mySignature = useSignatureHtml()
   const inputOf = (withMail: boolean): JobHandoverInput => ({
     jobIds: props.jobs.map((j) => j.id),
     formats,
@@ -386,7 +393,9 @@ function HandoverInfo(props: {
     path: path.trim(),
     to: to.filter((c) => c.valid).map((c) => c.email),
     cc: withMail ? cc.map((c) => c.email) : [],
+    bcc: withMail ? bcc.map((c) => c.email) : [],
     send: withMail,
+    signatureHtml: mySignature.html,
     // 저장된 계정으로 보낼 때는 ID·비밀번호를 아예 보내지 않는다 — 서버가 저장된 계정을 쓴다.
     ...(withMail && !useStored ? { hiworksId: id.trim(), hiworksPassword } : {}),
   })
@@ -536,11 +545,33 @@ function HandoverInfo(props: {
       </div>
 
       <div className={`${ui.field} ${ui.hoBlock}`}>
-        <label className={ui.label} htmlFor="ho-cc">메일 참조</label>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+          <label className={ui.label} htmlFor="ho-cc">메일 참조</label>
+          <button
+            type="button"
+            className={ui.btnLink}
+            style={{ padding: '0 4px', fontSize: 11, lineHeight: 1 }}
+            onClick={() => setShowBcc((v) => !v)}
+            aria-expanded={showBcc || bcc.length > 0}
+            title={showBcc || bcc.length > 0 ? '숨은 참조 접기' : '숨은 참조 펼치기'}
+            disabled={bcc.length > 0}
+          >
+            {showBcc || bcc.length > 0 ? '▲' : '▼'}
+          </button>
+        </div>
         <EmailChips id="ho-cc" value={cc} onChange={setCc} disabled={busy} placeholder="이름 <주소> 또는 주소 — 쉼표·Enter 로 구분" />
         {ccBad ? <p className={`${ui.hint} ${ui.hintWarn}`}>메일 주소가 아닌 항목(빨간색)이 있습니다. 고치거나 지워 주세요.</p> : null}
         <CcFavorites value={cc} onChange={setCc} disabled={busy} />
       </div>
+
+      {showBcc || bcc.length > 0 ? (
+        <div className={`${ui.field} ${ui.hoBlock}`}>
+          <label className={ui.label} htmlFor="ho-bcc">숨은 참조</label>
+          <EmailChips id="ho-bcc" value={bcc} onChange={setBcc} disabled={busy} placeholder="이름 <주소> 또는 주소 — 쉼표·Enter 로 구분" />
+          {bccBad ? <p className={`${ui.hint} ${ui.hintWarn}`}>메일 주소가 아닌 항목(빨간색)이 있습니다. 고치거나 지워 주세요.</p> : null}
+          <CcFavorites value={bcc} onChange={setBcc} disabled={busy} />
+        </div>
+      ) : null}
 
       <InfoNotice>
         <strong>인계·발송</strong> 때만 쓰입니다. 메일은 <strong>본인의 하이웍스 계정</strong>에서 발송되며, 보낸메일함에도 저장됩니다.
@@ -565,6 +596,7 @@ function HandoverInfo(props: {
           <div className={ui.mailHead}>
             <div><span>받는 사람</span>{preview.recipients.join(', ') || '-'}</div>
             <div><span>참조</span>{cc.map((c) => c.email).join(', ') || '-'}</div>
+            {bcc.length > 0 ? <div><span>숨은 참조</span>{bcc.map((c) => c.email).join(', ')}</div> : null}
             <div><span>제목</span><strong>{preview.subject}</strong></div>
           </div>
           {/* 보낼 메일 본문 그대로 — 스크립트가 돌지 않는 틀 안에서 보인다. */}

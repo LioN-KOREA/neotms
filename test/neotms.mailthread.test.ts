@@ -226,7 +226,8 @@ describe("what the console may and may not compose", () => {
     expect(po).toContain("cleanForSend(editor.current.innerHTML) + (quoted?.quotedHtml ?? '')");
 
     const handover = lambda("neotms", "handover", "NeotmsHandoverManager.ts");
-    expect(handover).toContain("`${mail.html}${input.quotedHtml}`");
+    // 서명(2026-12-07)은 새 글과 인용 사이 — 인용은 여전히 맨 아래.
+    expect(handover).toContain('`${mail.html}${input.signatureHtml ?? ""}${input.quotedHtml ?? ""}`');
   });
 
   test("the subject is replaced, because it is the only threading signal", () => {

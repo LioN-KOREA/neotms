@@ -156,7 +156,7 @@ describe("인계정보 받는 사람 (2026-12-02)", () => {
     const s = read("lambdas/neotms/nodejs/neotms/handover/NeotmsJobHandover.ts");
     expect(s).toContain("const recipients = typedTo.length > 0 ? typedTo :");
     expect(s).toContain("if (noMail.length > 0 && typedTo.length === 0)");
-    expect(s).toContain("return ok({ ...mail, recipients, pmEmails });");
+    expect(s).toContain('return ok({ ...mail, html: `${mail.html}${input.signatureHtml ?? ""}`, recipients, pmEmails });');
     expect(read("lambdas/neotms/nodejs/neotms/neotms.schemas.ts")).toContain("/** 받는 사람 (팀장님 2026-12-02)");
   });
 });

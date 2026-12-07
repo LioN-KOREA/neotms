@@ -24,6 +24,8 @@ import { InvoiceFormModal } from './InvoiceFormModal'
 import { InvoicePrintModal } from './print/InvoicePrintModal'
 import { DateTextInput } from '@/shared/ui/DateField'
 import { askConfirmText } from '@/shared/ui/dialogs'
+import { mayProcessBilling } from '@/shared/billingAccess'
+import { SubmittedInvoicesCard } from './SubmittedInvoicesCard'
 
 /**
  * 결제 — 번역가 인보이스. 청구서 한 장이 한 행이다.
@@ -206,6 +208,9 @@ export function InvoicePaymentView() {
           </button>
         ) : null}
       </div>
+
+      {/* PM 이 업무 > 인보이스 확인·제출에서 보낸 인보이스 — 경영지원부·시스템관리자 (팀장님 2026-12-07, db/029). */}
+      {mayProcessBilling(profile) ? <SubmittedInvoicesCard me={profile?.staffId} /> : null}
 
       {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
       <ErrorNotice error={removeInvoice.error} />

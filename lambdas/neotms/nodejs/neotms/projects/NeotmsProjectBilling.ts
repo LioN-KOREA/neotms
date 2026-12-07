@@ -20,6 +20,15 @@ import { ProjectRequestsOps, type BillingRequestRow } from "./NeotmsBillingReque
 export const BILL_METHODS = ["세금계산서", "나라빌", "현금영수증"] as const;
 export const SETTLE_METHODS = ["카드결제", "계좌송금"] as const;
 
+/** 정산 줄 첨부 (db/030) — 키는 billing/<project id>/ 아래만 받는다 (저장할 때 다시 거른다). */
+const FileSchema = v.object({
+  key: v.pipe(v.string(), v.startsWith("billing/"), v.maxLength(600)),
+  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(300)),
+  type: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(200)))),
+  size: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0)))),
+});
+export type BillingFile = { key: string; name: string; type: string | null; size: number | null };
+
 const LineSchema = v.variant("kind", [
   v.object({
     kind: v.literal("bill"),
@@ -34,6 +43,7 @@ const LineSchema = v.variant("kind", [
     day: v.optional(v.nullable(DateSchema)),
     amount: v.optional(v.nullable(MoneySchema)),
     requestId: v.optional(v.nullable(IdSchema)),
+    files: v.optional(v.pipe(v.array(FileSchema), v.maxLength(20)), []),
   }),
 ]);
 
@@ -43,7 +53,7 @@ export const BillingSaveSchema = v.object({
 export type BillingSave = v.InferOutput<typeof BillingSaveSchema>;
 
 /** requestId — 청구요청 처리로 생긴 줄 (db/027). 탭에서 저장해도 그대로 이어진다. */
-export type BillingLine = { kind: "bill" | "settle"; method: string; day: string | null; amount: string | null; requestId?: string | null };
+export type BillingLine = { kind: "bill" | "settle"; method: string; day: string | null; amount: string | null; requestId?: string | null; files?: BillingFile[] };
 export type ProjectBilling = {
   projectId: string;
   prjState: string | null;
@@ -75,7 +85,7 @@ export const BillingGetOps = (projectId: string): SqlOps<ProjectBilling | null> 
            neotms_project_requested(p.id) AS requested,
            neotms_project_sales_vat(p.id) AS sales_vat,
            neotms_project_bill_state(p.id) AS bill_state, neotms_project_settle_state(p.id) AS settle_state,
-           COALESCE((SELECT json_agg(json_build_object('kind', b.kind, 'method', b.method, 'day', b.day, 'amount', b.amount, 'request_id', b.request_id::text)
+           COALESCE((SELECT json_agg(json_build_object('kind', b.kind, 'method', b.method, 'day', b.day, 'amount', b.amount, 'request_id', b.request_id::text, 'files', b.files)
                                      ORDER BY b.kind, b.sort, b.id)
                        FROM project_billing b WHERE b.project_id = p.id), '[]'::json) AS lines
       FROM project p
@@ -85,7 +95,7 @@ export const BillingGetOps = (projectId: string): SqlOps<ProjectBilling | null> 
     const r = rows[0];
     if (!r) return null;
     const raw = r["lines"];
-    const list = (typeof raw === "string" ? JSON.parse(raw) : raw ?? []) as { kind: string; method: string; day: unknown; amount: unknown; request_id?: string | null }[];
+    const list = (typeof raw === "string" ? JSON.parse(raw) : raw ?? []) as { kind: string; method: string; day: unknown; amount: unknown; request_id?: string | null; files?: BillingFile[] | null }[];
     return {
       projectId: readText(r, "project_id") ?? projectId,
       prjState: readText(r, "prj_state"),
@@ -104,6 +114,7 @@ export const BillingGetOps = (projectId: string): SqlOps<ProjectBilling | null> 
         day: l.day === null || l.day === undefined ? null : String(l.day).slice(0, 10),
         amount: l.amount === null || l.amount === undefined ? null : String(l.amount),
         requestId: l.request_id ?? null,
+        files: Array.isArray(l.files) ? l.files : [],
       })),
     };
   },
@@ -117,9 +128,9 @@ const BillingClearOps = (projectId: string): SqlOps<null> => ({
 
 const BillingInsertOps = (projectId: string, line: BillingSave["lines"][number], sort: number, ctx: WriteContext): SqlOps<null> => ({
   sql: `
-    INSERT INTO project_billing (project_id, kind, method, day, amount, sort, created_by, request_id)
+    INSERT INTO project_billing (project_id, kind, method, day, amount, sort, created_by, request_id, files)
     VALUES (:project_id, :kind, :method, :day, :amount, :sort, :actor,
-            (SELECT id FROM billing_request WHERE id = :request_id AND project_id = :project_id))`,
+            (SELECT id FROM billing_request WHERE id = :request_id AND project_id = :project_id), :files)`,
   parameters: [
     param("project_id", projectId, "id"),
     param("kind", line.kind),
@@ -129,6 +140,7 @@ const BillingInsertOps = (projectId: string, line: BillingSave["lines"][number],
     param("sort", sort, "int"),
     param("actor", ctx.actor),
     param("request_id", line.requestId ?? null, "id"),
+    param("files", ownFiles(projectId, "files" in line ? line.files : []), "json"),
   ],
   mapper: () => null,
 });
@@ -144,6 +156,14 @@ const ProjectExistsOps = (projectId: string): SqlOps<boolean> => ({
   parameters: [param("project_id", projectId, "id")],
   mapper: (rows) => rows.length > 0,
 });
+
+/** 이 프로젝트 폴더(billing/<id>/) 의 파일만 — 다른 프로젝트 파일 키를 끼워 넣지 못하게. 순수 함수 (시험용). */
+export function ownFiles(projectId: string, files: readonly { key: string; name: string; type?: string | null; size?: number | null }[] | undefined): BillingFile[] {
+  const prefix = `billing/${projectId}/`;
+  return (files ?? [])
+    .filter((f) => f.key.startsWith(prefix) && !f.key.includes(".."))
+    .map((f) => ({ key: f.key, name: f.name, type: f.type ?? null, size: f.size ?? null }));
+}
 
 /** 줄의 정렬 순서 — 청구·정산 각각 0 부터. */
 export function lineSorts(lines: readonly { kind: string }[]): number[] {

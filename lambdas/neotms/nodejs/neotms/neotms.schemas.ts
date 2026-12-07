@@ -741,6 +741,8 @@ export const HandoverMailSchema = v.object({
   bcc: v.optional(v.array(v.pipe(v.string(), v.trim(), v.email(), v.maxLength(300))), []),
   quotedHtml: v.optional(v.pipe(v.string(), v.maxLength(400_000)), ""),
   subject: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500)), ""),
+  /** 보내는 사람 서명 (화면이 의뢰메일 양식의 서명 표로 만든다, 팀장님 2026-12-07). 인계 양식 아래·인용문 위에 붙는다. */
+  signatureHtml: v.optional(v.pipe(v.string(), v.maxLength(100_000)), ""),
   /**
    * The caller's own Hiworks sign-in - OPTIONAL since db/013_hiworks_credentials.sql.
    *
@@ -783,7 +785,14 @@ export const JobHandoverSchema = v.object({
     v.pipe(v.array(v.pipe(v.string(), v.trim(), v.email("must be an email address"), v.maxLength(300))), v.maxLength(30)),
     [],
   ),
+  /** 숨은 참조 (팀장님 2026-12-07). */
+  bcc: v.optional(
+    v.pipe(v.array(v.pipe(v.string(), v.trim(), v.email("must be an email address"), v.maxLength(300))), v.maxLength(30)),
+    [],
+  ),
   send: v.boolean(),
+  /** 보내는 사람 서명 (팀장님 2026-12-07) — 인계 양식 아래에 붙는다. 미리보기에도. */
+  signatureHtml: v.optional(v.pipe(v.string(), v.maxLength(100_000)), ""),
   hiworksId: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(300))),
   hiworksPassword: v.optional(v.pipe(v.string(), v.maxLength(300))),
 });

@@ -973,6 +973,8 @@ export interface HandoverMailInput {
   bcc?: string[]
   quotedHtml?: string
   subject?: string
+  /** 보내는 사람 서명 (팀장님 2026-12-07) — 인계 양식 아래에 붙는다. */
+  signatureHtml?: string
   /**
    * The caller's OWN Hiworks account. The mail goes out FROM THIS ACCOUNT.
    *

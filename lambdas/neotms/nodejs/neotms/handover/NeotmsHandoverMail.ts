@@ -250,7 +250,7 @@ const HEAD = `${BASE};background:#f2f2f2;font-weight:700`;
 /** A value cell. */
 const CELL = `${BASE};font-weight:700`;
 /** A chosen option. The green the official form uses to mark a selection. */
-const PICKED = `${BASE};background:#92d050;font-weight:700`;
+const PICKED = `${BASE};background:#92D050;font-weight:700`; // 고른 칸 초록 (팀장님 2026-12-07)
 /** An option that was offered and not chosen. White, so the grid still reads as a set. */
 const UNPICKED = `${BASE};background:#ffffff;font-weight:700`;
 /** The spacer cell every row ends with, and the blank rows between groups. */
@@ -381,7 +381,6 @@ export function composeHandoverMail(
   const colgroup = COLS.map((w) => `<col style="width:${w}px">`).join("");
 
   const html = `<div style="font-family:'맑은 고딕',Malgun Gothic,sans-serif;font-size:16px;line-height:1.6">
-<p style="margin:0 0 12px;font-size:13.5pt;color:#000000">아래와 같이 인계합니다.</p>
 <table cellpadding="0" cellspacing="0" style="border-collapse:collapse;width:433px">
 <colgroup>${colgroup}</colgroup>
 <tbody>

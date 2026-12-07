@@ -276,6 +276,15 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
     group: 'work',
   },
   {
+    /* 인보이스 확인·제출 (팀장님 2026-12-07, db/029) — PO 를 볼 수 있는 사람. 벤더 인보이스를 올려 PO 를 확인하고 경영지원부에 제출. */
+    menuId: NeotmsMenuId.PURCHASE_ORDER,
+    readPermission: NEOTMS_PERMISSION_PO_READ,
+    path: '/invoice-submissions',
+    label: '인보이스 확인·제출',
+    hint: '벤더 인보이스의 PO 확인과 제출',
+    group: 'work',
+  },
+  {
     menuId: NeotmsMenuId.CUSTOMER,
     readPermission: NEOTMS_PERMISSION_CUSTOMER_READ,
     path: '/customers',
@@ -349,7 +358,7 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
     readPermission: NEOTMS_NAV_ANY_STAFF,
     financeOnly: true,
     path: '/payment/billing-requests',
-    label: '청구요청',
+    label: '청구 요청',
     hint: '영업담당의 발행·결제 요청 처리',
     group: 'payment',
   },

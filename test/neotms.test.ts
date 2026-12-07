@@ -6227,11 +6227,11 @@ describe("the handover mail", () => {
       WORD,
     );
     expect(noon.html).toContain("11/13 (금) 12:00");
-    expect(noon.html).toMatch(/background:#92d050[^>]*>오전</); // 12:00 → 오전 (2026-12-02)
+    expect(noon.html).toMatch(/background:#92D050[^>]*>오전</); // 12:00 → 오전 (2026-12-02)
     expect(noon.html).toMatch(/background:#ffffff[^>]*>오후</);
     const six = composeHandoverMail(project({ prjEday: "2026-11-13", prjEdayTime: "18:00:00" }), [], WORD);
     expect(six.html).toContain("11/13 (금) 18:00");
-    expect(six.html).toMatch(/background:#92d050[^>]*>오후</);
+    expect(six.html).toMatch(/background:#92D050[^>]*>오후</);
     expect(six.html).toMatch(/background:#ffffff[^>]*>오전</);
   });
 
@@ -6245,7 +6245,7 @@ describe("the handover mail", () => {
     expect(mail.html).toMatch(/background:#ffffff[^>]*>오전</);
     expect(mail.html).toMatch(/background:#ffffff[^>]*>오후</);
     // Two filled cells in the whole mail: the chosen format and the chosen layout.
-    expect(mail.html.match(/background:#92d050/g) ?? []).toHaveLength(2);
+    expect(mail.html.match(/background:#92D050/g) ?? []).toHaveLength(2);
   });
 
   test("every option is drawn and only the chosen ones are filled in", () => {
@@ -6262,11 +6262,11 @@ describe("the handover mail", () => {
     for (const option of [...HANDOVER_FORMATS, ...HANDOVER_LAYOUTS]) {
       expect(mail.html).toContain(`>${option}</td>`);
     }
-    expect(mail.html).toMatch(/background:#92d050[^>]*>HWP</);
-    expect(mail.html).toMatch(/background:#92d050[^>]*>DTP</);
+    expect(mail.html).toMatch(/background:#92D050[^>]*>HWP</);
+    expect(mail.html).toMatch(/background:#92D050[^>]*>DTP</);
     expect(mail.html).toMatch(/background:#ffffff[^>]*>WORD</);
 
-    expect(composeHandoverMail(project(), [job()], ALL).html.match(/background:#92d050/g) ?? [])
+    expect(composeHandoverMail(project(), [job()], ALL).html.match(/background:#92D050/g) ?? [])
       .toHaveLength(7);
   });
 

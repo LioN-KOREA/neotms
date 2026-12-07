@@ -226,7 +226,7 @@ export interface PmNotice {
    * 발주 요청 메일의 결과이고(db/014) 둘 다 들고 오지 않는다 — 메일 한 통이 여러 PO 를
    * 덮으므로 PO 코드는 `message` 안에 적혀 온다.
    */
-  kind: 'handover' | 'rehandover' | 'revision' | 'reject' | 'accept' | 'mail_sent' | 'mail_failed' | 'billing_request' | 'billing_issued' | 'billing_reject'
+  kind: 'handover' | 'rehandover' | 'revision' | 'reject' | 'accept' | 'mail_sent' | 'mail_failed' | 'billing_request' | 'billing_issued' | 'billing_reject' | 'invoice_check' | 'invoice_submit' | 'invoice_return' | 'invoice_paid'
   jobId: string | null
   handoverId: string | null
   message: string | null
@@ -390,7 +390,11 @@ export type JobHandoverInput = {
   /** 받는 사람 (2026-12-02) — 비면 서버가 담당PM 메일로. */
   to: string[]
   cc: string[]
+  /** 숨은 참조 (팀장님 2026-12-07). */
+  bcc?: string[]
   send: boolean
+  /** 보내는 사람 서명 (팀장님 2026-12-07) — 인계 양식 아래에 붙는다, 미리보기에도. */
+  signatureHtml?: string
   hiworksId?: string
   hiworksPassword?: string
 }

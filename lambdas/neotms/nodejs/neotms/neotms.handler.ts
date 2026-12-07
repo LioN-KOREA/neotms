@@ -192,6 +192,19 @@ import {
   createBillingRequest,
   listBillingRequests,
 } from "./projects/NeotmsBillingRequest.js";
+import {
+  actOnInvoiceSubmission,
+  createInvoiceSubmission,
+  createInvoiceUpload,
+  invoiceFileUrl,
+  InvoiceMatchSchema,
+  InvoiceSubmissionActionSchema,
+  InvoiceSubmissionCreateSchema,
+  InvoiceUploadSchema,
+  listInvoiceSubmissions,
+  matchInvoicePos,
+} from "./invoicesubmit/NeotmsInvoiceSubmission.js";
+import { billingFileUrl, BillingUploadSchema, createBillingUpload } from "./projects/NeotmsBillingFiles.js";
 import { getDashboard } from "./dashboard/NeotmsDashboardManager.js";
 import {
   createWorkspaceColumn,
@@ -922,6 +935,42 @@ const handleActOnBillingRequest: RRHandler = async (request) => {
   const parsed = parseBody(BillingRequestActionSchema, request.body);
   return parsed.ok ? actOnBillingRequest(callerOf(request), id, parsed.value, writeContext(request)) : parsed.response;
 };
+// 카드결제 정산 첨부 (팀장님 2026-12-07, db/030).
+const handleBillingUpload: RRHandler = async (request) => {
+  const id = recordId(request);
+  if (!id) return NOT_A_RECORD_ID;
+  const parsed = parseBody(BillingUploadSchema, request.body);
+  return parsed.ok ? createBillingUpload(id, parsed.value) : parsed.response;
+};
+const handleBillingFile: RRHandler = async (request) => {
+  const id = recordId(request);
+  return id ? billingFileUrl(id, request) : NOT_A_RECORD_ID;
+};
+// 인보이스 확인·제출 (팀장님 2026-12-07, db/029). 누가 무엇을 할 수 있는지는 매니저가 줄마다 거른다.
+const INVOICE_SUBMISSIONS = "/api/v0/invoice-submissions";
+const handleMatchInvoicePos: RRHandler = async (request) => {
+  const parsed = parseBody(InvoiceMatchSchema, request.body);
+  return parsed.ok ? matchInvoicePos(parsed.value) : parsed.response;
+};
+const handleInvoiceUpload: RRHandler = async (request) => {
+  const parsed = parseBody(InvoiceUploadSchema, request.body);
+  return parsed.ok ? createInvoiceUpload(parsed.value) : parsed.response;
+};
+const handleListInvoiceSubmissions: RRHandler = async (request) => listInvoiceSubmissions(callerOf(request), request);
+const handleCreateInvoiceSubmission: RRHandler = async (request) => {
+  const parsed = parseBody(InvoiceSubmissionCreateSchema, request.body);
+  return parsed.ok ? createInvoiceSubmission(callerOf(request), parsed.value) : parsed.response;
+};
+const handleActOnInvoiceSubmission: RRHandler = async (request) => {
+  const id = recordId(request);
+  if (!id) return NOT_A_RECORD_ID;
+  const parsed = parseBody(InvoiceSubmissionActionSchema, request.body);
+  return parsed.ok ? actOnInvoiceSubmission(callerOf(request), id, parsed.value) : parsed.response;
+};
+const handleInvoiceFile: RRHandler = async (request) => {
+  const id = recordId(request);
+  return id ? invoiceFileUrl(callerOf(request), id) : NOT_A_RECORD_ID;
+};
 const handleListQuotes: RRHandler = async (request) => {
   const id = recordId(request);
   return id ? listQuotes(id) : NOT_A_RECORD_ID;
@@ -1548,9 +1597,17 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   // 청구·정산 (팀장님 2026-12-04, db/026)
   { path: `${PROJECTS}/:id/billing`, method: "GET", handler: handleGetBilling, permission: NEOTMS_PERMISSION_PROJECT_READ },
   { path: `${PROJECTS}/:id/billing`, method: "PUT", handler: handleSaveBilling, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
+  { path: `${PROJECTS}/:id/billing/uploads`, method: "POST", handler: handleBillingUpload, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
+  { path: `${PROJECTS}/:id/billing/file`, method: "GET", handler: handleBillingFile, permission: NEOTMS_PERMISSION_PROJECT_READ },
   { path: `${PROJECTS}/:id/billing-requests`, method: "POST", handler: handleCreateBillingRequest, permission: NEOTMS_PERMISSION_PROJECT_READ },
   { path: BILLING_REQUESTS, method: "GET", handler: handleListBillingRequests, anyStaff: true },
   { path: `${BILLING_REQUESTS}/:id`, method: "PATCH", handler: handleActOnBillingRequest, anyStaff: true },
+  { path: `${INVOICE_SUBMISSIONS}/match`, method: "POST", handler: handleMatchInvoicePos, permission: NEOTMS_PERMISSION_PO_READ },
+  { path: `${INVOICE_SUBMISSIONS}/uploads`, method: "POST", handler: handleInvoiceUpload, permission: NEOTMS_PERMISSION_PO_READ },
+  { path: INVOICE_SUBMISSIONS, method: "GET", handler: handleListInvoiceSubmissions, anyStaff: true },
+  { path: INVOICE_SUBMISSIONS, method: "POST", handler: handleCreateInvoiceSubmission, permission: NEOTMS_PERMISSION_PO_READ },
+  { path: `${INVOICE_SUBMISSIONS}/:id`, method: "PATCH", handler: handleActOnInvoiceSubmission, anyStaff: true },
+  { path: `${INVOICE_SUBMISSIONS}/:id/file`, method: "GET", handler: handleInvoiceFile, anyStaff: true },
   { path: `${PROJECTS}/:id/quotes`, method: "GET", handler: handleListQuotes, permission: NEOTMS_PERMISSION_PROJECT_READ },
   { path: `${PROJECTS}/:id/quotes`, method: "POST", handler: handleCreateQuote, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
   { path: `${QUOTES}/:id`, method: "GET", handler: handleGetQuote, permission: NEOTMS_PERMISSION_PROJECT_READ },

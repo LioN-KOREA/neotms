@@ -642,7 +642,13 @@ export function ProjectDetailView() {
           {/* 수익률도 같은 큰 글씨로 수익 옆에 ' | ' 로 (팀장님 2026-12-07). 셀 수 없으면 작은 안내만. */}
           <span className={ui.statValue}>
             <Amount value={margin} kind="margin" />
-            {marginRate !== null ? <>{' | '}{marginRate}%</> : null}
+            {marginRate !== null ? (
+              <>
+                {/* 구분선은 회색·보통 굵기·작게 — 숫자가 아니라 칸막이로만 보이게 (팀장님 2026-12-07). */}
+                <span style={{ color: 'var(--nt-ink3)', fontWeight: 400, fontSize: '0.75em', margin: '0 0.4em', verticalAlign: '0.1em' }}>|</span>
+                {marginRate}%
+              </>
+            ) : null}
           </span>
           {marginRate === null ? <span className={ui.hint}>매출이 0이라 수익률을 셀 수 없습니다.</span> : null}
         </div>

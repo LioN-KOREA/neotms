@@ -1,5 +1,5 @@
 /**
- * 결제 > 청구요청 (팀장님 2026-12-04, db/027) — 경영지원부·시스템관리자.
+ * 결제 > 청구 요청 (팀장님 2026-12-04, db/027) — 경영지원부·시스템관리자.
  *
  * 영업담당이 프로젝트 상세(또는 영업 시트)의 [청구] 로 보낸 요청을 처리한다.
  *   * 요청 → [발행 완료] (발행일·승인번호) → 발행 → [입금 확인] (입금일·금액) → 입금
@@ -41,7 +41,7 @@ export function BillingRequestsView() {
   if (profile && !allowed) {
     return (
       <div className={ui.page}>
-        <ErrorNotice error="청구요청은 경영지원부와 시스템관리자만 볼 수 있습니다." />
+        <ErrorNotice error="청구 요청은 경영지원부와 시스템관리자만 볼 수 있습니다." />
       </div>
     )
   }
@@ -56,7 +56,7 @@ export function BillingRequestsView() {
     const head = ['요청일', '상태', '청구 방식', 'PRCODE', '업체명', '프로젝트명', '고객 담당자', '담당자 메일', '담당자 연락처', '공급가', '부가세', '합계',
       '요청 일정', '요청자', '영업담당', '메모', '발행일', '승인번호', '입금일', '입금액', '반려 사유', '처리 메모', '청구상태', '정산상태']
     const sheet: XlsxSheet = {
-      name: '청구요청',
+      name: '청구 요청',
       widths: [16, 8, 11, 13, 20, 28, 12, 22, 14, 13, 11, 13, 11, 10, 10, 30, 11, 14, 11, 13, 24, 24, 13, 10],
       rows: [
         head.map((v) => ({ v, bold: true })),
@@ -68,7 +68,7 @@ export function BillingRequestsView() {
         ]),
       ],
     }
-    downloadXlsx(`청구요청_${todayKst()}`, sheet)
+    downloadXlsx(`청구 요청_${todayKst()}`, sheet)
   }
 
   return (

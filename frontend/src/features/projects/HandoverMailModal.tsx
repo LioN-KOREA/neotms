@@ -1,3 +1,4 @@
+import { useSignatureHtml } from '@/shared/hooks/useSignatureHtml'
 import { useState } from 'react'
 import { useSendHandoverMail } from '@/apis/queries/neotms.mutation'
 import { ReplyThreadPicker } from '@/features/mail/ReplyThreadPicker'
@@ -58,6 +59,7 @@ function toggle<T>(list: readonly T[], value: T): T[] {
 
 export function HandoverMailModal({ project, onClose, onSent }: Props) {
   const sendMail = useSendHandoverMail()
+  const mySignature = useSignatureHtml()
 
   /*
    * WORD is pre-selected; no layout is.
@@ -145,6 +147,8 @@ export function HandoverMailModal({ project, onClose, onSent }: Props) {
         cc: thread ? thread.cc : undefined,
         quotedHtml: thread ? thread.quotedHtml : undefined,
         subject: thread ? thread.subject : undefined,
+        // 보내는 사람 서명 — 인계 양식 아래 (팀장님 2026-12-07).
+        signatureHtml: mySignature.html,
         /*
          * 저장된 계정으로 보낼 때는 **보내지 않는다** — 빈 문자열이 아니라 아예 없는 필드다.
          * 서버의 규칙이 "입력한 값이 있으면 그것을 쓴다" 이므로 둘은 같은 뜻이지만, 쓰지 않는
