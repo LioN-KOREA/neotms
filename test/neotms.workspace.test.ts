@@ -121,8 +121,9 @@ describe("나의 업무 — whose sheet it is", () => {
      * test that could not tell the two apart would have to be deleted the first time styling grew.
      */
     const where = SHEET.slice(SHEET.indexOf("WHERE po.deleted"), SHEET.lastIndexOf("ORDER BY"));
-    expect(where).toContain("p.prj_pm_id = :pm_id");
-    expect(where).not.toContain(" OR ");
+    // db/031: 추가 총괄PM 도 같은 PM 이다 — 이 OR 하나만 허용 (범위 OR 는 아니다).
+    expect(where).toContain("(p.prj_pm_id = :pm_id OR :pm_id = ANY(p.prj_pm_extra))");
+    expect(where.replace("(p.prj_pm_id = :pm_id OR :pm_id = ANY(p.prj_pm_extra))", "")).not.toContain(" OR ");
   });
 
   test("a sheet row only ever reaches live rows of live parents", () => {

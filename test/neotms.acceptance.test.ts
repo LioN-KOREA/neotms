@@ -157,7 +157,8 @@ describe("only the assigned PM answers, and only once", () => {
      * is not "may accept projects" but "may accept THIS project" - so it cannot live in the route
      * table, and a check in TypeScript followed by an unscoped write would be a race.
      */
-    expect(sql).toContain("AND p.prj_pm_id = :pm_id");
+    // db/031: 추가 총괄PM 도 수락할 수 있다 (팀장님 2026-12-07 '모두 동등').
+    expect(sql).toContain("AND (p.prj_pm_id = :pm_id OR :pm_id = ANY(p.prj_pm_extra))");
     expect(ops.parameters?.find((p) => p.name === "pm_id")?.value).toBe(caller.staffId);
   });
 

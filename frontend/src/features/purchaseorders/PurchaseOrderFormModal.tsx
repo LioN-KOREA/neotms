@@ -8,7 +8,8 @@ import {
 } from '@/apis/queries/neotms.mutation'
 import { useFxRate, useJob, useProfile } from '@/apis/queries/neotms.query'
 import { NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT, NEOTMS_USER_ATTRIBUTE_SUPERUSER } from '@/apis/neotms.authorities'
-import { hasAttribute } from '@/shared/permissions'
+import { hasAttribute, isImcUser } from '@/shared/permissions'
+import { ImcPoModal, PoKindToggle, type PoKind } from '@/features/imc/ImcPoModal'
 import {
   CODE_DOMAIN,
   codeOptions,
@@ -116,6 +117,12 @@ export function PurchaseOrderFormModal({
   onSaved,
 }: Props) {
   const isEdit = !!po
+  /*
+   * IMC 사용자의 PO 구분 (팀장님 2026-12-07): 번역 PO = 이 창 그대로, IMC PO = ImcPoModal(엑셀 표, 한 줄 = PO 하나).
+   * 수정 창은 그 PO 의 구분(po_type IMC 면 IMC PO)으로 열리고 바꿀 수 없다.
+   */
+  const imcUser = isImcUser(useProfile().data)
+  const [poKind, setPoKind] = useState<PoKind>(() => (po ? (po.poType === 'IMC' ? 'imc' : 'trans') : imcUser && !draft ? 'imc' : 'trans'))
   const createPo = useCreatePurchaseOrder()
   const updatePo = useUpdatePurchaseOrder()
   const pending = createPo.isPending || updatePo.isPending
@@ -575,6 +582,19 @@ export function PurchaseOrderFormModal({
     toDecimalInput(form.poPriceSum) !== null &&
     decimalSubtract(toDecimalInput(form.poPriceSum), suggestedSum) !== '0.00'
 
+  if (imcUser && poKind === 'imc') {
+    return (
+      <ImcPoModal
+        purchaseOrder={po}
+        fixedJob={fixedJob}
+        jobScopeProjectId={jobScopeProjectId}
+        onKindChange={setPoKind}
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    )
+  }
+
   return (
     <Modal
       title={isEdit ? 'PO 수정' : 'PO 등록'}
@@ -606,6 +626,11 @@ export function PurchaseOrderFormModal({
       ) : null}
 
       <div className={ui.formGrid}>
+        {imcUser ? (
+          <div className={ui.fieldWide}>
+            <PoKindToggle value="trans" onChange={setPoKind} disabled={pending || isEdit} />
+          </div>
+        ) : null}
         <div className={ui.fieldWide}>
           {isEdit || fixedJob ? (
             <div className={ui.field}>

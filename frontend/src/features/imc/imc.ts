@@ -1,0 +1,139 @@
+/**
+ * IMC 사용자 화면 공용 계산 (팀장님 2026-12-07, db/031).
+ *
+ * - 프로젝트 분야 'IMC' — PRJCAT 안에서 **이름이** IMC 인 코드(dev 는 F4). 환경마다 코드 값이 달라도 맞게 이름으로 찾는다.
+ * - 세부작업 합계 — 액면 예산(공급가/포함가 입력)·실 예산(공급가)·차액.
+ * - IMC PO 공제 — 미공제 / 부가세 공제 / 3.3% 공제, 홈택스 방식.
+ *
+ * 금액은 모두 센트(원 × 100) bigint — `features/jobs/vat.ts` 와 같다.
+ */
+import type { CodeRow, JobSubtask } from '../../apis/neotms.types'
+import { splitInclusive, vatOf } from '../jobs/vat'
+
+/** PRJCAT 중 이름이 'IMC' 인 코드. 없으면 null. */
+export function imcFieldCode(codes: readonly CodeRow[] | undefined): string | null {
+  const row = (codes ?? []).find((r) => r.codeParent === 'PRJCAT' && (r.codeName ?? r.code).trim().toUpperCase() === 'IMC')
+  return row?.code ?? null
+}
+
+/** 분야가 IMC 인 프로젝트인가 — 견적서 생성·인계 버튼을 숨긴다. */
+export function isImcProject(prjField: string | null | undefined, codes: readonly CodeRow[] | undefined): boolean {
+  const code = imcFieldCode(codes)
+  return !!prjField && (prjField === code || prjField.trim().toUpperCase() === 'IMC')
+}
+
+/* -------------------------------------------------------------------------- */
+/* 금액 글자 ↔ 센트                                                             */
+/* -------------------------------------------------------------------------- */
+
+/** '1,234.5' → 123450n. 비었거나 숫자가 아니면 null. */
+export function toCents(text: string | null | undefined): bigint | null {
+  const t = (text ?? '').replace(/,/g, '').trim()
+  if (!/^-?\d+(\.\d{1,2})?$/.test(t)) return null
+  const neg = t.startsWith('-')
+  const [w, f = ''] = t.replace('-', '').split('.')
+  const v = BigInt(w!) * 100n + BigInt((f + '00').slice(0, 2))
+  return neg ? -v : v
+}
+
+/** 123450n → '1234.5' (서버로 보내는 글자 — 쉼표 없음). */
+export function centsToText(c: bigint): string {
+  const neg = c < 0n
+  const a = neg ? -c : c
+  const w = a / 100n
+  const f = a % 100n
+  const frac = f === 0n ? '' : `.${f.toString().padStart(2, '0').replace(/0$/, '')}`
+  return `${neg ? '-' : ''}${w.toString()}${frac}`
+}
+
+/* -------------------------------------------------------------------------- */
+/* 세부작업                                                                     */
+/* -------------------------------------------------------------------------- */
+
+/** 액면 예산의 공급가 — 포함가로 넣었으면 홈택스 방식으로 공급가를 낸다. */
+export function faceSupply(s: Pick<JobSubtask, 'face' | 'faceVatIncl'>): bigint | null {
+  const c = toCents(s.face)
+  if (c === null) return null
+  return s.faceVatIncl ? splitInclusive(c).supply : c
+}
+
+/** 차액 = 액면 예산(공급가) − 실 예산. 둘 중 하나라도 비면 null. */
+export function subtaskDiff(s: JobSubtask): bigint | null {
+  const f = faceSupply(s)
+  const r = toCents(s.real)
+  return f === null || r === null ? null : f - r
+}
+
+export type SubtaskTotals = { face: bigint; real: bigint; diff: bigint }
+
+/** 공급가 기준 합계. */
+export function subtaskTotals(rows: readonly JobSubtask[]): SubtaskTotals {
+  let face = 0n
+  let real = 0n
+  for (const r of rows) {
+    face += faceSupply(r) ?? 0n
+    real += toCents(r.real) ?? 0n
+  }
+  return { face, real, diff: face - real }
+}
+
+/** 공급가 → 부가세 포함가 (공급가 + 세액, 원 미만 반올림). 보기 토글용. */
+export function withVat(supply: bigint): bigint {
+  return supply + vatOf(supply)
+}
+
+/** 빈 줄인가 (저장할 때 뺀다). */
+export function isBlankSubtask(s: JobSubtask): boolean {
+  return !s.major.trim() && !s.minor.trim() && !(s.face ?? '').trim() && !(s.real ?? '').trim()
+}
+
+/* -------------------------------------------------------------------------- */
+/* IMC PO 공제 (팀장님 2026-12-07 — 홈택스 방식)                                 */
+/* -------------------------------------------------------------------------- */
+
+export type DeductKind = 'none' | 'vat' | 'wht'
+
+export const DEDUCT_KINDS: readonly { value: DeductKind; label: string; rate: string }[] = [
+  { value: 'none', label: '미공제', rate: '0' },
+  { value: 'vat', label: '부가세 공제', rate: '10' },
+  { value: 'wht', label: '3.3% 공제', rate: '3.3' },
+]
+
+/** 저장된 po_tax(율) → 공제 분류. */
+export function deductFromRate(rate: string | number | null | undefined): DeductKind {
+  const n = Number(rate ?? 0)
+  if (Math.abs(n - 10) < 1e-9) return 'vat'
+  if (Math.abs(n - 3.3) < 1e-9) return 'wht'
+  return 'none'
+}
+
+/** 소액부징수 — 원천징수 소득세가 1,000원 미만이면 떼지 않는다(소득세법 제86조). */
+export const WHT_MIN_INCOME_TAX = 100_000n // 1,000원(센트)
+
+/**
+ * 지출금액(공제 전) → 세액·공제 후 금액.
+ *
+ * - 미공제: 세액 0, 공제 후 = 지출금액.
+ * - 부가세 공제: 지출금액을 부가세 포함가로 보고 공급가액 = round(지출 ÷ 1.1)(원 미만 반올림),
+ *   세액 = 지출 − 공급가액, 공제 후 = 공급가액. (홈택스 2023년 말 이후 방식 — vat.ts 와 같다)
+ * - 3.3% 공제: 소득세 = 지출 × 3% 의 10원 미만 절사, 지방소득세 = 소득세 × 10% 의 10원 미만 절사,
+ *   소득세가 1,000원 미만이면 둘 다 0(소액부징수). 세액 = 소득세 + 지방소득세, 공제 후 = 지출 − 세액.
+ */
+export function deduct(amount: bigint, kind: DeductKind): { tax: bigint; after: bigint; incomeTax: bigint; localTax: bigint } {
+  if (kind === 'vat') {
+    const { supply, vat } = splitInclusive(amount)
+    return { tax: vat, after: supply, incomeTax: 0n, localTax: 0n }
+  }
+  if (kind === 'wht' && amount > 0n) {
+    const floor10 = (cents: bigint): bigint => (cents / 1000n) * 1000n // 10원 = 1000센트 미만 절사
+    let incomeTax = floor10((amount * 3n) / 100n)
+    let localTax = floor10(incomeTax / 10n)
+    if (incomeTax < WHT_MIN_INCOME_TAX) {
+      incomeTax = 0n
+      localTax = 0n
+    }
+    const tax = incomeTax + localTax
+    return { tax, after: amount - tax, incomeTax, localTax }
+  }
+  return { tax: 0n, after: amount, incomeTax: 0n, localTax: 0n }
+}

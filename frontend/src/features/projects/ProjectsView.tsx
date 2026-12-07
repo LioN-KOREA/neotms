@@ -403,7 +403,7 @@ export function ProjectsView() {
                   </td>
                   <td>{row.cusCodeName || '-'}</td>
                   <td className={ui.cellMuted}>{row.prjMgrName || '-'}</td>
-                  <td className={ui.cellMuted}>{row.prjPmName || '-'}</td>
+                  <td className={ui.cellMuted}>{[row.prjPmName, ...(row.prjPmExtraNames ?? [])].filter(Boolean).join(', ') || '-'}</td>
                   {/*
                    * 지난 납기를 붉게 표시한다. 완료·취소된 프로젝트는 제외한다 — 끝난 일의
                    * 납기가 지난 것은 당연한 사실이고, 그걸 빨갛게 칠하면 목록의 절반이 빨개져서

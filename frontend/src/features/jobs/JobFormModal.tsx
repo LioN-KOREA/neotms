@@ -17,6 +17,7 @@ import {
   ASSIGNABLE_ATTRIBUTES,
   type JobInput,
   type JobRow,
+  type JobSubtask,
   type JobUpdate,
 } from '@/apis/neotms.types'
 import { CodeSelect } from '@/shared/ui/CodeSelect'
@@ -39,6 +40,10 @@ import {
 import ui from '@/shared/ui/ui.module.css'
 import { ProjectPicker } from '@/features/projects/ProjectPicker'
 import { StaffPicker } from '@/features/staff/StaffPicker'
+import { MultiStaffPicker } from '@/features/staff/MultiStaffPicker'
+import { SubtaskEditor } from '@/features/imc/SubtaskEditor'
+import { isBlankSubtask } from '@/features/imc/imc'
+import { isImcUser } from '@/shared/permissions'
 import { PrepayField } from '@/features/prepayments/PrepayPicker'
 import { prepayShortNotice, type PrepayPick } from '@/features/prepayments/prepayMath'
 import { askConfirmText } from '@/shared/ui/dialogs'
@@ -231,6 +236,22 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
    * 작업마다 포함 총액에서 공급가액(÷1.1 원 미만 반올림)·세액(포함 총액 − 공급가액)을 역산한다.
    * 폼의 jobPriceSum 은 이때 **포함 총액**이고, 저장할 때 공급가액으로 바꿔 보낸다(job_price_sum = ksum = 공급가액).
    */
+  /*
+   * IMC 사용자 (팀장님 2026-12-07, db/031): 작업 종류 '기타' 고정(목록 대신 업무 분류) · 업무 구분 IMC ·
+   * 담당PM 여러 명(기본 = 프로젝트 총괄PM 들) · 납기→완료일 · 합계→매출액 · 세부작업 등록란.
+   */
+  const imc = isImcUser(profile)
+  /** 고른 담당PM 들. null = 아직 손대지 않음 → 프로젝트 총괄PM 들을 따른다(새 작업). */
+  const [jobPms, setJobPms] = useState<PickerOption[] | null>(() =>
+    job
+      ? [
+          ...(job.jobPmId ? [{ id: job.jobPmId, title: job.jobPmName ?? job.jobPmId }] : []),
+          ...(job.jobPmExtra ?? []).map((id, i) => ({ id, title: job.jobPmExtraNames?.[i] ?? id })),
+        ]
+      : null,
+  )
+  const [subtasks, setSubtasks] = useState<JobSubtask[]>(() => job?.jobSubtasks ?? [])
+
   const [vatIncl, setVatIncl] = useState(() =>
     groupList ? groupList.length > 0 && groupList.every((j) => !!j.jobPriceVatIncl) : !!job?.jobPriceVatIncl,
   )
@@ -242,8 +263,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
 
   const [form, setForm] = useState({
     jobName: job?.jobName ?? '',
-    workCode: job?.workCode ?? '번역',
-    jobType: job?.jobType ?? JOB_TYPE_LINGUISTIC,
+    workCode: job?.workCode ?? (imc ? '기타' : '번역'),
+    jobType: job?.jobType ?? (imc ? 'IMC' : JOB_TYPE_LINGUISTIC),
     jobSlang: job?.jobSlang ?? '',
     jobElang: job?.jobElang ?? '',
     jobCategory: job?.jobCategory ?? '',
@@ -415,6 +436,20 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   // 템플릿 단추 이름의 고객사명.
   const projectRow = useProject(project?.id ?? null)
   const customerName = projectRow.data?.cusCodeName ?? job?.cusCodeName ?? null
+  /** IMC 담당PM 목록 — 손대지 않은 새 작업은 프로젝트의 총괄PM 들(없으면 나). */
+  const projectPms: PickerOption[] = (() => {
+    const p = projectRow.data
+    if (p?.prjPmId) {
+      return [
+        { id: p.prjPmId, title: p.prjPmName ?? p.prjPmId },
+        ...(p.prjPmExtra ?? []).map((id, i) => ({ id, title: p.prjPmExtraNames?.[i] ?? id })),
+      ]
+    }
+    return pm ? [pm] : []
+  })()
+  const pmList = jobPms ?? projectPms
+  /** IMC 화면을 쓰는가 — IMC 사용자의 비언어 단건 작업. */
+  const imcForm = imc && !isLinguistic(form.jobType) && !isGroup
 
   const suggestedSum = computeSum(form)
   const targetsSubtotal = (() => {
@@ -855,6 +890,16 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
       jobState: form.jobState.trim() || null,
       jobMemo: form.jobMemo.trim() || null,
       ...prepayPart(),
+      // IMC: 담당PM 여러 명(첫 사람이 대표) · 세부작업 (db/031).
+      ...(imcForm
+        ? {
+            jobPmId: pmList[0]?.id ?? null,
+            jobPmExtra: pmList.slice(1).map((o) => o.id),
+            jobSubtasks: subtasks
+              .filter((x) => !isBlankSubtask(x))
+              .map((x) => ({ ...x, major: x.major.trim(), minor: x.minor.trim(), face: toDecimalInput(x.face ?? ''), real: toDecimalInput(x.real ?? '') })),
+          }
+        : {}),
     }
 
     if (groupList) {
@@ -1128,6 +1173,14 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
               required
             />
           </div>
+          {imcForm ? (
+            <div className={ui.field}>
+              <label className={ui.label} htmlFor="job-category">
+                업무 분류
+              </label>
+              <CodeSelect id="job-category" domain={CODE_DOMAIN.JOBCAT} value={form.jobCategory} onChange={(v) => set('jobCategory', v)} />
+            </div>
+          ) : (
           <div className={ui.field}>
             <label className={ui.label} htmlFor="job-work">
               작업 종류
@@ -1145,6 +1198,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
               placeholder={unsetWork}
             />
           </div>
+          )}
           <div className={ui.field}>
             <label className={ui.label} htmlFor="job-state">
               진행 상태
@@ -1205,7 +1259,21 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
          * picker existed the column was written only by the server's own default.
          */}
         {/* 언어 작업의 담당 PM 은 언어별 설정 표에서 줄마다 정한다. */}
-        {linguistic ? null : (
+        {linguistic ? null : imcForm ? (
+          <div className={ui.field}>
+            <MultiStaffPicker
+              attribute={PM_ATTRIBUTE}
+              id="job-pm"
+              label="담당 PM (여러 명)"
+              value={pmList}
+              onChange={(next) => {
+                setDirty(true)
+                setJobPms(next)
+              }}
+              disabled={pending}
+            />
+          </div>
+        ) : (
           <div className={ui.field}>
             <StaffPicker
               attribute={PM_ATTRIBUTE}
@@ -1247,14 +1315,14 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
 
           <DateField
             id="job-eday"
-            label="납기"
+            label={imcForm ? '완료일' : '납기'}
             value={form.jobEday}
             onChange={(v) => setPeriod(form.jobSday, v, 'end')}
             disabled={pending}
             time={{
               value: form.jobEdayTime,
               onChange: (v) => set('jobEdayTime', v),
-              ariaLabel: '납기 시각',
+              ariaLabel: imcForm ? '완료 시각' : '납기 시각',
             }}
           />
         </div>
@@ -1284,7 +1352,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
             onAddTarget={isEdit ? undefined : addTarget}
             disabled={pending}
           />
-        ) : (
+        ) : imcForm ? null : (
           <div className={ui.field}>
             <label className={ui.label} htmlFor="job-category">
               업무 분류
@@ -1365,7 +1433,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
             <div className={ui.field}>
               <div className={ui.inclLabelRow}>
                 <label className={ui.label} htmlFor="job-sum">
-                  합계 ({form.coinCode || '외화'}{inclOn ? ', 부·포' : ''})
+                  {imcForm ? '매출액' : '합계'} ({form.coinCode || '외화'}{inclOn ? ', 부·포' : ''})
                 </label>
                 {vatBasisToggle}
               </div>
@@ -1578,6 +1646,18 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
           </div>
         </div>
 
+        {/* IMC 세부작업 — 공급가액 줄과 선결제 소진 사이 (팀장님 2026-12-07). */}
+        {imcForm ? (
+          <SubtaskEditor
+            rows={subtasks}
+            onChange={(next) => {
+              setDirty(true)
+              setSubtasks(next)
+            }}
+            salesSupply={toCents(ksum)}
+            disabled={pending}
+          />
+        ) : null}
 
         {/* 선결제 소진 (팀장님 2026-11-30) — 해당 없음 / [선결제 선택]. */}
         <div className={ui.fieldWide}>

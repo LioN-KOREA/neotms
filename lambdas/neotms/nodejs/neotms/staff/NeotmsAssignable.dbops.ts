@@ -34,6 +34,7 @@ import {
   type SqlOps,
 } from "../../utils/PostgresUtils.js";
 import {
+  NEOTMS_USER_ATTRIBUTE_IMC,
   NEOTMS_USER_ATTRIBUTE_PM,
   NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
 } from "../../auth/NeotmsAuthorities.js";
@@ -85,7 +86,9 @@ export const AssignableStaffOps: (attribute: string) => SqlOps<AssignableStaff[]
                SELECT 1
                  FROM staff_attribute a
                 WHERE a.staff_id = s.id
-                  AND a.attribute = :attribute
+                  AND (a.attribute = :attribute
+                       -- IMC 매니저도 PM 칸에 둘 수 있다 (db/031, 팀장님 2026-12-07)
+                       OR (:attribute = :pm_attribute AND a.attribute = :imc_attribute))
              )
           OR (:attribute = :sales_attribute
               AND EXISTS (SELECT 1 FROM sys_role r WHERE r.id = s.role_id AND r.role_code = :sales_role))
@@ -94,6 +97,8 @@ export const AssignableStaffOps: (attribute: string) => SqlOps<AssignableStaff[]
   `,
   parameters: [
     param("attribute", attribute, "text"),
+    param("pm_attribute", NEOTMS_USER_ATTRIBUTE_PM, "text"),
+    param("imc_attribute", NEOTMS_USER_ATTRIBUTE_IMC, "text"),
     param("sales_attribute", NEOTMS_USER_ATTRIBUTE_SALES_MANAGER, "text"),
     param("sales_role", SALES_ROLE_CODE, "text"),
   ],
@@ -140,7 +145,7 @@ export const ProjectAssigneeCheckOps: (
       (SELECT count(*) FROM staff s
          JOIN staff_attribute a ON a.staff_id = s.id
         WHERE s.id = :pm_id AND s.deleted = false
-          AND a.attribute = :pm_attribute)                             AS pm_eligible,
+          AND a.attribute IN (:pm_attribute, :imc_attribute))         AS pm_eligible,
       (SELECT count(*) FROM staff s
         WHERE s.id = :mgr_id AND s.deleted = false)                    AS mgr_exists,
       (SELECT count(*) FROM staff s
@@ -154,6 +159,7 @@ export const ProjectAssigneeCheckOps: (
     param("pm_id", pmId, "id"),
     param("mgr_id", mgrId, "id"),
     param("pm_attribute", NEOTMS_USER_ATTRIBUTE_PM, "text"),
+    param("imc_attribute", NEOTMS_USER_ATTRIBUTE_IMC, "text"),
     param("mgr_attribute", NEOTMS_USER_ATTRIBUTE_SALES_MANAGER, "text"),
     param("sales_role", SALES_ROLE_CODE, "text"),
   ],
@@ -170,4 +176,25 @@ export const ProjectAssigneeCheckOps: (
       mgr: verdict(mgrId, count("mgr_exists"), count("mgr_eligible")),
     };
   },
+});
+
+/**
+ * 추가 총괄PM (db/031) — 배열에는 외래 키가 없으므로 저장 전에 확인한다. 고른 사람 중
+ * 있고(삭제 안 됨) PM 또는 IMC 매니저 속성을 가진 사람의 수. 고른 수와 같아야 통과.
+ */
+export const ExtraPmEligibleCountOps: (ids: readonly string[]) => SqlOps<number> = (ids) => ({
+  sql: `
+    SELECT count(DISTINCT s.id) AS n
+      FROM staff s
+      JOIN staff_attribute a ON a.staff_id = s.id
+     WHERE s.id = ANY(:ids)
+       AND s.deleted = false
+       AND a.attribute IN (:pm_attribute, :imc_attribute)
+  `,
+  parameters: [
+    param("ids", [...ids], "idArray"),
+    param("pm_attribute", NEOTMS_USER_ATTRIBUTE_PM, "text"),
+    param("imc_attribute", NEOTMS_USER_ATTRIBUTE_IMC, "text"),
+  ],
+  mapper: (rows) => readInt(rows[0] ?? {}, "n") ?? 0,
 });

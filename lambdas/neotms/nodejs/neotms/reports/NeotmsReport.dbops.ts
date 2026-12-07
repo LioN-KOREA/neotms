@@ -484,7 +484,7 @@ function dimensionFilters(query: ReportQuery): SqlClause {
  * deliberate decision with a failing test to record it, rather than an import somebody widened
  * without noticing which screen they had just changed.
  */
-export const REPORT_SCOPE_COLUMNS = ["j.job_pm_id", "p.prj_mgr_id", "p.prj_pm_id"];
+export const REPORT_SCOPE_COLUMNS = ["j.job_pm_id", "p.prj_mgr_id", "p.prj_pm_id", "ANY(j.job_pm_extra)", "ANY(p.prj_pm_extra)"];
 
 /**
  * The range, the filters and the scope, as one clause.

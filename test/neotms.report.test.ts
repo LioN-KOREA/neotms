@@ -189,7 +189,9 @@ describe("the reports and the job list see the same work", () => {
     ]) {
       const sql = flat(ops.sql);
       for (const column of REPORT_SCOPE_COLUMNS) {
-        expect(sql).toContain(`${column} = :scope_staff_id`);
+        expect(sql).toContain(
+          column.startsWith("ANY(") ? `:scope_staff_id = ${column}` : `${column} = :scope_staff_id`,
+        );
       }
       // OR'd, not AND'd: any one of the three is enough to own the row.
       expect(sql).toContain(" OR ");

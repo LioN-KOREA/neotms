@@ -420,7 +420,7 @@ export const PmSheetRowsOps = (staffId: string): SqlOps<PmSheetRow[]> => ({
        AND COALESCE(r.hidden, false) = false
        AND (
              (hv.id IS NOT NULL AND hv.to_staff_id = :staff_id AND hv.status = 1)
-          OR (hv.id IS NULL AND j.job_pm_id = :staff_id AND p.acceptance_status = 1)
+          OR (hv.id IS NULL AND (j.job_pm_id = :staff_id OR :staff_id = ANY(j.job_pm_extra)) AND p.acceptance_status = 1)
        )
      ORDER BY r.ord_no NULLS LAST, COALESCE(hv.answered_at, hv.created_at, pacc.created_at), j.id
      LIMIT 2000
@@ -503,7 +503,7 @@ export const PmSheetHasJobOps = (staffId: string, jobId: string): SqlOps<boolean
      WHERE j.id = :job_id AND j.deleted = false
        AND (
              (hv.id IS NOT NULL AND hv.to_staff_id = :staff_id AND hv.status = 1)
-          OR (hv.id IS NULL AND j.job_pm_id = :staff_id AND p.acceptance_status = 1)
+          OR (hv.id IS NULL AND (j.job_pm_id = :staff_id OR :staff_id = ANY(j.job_pm_extra)) AND p.acceptance_status = 1)
           -- 영업 업무 워크시트 (2026-12-03): 영업담당자인 프로젝트의 작업.
           OR p.prj_mgr_id = :staff_id
        )
@@ -645,7 +645,7 @@ export const PmSheetStaffOps = (): SqlOps<PmStaffKind[]> => ({
               ${LATEST_HANDOVER}
              WHERE j.deleted = false
                AND ((hv.id IS NOT NULL AND hv.to_staff_id = s.id AND hv.status = 1)
-                 OR (hv.id IS NULL AND j.job_pm_id = s.id AND p.acceptance_status = 1))) AS rows,
+                 OR (hv.id IS NULL AND (j.job_pm_id = s.id OR s.id = ANY(j.job_pm_extra)) AND p.acceptance_status = 1))) AS rows,
            (SELECT count(*) FROM job j
               JOIN project p ON p.id = j.project_id AND p.deleted = false
              WHERE j.deleted = false AND p.prj_mgr_id = s.id) AS sales_rows

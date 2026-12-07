@@ -42,6 +42,7 @@ import {
   readBool,
   readMoney,
   readText,
+  readTextArray,
   type SortTarget,
   type SqlOps,
   type SqlRow,
@@ -81,7 +82,22 @@ import {
   type FieldSpec,
   type WriteContext,
 } from "../NeotmsWrite.js";
-import type { JobCreate, JobUpdate } from "../neotms.schemas.js";
+import type { JobCreate, JobSubtask, JobUpdate } from "../neotms.schemas.js";
+
+/** job_subtasks jsonb (db/031) — pg 가 이미 풀어 준 배열. 모양이 어긋난 줄은 빈 값으로 읽는다. */
+function readSubtasks(row: SqlRow): JobSubtask[] {
+  const raw = row["job_subtasks"];
+  if (!Array.isArray(raw)) return [];
+  const str = (x: unknown): string => (typeof x === "string" ? x : x === null || x === undefined ? "" : String(x));
+  const money = (x: unknown): string | null => (x === null || x === undefined || x === "" ? null : String(x));
+  return raw.map((it: Record<string, unknown>) => ({
+    major: str(it?.major),
+    minor: str(it?.minor),
+    face: money(it?.face),
+    faceVatIncl: it?.faceVatIncl === true,
+    real: money(it?.real),
+  }));
+}
 
 /* -------------------------------------------------------------------------- */
 /* Shape                                                                      */
@@ -101,6 +117,11 @@ export type JobRow = {
   workCode: string | null;
   jobPmId: string | null;
   jobPmName: string | null;
+  /** 추가 담당PM (db/031). */
+  jobPmExtra?: string[];
+  jobPmExtraNames?: string[];
+  /** IMC 세부작업 (db/031). */
+  jobSubtasks?: JobSubtask[];
   /** The job type - a JOBTYPE code. NOT NULL in the database, so only a create response
    *  can lack it. */
   jobType: string | null;
@@ -194,6 +215,11 @@ const jobColumns = (q: string): string => `
   ${q}.work_code      AS work_code,
   ${q}.job_pm_id      AS job_pm_id,
   ${q}.job_pm_name    AS job_pm_name,
+  ${q}.job_pm_extra::text[] AS job_pm_extra,
+  (SELECT coalesce(array_agg(s.mgr_name ORDER BY x.ord), '{}')
+     FROM unnest(${q}.job_pm_extra) WITH ORDINALITY x(id, ord)
+     JOIN staff s ON s.id = x.id)  AS job_pm_extra_names,
+  ${q}.job_subtasks   AS job_subtasks,
   ${q}.job_type       AS job_type,
   ${q}.coin_code      AS coin_code,
   ${q}.coin_rate      AS coin_rate,
@@ -287,6 +313,9 @@ export const toJobRow = (row: SqlRow): JobRow => ({
   workCode: readText(row, "work_code"),
   jobPmId: readId(row, "job_pm_id"),
   jobPmName: readText(row, "job_pm_name"),
+  jobPmExtra: readTextArray(row, "job_pm_extra"),
+  jobPmExtraNames: readTextArray(row, "job_pm_extra_names"),
+  jobSubtasks: readSubtasks(row),
   jobType: readText(row, "job_type"),
   jobSlang: readText(row, "job_slang"),
   jobElang: readText(row, "job_elang"),
@@ -414,7 +443,7 @@ export const JOB_FIELD_SEARCH: Readonly<Record<string, string>> = {
  * from someone who can open every job behind it, and a column there and not here leaks an aggregate
  * over work they cannot see a single row of.
  */
-export const JOB_SCOPE_COLUMNS = ["j.job_pm_id", "p.prj_mgr_id", "p.prj_pm_id"];
+export const JOB_SCOPE_COLUMNS = ["j.job_pm_id", "p.prj_mgr_id", "p.prj_pm_id", "ANY(j.job_pm_extra)", "ANY(p.prj_pm_extra)"];
 
 /**
  * The joins every read shares. See the module header for why `project` is an INNER join.
@@ -590,6 +619,8 @@ const JOB_FIELDS: readonly FieldSpec<JobUpdate & { projectId?: string }>[] = [
   { column: "job_name", kind: "text", read: (i) => i.jobName },
   { column: "work_code", kind: "text", read: (i) => i.workCode },
   { column: "job_pm_id", kind: "id", read: (i) => i.jobPmId },
+  { column: "job_pm_extra", kind: "idArray", read: (i) => i.jobPmExtra },
+  { column: "job_subtasks", kind: "json", read: (i) => i.jobSubtasks },
   /**
    * The job type. Seven columns are NOT here any more and must not be re-added, because a spec for
    * a column `job` no longer has makes EVERY save fail with 42703:

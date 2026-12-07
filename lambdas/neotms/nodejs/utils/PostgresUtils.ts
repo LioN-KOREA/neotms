@@ -415,6 +415,16 @@ export function readId(row: SqlRow, column: string): string | null {
   return String(raw);
 }
 
+/**
+ * A `text[]` column (cast `::text[]` in the SELECT so ids stay strings). `pg` returns a JS array;
+ * a missing column or NULL reads as an empty list (db/031 추가 PM).
+ */
+export function readTextArray(row: SqlRow, column: string): string[] {
+  const raw = row[column];
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((v) => v !== null && v !== undefined).map((v) => String(v));
+}
+
 export function readBool(row: SqlRow, column: string): boolean | null {
   const raw = row[column];
   if (raw === null || raw === undefined) return null;

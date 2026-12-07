@@ -192,6 +192,8 @@ export type PurchaseOrderRow = {
   poEdayTime: string | null;
   poLang: string | null;
   poContent: string | null;
+  /** IMC PO 소분류 (db/031) — 작업 세부작업의 소분류. */
+  poSubtask?: string | null;
   poState: string | null;
   /** When the state last changed. Written by the server, not by the client. */
   poStateDt: string | null;
@@ -267,6 +269,7 @@ const poColumns = (q: string): string => `
   ${q}.po_eday_time     AS po_eday_time,
   ${q}.po_lang          AS po_lang,
   ${q}.po_content       AS po_content,
+  ${q}.po_subtask       AS po_subtask,
   ${q}.po_state         AS po_state,
   ${q}.po_state_dt      AS po_state_dt,
   ${q}.po_approved      AS po_approved,
@@ -390,6 +393,7 @@ export const toPurchaseOrderRow = (row: SqlRow): PurchaseOrderRow => ({
   poEdayTime: readText(row, "po_eday_time"),
   poLang: readText(row, "po_lang"),
   poContent: readText(row, "po_content"),
+  poSubtask: readText(row, "po_subtask"),
   poState: readText(row, "po_state"),
   poStateDt: readText(row, "po_state_dt"),
   // `?? false` rather than `?? null`: the column is NOT NULL, so the only way this reads undefined
@@ -544,7 +548,7 @@ export type PoFilters = Partial<Record<keyof typeof PO_FILTERS, string>> & {
  * the third was already one too many - and the failure mode of a drifted copy is not an error but a
  * screen that shows one person another's payables.
  */
-export const PO_SCOPE_COLUMNS = ["po.po_pm_id", "j.job_pm_id", "p.prj_mgr_id", "p.prj_pm_id"];
+export const PO_SCOPE_COLUMNS = ["po.po_pm_id", "j.job_pm_id", "p.prj_mgr_id", "p.prj_pm_id", "ANY(j.job_pm_extra)", "ANY(p.prj_pm_extra)"];
 
 /**
  * `AND po.po_approved = <bool>`, or nothing at all.
@@ -762,6 +766,7 @@ const PO_FIELDS: readonly FieldSpec<PurchaseOrderUpdate & { jobId?: string }>[] 
   { column: "po_eday_time", kind: "time", read: (i) => i.poEdayTime },
   { column: "po_lang", kind: "text", read: (i) => i.poLang },
   { column: "po_content", kind: "text", read: (i) => i.poContent },
+  { column: "po_subtask", kind: "text", read: (i) => i.poSubtask },
   { column: "po_state", kind: "text", read: (i) => i.poState },
   { column: "po_invoice_state", kind: "text", read: (i) => i.poInvoiceState },
   { column: "po_money_state", kind: "text", read: (i) => i.poMoneyState },

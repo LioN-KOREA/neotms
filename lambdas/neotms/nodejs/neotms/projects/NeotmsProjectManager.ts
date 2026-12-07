@@ -21,7 +21,7 @@ import {
   NEOTMS_USER_ATTRIBUTE_PM,
   NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
 } from "../../auth/NeotmsAuthorities.js";
-import { ProjectAssigneeCheckOps } from "../staff/NeotmsAssignable.dbops.js";
+import { ExtraPmEligibleCountOps, ProjectAssigneeCheckOps } from "../staff/NeotmsAssignable.dbops.js";
 import { readListQuery, sortAlias } from "../NeotmsQuery.js";
 import { created, notFound, ok, runDb, type ListPage } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
@@ -115,6 +115,17 @@ function readAcceptanceStatus(request: RequestData): string | undefined {
  * never mentioned. What is enforced is therefore "every assignee this request SETS is eligible",
  * which is the rule that can be stated without an exception.
  */
+/** 추가 총괄PM (db/031): 모두 있는 직원이고 PM·IMC 매니저 속성이 있어야 한다. */
+async function extraPmRefusal(extra: readonly string[] | undefined): Promise<string | null> {
+  if (!extra || extra.length === 0) return null;
+  const unique = [...new Set(extra)];
+  if (unique.length !== extra.length) return "같은 사람을 총괄PM 으로 두 번 골랐습니다.";
+  const n = (await pgQuery(ExtraPmEligibleCountOps(unique))).data;
+  return n === unique.length
+    ? null
+    : "고른 총괄PM 중 PM 이나 IMC 매니저 속성이 없는 사람이 있습니다. 사용자 관리에서 속성을 확인해 주세요.";
+}
+
 async function assigneeRefusal(
   input: { prjPmId?: string | null; prjMgrId?: string | null },
   unchanged: { prjPmId?: string | null; prjMgrId?: string | null } = {},
@@ -327,7 +338,7 @@ export async function createProject(
     if (customerName === null) {
       return { status: 400, body: "That customer does not exist or has been deleted" };
     }
-    const refusal = await assigneeRefusal(assigned);
+    const refusal = (await assigneeRefusal(assigned)) ?? (await extraPmRefusal(assigned.prjPmExtra));
     if (refusal) return { status: 400, body: refusal };
 
     const row = (await pgExecute(ProjectCreateOps(assigned, ctx))).data;
@@ -401,7 +412,7 @@ export async function updateProject(
     const refusal = await assigneeRefusal(input, {
       prjPmId: existing.prjPmId,
       prjMgrId: existing.prjMgrId,
-    });
+    }) ?? (await extraPmRefusal(input.prjPmExtra));
     if (refusal) return { status: 400, body: refusal };
 
     const row = (await pgExecute(ProjectUpdateOps(caller, id, input, ctx))).data;

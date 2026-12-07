@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { BillingRequestModal } from './BillingRequestModal'
 import { progressColor, projectMoneyFacts } from './billingRequestMath'
 import { useProjectBilling } from '@/apis/billing.api'
@@ -6,10 +6,13 @@ import { mayProcessBilling, mayRequestBilling } from '@/shared/billingAccess'
 import { ProjectBillingRequests } from './ProjectBillingRequests'
 import { ProjectSettlements } from './ProjectSettlements'
 import { PM_ROLE } from '@/shared/sheetKinds'
+import { isImcProject } from '@/features/imc/imc'
+import { SubtaskRows } from '@/features/imc/SubtaskRows'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { isPoAction, type PoAction, type PoDraft } from '@/features/purchaseorders/poDraft'
 import {
   useCodeNames,
+  useCodes,
   useJobs,
   useProfile,
   useProject,
@@ -168,6 +171,8 @@ export function ProjectDetailView() {
    * 똑같이 보이는 칸이 하나 남는다. 그 사정은 `NeotmsCodeDomain` 의 `PRJCAT` 주석에 있다.
    */
   const fieldName = useCodeNames(CODE_DOMAIN.PRJCAT)
+  /** 분야 IMC 프로젝트 — 견적서·인계 단추를 숨긴다 (팀장님 2026-12-07). */
+  const codesAll = useCodes().data?.items
   const subFieldName = useCodeNames(CODE_DOMAIN.FIELD)
 
   const [editingProject, setEditingProject] = useState(false)
@@ -745,7 +750,7 @@ export function ProjectDetailView() {
             <div className={ui.detailItem}>
               <span className={ui.detailLabel}>영업담당 / 총괄PM</span>
               <span className={ui.detailValue}>
-                {[project.prjMgrName, project.prjPmName].filter(Boolean).join(' / ') || '-'}
+                {[project.prjMgrName, [project.prjPmName, ...(project.prjPmExtraNames ?? [])].filter(Boolean).join(', ')].filter(Boolean).join(' / ') || '-'}
               </span>
             </div>
             {/* 고객사/담당자 한 칸 (팀장님 2026-12-07) */}
@@ -848,7 +853,7 @@ export function ProjectDetailView() {
            */}
           {/* [그룹] 탭: 안내·[인계]·[작업 그룹] 을 ProjectJobGroups 가 이 자리에 그린다 — 단추가 제자리 (팀장님 2026-12-01). */}
           {jobTab === 'groups' && mayReadJob && project ? <span ref={setGroupBarEl} style={{ display: 'contents' }} /> : null}
-          {jobTab === 'jobs' && mayUpdateProject && project ? (
+          {jobTab === 'jobs' && mayUpdateProject && project && !isImcProject(project.prjField, codesAll) ? (
             <button
               type="button"
               className={`${ui.btn} ${ui.btnSm}`}
@@ -858,7 +863,7 @@ export function ProjectDetailView() {
               인계
             </button>
           ) : null}
-          {jobTab === 'jobs' && mayReadJob && project ? (
+          {jobTab === 'jobs' && mayReadJob && project && !isImcProject(project.prjField, codesAll) ? (
             <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => setQuotePick(jobSel.selected.map((j) => j.id))} title="작업이나 그룹을 골라 견적서를 만듭니다 · 저장된 견적서 열기">
               견적서 생성
             </button>
@@ -898,7 +903,8 @@ export function ProjectDetailView() {
               poCountByJob={poCountByJob}
               mayUpdateJob={mayUpdateJob}
               mayDeleteJob={mayDeleteJob}
-              mayHandover={mayUpdateProject}
+              mayHandover={mayUpdateProject && !isImcProject(project.prjField, codesAll)}
+              hideQuote={isImcProject(project.prjField, codesAll)}
               busy={jobBusy || applyGroup.isPending}
               onMerge={async (jobIds) => (await applyGroup.mutateAsync({ projectId: project.id, mode: 'merge', jobIds })).code}
               onSplit={async (jobIds) => (await applyGroup.mutateAsync({ projectId: project.id, mode: 'new', jobIds })).code}
@@ -992,7 +998,8 @@ export function ProjectDetailView() {
                     const poCount = poCountByJob.get(job.id) ?? 0
                     const on = jobSel.isSelected(job.id)
                     return (
-                      <tr key={job.id} className={on ? ui.rowSelected : ''}>
+                      <Fragment key={job.id}>
+                      <tr className={on ? ui.rowSelected : ''}>
                         <td className={ui.cellCheck}>
                           <input
                             type="checkbox"
@@ -1136,7 +1143,7 @@ export function ProjectDetailView() {
                               </button>
                             ) : null}
                             {/* 이 작업을 고른 채로 견적서 창 (팀장님 2026-12-02). */}
-                            {mayReadJob && project ? (
+                            {mayReadJob && project && !isImcProject(project.prjField, codesAll) ? (
                               <button
                                 type="button"
                                 className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
@@ -1159,6 +1166,9 @@ export function ProjectDetailView() {
                           </div>
                         </td>
                       </tr>
+                      {/* IMC 세부작업 — 그 작업 아래 'ㄴ' 줄 (팀장님 2026-12-07). */}
+                      <SubtaskRows job={job} lead={3} span={10} trail={1} />
+                      </Fragment>
                     )
                   })}
                 </tbody>

@@ -11,9 +11,11 @@ import {
   unsetPlaceholder,
 } from '@/apis/neotms.codes'
 import { ASSIGNABLE_ATTRIBUTES, type ProjectInput, type ProjectRow } from '@/apis/neotms.types'
-import { useCustomer, useProfile } from '@/apis/queries/neotms.query'
+import { useCodes, useCustomer, useProfile } from '@/apis/queries/neotms.query'
 import { NEOTMS_PERMISSION_CUSTOMER_UPDATE } from '@/apis/neotms.authorities'
-import { may } from '@/shared/permissions'
+import { isImcUser, may } from '@/shared/permissions'
+import { imcFieldCode } from '@/features/imc/imc'
+import { MultiStaffPicker } from '@/features/staff/MultiStaffPicker'
 import { CodeSelect } from '@/shared/ui/CodeSelect'
 import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
@@ -138,6 +140,20 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
       ? { id: project.prjPmId, title: project.prjPmName ?? project.prjPmId }
       : null,
   )
+  /*
+   * IMC 사용자 (팀장님 2026-12-07, db/031): 총괄PM 여러 명 · 분야 IMC 기본.
+   * 첫 번째가 대표 PM(prjPmId), 나머지는 prjPmExtra — 권한·수락은 모두 같다.
+   */
+  const imc = isImcUser(profile)
+  const imcCode = imcFieldCode(useCodes().data?.items)
+  const [pms, setPms] = useState<PickerOption[]>(() => {
+    if (!project?.prjPmId) return []
+    const names = project.prjPmExtraNames ?? []
+    return [
+      { id: project.prjPmId, title: project.prjPmName ?? project.prjPmId },
+      ...(project.prjPmExtra ?? []).map((id, i) => ({ id, title: names[i] ?? id })),
+    ]
+  })
   const [salesManager, setSalesManager] = useState<PickerOption | null>(() => {
     if (project) {
       return project.prjMgrId
@@ -176,6 +192,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
   })
   const [dirty, setDirty] = useState(false)
 
+  /** 분야 — IMC 사용자의 새 프로젝트는 비어 있으면 IMC 로 (팀장님 2026-12-07). */
+  const fieldValue = form.prjField || (imc && !isEdit ? (imcCode ?? '') : '')
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
     setDirty(true)
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -285,7 +303,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
       prjName: name,
       customerId: customer.id,
       coinCode: form.coinCode.trim() || null,
-      prjField: form.prjField.trim() || null,
+      prjField: fieldValue.trim() || null,
       prjField2: form.prjField2.trim() || null,
       prjState: form.prjState.trim() || null,
       /*
@@ -318,6 +336,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
        */
       prjPmId: pm?.id ?? null,
       prjMgrId: salesManager?.id ?? null,
+      // IMC 창은 여러 명 — 첫 사람이 대표, 나머지는 추가 PM.
+      ...(imc ? { prjPmId: pms[0]?.id ?? null, prjPmExtra: pms.slice(1).map((o) => o.id) } : {}),
     }
 
     if (project) {
@@ -556,18 +576,32 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
         ) : null}
 
         <div className={ui.field}>
-          <StaffPicker
-            attribute={PM_ATTRIBUTE}
-            id="prj-pm"
-            label="총괄PM"
-            suggest
-            value={pm}
-            onChange={(option) => {
-              setDirty(true)
-              setPm(option)
-            }}
-            disabled={pending}
-          />
+          {imc ? (
+            <MultiStaffPicker
+              attribute={PM_ATTRIBUTE}
+              id="prj-pm"
+              label="총괄PM (여러 명)"
+              value={pms}
+              onChange={(next) => {
+                setDirty(true)
+                setPms(next)
+              }}
+              disabled={pending}
+            />
+          ) : (
+            <StaffPicker
+              attribute={PM_ATTRIBUTE}
+              id="prj-pm"
+              label="총괄PM"
+              suggest
+              value={pm}
+              onChange={(option) => {
+                setDirty(true)
+                setPm(option)
+              }}
+              disabled={pending}
+            />
+          )}
         </div>
 
         <div className={ui.field}>
@@ -745,9 +779,9 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
           <CodeSelect
             id="prj-field"
             domain={CODE_DOMAIN.PRJCAT}
-            value={form.prjField}
+            value={fieldValue}
             onChange={(v) => set('prjField', v)}
-            placeholder={unsetPlaceholder(isEdit, form.prjField)}
+            placeholder={unsetPlaceholder(isEdit, fieldValue)}
           />
         </div>
 

@@ -138,7 +138,8 @@ describe("project list columns (2026-12-01)", () => {
   const view = readFileSync(join(__dirname, "../frontend/src/features/projects/ProjectsView.tsx"), "utf8");
   test("코드 / 프로젝트명 / 고객사 / 영업담당 / 총괄PM / 기간 / 진행 / 수락 / 입금 / 관리", () => {
     expect(view).toMatch(/<th>코드<\/th>\s*<th>프로젝트명<\/th>\s*<th>고객사<\/th>[\s\S]*?<th>영업담당<\/th>\s*<th>총괄PM<\/th>\s*<th>기간<\/th>\s*<th>진행<\/th>/);
-    expect(view).toContain("<td className={ui.cellMuted}>{row.prjPmName || '-'}</td>");
+    // 추가 총괄PM 도 같은 칸에 (db/031).
+    expect(view).toContain("<td className={ui.cellMuted}>{[row.prjPmName, ...(row.prjPmExtraNames ?? [])].filter(Boolean).join(', ') || '-'}</td>");
   });
 });
 

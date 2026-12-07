@@ -359,7 +359,7 @@ export const WorkspaceSheetOps: (
       ${WORKSPACE_CELLS}
       ${WORKSPACE_FROM}
        WHERE po.deleted = false
-         AND p.prj_pm_id = :pm_id
+         AND (p.prj_pm_id = :pm_id OR :pm_id = ANY(p.prj_pm_extra))
          AND p.acceptance_status = 1
       ${where.fragment}
       ${orderByClause(query, "po.id")}
@@ -470,7 +470,7 @@ export const WorkspaceUnplacedJobsOps: (staffId: string) => SqlOps<number> = (st
       FROM job j
       JOIN project p ON p.id = j.project_id AND p.deleted = false
      WHERE j.deleted = false
-       AND p.prj_pm_id = :pm_id
+       AND (p.prj_pm_id = :pm_id OR :pm_id = ANY(p.prj_pm_extra))
        AND p.acceptance_status = 1
        AND NOT EXISTS (
              SELECT 1
@@ -683,7 +683,7 @@ const CELL_OWNERSHIP = `
         JOIN project p ON p.id = j.project_id AND p.deleted = false
        WHERE po.id = :po_id
          AND po.deleted = false
-         AND p.prj_pm_id = :staff_id
+         AND (p.prj_pm_id = :staff_id OR :staff_id = ANY(p.prj_pm_extra))
          AND p.acceptance_status = 1
     )
 `;
@@ -945,7 +945,7 @@ export const WorkspaceCellStyleOps: (
                  JOIN project pr ON pr.id = j.project_id AND pr.deleted = false
                 WHERE po.id = t.p
                   AND po.deleted = false
-                  AND pr.prj_pm_id = :staff_id
+                  AND (pr.prj_pm_id = :staff_id OR :staff_id = ANY(pr.prj_pm_extra))
                   AND pr.acceptance_status = 1
              )
       ON CONFLICT (column_id, po_id) DO UPDATE
@@ -981,7 +981,7 @@ export const WorkspaceRowStyleOps: (
                  JOIN project pr ON pr.id = j.project_id AND pr.deleted = false
                 WHERE po.id = p
                   AND po.deleted = false
-                  AND pr.prj_pm_id = :staff_id
+                  AND (pr.prj_pm_id = :staff_id OR :staff_id = ANY(pr.prj_pm_extra))
                   AND pr.acceptance_status = 1
              )
       ON CONFLICT (staff_id, po_id) DO UPDATE

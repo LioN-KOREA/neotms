@@ -238,6 +238,8 @@ export const ProjectCreateSchema = v.object({
   prjMgrId: settable(IdSchema),
   /** The PROJECT manager, who delivers the work. A different person, and a different report axis. */
   prjPmId: settable(IdSchema),
+  /** 추가 총괄PM (db/031, IMC 창) — 대표 PM 과 동등. 빈 배열 = 없음. */
+  prjPmExtra: v.optional(v.pipe(v.array(IdSchema), v.maxLength(20))),
   customerContactId: settable(IdSchema),
   /**
    * The customer-side contact as typed on the project form (팀장님 2026-11-25: a free-text name).
@@ -280,11 +282,25 @@ export const ProjectUpdateSchema = v.partial(ProjectCreateSchema);
  * `coinRate` is likewise supplied, not looked up: it is the rate used at transaction time, and a
  * report re-run years later must reproduce the original number. Today's rate would not.
  */
+/** 세부작업 한 줄 (db/031). face = 액면 예산(입력한 그대로, faceVatIncl 이면 부가세 포함가), real = 실 예산(공급가). */
+export const JobSubtaskSchema = v.object({
+  major: v.pipe(v.string(), v.trim(), v.maxLength(100)),
+  minor: v.pipe(v.string(), v.trim(), v.maxLength(100)),
+  face: v.nullable(MoneySchema),
+  faceVatIncl: v.boolean(),
+  real: v.nullable(MoneySchema),
+});
+export type JobSubtask = v.InferOutput<typeof JobSubtaskSchema>;
+
 export const JobCreateSchema = v.object({
   projectId: IdSchema,
   jobName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(500)),
   workCode: settable(CodeSchema),
   jobPmId: settable(IdSchema),
+  /** 추가 담당PM (db/031, IMC 창) — 대표 PM 과 동등. */
+  jobPmExtra: v.optional(v.pipe(v.array(IdSchema), v.maxLength(20))),
+  /** IMC 세부작업 (db/031) — 이 작업 한 건의 예산 나눔. 매출에는 더하지 않는다. */
+  jobSubtasks: v.optional(v.pipe(v.array(JobSubtaskSchema), v.maxLength(200))),
   /**
    * Job type - a `JOBTYPE` code: LINGUISTICS, MICE or IMC. Decides which of the two fields below
    * applies, and therefore which detail table the job's payload lands in (db/011_job_types.sql).
@@ -471,6 +487,8 @@ export const PurchaseOrderCreateSchema = v.object({
   /** Which language the PO DOCUMENT is rendered in - not a translation language. */
   poLang: settable(text(20)),
   poContent: settable(text(5000)),
+  /** IMC PO 소분류 (db/031). */
+  poSubtask: settable(text(100)),
   poState: settable(text(50)),
   poInvoiceState: settable(text(50)),
   poMoneyState: settable(text(50)),

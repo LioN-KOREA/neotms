@@ -3811,7 +3811,7 @@ describe("the 대시보드 aggregate", () => {
      * only thing standing between the widening and a widening of who may be read, and a scope
      * clause that was never there is not noticed at that moment.
      */
-    expect(dbops()).toMatch(/scopeClause\(caller, \["p\.prj_mgr_id", "p\.prj_pm_id"\]\)/);
+    expect(dbops()).toMatch(/scopeClause\(caller, \["p\.prj_mgr_id", "p\.prj_pm_id", "ANY\(p\.prj_pm_extra\)"\]\)/);
   });
 
   test("each dashboard is a path of its own, gated on a menu of its own", () => {
@@ -4890,7 +4890,8 @@ describe("the 분야 / 세부 분야 split", () => {
      * row rather than an unset option, and that select is `silent`.
      */
     const project = frontendFile("features", "projects", "ProjectFormModal.tsx");
-    expect(project).toContain("unsetPlaceholder(isEdit, form.prjField)");
+    // IMC 사용자의 새 프로젝트는 분야 IMC 기본 — 화면 값은 fieldValue (db/031).
+    expect(project).toContain("unsetPlaceholder(isEdit, fieldValue)");
     expect(project).toContain("unsetPlaceholder(isEdit, form.prjField2)");
     expect(project).toContain("unsetPlaceholder(isEdit, form.prjState)");
     expect(project).toContain("unsetPlaceholder(isEdit, form.prjMoneyState)");

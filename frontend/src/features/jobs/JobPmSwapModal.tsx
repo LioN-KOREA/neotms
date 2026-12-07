@@ -23,7 +23,10 @@ const PM_ATTRIBUTE = ASSIGNABLE_ATTRIBUTES[1]
  * different thing: a row loaded without one. Painting that as 미지정 would send somebody looking
  * for an assignment that has already been made.
  */
-export function JobPmName({ job }: { job: Pick<JobRow, 'jobPmId' | 'jobPmName'> }) {
+export function JobPmName({ job }: { job: Pick<JobRow, 'jobPmId' | 'jobPmName' | 'jobPmExtraNames'> }) {
+  // 추가 담당PM (db/031) — 모두 동등하므로 이름을 나란히.
+  const extra = job.jobPmExtraNames ?? []
+  if (job.jobPmName && extra.length > 0) return <>{[job.jobPmName, ...extra].join(', ')}</>
   if (job.jobPmName) return <>{job.jobPmName}</>
   if (job.jobPmId) return <span className={ui.hint}>(이름 없음)</span>
   return <span className={`${ui.badge} ${ui.badgeWarn}`}>미지정</span>

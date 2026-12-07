@@ -29,6 +29,7 @@ import {
   readInt,
   readMoney,
   readText,
+  readTextArray,
   type SortTarget,
   type SqlOps,
   type SqlRow,
@@ -110,6 +111,9 @@ export type ProjectRow = {
   /** The delivery PM's `staff.id`. */
   prjPmId: string | null;
   prjPmName: string | null;
+  /** 추가 총괄PM (db/031) — 대표 PM 과 동등. */
+  prjPmExtra?: string[];
+  prjPmExtraNames?: string[];
   /**
    * Whether `prjPmId` has taken the project on. One of the three `PROJECT_ACCEPTANCE_*` values.
    *
@@ -162,6 +166,10 @@ const projectColumns = (q: string): string => `
   ${q}.prj_mgr_name        AS prj_mgr_name,
   ${q}.prj_pm_id           AS prj_pm_id,
   ${q}.prj_pm_name         AS prj_pm_name,
+  ${q}.prj_pm_extra::text[] AS prj_pm_extra,
+  (SELECT coalesce(array_agg(s.mgr_name ORDER BY x.ord), '{}')
+     FROM unnest(${q}.prj_pm_extra) WITH ORDINALITY x(id, ord)
+     JOIN staff s ON s.id = x.id)  AS prj_pm_extra_names,
   ${q}.acceptance_status   AS acceptance_status,
   ${q}.customer_id         AS customer_id,
   ${q}.cus_code_name       AS cus_code_name,
@@ -199,6 +207,8 @@ export const toProjectRow = (row: SqlRow): ProjectRow => ({
   prjMgrName: readText(row, "prj_mgr_name"),
   prjPmId: readId(row, "prj_pm_id"),
   prjPmName: readText(row, "prj_pm_name"),
+  prjPmExtra: readTextArray(row, "prj_pm_extra"),
+  prjPmExtraNames: readTextArray(row, "prj_pm_extra_names"),
   /*
    * `?? PROJECT_ACCEPTANCE_ASSIGNED` and not `?? null`. The column is NOT NULL, so the fallback is
    * unreachable through this application - but it is reachable through a stale deploy reading a
@@ -337,7 +347,7 @@ export const PROJECT_FIELD_SEARCH: Readonly<Record<string, string>> = {
  * project almost always has two different people in those seats. Narrowing this to one column would
  * hide half of each person's work from them.
  */
-const PROJECT_SCOPE_COLUMNS = ["p.prj_mgr_id", "p.prj_pm_id"];
+const PROJECT_SCOPE_COLUMNS = ["p.prj_mgr_id", "p.prj_pm_id", "ANY(p.prj_pm_extra)"];
 
 /* -------------------------------------------------------------------------- */
 /* Reads                                                                      */
@@ -506,6 +516,7 @@ const PROJECT_FIELDS: readonly FieldSpec<ProjectUpdate>[] = [
   { column: "coin_code", kind: "text", read: (i) => i.coinCode },
   { column: "prj_mgr_id", kind: "id", read: (i) => i.prjMgrId },
   { column: "prj_pm_id", kind: "id", read: (i) => i.prjPmId },
+  { column: "prj_pm_extra", kind: "idArray", read: (i) => i.prjPmExtra },
   { column: "prj_field", kind: "text", read: (i) => i.prjField },
   { column: "prj_field2", kind: "text", read: (i) => i.prjField2 },
   { column: "prj_state", kind: "text", read: (i) => i.prjState },
@@ -728,7 +739,7 @@ export const ProjectAcceptanceOps: (
            created_by        = :actor
      WHERE p.id = :id
        AND p.deleted = false
-       AND p.prj_pm_id = :pm_id
+       AND (p.prj_pm_id = :pm_id OR :pm_id = ANY(p.prj_pm_extra))
        AND p.acceptance_status = :assigned
     RETURNING ${projectColumns("p")}
   `,

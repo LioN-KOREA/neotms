@@ -839,6 +839,9 @@ export interface ProjectRow {
   /** PM. */
   prjPmId: string | null
   prjPmName: string | null
+  /** 추가 총괄PM (db/031) — 대표 PM 과 동등. */
+  prjPmExtra?: string[]
+  prjPmExtraNames?: string[]
   customerId: string | null
   cusCodeName: string | null
   customerContactId: string | null
@@ -900,6 +903,7 @@ export interface ProjectInput {
   coinCode?: string | null
   prjMgrId?: string | null
   prjPmId?: string | null
+  prjPmExtra?: string[]
   customerContactId?: string | null
   /** 업체 담당자 이름(자유 입력). */
   cusMgrName?: string | null
@@ -1119,6 +1123,15 @@ export interface WorkspaceSheet extends ListPage<WorkspaceRow> {
 /* 작업(JOB) — 매출                                                            */
 /* -------------------------------------------------------------------------- */
 
+/** IMC 세부작업 한 줄 (db/031). face = 액면 예산(입력한 그대로 — faceVatIncl 이면 부가세 포함가), real = 실 예산(공급가). */
+export interface JobSubtask {
+  major: string
+  minor: string
+  face: string | null
+  faceVatIncl: boolean
+  real: string | null
+}
+
 export interface JobRow {
   id: string
   jobCode: string
@@ -1132,6 +1145,11 @@ export interface JobRow {
   workCode: string | null
   jobPmId: string | null
   jobPmName: string | null
+  /** 추가 담당PM (db/031). */
+  jobPmExtra?: string[]
+  jobPmExtraNames?: string[]
+  /** IMC 세부작업 (db/031). */
+  jobSubtasks?: JobSubtask[]
   /**
    * 업무 구분. `JOBTYPE` 코드이고, 이 작업이 언어쌍을 가지는지 업무 분류를 가지는지 결정한다.
    *
@@ -1208,6 +1226,8 @@ export interface JobInput {
   jobName: string
   workCode?: string | null
   jobPmId?: string | null
+  jobPmExtra?: string[]
+  jobSubtasks?: JobSubtask[]
   /** 업무 구분. 생략하면 서버가 'LINGUISTICS' 로 둔다(컬럼의 DEFAULT). */
   jobType?: string | null
   jobSlang?: string | null
@@ -1320,6 +1340,8 @@ export interface PurchaseOrderRow {
   poEdayTime: string | null
   poLang: string | null
   poContent: string | null
+  /** IMC PO 소분류 (db/031). */
+  poSubtask?: string | null
   poState: string | null
   poStateDt: string | null
   /**
@@ -1405,6 +1427,7 @@ export interface PurchaseOrderInput {
   poEdayTime?: string | null
   poLang?: string | null
   poContent?: string | null
+  poSubtask?: string | null
   poState?: string | null
   poStateDt?: string | null
   poInvoiceState?: string | null

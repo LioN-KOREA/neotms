@@ -1,0 +1,493 @@
+/**
+ * IMC PO 등록·수정 (팀장님 2026-12-07, db/031).
+ *
+ * IMC 사용자가 PO 창에서 'PO 구분' 을 IMC PO 로 두면 이 창이 열린다.
+ *   위: 기준 작업(이 프로젝트의 작업 목록을 정한다) · 거래처 · 지급 상태 · 비고 — 모든 줄에 같이 적용
+ *   표(엑셀처럼): 작업 / 소분류(그 작업의 세부작업) / 지출일자 / 지출금액 / 공제 분류 / 공제 후 금액
+ *   아래: 공제 후 합계 · 세액 합계 · 공제 전 합계 (자동)
+ * 저장하면 **한 줄에 PO 하나씩** 등록된다. 수정 창은 그 PO 한 줄만.
+ *
+ * 저장 칸: po_type IMC · po_category = 작업의 업무 분류 · po_subtask = 소분류 · po_tax = 공제율(0/10/3.3)
+ *   po_tax_sum = 지출금액(공제 전) · po_tax_price = 세액 · po_price_sum = po_price_ksum = 공제 후 금액(PO 비용)
+ *   po_sday = po_eday = po_money_day = 지출일자.
+ */
+import { useState, type ClipboardEvent, type KeyboardEvent } from 'react'
+import { useCreatePurchaseOrder, useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
+import { useJob, useJobs } from '@/apis/queries/neotms.query'
+import { codeOptions, MONEY_STATE_UNPAID, MONEY_STATES } from '@/apis/neotms.codes'
+import type { JobRow, PurchaseOrderInput, PurchaseOrderRow } from '@/apis/neotms.types'
+import { ErrorNotice } from '@/shared/ui/Feedback'
+import { Modal } from '@/shared/ui/Modal'
+import type { PickerOption } from '@/shared/ui/RecordPicker'
+import ui from '@/shared/ui/ui.module.css'
+import { formatMoney } from '@/shared/utils/money'
+import { todayKst } from '@/shared/utils/format'
+import { normalizeAmount, normalizeDay, parseClipboard } from '@/features/payment/settlePaste'
+import css from '@/features/payment/SettlementBulkModal.module.css'
+import { PoJobPicker, PoTranslatorPicker } from '@/features/purchaseorders/PoPickers'
+import { centsToText, deduct, deductFromRate, DEDUCT_KINDS, toCents, type DeductKind } from './imc'
+
+export type PoKind = 'trans' | 'imc'
+
+/** PO 구분 토글 — 번역 PO / IMC PO (IMC 사용자에게만). */
+export function PoKindToggle({ value, onChange, disabled }: { value: PoKind; onChange: (v: PoKind) => void; disabled?: boolean }) {
+  return (
+    <div className={ui.field}>
+      <span className={ui.label}>PO 구분</span>
+      <span className={ui.jobTabs} role="group" aria-label="PO 구분">
+        {(['trans', 'imc'] as const).map((k) => (
+          <button key={k} type="button" disabled={disabled} className={`${ui.jobTab} ${value === k ? ui.jobTabOn : ''}`} aria-pressed={value === k} onClick={() => onChange(k)}>
+            {k === 'trans' ? '번역 PO' : 'IMC PO'}
+          </button>
+        ))}
+      </span>
+    </div>
+  )
+}
+
+type Line = { jobId: string; subtask: string; day: string; amount: string; kind: DeductKind }
+const START_ROWS = 8
+/** 연도 없는 날짜(1207)의 해. */
+function thisYear(): number {
+  return new Date().getFullYear()
+}
+const blank = (jobId = ''): Line => ({ jobId, subtask: '', day: '', amount: '', kind: 'none' })
+const COLS = ['작업', '소분류', '지출일자', '지출금액', '공제 분류', '공제 후 금액'] as const
+const isBlank = (l: Line) => !l.subtask.trim() && !l.day.trim() && !l.amount.trim()
+
+interface Props {
+  purchaseOrder: PurchaseOrderRow | null
+  fixedJob: PickerOption | null
+  jobScopeProjectId: string | null
+  onKindChange: (k: PoKind) => void
+  onClose: () => void
+  onSaved: (message: string, saved?: { id: string; poCode: string }) => void
+}
+
+export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onKindChange, onClose, onSaved }: Props) {
+  const createPo = useCreatePurchaseOrder()
+  const updatePo = useUpdatePurchaseOrder()
+  const pending = createPo.isPending || updatePo.isPending
+  const [error, setError] = useState<string | null>(null)
+  const [dirty, setDirty] = useState(false)
+
+  /** 기준 작업 — 이 작업의 프로젝트에 있는 작업들이 표의 '작업' 목록이 된다. */
+  const [baseJob, setBaseJob] = useState<PickerOption | null>(
+    po ? { id: po.jobId, title: po.jobName || po.jobCode || po.jobId } : fixedJob,
+  )
+  const baseRow = useJob(baseJob?.id ?? null)
+  const projectId = jobScopeProjectId ?? baseRow.data?.projectId ?? null
+  const jobsQuery = useJobs({ limit: 100, projectId: projectId ?? undefined }, !!projectId)
+  const jobs: JobRow[] = jobsQuery.data?.pages.flatMap((p) => p.items) ?? []
+  const jobOf = (id: string) => jobs.find((j) => j.id === id) ?? (baseRow.data?.id === id ? baseRow.data : undefined)
+
+  const [translator, setTranslator] = useState<PickerOption | null>(
+    po?.translatorId ? { id: po.translatorId, title: po.poTranName ?? po.translatorId } : null,
+  )
+  const [moneyState, setMoneyState] = useState(po?.poMoneyState ?? MONEY_STATE_UNPAID)
+  const [memo, setMemo] = useState(po?.poContent ?? '')
+  const [lines, setLines] = useState<Line[]>(() =>
+    po
+      ? [
+          {
+            jobId: po.jobId,
+            subtask: po.poSubtask ?? '',
+            day: po.poMoneyDay ?? po.poSday ?? '',
+            amount: po.poTaxSum ?? po.poPriceSum ?? '',
+            kind: deductFromRate(po.poTax),
+          },
+        ]
+      : Array.from({ length: START_ROWS }, () => blank(fixedJob?.id ?? '')),
+  )
+  const [active, setActive] = useState<{ r: number; c: number }>({ r: 0, c: 0 })
+
+  const edit = (next: Line[]) => {
+    setLines(next)
+    setDirty(true)
+    setError(null)
+  }
+  const patch = (r: number, p: Partial<Line>) => edit(lines.map((l, i) => (i === r ? { ...l, ...p } : l)))
+
+  /** 줄의 금액(센트)과 공제 결과. */
+  const calc = (l: Line) => {
+    const a = toCents(normalizeAmount(l.amount) ?? '')
+    return a === null ? null : { amount: a, ...deduct(a, l.kind) }
+  }
+  const totals = lines.reduce(
+    (t, l) => {
+      const c = calc(l)
+      return c ? { before: t.before + c.amount, tax: t.tax + c.tax, after: t.after + c.after } : t
+    },
+    { before: 0n, tax: 0n, after: 0n },
+  )
+
+  /* 엑셀처럼 — 방향키·Enter·Tab, 여러 칸 붙여넣기(작업·소분류는 이름으로 찾는다). */
+  const cellId = (r: number, c: number) => `imcpo-${String(r)}-${String(c)}`
+  const focusCell = (r: number, c: number) => document.getElementById(cellId(Math.max(0, Math.min(lines.length - 1, r)), Math.max(0, Math.min(4, c))))?.focus()
+  const onKey = (r: number, c: number) => (e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
+    const el = e.currentTarget
+    const text = el instanceof HTMLInputElement
+    const atStart = !text || (el.selectionStart === 0 && el.selectionEnd === 0)
+    const atEnd = !text || el.selectionStart === el.value.length
+    if ((e.key === 'Enter' && !e.shiftKey) || (text && e.key === 'ArrowDown')) {
+      e.preventDefault()
+      if (r === lines.length - 1 && !po) edit([...lines, blank(lines[r]?.jobId ?? '')])
+      setTimeout(() => focusCell(r + 1, c))
+    } else if ((e.key === 'Enter' && e.shiftKey) || (text && e.key === 'ArrowUp')) {
+      e.preventDefault()
+      focusCell(r - 1, c)
+    } else if (e.key === 'ArrowRight' && atEnd && c < 4 && text) {
+      e.preventDefault()
+      focusCell(r, c + 1)
+    } else if (e.key === 'ArrowLeft' && atStart && c > 0 && text) {
+      e.preventDefault()
+      focusCell(r, c - 1)
+    }
+  }
+  const onPaste = (r: number, c: number) => (e: ClipboardEvent<HTMLInputElement>) => {
+    const raw = e.clipboardData.getData('text/plain')
+    if (!/[\t\n]/.test(raw.replace(/\n+$/, ''))) return
+    e.preventDefault()
+    const data = parseClipboard(raw)
+    const next = lines.map((l) => ({ ...l }))
+    data.forEach((cells, i) => {
+      const row = r + i
+      if (po && row > 0) return
+      while (next.length <= row) next.push(blank(next[next.length - 1]?.jobId ?? ''))
+      cells.forEach((v, k) => {
+        const col = c + k
+        const t = v.trim()
+        const line = next[row]!
+        if (col === 0) {
+          const hit = jobs.find((j) => j.jobCode === t || (j.jobName ?? '').trim() === t)
+          if (hit) line.jobId = hit.id
+        } else if (col === 1) line.subtask = t
+        else if (col === 2) line.day = t
+        else if (col === 3) line.amount = t
+        else if (col === 4) {
+          const hit = DEDUCT_KINDS.find((d) => d.label === t || t.replace(/\s/g, '').includes(d.label.replace(/\s/g, '').replace('공제', '')))
+          if (hit) line.kind = hit.value
+        }
+      })
+    })
+    edit(next)
+  }
+
+  /** 검사 — 저장할 줄과 첫 문제. */
+  const check = (): { rows: { line: Line; day: string; c: NonNullable<ReturnType<typeof calc>> }[]; problem: string | null } => {
+    const rows: { line: Line; day: string; c: NonNullable<ReturnType<typeof calc>> }[] = []
+    for (const [i, l] of lines.entries()) {
+      if (isBlank(l)) continue
+      const n = i + 1
+      if (!l.jobId) return { rows, problem: `${String(n)}행: 작업을 골라 주세요.` }
+      const day = normalizeDay(l.day, thisYear())
+      if (!day) return { rows, problem: `${String(n)}행: 지출일자를 읽을 수 없습니다 (예: 1207, 2026-12-07).` }
+      const c = calc(l)
+      if (!c || c.amount <= 0n) return { rows, problem: `${String(n)}행: 지출금액을 넣어 주세요.` }
+      rows.push({ line: l, day, c })
+    }
+    return { rows, problem: rows.length === 0 ? '등록할 줄이 없습니다.' : null }
+  }
+
+  const onSubmit = async () => {
+    const { rows, problem } = check()
+    if (problem) {
+      setError(problem)
+      return
+    }
+    const inputOf = (r: (typeof rows)[number]) => {
+      const job = jobOf(r.line.jobId)
+      const after = centsToText(r.c.after)
+      return {
+        poName: null,
+        poWorkCode: '기타',
+        poType: 'IMC',
+        poCategory: job?.jobCategory ?? null,
+        poSubtask: r.line.subtask.trim() || null,
+        translatorId: translator?.id ?? null,
+        poCoinCode: 'KRW',
+        poCoinRate: null,
+        poPriceSum: after,
+        poPriceKsum: after,
+        poTax: DEDUCT_KINDS.find((d) => d.value === r.line.kind)?.rate ?? '0',
+        poTaxPrice: centsToText(r.c.tax),
+        poTaxSum: centsToText(r.c.amount),
+        poSday: r.day,
+        poEday: r.day,
+        poMoneyDay: r.day,
+        poMoneyState: moneyState || null,
+        poContent: memo.trim() || null,
+      }
+    }
+    if (po) {
+      const r = rows[0]!
+      await updatePo.mutateAsync({ id: po.id, input: inputOf(r) })
+      onSaved(`${po.poCode} PO를 수정했습니다.`, { id: po.id, poCode: po.poCode })
+      onClose()
+      return
+    }
+    const made: string[] = []
+    try {
+      for (const r of rows) {
+        const created = await createPo.mutateAsync({ ...inputOf(r), jobId: r.line.jobId } as PurchaseOrderInput)
+        made.push(created.poCode)
+      }
+    } catch (err) {
+      if (made.length > 0) {
+        // 만든 줄은 표에서 빼고 남은 줄만 둔다 — 다시 저장하면 나머지만 등록된다.
+        let left = made.length
+        setLines(lines.filter((l) => (isBlank(l) ? true : left-- <= 0)))
+        onSaved(`IMC PO ${String(made.length)}건은 등록했습니다 (${made.join(', ')}). 나머지는 저장하지 못했습니다 — 다시 저장해 주세요.`)
+      }
+      throw err
+    }
+    onSaved(`IMC PO ${String(made.length)}건을 등록했습니다. (${made.join(', ')})`)
+    onClose()
+  }
+
+  const view = (c: bigint) => formatMoney(centsToText(c))
+
+  return (
+    <Modal
+      title={po ? 'PO 수정 (IMC)' : 'PO 등록 (IMC)'}
+      onClose={onClose}
+      isDirty={dirty && !pending}
+      width={980}
+      footer={
+        <>
+          <button type="button" className={ui.btn} onClick={onClose} disabled={pending}>
+            취소
+          </button>
+          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => void onSubmit()} disabled={pending || (!projectId && !po)}>
+            {pending ? '저장 중…' : '저장'}
+          </button>
+        </>
+      }
+    >
+      <ErrorNotice error={error ?? createPo.error ?? updatePo.error} />
+      {po ? (
+        <p className={ui.hint}>
+          PO 코드 <strong>{po.poCode}</strong> — 코드는 변경할 수 없습니다.
+        </p>
+      ) : null}
+
+      <div className={ui.formGrid}>
+        <div className={ui.formRow} style={{ gridTemplateColumns: 'auto minmax(0, 1fr)' }}>
+          <PoKindToggle value="imc" onChange={onKindChange} disabled={pending || !!po} />
+          {po || fixedJob || jobScopeProjectId ? (
+            <div className={ui.field}>
+              <span className={ui.label}>프로젝트</span>
+              <div className={ui.pickerSelected}>
+                <span className={ui.pickerSelectedText}>
+                  <span className={ui.pickerItemTitle}>{baseRow.data?.prjName ?? jobs[0]?.prjName ?? baseJob?.title ?? '-'}</span>
+                  <span className={ui.pickerItemSub}>{baseRow.data?.prjCode ?? jobs[0]?.prjCode ?? ''}</span>
+                </span>
+              </div>
+            </div>
+          ) : (
+            <PoJobPicker
+              value={baseJob}
+              projectId={null}
+              disabled={pending}
+              onChange={(option) => {
+                setBaseJob(option)
+                setDirty(true)
+                // 새 프로젝트의 작업 목록 — 작업 칸이 비어 있던 줄은 그 작업으로.
+                setLines((prev) => prev.map((l) => ({ ...l, jobId: option?.id ?? '' })))
+              }}
+            />
+          )}
+        </div>
+
+        <div className={ui.formRow} style={{ gridTemplateColumns: 'calc(50% - 7px) minmax(0, 1fr)' }}>
+          <div className={ui.field}>
+            <PoTranslatorPicker
+              value={translator}
+              disabled={pending}
+              onChange={(o) => {
+                setTranslator(o)
+                setDirty(true)
+              }}
+            />
+          </div>
+          <div className={ui.field}>
+            <label className={ui.label} htmlFor="imcpo-money">
+              지급
+            </label>
+            <select id="imcpo-money" className={ui.select} value={moneyState} onChange={(e) => { setMoneyState(e.target.value); setDirty(true) }}>
+              {codeOptions(MONEY_STATES, moneyState).map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div className={ui.fieldWide}>
+          <div className={css.formulaBar}>
+            <b>
+              {COLS[active.c]} {active.r + 1}
+            </b>
+            <span>엑셀·구글 시트에서 여러 줄을 복사해 붙여넣을 수 있습니다. 한 줄이 PO 한 건으로 등록됩니다. (지출일자 예: 1207, 12/07, 2026-12-07(월))</span>
+          </div>
+          <div className={css.sheet}>
+            <table className={css.grid}>
+              <colgroup>
+                <col style={{ width: 40 }} />
+                <col style={{ width: '22%' }} />
+                <col style={{ width: '18%' }} />
+                <col style={{ width: '14%' }} />
+                <col style={{ width: '15%' }} />
+                <col style={{ width: '13%' }} />
+                <col style={{ width: '15%' }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th className={css.corner} />
+                  {COLS.map((name, i) => (
+                    <th key={name} className={css.colHead}>
+                      <span className={css.letter}>{String.fromCharCode(65 + i)}</span>
+                      <span className={css.name}>{name}</span>
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map((l, r) => {
+                  const job = jobOf(l.jobId)
+                  const subs = [...new Set((job?.jobSubtasks ?? []).map((s) => s.minor.trim()).filter(Boolean))]
+                  const c = calc(l)
+                  return (
+                    <tr key={r} className={active.r === r ? css.activeRow : undefined}>
+                      <td className={css.rowHead}>{r + 1}</td>
+                      <td>
+                        <select
+                          id={cellId(r, 0)}
+                          className={css.cell}
+                          value={l.jobId}
+                          disabled={pending || !!po}
+                          onFocus={() => setActive({ r, c: 0 })}
+                          onKeyDown={onKey(r, 0)}
+                          onChange={(e) => patch(r, { jobId: e.target.value, subtask: '' })}
+                          aria-label={`${String(r + 1)}행 작업`}
+                        >
+                          <option value="">{projectId ? '선택' : '프로젝트를 먼저'}</option>
+                          {(job && !jobs.some((j) => j.id === job.id) ? [job, ...jobs] : jobs).map((j) => (
+                            <option key={j.id} value={j.id}>
+                              {j.jobName || j.jobCode} ({j.jobCode})
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td>
+                        <select
+                          id={cellId(r, 1)}
+                          className={css.cell}
+                          value={l.subtask}
+                          disabled={pending}
+                          onFocus={() => setActive({ r, c: 1 })}
+                          onKeyDown={onKey(r, 1)}
+                          onChange={(e) => patch(r, { subtask: e.target.value })}
+                          aria-label={`${String(r + 1)}행 소분류`}
+                        >
+                          <option value="">{subs.length > 0 ? '선택' : '세부작업 없음'}</option>
+                          {(l.subtask && !subs.includes(l.subtask) ? [l.subtask, ...subs] : subs).map((s) => (
+                            <option key={s} value={s}>
+                              {s}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td>
+                        <input
+                          id={cellId(r, 2)}
+                          className={css.cell}
+                          value={l.day}
+                          disabled={pending}
+                          onFocus={() => setActive({ r, c: 2 })}
+                          onKeyDown={onKey(r, 2)}
+                          onPaste={onPaste(r, 2)}
+                          onChange={(e) => patch(r, { day: e.target.value })}
+                          onBlur={() => {
+                            const d = normalizeDay(l.day, thisYear())
+                            if (d && d !== l.day) patch(r, { day: d })
+                          }}
+                          placeholder={r === 0 && !l.day ? todayKst() : undefined}
+                          aria-label={`${String(r + 1)}행 지출일자`}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          id={cellId(r, 3)}
+                          className={`${css.cell} ${css.num}`}
+                          value={l.amount === '' ? '' : (normalizeAmount(l.amount) ? formatMoney(normalizeAmount(l.amount)) : l.amount)}
+                          disabled={pending}
+                          inputMode="decimal"
+                          onFocus={() => setActive({ r, c: 3 })}
+                          onKeyDown={onKey(r, 3)}
+                          onPaste={onPaste(r, 3)}
+                          onChange={(e) => patch(r, { amount: e.target.value.replace(/,/g, '') })}
+                          aria-label={`${String(r + 1)}행 지출금액`}
+                        />
+                      </td>
+                      <td>
+                        <select
+                          id={cellId(r, 4)}
+                          className={css.cell}
+                          value={l.kind}
+                          disabled={pending}
+                          onFocus={() => setActive({ r, c: 4 })}
+                          onKeyDown={onKey(r, 4)}
+                          onChange={(e) => patch(r, { kind: e.target.value as DeductKind })}
+                          aria-label={`${String(r + 1)}행 공제 분류`}
+                        >
+                          {DEDUCT_KINDS.map((d) => (
+                            <option key={d.value} value={d.value}>
+                              {d.label}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                      <td className={`${css.result} ${css.num}`} style={{ textAlign: 'right' }} title={c && l.kind === 'wht' ? `소득세 ${view(c.incomeTax)} + 지방소득세 ${view(c.localTax)}` : undefined}>
+                        {c ? view(c.after) : ''}
+                      </td>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
+          {po ? null : (
+            <button type="button" className={ui.btn} style={{ marginTop: 6 }} disabled={pending} onClick={() => edit([...lines, ...Array.from({ length: 5 }, () => blank(lines[lines.length - 1]?.jobId ?? baseJob?.id ?? ''))])}>
+              + 5줄 추가
+            </button>
+          )}
+        </div>
+
+        <div className={ui.fieldWide}>
+          <div className={ui.formRow} style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
+            {[
+              ['공제 후 합계', totals.after, 'PO 비용(마진 계산)으로 잡히는 금액'],
+              ['세액 합계', totals.tax, '부가세 공제는 지출 − 지출÷1.1(원 미만 반올림), 3.3% 는 소득세 3%·지방소득세 0.3% 각각 10원 미만 절사'],
+              ['공제 전 합계', totals.before, '지출금액 합계'],
+            ].map(([label, v, hint]) => (
+              <div key={label as string} className={ui.field}>
+                <span className={ui.label}>{label as string}</span>
+                <output className={`${ui.input} ${ui.inputNum} ${ui.tgTotal}`}>{view(v as bigint)}</output>
+                <span className={ui.hint}>{hint as string}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className={ui.fieldWide}>
+          <label className={ui.label} htmlFor="imcpo-memo">
+            비고
+          </label>
+          <textarea id="imcpo-memo" className={ui.textarea} rows={2} value={memo} onChange={(e) => { setMemo(e.target.value); setDirty(true) }} />
+        </div>
+      </div>
+    </Modal>
+  )
+}

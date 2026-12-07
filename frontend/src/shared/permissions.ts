@@ -516,6 +516,14 @@ export function isPmUser(profile: ProfileView | undefined): boolean {
   )
 }
 
+/**
+ * IMC 유저 — 'IMC 매니저' 속성 보유자 (팀장님 2026-12-07). PM 속성이 같이 있어도 IMC 화면이 우선한다.
+ * 프로젝트·작업·PO 등록/수정 창이 IMC 모양으로 바뀐다 (db/031).
+ */
+export function isImcUser(profile: ProfileView | undefined): boolean {
+  return hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_IMC)
+}
+
 /** 선결제 생성·수정·삭제 — 영업·경영지원부·MICE·IMC·관리자(속성 또는 역할). 서버 mayWritePrepayment 와 같은 기준. */
 export function mayWritePrepayment(profile: ProfileView | undefined): boolean {
   return (

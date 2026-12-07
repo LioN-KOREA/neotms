@@ -90,6 +90,12 @@ const OWNER_COLUMN: Record<DashboardRole, string> = {
   pm: "p.prj_pm_id",
 };
 
+/** 추가 총괄PM (db/031) — 대표 PM 과 똑같이 "내 프로젝트" 다. */
+const ownerPredicate = (role: DashboardRole): string =>
+  role === "pm"
+    ? `(${OWNER_COLUMN[role]} = :owner_staff_id OR :owner_staff_id = ANY(p.prj_pm_extra))`
+    : `${OWNER_COLUMN[role]} = :owner_staff_id`;
+
 /* -------------------------------------------------------------------------- */
 /* Shape                                                                      */
 /* -------------------------------------------------------------------------- */
@@ -195,8 +201,7 @@ export const DashboardAcceptanceOps: (
   caller: NeotmsCaller,
   role: DashboardRole,
 ) => SqlOps<DashboardAcceptanceRow[]> = (caller, role) => {
-  const owner = OWNER_COLUMN[role];
-  const scope = scopeClause(caller, ["p.prj_mgr_id", "p.prj_pm_id"]);
+  const scope = scopeClause(caller, ["p.prj_mgr_id", "p.prj_pm_id", "ANY(p.prj_pm_extra)"]);
   return {
     sql: `
       SELECT p.id            AS project_id,
@@ -220,7 +225,7 @@ export const DashboardAcceptanceOps: (
                 LIMIT 1
              ) a ON true
        WHERE p.deleted = false
-         AND ${owner} = :owner_staff_id
+         AND ${ownerPredicate(role)}
          AND ${ACCEPTANCE_FILTER[role]}
       ${scope.fragment}
        ORDER BY p.prj_eday NULLS LAST, p.id
@@ -276,8 +281,7 @@ export const DashboardSummaryOps: (
   caller: NeotmsCaller,
   role: DashboardRole,
 ) => SqlOps<DashboardSummary> = (caller, role) => {
-  const owner = OWNER_COLUMN[role];
-  const scope = scopeClause(caller, ["p.prj_mgr_id", "p.prj_pm_id"]);
+  const scope = scopeClause(caller, ["p.prj_mgr_id", "p.prj_pm_id", "ANY(p.prj_pm_extra)"]);
 
   /*
    * The vocabulary, bound one placeholder per value rather than interpolated.
@@ -329,7 +333,7 @@ export const DashboardSummaryOps: (
                   AND po.deleted = false
              ) cst ON true
        WHERE p.deleted = false
-         AND ${owner} = :owner_staff_id
+         AND ${ownerPredicate(role)}
       ${scope.fragment}
     `,
     parameters: [

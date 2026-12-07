@@ -336,7 +336,10 @@ export function fieldSearchClauseFor(
  */
 export function scopeClause(caller: NeotmsCaller, columns: string[]): SqlClause {
   if (caller.seesEveryRow || columns.length === 0) return EMPTY_CLAUSE;
-  const predicate = columns.map((column) => `${column} = :scope_staff_id`).join(" OR ");
+  // An `ANY(array)` entry (db/031 추가 PM 배열) must sit on the right of `=`.
+  const predicate = columns
+    .map((column) => (column.startsWith("ANY(") ? `:scope_staff_id = ${column}` : `${column} = :scope_staff_id`))
+    .join(" OR ");
   return {
     fragment: `AND (${predicate})`,
     parameters: [param("scope_staff_id", caller.staffId, "id")],

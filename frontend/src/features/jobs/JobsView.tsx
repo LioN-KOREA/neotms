@@ -1,4 +1,5 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { Fragment, useMemo, useState, type FormEvent } from 'react'
+import { SubtaskRows } from '@/features/imc/SubtaskRows'
 import { Link } from 'react-router'
 import { useCodeNames, useJobs, useProfile } from '@/apis/queries/neotms.query'
 import { useDeleteJob } from '@/apis/queries/neotms.mutation'
@@ -396,7 +397,8 @@ export function JobsView() {
                 colSpan={12}
               />
               {rows.map((row) => (
-                <tr key={row.id}>
+                <Fragment key={row.id}>
+                <tr>
                   <td className={ui.cellMono}>{row.jobCode}</td>
                   <td>{row.jobName || '(이름 없음)'}</td>
                   <td>
@@ -471,6 +473,9 @@ export function JobsView() {
                     </div>
                   </td>
                 </tr>
+                {/* IMC 세부작업 — 그 작업 아래 'ㄴ' 줄 (팀장님 2026-12-07). */}
+                <SubtaskRows job={row} lead={1} span={10} trail={1} />
+                </Fragment>
               ))}
             </tbody>
           </table>

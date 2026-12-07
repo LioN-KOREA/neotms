@@ -39,6 +39,8 @@ export function ProjectJobGroups(props: {
   onHandover: (jobIds: string[]) => void
   /** [견적서 생성] — 고른 그룹의 작업을 미리 고른 채로 견적서 고르기 창 (팀장님 2026-12-01). */
   onQuote: (jobIds: string[]) => void
+  /** 분야 IMC 프로젝트는 견적서 생성 단추를 숨긴다 (팀장님 2026-12-07). */
+  hideQuote?: boolean
   onEditGroup: (jobs: JobRow[]) => void
   onDeleteGroup: (jobs: JobRow[]) => void
   onEditJob: (job: JobRow) => void
@@ -158,9 +160,11 @@ export function ProjectJobGroups(props: {
                   인계
                 </button>
               ) : null}
-              <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => props.onQuote(pickedIds())} title="작업이나 그룹을 골라 견적서를 만듭니다 · 저장된 견적서 열기">
-                견적서 생성
-              </button>
+              {props.hideQuote ? null : (
+                <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => props.onQuote(pickedIds())} title="작업이나 그룹을 골라 견적서를 만듭니다 · 저장된 견적서 열기">
+                  견적서 생성
+                </button>
+              )}
               {props.mayUpdateJob ? (
                 <button
                   type="button"
