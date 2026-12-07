@@ -2477,3 +2477,7 @@
 /* 보내는 계정 — 회색 비활성 입력칸 + 약간 띄운 [직접 입력] 버튼 (팀장님 2026-12-07, StoredAccount) */
 .storedAccount { display: flex; align-items: center; gap: 8px; }
 .storedAccountInput { flex: 0 1 300px; min-width: 0; background: #f1f3f4 !important; color: #5f6368 !important; cursor: default; }
+
+/* 프로젝트 상세 [청구] — 하이라이트 주황 (팀장님 2026-12-07) */
+.btnBilling { background: #EC9820; border-color: #EC9820; color: #fff; font-weight: 600; }
+.btnBilling:hover:not(:disabled) { background: #d4861a; border-color: #d4861a; color: #fff; }

@@ -39,6 +39,8 @@ export const mayProcessBilling = (who: Who): boolean => isAdmin(who) || who.attr
 const FORBIDDEN_REQUEST: ResponseData<string> = { status: 403, body: "청구 요청은 영업담당과 시스템관리자만 할 수 있습니다." };
 const FORBIDDEN_PROCESS: ResponseData<string> = { status: 403, body: "청구요청 처리는 경영지원부와 시스템관리자만 할 수 있습니다." };
 
+const MailList = (max: number) =>
+  v.pipe(v.array(v.pipe(v.string(), v.trim(), v.email("메일 주소가 올바르지 않습니다."), v.maxLength(300))), v.maxLength(max));
 const optText = (max: number) => v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(max))));
 
 export const BillingRequestCreateSchema = v.object({
@@ -53,6 +55,10 @@ export const BillingRequestCreateSchema = v.object({
   /** 화면에서 만든(미리보기에서 고친) 메일 제목·본문 — 있으면 그대로 보낸다 (팀장님 2026-12-07). */
   mailSubject: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500))),
   mailHtml: v.optional(v.pipe(v.string(), v.maxLength(500_000))),
+  /** 받는 사람·참조·숨은 참조 (팀장님 2026-12-07, 창 기본 biz@lion-korea.com). 받는 사람이 비면 예전처럼 경영지원부 직원 메일. */
+  recipients: v.optional(MailList(20), []),
+  cc: v.optional(MailList(30), []),
+  bcc: v.optional(MailList(30), []),
 });
 export type BillingRequestCreate = v.InferOutput<typeof BillingRequestCreateSchema>;
 
@@ -96,6 +102,8 @@ export type BillingRequestRow = {
   pmName: string | null;
   billState: string | null;
   settleState: string | null;
+  /** 프로젝트 전체 매출(공급가) — 일부 청구면 함께 보인다 (팀장님 2026-12-07). */
+  salesTotal: string | null;
 };
 
 /* 부가세 = 청구액 × (그 프로젝트 작업 세액 합 / 공급가 합). 작업이 없으면 10%. 원 단위 반올림. */
@@ -111,7 +119,8 @@ const ROW_SQL = `
          COALESCE(cc.cus_mgr_name, p.cus_mgr_name) AS contact_name, cc.cus_mgr_email AS contact_email,
          COALESCE(NULLIF(cc.cus_mgr_hphone, ''), cc.cus_mgr_phone) AS contact_tel,
          p.prj_mgr_name, p.prj_pm_name,
-         neotms_project_bill_state(p.id) AS bill_state, neotms_project_settle_state(p.id) AS settle_state
+         neotms_project_bill_state(p.id) AS bill_state, neotms_project_settle_state(p.id) AS settle_state,
+         neotms_project_sales_total(p.id) AS sales_total
     FROM billing_request r
     JOIN project p ON p.id = r.project_id
     LEFT JOIN customer_contact cc ON cc.id = p.customer_contact_id
@@ -147,6 +156,7 @@ const toRow = (r: SqlRow): BillingRequestRow => ({
   pmName: readText(r, "prj_pm_name"),
   billState: readText(r, "bill_state"),
   settleState: readText(r, "settle_state"),
+  salesTotal: readMoney(r, "sales_total"),
 });
 
 export type BillingRequestFilter = { states: string[]; from: string | null; to: string | null; method: string | null; q: string };
@@ -324,7 +334,10 @@ export async function createBillingRequest(
     // 메일은 요청을 막지 않는다 — 실패하면 요청은 그대로 두고 이유를 돌려준다.
     let mail: BillingRequestCreated["mail"] = null;
     if (input.sendMail !== false) {
-      const recipients = [...new Set(made.finance.map((f) => (f.email ?? "").trim()).filter((e) => /^[^\s@]+@[^\s@]+$/.test(e)))];
+      const chosen = input.recipients ?? [];
+      const recipients = chosen.length > 0
+        ? [...new Set(chosen)]
+        : [...new Set(made.finance.map((f) => (f.email ?? "").trim()).filter((e) => /^[^\s@]+@[^\s@]+$/.test(e)))];
       if (recipients.length === 0) {
         mail = { sent: false, recipients, error: "메일 주소가 등록된 경영지원부 직원이 없어 메일은 보내지 않았습니다." };
       } else {
@@ -338,7 +351,8 @@ export async function createBillingRequest(
           } else {
             const fallback = composeBillingRequestMail(request, caller.name || caller.mgrId, NeotmsEnv.NEOTMS_PUBLIC_BASE_URL.replace(/\/+$/, ""));
             const m = input.mailHtml?.trim() ? { subject: input.mailSubject || fallback.subject, html: input.mailHtml } : fallback;
-            const sent = await hiworksSendEmail(signedIn.result, recipients, [], [], m.subject, m.html);
+            // hiworksSendEmail 인자 순서는 (받는 사람, 숨은 참조, 참조).
+            const sent = await hiworksSendEmail(signedIn.result, recipients, input.bcc ?? [], input.cc ?? [], m.subject, m.html);
             mail = sent.status === 200 ? { sent: true, recipients } : { sent: false, recipients, error: `하이웍스가 발송을 거절했습니다 (HTTP ${String(sent.status)}).` };
           }
         }

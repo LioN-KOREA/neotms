@@ -26,6 +26,8 @@ export interface BillingMailFacts {
   salesVat: number
   /** 요청액 (공급가). */
   amount: number
+  /** 요청액의 부가세 — 요청액 줄의 부가세포함가 (팀장님 2026-12-07). */
+  amountVat: number
   dueDay: string | null
   memo: string | null
   sender: BillingMailSender
@@ -36,24 +38,30 @@ export const escHtml = (v: string): string =>
 
 const won = (n: number) => `${n.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}원`
 
-/** 방식에 붙는 말 — 세금계산서·현금영수증은 발행, 나라빌은 청구, 카드결제는 없음(요청액 줄은 결제). */
-export function methodVerb(method: string): { phrase: string; amountWord: string; dayWord: string } {
-  if (method === '나라빌') return { phrase: '나라빌 청구', amountWord: '청구 요청액', dayWord: '청구요청일' }
-  if (method === '카드결제') return { phrase: '카드결제', amountWord: '결제 요청액', dayWord: '결제요청일' }
-  return { phrase: `${method} 발행`, amountWord: '발행 요청액', dayWord: '발행요청일' }
+/**
+ * 방식에 붙는 말 — 세금계산서·현금영수증은 발행, 나라빌은 청구, 카드결제는 없음(요청액 줄은 결제).
+ * `title` 은 메일 제목 [] 안 — 세금계산서 발행 요청 / 나라빌 청구 요청 / 카드결제 확인 요청 / 현금영수증 발행 요청.
+ */
+export function methodVerb(method: string): { phrase: string; amountWord: string; dayWord: string; title: string } {
+  if (method === '나라빌') return { phrase: '나라빌 청구', amountWord: '청구 요청액', dayWord: '청구요청일', title: '나라빌 청구 요청' }
+  if (method === '카드결제') return { phrase: '카드결제', amountWord: '결제 요청액', dayWord: '결제요청일', title: '카드결제 확인 요청' }
+  return { phrase: `${method} 발행`, amountWord: '발행 요청액', dayWord: '발행요청일', title: `${method} 발행 요청` }
 }
 
 /** 창의 날짜 칸 이름 — 카드결제는 결제요청일, 나머지는 발행요청일 (팀장님 2026-12-07). */
 export const dueDayLabel = (method: string) => (method === '카드결제' ? '결제요청일' : '발행요청일')
 
+/** 제목 — '[세금계산서 발행 요청] PRJ_000031 라이온 — 1,000,000원(공급가액)' (팀장님 2026-12-07). */
 export function billingMailSubject(f: Pick<BillingMailFacts, 'method' | 'prjCode' | 'customer' | 'amount'>): string {
-  return `[청구 요청] ${f.prjCode} ${f.customer} — ${f.method} ${won(f.amount)}`.replace(/\s+/g, ' ').trim()
+  return `[${methodVerb(f.method).title}] ${f.prjCode} ${f.customer} — ${won(f.amount)}(공급가액)`.replace(/\s+/g, ' ').trim()
 }
 
 const P = 'font-family:&quot;맑은 고딕&quot;,sans-serif;font-size:14px;line-height:1.6;margin:0;'
 const para = (html: string) => `<p style="${P}">${html}</p>`
 const blank = para('<br>')
-const bullet = (label: string, value: string) => para(`•&nbsp;${escHtml(label)}: ${escHtml(value).replace(/\n/g, '<br>')}`)
+/** 블릿 줄은 굵게 (팀장님 2026-12-07). */
+const bullet = (label: string, value: string) => para(`<b>•&nbsp;${escHtml(label)}: ${escHtml(value).replace(/\n/g, '<br>')}</b>`)
+const withVat = (supply: number, vat: number) => `${won(supply)}(공급가액) / ${won(supply + vat)}(부가세포함가)`
 
 /** 의뢰메일 국문 양식에서 서명 표만 잘라 칸을 채운다. 못 찾으면 ''. */
 export function signatureHtml(template: string, sender: BillingMailSender, logoUrl: string): string {
@@ -81,8 +89,8 @@ export function billingMailBody(f: BillingMailFacts, signature: string): string 
     para(escHtml(`아래와 같이 ${v.phrase} 요청드리니 확인해주시기 바랍니다.`)),
     blank,
     bullet('프로젝트 코드', f.prjCode),
-    bullet('프로젝트 매출액', `${won(f.salesTotal)}(공급가액) / ${won(f.salesTotal + f.salesVat)}(부가세포함가)`),
-    bullet(v.amountWord, won(f.amount)),
+    bullet('프로젝트 매출액', withVat(f.salesTotal, f.salesVat)),
+    bullet(v.amountWord, withVat(f.amount, f.amountVat)),
   ]
   if (f.dueDay) lines.push(bullet(v.dayWord, f.dueDay))
   const memo = f.memo?.trim()

@@ -621,24 +621,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
           </select>
         </div>
 
-        {/* 청구상태·정산상태 (팀장님 2026-12-04, db/027) — 고치는 칸이 아니라 청구 요청·청구·정산 탭에서 자동으로 정해진다. */}
-        {project ? (
-          <>
-            <div className={ui.field}>
-              <span className={ui.label}>청구상태</span>
-              <span title="[청구] 요청과 청구·정산 탭의 발행 기록으로 자동으로 정해집니다">
-                <StatusChip value={billStateText(project.prjBillState)} />
-              </span>
-            </div>
-            <div className={ui.field}>
-              <span className={ui.label}>정산상태</span>
-              <span title="청구·정산 탭의 정산 기록과 선결제로 자동으로 정해집니다">
-                <StatusChip value={settleStateText(project.prjSettleState)} />
-              </span>
-            </div>
-          </>
-        ) : null}
-
+        {/* 통화는 진행 상태 바로 오른쪽 (팀장님 2026-12-07) */}
         <div className={ui.field}>
           <label className={ui.label} htmlFor="prj-coin">
             통화
@@ -658,6 +641,25 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
             ))}
           </select>
         </div>
+
+        {/* 청구상태·정산상태 — 통화 아래 한 줄에 나란히 (팀장님 2026-12-07). (2026-12-04, db/027) 고치는 칸이 아니라 청구 요청·청구·정산 탭에서 자동으로 정해진다. */}
+        {project ? (
+          <div className={ui.datePair}>
+            <div className={ui.field}>
+              <span className={ui.label}>청구상태</span>
+              <span title="[청구] 요청과 청구·정산 탭의 발행 기록으로 자동으로 정해집니다">
+                <StatusChip value={billStateText(project.prjBillState)} />
+              </span>
+            </div>
+            <div className={ui.field}>
+              <span className={ui.label}>정산상태</span>
+              <span title="청구·정산 탭의 정산 기록과 선결제로 자동으로 정해집니다">
+                <StatusChip value={settleStateText(project.prjSettleState)} />
+              </span>
+            </div>
+          </div>
+        ) : null}
+
 
         {/*
          * '세금계산서' 가 있던 자리. 지금 쓰지 않으므로 뺐다 — 컬럼과 쓰기 스키마는 그대로이고,

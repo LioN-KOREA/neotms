@@ -2,7 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { BillingRequestModal } from './BillingRequestModal'
 import { progressColor, projectMoneyFacts } from './billingRequestMath'
 import { useProjectBilling } from '@/apis/billing.api'
-import { mayRequestBilling } from '@/shared/billingAccess'
+import { mayProcessBilling, mayRequestBilling } from '@/shared/billingAccess'
+import { ProjectBillingRequests } from './ProjectBillingRequests'
+import { PM_ROLE } from '@/shared/sheetKinds'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { isPoAction, type PoAction, type PoDraft } from '@/features/purchaseorders/poDraft'
 import {
@@ -588,7 +590,7 @@ export function ProjectDetailView() {
           {/* 총괄PM 배정 수락·거절 단추는 상세창에서 뺐다 (팀장님 2026-12-07) — 대시보드 '인계받은 프로젝트 목록' 에서 답한다. */}
           {/* 청구 (팀장님 2026-12-04) — 영업담당 역할의 모든 사람과 시스템관리자. 경영지원부에 청구 요청. */}
           {mayRequestBilling(profile) ? (
-            <button type="button" className={ui.btn} onClick={() => setRequestingBilling(true)}>
+            <button type="button" className={`${ui.btn} ${ui.btnBilling}`} onClick={() => setRequestingBilling(true)}>
               청구
             </button>
           ) : null}
@@ -762,19 +764,18 @@ export function ProjectDetailView() {
               <span className={ui.detailLabel}>통화</span>
               <span className={ui.detailValue}>{project.coinCode || '-'}</span>
             </div>
+            {/* 시작일/마감일 한 칸 — '시작 → 마감' (팀장님 2026-12-07) */}
             <div className={ui.detailItem}>
-              <span className={ui.detailLabel}>시작일</span>
+              <span className={ui.detailLabel}>시작일/마감일</span>
               <span className={ui.detailValue}>
                 {formatDate(project.prjSday)}
                 {project.prjSdayTime ? ` ${formatTime(project.prjSdayTime)}` : ''}
-              </span>
-            </div>
-            <div className={ui.detailItem}>
-              <span className={ui.detailLabel}>마감일</span>
-              <span className={`${ui.detailValue} ${overdue ? ui.amountNeg : ''}`.trim()}>
-                {formatDate(project.prjEday)}
-                {project.prjEdayTime ? ` ${formatTime(project.prjEdayTime)}` : ''}
-                {overdue ? ' (지남)' : ''}
+                {' → '}
+                <span className={overdue ? ui.amountNeg : undefined}>
+                  {formatDate(project.prjEday)}
+                  {project.prjEdayTime ? ` ${formatTime(project.prjEdayTime)}` : ''}
+                  {overdue ? ' (지남)' : ''}
+                </span>
               </span>
             </div>
             <div className={ui.detailItem}>
@@ -783,13 +784,10 @@ export function ProjectDetailView() {
                 {[project.prjMgrName, project.prjPmName].filter(Boolean).join(' / ') || '-'}
               </span>
             </div>
+            {/* 고객사/담당자 한 칸 (팀장님 2026-12-07) */}
             <div className={ui.detailItem}>
-              <span className={ui.detailLabel}>고객사</span>
-              <span className={ui.detailValue}>{project.cusCodeName || '-'}</span>
-            </div>
-            <div className={ui.detailItem}>
-              <span className={ui.detailLabel}>고객사 담당자</span>
-              <span className={ui.detailValue}>{project.cusMgrName || '-'}</span>
+              <span className={ui.detailLabel}>고객사/담당자</span>
+              <span className={ui.detailValue}>{[project.cusCodeName, project.cusMgrName].filter(Boolean).join(' / ') || '-'}</span>
             </div>
             <div className={ui.detailItem}>
               <span className={ui.detailLabel}>분야</span>
@@ -1566,6 +1564,16 @@ export function ProjectDetailView() {
           </>
         )}
       </div>
+
+      {/* ── 청구 및 정산 (팀장님 2026-12-07) — 프로젝트 매니저(PRJ_MGR) 역할에게는 숨김 ── */}
+      {profile?.roleCode !== PM_ROLE ? (
+        <ProjectBillingRequests
+          requests={billingQuery.data?.requests ?? []}
+          salesTotal={billingQuery.data?.salesTotal}
+          canProcess={mayProcessBilling(profile)}
+          loading={billingQuery.isLoading}
+        />
+      ) : null}
 
       {requestingBilling ? (
         <BillingRequestModal projectId={project.id} prjCode={project.prjCode} onClose={() => setRequestingBilling(false)} onDone={setNotice} />

@@ -196,7 +196,7 @@ describe("project detail — 인계 여부, numbers, and the 대기 -> 진행 mo
     expect(code).toContain("if (handed.length > 0) await pgExecute(StartWaitingJobsOps(handed));");
     const view = read("frontend/src/features/projects/ProjectDetailView.tsx");
     expect(view).not.toContain("ProjectHandoverStatus");
-    expect(view).toContain("<span className={ui.detailLabel}>고객사</span>");
+    expect(view).toContain("<span className={ui.detailLabel}>고객사/담당자</span>");
   });
 });
 

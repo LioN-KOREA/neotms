@@ -51,6 +51,8 @@ export interface BillingRequest {
   pmName: string | null
   billState: string | null
   settleState: string | null
+  /** 프로젝트 전체 매출(공급가) (팀장님 2026-12-07). */
+  salesTotal?: string | null
 }
 
 export interface ProjectBilling {
@@ -121,6 +123,10 @@ export interface BillingRequestInput {
   /** 화면에서 만든(또는 미리보기에서 고친) 메일 — 있으면 서버는 이것을 그대로 보낸다 (팀장님 2026-12-07). */
   mailSubject?: string
   mailHtml?: string
+  /** 받는 사람·참조·숨은 참조 (팀장님 2026-12-07). */
+  recipients?: string[]
+  cc?: string[]
+  bcc?: string[]
 }
 export interface BillingRequestCreated {
   request: BillingRequest

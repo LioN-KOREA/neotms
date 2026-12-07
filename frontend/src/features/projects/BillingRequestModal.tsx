@@ -18,9 +18,16 @@ import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import { NumberInput } from '@/shared/ui/NumberInput'
 import { StoredAccount } from '@/shared/ui/StoredAccount'
+import { CcFavorites } from '@/features/projects/CcFavorites'
+import { EmailChips, type EmailChip } from '@/shared/ui/EmailChips'
+import { parseEmailChip } from '@/shared/ui/emailChipParse'
 import ui from '@/shared/ui/ui.module.css'
 import { billingMailBody, billingMailSubject, dueDayLabel, signatureHtml } from './billingRequestMail'
 import { requestDefaults, vatOfRequest } from './billingRequestMath'
+
+/** 받는 사람 기본값 (팀장님 2026-12-07). */
+const DEFAULT_TO = 'biz@lion-korea.com'
+const CHIP_HINT = '이름 <주소> 또는 주소 — 쉼표·Enter 로 구분'
 
 const won = (n: number) => `${n.toLocaleString('ko-KR', { maximumFractionDigits: 2 })}원`
 
@@ -44,6 +51,11 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
   const [dueDay, setDueDay] = useState('')
   const [memo, setMemo] = useState('')
   const [sendMail, setSendMail] = useState(true)
+  const [to, setTo] = useState<EmailChip[]>(() => [parseEmailChip(DEFAULT_TO)].filter((c): c is EmailChip => !!c))
+  const [cc, setCc] = useState<EmailChip[]>([])
+  const [bcc, setBcc] = useState<EmailChip[]>([])
+  /** 숨은 참조는 처음엔 접어 둔다 — 참조 옆 ▾ 로 펼침 (팀장님 2026-12-07). */
+  const [showBcc, setShowBcc] = useState(false)
   const [manual, setManual] = useState(false)
   const [hiworksId, setHiworksId] = useState('')
   const [hiworksPassword, setHiworksPassword] = useState('')
@@ -72,6 +84,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
       salesTotal: Number(data.salesTotal) || 0,
       salesVat: Number(data.salesVat) || 0,
       amount: amt,
+      amountVat: vat,
       dueDay: dueDay || null,
       memo: memo.trim() || null,
       sender: { name: sender?.name ?? null, position: sender?.position ?? null, phone: sender?.phone ?? null, email: sender?.email ?? null },
@@ -80,13 +93,16 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
     return { subject: billingMailSubject(facts), html: billingMailBody(facts, sig) }
   })()
   const mail = mailEdit ?? composed
-  const mailReady = !sendMail || (!!mail && !signature.isLoading)
+  const badChips = [...to, ...cc, ...bcc].some((c) => !c.valid)
+  const mailReady = !sendMail || (!!mail && !signature.isLoading && to.length > 0 && !badChips)
 
   const canSend =
     !!d && !!method && amt > 0 && amt <= d.left + 0.001 && !pending && mailReady && (!sendMail || useStored || (hiworksId.trim().length > 0 && hiworksPassword.length > 0))
 
-  const submit = async () => {
+  /** `override` — 미리보기의 [적용·청구요청] 이 고친 메일을 바로 넘긴다 (상태가 바뀌기 전에 보내므로). */
+  const submit = async (override?: { subject: string; html: string }) => {
     if (!d || !canSend) return
+    const out = override ?? mail
     setError(null)
     try {
       const res = await create.mutateAsync({
@@ -99,11 +115,14 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
           sendMail,
           hiworksId: sendMail && !useStored ? hiworksId.trim() : undefined,
           hiworksPassword: sendMail && !useStored ? hiworksPassword : undefined,
-          mailSubject: sendMail && mail ? mail.subject : undefined,
-          mailHtml: sendMail && mail ? mail.html : undefined,
+          mailSubject: sendMail && out ? out.subject : undefined,
+          mailHtml: sendMail && out ? out.html : undefined,
+          recipients: sendMail ? to.map((c) => c.email) : undefined,
+          cc: sendMail ? cc.map((c) => c.email) : undefined,
+          bcc: sendMail ? bcc.map((c) => c.email) : undefined,
         },
       })
-      const mailText = !res.mail ? '' : res.mail.sent ? ` 경영지원부(${res.mail.recipients.join(', ')})에 메일도 보냈습니다.` : ` 메일은 보내지 못했습니다: ${res.mail.error ?? ''}`
+      const mailText = !res.mail ? '' : res.mail.sent ? ` ${res.mail.recipients.join(', ')} 에 메일도 보냈습니다.` : ` 메일은 보내지 못했습니다: ${res.mail.error ?? ''}`
       onDone?.(`청구 요청을 보냈습니다 — ${method} ${won(amt)}.${mailText}`)
       onClose()
     } catch (e) {
@@ -116,14 +135,24 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
       title={`청구 요청${prjCode ? ` — ${prjCode}` : ''}`}
       onClose={onClose}
       width={600}
-      isDirty={method !== '세금계산서' || amount !== null || !!memo || !!dueDay || mailEdit !== null}
+      isDirty={method !== '세금계산서' || amount !== null || !!memo || !!dueDay || mailEdit !== null || cc.length > 0 || bcc.length > 0 || to.map((c) => c.email).join() !== DEFAULT_TO}
       footer={
         <>
-          <button type="button" className={ui.btn} onClick={onClose} disabled={pending}>
-            취소
+          {/* 메일 미리보기 | 청구 요청 | 취소 (팀장님 2026-12-07) */}
+          <button
+            type="button"
+            className={ui.btn}
+            onClick={() => setPreviewing(true)}
+            disabled={pending || !sendMail || !composed}
+            title={sendMail ? '경영지원부에 갈 메일을 보고 고칩니다' : '하이웍스 메일 보내기를 켜면 볼 수 있습니다'}
+          >
+            메일 미리보기
           </button>
           <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => void submit()} disabled={!canSend}>
             {pending ? '보내는 중…' : '청구 요청'}
+          </button>
+          <button type="button" className={ui.btn} onClick={onClose} disabled={pending}>
+            취소
           </button>
         </>
       }
@@ -191,10 +220,49 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
             경영지원부에 하이웍스 메일도 보내기 (앱 알림은 늘 갑니다)
           </label>
           {sendMail ? (
+            <>
+              {/* 받는 사람·참조·숨은 참조 + 즐겨찾기(내 설정 prefs.view.ccFav, 다음에도 그대로) — 팀장님 2026-12-07 */}
+              <div className={ui.field}>
+                <label className={`${ui.label} ${ui.required}`} htmlFor="brq-mail-to">
+                  받는 사람
+                </label>
+                <EmailChips id="brq-mail-to" value={to} onChange={setTo} disabled={pending} placeholder={CHIP_HINT} />
+                <CcFavorites value={to} onChange={setTo} disabled={pending} />
+              </div>
+              <div className={ui.field}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                  <label className={ui.label} htmlFor="brq-mail-cc">
+                    참조
+                  </label>
+                  <button
+                    type="button"
+                    className={ui.btnLink}
+                    style={{ padding: '0 4px', fontSize: 11, lineHeight: 1 }}
+                    onClick={() => setShowBcc((v) => !v)}
+                    aria-expanded={showBcc || bcc.length > 0}
+                    title={showBcc || bcc.length > 0 ? '숨은 참조 접기' : '숨은 참조 펼치기'}
+                    disabled={bcc.length > 0}
+                  >
+                    {showBcc || bcc.length > 0 ? '▲' : '▼'}
+                  </button>
+                </div>
+                <EmailChips id="brq-mail-cc" value={cc} onChange={setCc} disabled={pending} placeholder={CHIP_HINT} />
+                <CcFavorites value={cc} onChange={setCc} disabled={pending} />
+              </div>
+              {showBcc || bcc.length > 0 ? (
+              <div className={ui.field}>
+                <label className={ui.label} htmlFor="brq-mail-bcc">
+                  숨은 참조
+                </label>
+                <EmailChips id="brq-mail-bcc" value={bcc} onChange={setBcc} disabled={pending} placeholder={CHIP_HINT} />
+                <CcFavorites value={bcc} onChange={setBcc} disabled={pending} />
+              </div>
+              ) : null}
+              {to.length === 0 ? <span className={ui.hint}>받는 사람을 한 명 이상 넣어 주세요.</span> : null}
+            </>
+          ) : null}
+          {sendMail && (mailEdit || signature.isLoading) ? (
             <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
-              <button type="button" className={ui.btn} onClick={() => setPreviewing(true)} disabled={pending || !composed}>
-                메일 미리보기
-              </button>
               {mailEdit ? (
                 <span className={ui.hint}>
                   미리보기에서 고친 메일로 보냅니다 (그 뒤 창에서 바꾼 값은 메일에 들어가지 않습니다).
@@ -262,6 +330,13 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
             setMailEdit(m)
             setPreviewing(false)
           }}
+          canSend={canSend}
+          pending={pending}
+          onApplySend={(m) => {
+            setMailEdit(m)
+            setPreviewing(false)
+            void submit(m)
+          }}
         />
       ) : null}
     </Modal>
@@ -269,7 +344,16 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
 }
 
 /** 메일 미리보기 — 제목과 본문(서명 포함)을 고칠 수 있다. [적용] 하면 그 메일로 보낸다. */
-function BillingMailPreview(props: { subject: string; html: string; onClose: () => void; onApply: (m: { subject: string; html: string }) => void }) {
+function BillingMailPreview(props: {
+  subject: string
+  html: string
+  onClose: () => void
+  onApply: (m: { subject: string; html: string }) => void
+  /** [적용·청구요청] — 고친 메일로 바로 요청까지 (팀장님 2026-12-07). */
+  onApplySend: (m: { subject: string; html: string }) => void
+  canSend: boolean
+  pending: boolean
+}) {
   const [subject, setSubject] = useState(props.subject)
   const [edited, setEdited] = useState(false)
   const editor = useRef<HTMLDivElement>(null)
@@ -277,6 +361,7 @@ function BillingMailPreview(props: { subject: string; html: string; onClose: () 
   useEffect(() => {
     if (editor.current) editor.current.innerHTML = html
   }, [html])
+  const current = () => ({ subject: subject.trim() || props.subject, html: editor.current?.innerHTML ?? props.html })
   return (
     <Modal
       title="메일 미리보기"
@@ -285,15 +370,15 @@ function BillingMailPreview(props: { subject: string; html: string; onClose: () 
       isDirty={edited || subject !== props.subject}
       footer={
         <>
-          <button type="button" className={ui.btn} onClick={props.onClose}>
-            닫기
+          {/* 적용·청구요청 | 적용 | 취소 — 취소 말고는 색 (팀장님 2026-12-07) */}
+          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => props.onApplySend(current())} disabled={!props.canSend || props.pending}>
+            적용·청구요청
           </button>
-          <button
-            type="button"
-            className={`${ui.btn} ${ui.btnPrimary}`}
-            onClick={() => props.onApply({ subject: subject.trim() || props.subject, html: editor.current?.innerHTML ?? props.html })}
-          >
+          <button type="button" className={`${ui.btn} ${ui.btnBilling}`} onClick={() => props.onApply(current())} disabled={props.pending}>
             적용
+          </button>
+          <button type="button" className={ui.btn} onClick={props.onClose}>
+            취소
           </button>
         </>
       }
