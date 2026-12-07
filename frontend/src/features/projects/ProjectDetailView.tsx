@@ -338,7 +338,6 @@ export function ProjectDetailView() {
   }, [pos])
 
   const mayUpdateProject = may(profile, NEOTMS_PERMISSION_PROJECT_UPDATE)
-  const acceptance = project?.acceptance ?? []
   const mayReadJob = may(profile, NEOTMS_PERMISSION_JOB_READ)
   const mayCreateJob = may(profile, NEOTMS_PERMISSION_JOB_CREATE)
   const mayUpdateJob = may(profile, NEOTMS_PERMISSION_JOB_UPDATE)
@@ -605,43 +604,7 @@ export function ProjectDetailView() {
 
       {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
 
-      {/*
-       * The answers given on this project, and the reasons.
-       *
-       * Above the money, because on a rejected project this is the only thing on the screen that
-       * says what has to happen next - and the figures below it are revenue nobody is working on.
-       *
-       * Rendered only when there is something to show. An unanswered project draws nothing here;
-       * the chip in the title row already says so, and an empty card headed 'acceptance history' would read
-       * as a feature that is broken rather than as a project nobody has answered for yet.
-       */}
-      {acceptance.length > 0 ? (
-        <div className={ui.card}>
-          <div className={ui.cardHeader}>
-            <span>수락 이력</span>
-          </div>
-          <div className={ui.cardBody}>
-            {acceptance.map((answer) => (
-              <div key={answer.id} className={ui.detailItem}>
-                <span className={ui.detailLabel}>
-                  <AcceptanceChip status={answer.status} />
-                </span>
-                <span className={ui.detailValue}>
-                  {answer.staffName || '(이름 없음)'}
-                  <span className={ui.hint}> · {formatDateTime(answer.createdAt) || '-'}</span>
-                  {/*
-                   * The reason, on its own line. A rejection without one is normal - the box is
-                   * optional - and saying so beats a blank space that reads as a loading state.
-                   */}
-                  <div className={answer.note ? undefined : ui.cellMuted}>
-                    {answer.note || '남긴 메모가 없습니다.'}
-                  </div>
-                </span>
-              </div>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      {/* 수락 이력 카드는 뺐다 (팀장님 2026-12-07 — 필요 없음). */}
       {/* 삭제 거절을 읽을 수 있는 자리. 두 표가 멀리 떨어져 있어 각 표 안에 두면 스크롤
           밖에서 사라지므로, 알림은 화면 머리에 모아 둔다. */}
       <ErrorNotice error={deleteJob.error} />
@@ -675,18 +638,12 @@ export function ProjectDetailView() {
         </div>
         <div className={ui.stat}>
           <span className={ui.statLabel}>수익 · 수익률</span>
+          {/* 수익률도 같은 큰 글씨로 수익 옆에 ' | ' 로 (팀장님 2026-12-07). 셀 수 없으면 작은 안내만. */}
           <span className={ui.statValue}>
             <Amount value={margin} kind="margin" />
+            {marginRate !== null ? <>{' | '}{marginRate}%</> : null}
           </span>
-          {/*
-           * 비율은 `.statValue` 가 아니라 `.hint` 다 — 19px 두 줄은 어느 쪽이 주된 숫자인지를
-           * 모호하게 만들고, 이 화면의 주된 숫자는 금액이다.
-           *
-           * 세지 못한 이유를 문장으로 적는 분기는 `marginRate` 주석 참고.
-           */}
-          <span className={ui.hint}>
-            {marginRate === null ? '매출이 0이라 수익률을 셀 수 없습니다.' : `${marginRate}%`}
-          </span>
+          {marginRate === null ? <span className={ui.hint}>매출이 0이라 수익률을 셀 수 없습니다.</span> : null}
         </div>
       </div>
 

@@ -17,6 +17,7 @@ import {
   vatOfRequest,
 } from "../frontend/src/features/projects/billingRequestMath";
 import { settleSheetText } from "../frontend/src/features/pmsheet/settle";
+import { groupNumber } from "../frontend/src/apis/jobGroupCode";
 import { addMonths, dayOfThisMonthKst } from "../frontend/src/shared/utils/format";
 import { billingMailBody, billingMailSubject, dueDayLabel, methodVerb, signatureHtml } from "../frontend/src/features/projects/billingRequestMail";
 import { draftFromLines, linesFromDraft } from "../frontend/src/features/projects/billingDraft";
@@ -248,5 +249,28 @@ describe("청구 및 정산 란·청구요청 목록 열 (팀장님 2026-12-07)"
     expect(d).toContain("canProcess={mayProcessBilling(profile)}");
     expect(d).toContain("{profile?.roleCode !== PM_ROLE ? (");
     expect(d).toContain("시작일/마감일");
+  });
+});
+
+describe("작업 그룹 코드 두 자리·청구액 단추 (팀장님 2026-12-07)", () => {
+  const read = (f: string) => readFileSync(path.join(__dirname, "..", f), "utf8");
+  test("db/028 — 새 코드에 무작위 두 자리, 옛 코드는 코드마다 같은 두 자리", () => {
+    const sql = read("db/028_job_group_suffix.sql");
+    expect(sql).toContain("nextval('job_group_seq')::text || neotms_job_group_suffix()");
+    expect(sql).toContain("WHERE job_group ~ '^[A-Z][0-9]+$'");
+    expect(sql).toContain("NOT LIKE '%db/028%'");
+    expect(sql).toContain("SELECT DISTINCT job_group AS code");
+  });
+  test("정렬 번호는 두 자리가 붙어도 읽는다", () => {
+    expect(groupNumber("J6012a7")).toBe(6012);
+    expect(groupNumber("J6012")).toBe(6012);
+    expect(groupNumber("X601708")).toBe(6017);
+    expect(groupNumber("J1000012")).toBe(10000);
+    expect(groupNumber("j6012")).toBe(Number.MAX_SAFE_INTEGER);
+  });
+  test("청구액 +천만 +백만 +십만 +만", () => {
+    const m = read("frontend/src/features/projects/BillingRequestModal.tsx");
+    for (const l of ["'+천만', 10_000_000", "'+백만', 1_000_000", "'+십만', 100_000", "'+만', 10_000"]) expect(m).toContain(l);
+    expect(m).toContain("setAmount(String(Math.min(d.left, amt + add)))");
   });
 });

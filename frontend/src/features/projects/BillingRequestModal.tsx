@@ -201,6 +201,27 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
                 disabled={pending}
                 title={`최대 ${won(d.left)}`}
               />
+              {/* +천만 +백만 +십만 +만 — 지금 금액에 더한다, 남은 금액을 넘으면 남은 금액까지 (팀장님 2026-12-07) */}
+              <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', marginTop: 3 }}>
+                {(
+                  [
+                    ['+천만', 10_000_000],
+                    ['+백만', 1_000_000],
+                    ['+십만', 100_000],
+                    ['+만', 10_000],
+                  ] as const
+                ).map(([label, add]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    className={`${ui.btn} ${ui.btnSm}`}
+                    disabled={pending}
+                    onClick={() => setAmount(String(Math.min(d.left, amt + add)))}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               <span className={ui.hint}>
                 부가세 {won(vat)} · 합계 {won(amt + vat)}
               </span>
