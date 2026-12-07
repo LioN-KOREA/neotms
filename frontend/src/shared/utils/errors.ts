@@ -53,6 +53,8 @@ export function describeError(error: unknown): string {
     }
   }
   if (error instanceof Error) return error.message
+  // 화면이 만든 안내 글은 그대로 보인다 (2026-12-07 — 인보이스 'PO 없음' 안내가 '알 수 없는 오류' 로 가려졌었다).
+  if (typeof error === 'string' && error.trim()) return error
   return '알 수 없는 오류가 발생했습니다.'
 }
 

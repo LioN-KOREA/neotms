@@ -41,6 +41,18 @@ describe("settle paste helpers", () => {
     expect(normalizeDay("2026년 12월 7일", 2026)).toBe("2026-12-07");
     expect(normalizeDay("46363", 2026)).toBe("2026-12-07");
     expect(normalizeDay("2026-02-30", 2026)).toBeNull();
+    // mmdd · 요일 붙은 것 (2026-12-07)
+    expect(normalizeDay("1207", 2026)).toBe("2026-12-07");
+    expect(normalizeDay("12.07", 2026)).toBe("2026-12-07");
+    expect(normalizeDay("12/7(월)", 2026)).toBe("2026-12-07");
+    expect(normalizeDay("12/07 (Mon)", 2026)).toBe("2026-12-07");
+    expect(normalizeDay("2026-12-07(월)", 2026)).toBe("2026-12-07");
+    expect(normalizeDay("2026.12.07 월요일", 2026)).toBe("2026-12-07");
+    expect(normalizeDay("1207（월）", 2026)).toBe("2026-12-07");
+    expect(normalizeDay("20261207 Mon.", 2026)).toBe("2026-12-07");
+    expect(normalizeDay("12.7 Tuesday", 2026)).toBe("2026-12-07");
+    expect(normalizeDay("2026. 12. 7. (월)", 2026)).toBe("2026-12-07");
+    expect(normalizeDay("1332", 2026)).toBeNull();
     expect(normalizeDay("어제", 2026)).toBeNull();
   });
 
@@ -109,5 +121,12 @@ describe("wiring", () => {
     expect(h).toContain('const SETTLEMENTS = "/api/v0/settlements";');
     expect(h).toContain("path: `${SETTLEMENTS}/bulk`");
     expect(read("lambdas/neotms/nodejs/neotms/projects/NeotmsSettlements.ts")).toContain("b.method IN ('세금계산서', '나라빌')");
+  });
+});
+
+describe("error text (2026-12-07)", () => {
+  test("a plain message string is shown as is", () => {
+    const src = read("frontend/src/shared/utils/errors.ts");
+    expect(src).toContain("if (typeof error === 'string' && error.trim()) return error");
   });
 });

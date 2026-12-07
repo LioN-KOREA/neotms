@@ -5,7 +5,7 @@
  * [검사] 로 줄마다 결과를 보고, [확인] 으로 등록한다. 형식이 틀린 줄·없는 PRCODE·정산 잔액을 넘는 줄(같은 프로젝트는 위에서부터 누적)은
  * 경고 뒤 빼고 나머지만 등록한다 (팀장님 결정). 등록하면 프로젝트 정산상태·작업 진행상태가 저절로 바뀐다.
  */
-import { useState, type ClipboardEvent } from 'react'
+import { useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { bulkSettlements, settlementKeys, type BulkInputRow, type BulkRowResult } from '@/apis/settlement.api'
 import { askConfirm } from '@/shared/ui/dialogs'
@@ -13,8 +13,11 @@ import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
 import { emptyCells, pasteInto, readGrid, SETTLE_COLUMNS, type Cells } from './settlePaste'
+import sh from './SettlementBulkModal.module.css'
 
-const START_ROWS = 20
+const START_ROWS = 30
+const LETTERS = ['A', 'B', 'C', 'D'] as const
+const cellId = (r: number, c: number) => `stl-cell-${String(r)}-${String(c)}`
 const won = (v: string | number) => `${Number(v).toLocaleString('ko-KR', { maximumFractionDigits: 3 })}원`
 
 type Mark = { tone: 'ok' | 'bad'; text: string }
@@ -32,6 +35,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
   const [marks, setMarks] = useState<Record<number, Mark>>({})
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const [active, setActive] = useState<{ r: number; c: number }>({ r: 0, c: 0 })
   const filled = grid.filter((r) => r.some((c) => c.trim() !== '')).length
 
   const update = (next: Cells[]) => {
@@ -45,6 +49,32 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
     if (!/[\t\n]/.test(text.replace(/\n+$/, ''))) return // 한 칸짜리는 보통 붙여넣기
     e.preventDefault()
     update(pasteInto(grid, row, col, text))
+  }
+
+  /** 엑셀처럼 칸 옮기기 — 방향키(글자 끝에서)·Enter(아래)·Tab(오른쪽)·Delete(칸 비우기는 기본 동작). */
+  const focusCell = (r: number, c: number) => {
+    const rr = Math.max(0, Math.min(grid.length - 1, r))
+    const cc = Math.max(0, Math.min(3, c))
+    document.getElementById(cellId(rr, cc))?.focus()
+  }
+  const onKey = (r: number, c: number) => (e: KeyboardEvent<HTMLInputElement>) => {
+    const el = e.currentTarget
+    const atStart = el.selectionStart === 0 && el.selectionEnd === 0
+    const atEnd = el.selectionStart === el.value.length
+    if (e.key === 'ArrowDown' || (e.key === 'Enter' && !e.shiftKey)) {
+      e.preventDefault()
+      if (r === grid.length - 1) update([...grid, emptyCells()])
+      setTimeout(() => focusCell(r + 1, c))
+    } else if (e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey)) {
+      e.preventDefault()
+      focusCell(r - 1, c)
+    } else if (e.key === 'ArrowRight' && atEnd && c < 3) {
+      e.preventDefault()
+      focusCell(r, c + 1)
+    } else if (e.key === 'ArrowLeft' && atStart && c > 0) {
+      e.preventDefault()
+      focusCell(r, c - 1)
+    }
   }
 
   /** 검사 — 줄마다 표시. 등록할 수 있는 줄(시트 줄 번호와 값)과 문제 수를 돌려준다. */
@@ -156,49 +186,79 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
     >
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         <p className={ui.hint} style={{ margin: 0 }}>
-          엑셀·구글 시트에서 <b>PRCODE · 정산 유형 · 정산일 · 정산액</b> 네 열을 복사해 첫 칸(1행 PRCODE)에 붙여넣으세요. 머리글 줄은 같이 붙여도 됩니다.
-          정산 유형은 카드결제·계좌송금 (카드·송금·이체 같은 말도 알아봅니다), 금액은 공급가 기준입니다.
+          엑셀·구글 시트에서 <b>PRCODE · 정산 유형 · 정산일 · 정산액</b> 네 열을 복사해 <b>A1 칸</b>을 누르고 <b>Ctrl+V</b> 하세요 (다른 칸에서 붙이면 그 칸부터 채웁니다). 머리글 줄은 같이 붙여도 됩니다.
+          정산 유형은 카드결제·계좌송금 (카드·송금·이체 같은 말도 알아봅니다), 정산일은 1207·12/7·12.07·2026-12-07 같은 모양에 요일 (월) 이 붙어도 됩니다. 금액은 공급가 기준입니다.
         </p>
-        <div className={ui.tableWrap} style={{ maxHeight: 460, overflow: 'auto' }}>
-          <table className={ui.table}>
-            <thead>
-              <tr>
-                <th style={{ width: 36 }}>#</th>
-                {SETTLE_COLUMNS.map((c) => (
-                  <th key={c}>{c}</th>
-                ))}
-                <th>결과</th>
-              </tr>
-            </thead>
-            <tbody>
-              {grid.map((cells, r) => {
-                const mark = marks[r + 1]
-                return (
-                  <tr key={r} style={mark?.tone === 'bad' ? { background: '#fdecea' } : undefined}>
-                    <td className={ui.cellMuted}>{r + 1}</td>
-                    {cells.map((v, c) => (
-                      <td key={c} style={{ padding: 2 }}>
-                        <input
-                          className={ui.input}
-                          style={{ width: '100%', minWidth: c === 0 ? 120 : 90, textAlign: c === 3 ? 'right' : undefined }}
-                          value={v}
-                          aria-label={`${String(r + 1)}행 ${SETTLE_COLUMNS[c]!}`}
-                          onPaste={onPaste(r, c)}
-                          onChange={(e) => update(grid.map((row, i) => (i === r ? (row.map((x, j) => (j === c ? e.target.value : x)) as Cells) : row)))}
-                          disabled={busy}
-                        />
+        {/* 엑셀 창처럼 (팀장님 2026-12-07): 이름 칸·격자선·열 문자·행 번호, 고른 칸 초록 테두리. 아무 칸에서나 Ctrl+V. */}
+        <div>
+          <div className={sh.formulaBar}>
+            <b>
+              {LETTERS[active.c]}
+              {active.r + 1}
+            </b>
+            <span>{grid[active.r]?.[active.c] || <span style={{ color: '#aaa' }}>엑셀·구글 시트에서 네 열을 복사해 A1 칸에서 Ctrl+V</span>}</span>
+          </div>
+          <div className={sh.sheet}>
+            <table className={sh.grid}>
+              <colgroup>
+                <col style={{ width: 40 }} />
+                <col style={{ width: '20%' }} />
+                <col style={{ width: '15%' }} />
+                <col style={{ width: '15%' }} />
+                <col style={{ width: '17%' }} />
+                <col />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th className={sh.corner} />
+                  {SETTLE_COLUMNS.map((name, c) => (
+                    <th key={name} className={sh.colHead}>
+                      <span className={sh.letter}>{LETTERS[c]}</span>
+                      <span className={sh.name}>{name}</span>
+                    </th>
+                  ))}
+                  <th className={sh.colHead}>
+                    <span className={sh.letter}>&nbsp;</span>
+                    <span className={sh.name}>검사 결과</span>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {grid.map((cells, r) => {
+                  const mark = marks[r + 1]
+                  return (
+                    <tr key={r} className={`${active.r === r ? sh.activeRow : ''} ${mark?.tone === 'bad' ? sh.bad : ''}`}>
+                      <td className={sh.rowHead}>{r + 1}</td>
+                      {cells.map((v, c) => (
+                        <td key={c}>
+                          <input
+                            id={cellId(r, c)}
+                            className={`${sh.cell} ${c === 3 ? sh.num : ''}`}
+                            value={v}
+                            aria-label={`${LETTERS[c]!}${String(r + 1)} ${SETTLE_COLUMNS[c]!}`}
+                            autoComplete="off"
+                            spellCheck={false}
+                            onFocus={() => setActive({ r, c })}
+                            onKeyDown={onKey(r, c)}
+                            onPaste={onPaste(r, c)}
+                            onChange={(e) => update(grid.map((row, i) => (i === r ? (row.map((x, j) => (j === c ? e.target.value : x)) as Cells) : row)))}
+                            disabled={busy}
+                          />
+                        </td>
+                      ))}
+                      <td className={sh.result} style={{ color: mark?.tone === 'bad' ? '#d93025' : mark ? '#188038' : undefined }} title={mark?.text}>
+                        {mark?.text ?? ''}
                       </td>
-                    ))}
-                    <td style={{ fontSize: 12, color: mark?.tone === 'bad' ? '#d93025' : mark ? '#188038' : undefined }}>{mark?.text ?? ''}</td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
+                    </tr>
+                  )
+                })}
+              </tbody>
+            </table>
+          </div>
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => update([...grid, ...Array.from({ length: START_ROWS }, emptyCells)])} disabled={busy}>
-            + 20줄 더
+            + 30줄 더
           </button>
           <button
             type="button"

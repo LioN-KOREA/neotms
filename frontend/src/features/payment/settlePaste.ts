@@ -3,7 +3,8 @@
  *
  * 엑셀·구글 시트에서 복사하면 탭으로 칸, 줄바꿈으로 줄이 나뉜 글이 온다. 열 순서는 PRCODE · 정산 유형 · 정산일 · 정산액.
  *   * 정산 유형: 비슷한 말은 맞춘다 (팀장님 결정) — 카드·신용카드·법인카드 → 카드결제, 송금·계좌·이체·입금·현금 → 계좌송금.
- *   * 정산일: 2026-12-07 · 2026.12.07 · 2026. 12. 7. · 2026/12/7 · 20261207 · 12/7 · 12-7 (해는 올해) · 엑셀 날짜 숫자(45998).
+ *   * 정산일: 2026-12-07 · 2026.12.07 · 2026. 12. 7. · 2026/12/7 · 20261207 · 12/7 · 12.7 · 12-7 · 1207(mmdd) (해는 올해) · 엑셀 날짜 숫자(45998).
+ *            뒤에 요일이 붙어 있어도 된다 (팀장님 2026-12-07): 12/7(월) · 2026-12-07 (Mon) · 12.07 월요일 · 1207（월） · 12/7 Mon.
  *   * 정산액: 1,234,000 · ₩1,234,000 · 1234000원 · 1,234.5 — 쉼표·통화 기호·'원' 을 뗀다.
  */
 
@@ -77,8 +78,15 @@ const valid = (y: number, m: number, d: number): string | null => {
 }
 
 /** 날짜 → YYYY-MM-DD. 해가 없으면 thisYear. 못 알아보면 null. */
+/** 끝에 붙은 요일 떼기 — '(월)' '（화）' '[수]' '(Mon)' '월요일' 'Tue' 'Tues.' 등. */
+const WEEKDAY = /[\s,]*[(（[]?\s*(월|화|수|목|금|토|일)(요일)?\s*[)）\]]?\.?$|[\s,]*[(（[]?\s*(mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(day|nesday|sday|urday)?\.?\s*[)）\]]?\.?$/i
+
+export function stripWeekday(raw: string): string {
+  return raw.trim().replace(WEEKDAY, '').trim()
+}
+
 export function normalizeDay(raw: string, thisYear: number): string | null {
-  const s = raw.trim().replace(/\s+/g, '').replace(/\.$/, '')
+  const s = stripWeekday(raw).replace(/\s+/g, '').replace(/\.$/, '')
   if (!s) return null
   let m = /^(\d{4})[-./년](\d{1,2})[-./월](\d{1,2})일?$/.exec(s)
   if (m) return valid(Number(m[1]), Number(m[2]), Number(m[3]))
@@ -87,6 +95,9 @@ export function normalizeDay(raw: string, thisYear: number): string | null {
   m = /^(\d{2})[-./](\d{1,2})[-./](\d{1,2})$/.exec(s)
   if (m) return valid(2000 + Number(m[1]), Number(m[2]), Number(m[3]))
   m = /^(\d{1,2})[-./월](\d{1,2})일?$/.exec(s)
+  if (m) return valid(thisYear, Number(m[1]), Number(m[2]))
+  // mmdd (네 자리) — 1207 → 올해 12월 7일.
+  m = /^(\d{2})(\d{2})$/.exec(s)
   if (m) return valid(thisYear, Number(m[1]), Number(m[2]))
   // 엑셀 날짜 일련번호 (1900 날짜 체계, 2000~2099 범위만).
   if (/^\d{5}$/.test(s)) {
