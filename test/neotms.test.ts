@@ -4705,7 +4705,9 @@ describe("the 결제 print documents", () => {
     expect(perms).toContain("path: '/payment/invoices'");
     // 셋째는 선결제 (2026-11-30) — 같은 결제 묶음이지만 권한은 anyStaff (PM 유저에게는 숨김).
     // 넷째는 청구요청 (2026-12-04, db/027) — anyStaff + financeOnly (경영지원부·시스템관리자).
-    expect(perms.match(/menuId: NeotmsMenuId\.PAYMENT/g)?.length).toBe(4);
+    // 다섯째는 정산 확인 (2026-12-07) — anyStaff + financeOnly.
+    expect(perms.match(/menuId: NeotmsMenuId\.PAYMENT/g)?.length).toBe(5);
+    expect(perms).toContain("path: '/payment/settlements'");
     expect(perms).toContain("path: '/payment/billing-requests'");
     expect(perms).toContain("path: '/payment/prepayments'");
 

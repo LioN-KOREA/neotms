@@ -363,6 +363,16 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
     group: 'payment',
   },
   {
+    /* 정산 확인 (팀장님 2026-12-07) — 세금계산서·나라빌 발행 프로젝트의 정산 현황·일괄 등록. 경영지원부·시스템관리자. */
+    menuId: NeotmsMenuId.PAYMENT,
+    readPermission: NEOTMS_NAV_ANY_STAFF,
+    financeOnly: true,
+    path: '/payment/settlements',
+    label: '정산 확인',
+    hint: '세금계산서·나라빌 발행 건 정산 현황과 일괄 등록',
+    group: 'payment',
+  },
+  {
     menuId: NeotmsMenuId.REPORT,
     readPermission: NEOTMS_PERMISSION_REPORT_READ,
     path: '/reports',

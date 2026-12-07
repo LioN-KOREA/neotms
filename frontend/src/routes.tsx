@@ -30,6 +30,7 @@ import { MyInfoView } from '@/features/me/MyInfoView'
 import { InvoicePaymentView } from '@/features/payment/InvoicePaymentView'
 import { PrepaymentsView } from '@/features/prepayments/PrepaymentsView'
 import { BillingRequestsView } from '@/features/payment/BillingRequestsView'
+import { SettlementsView } from '@/features/payment/SettlementsView'
 import { PoPaymentView } from '@/features/payment/PoPaymentView'
 import { ProjectDetailView } from '@/features/projects/ProjectDetailView'
 import { ProjectsView } from '@/features/projects/ProjectsView'
@@ -331,6 +332,11 @@ export const neotmsRouter = createBrowserRouter([
         /* 청구요청 (팀장님 2026-12-04, db/027). 경영지원부·시스템관리자 — 화면과 서버가 함께 막는다, 메뉴는 permissions.ts financeOnly. */
         path: 'payment/billing-requests',
         element: <BillingRequestsView />,
+      },
+      {
+        /* 정산 확인 (팀장님 2026-12-07). 경영지원부·시스템관리자 — 화면과 서버가 함께 막는다. */
+        path: 'payment/settlements',
+        element: <SettlementsView />,
       },
       {
         /*

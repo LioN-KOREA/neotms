@@ -1,0 +1,134 @@
+/**
+ * 정산 내역 일괄 등록 — 붙여넣기 풀기·값 맞추기 (팀장님 2026-12-07). 가져오는 것이 없다 — jest 가 그대로 시험한다.
+ *
+ * 엑셀·구글 시트에서 복사하면 탭으로 칸, 줄바꿈으로 줄이 나뉜 글이 온다. 열 순서는 PRCODE · 정산 유형 · 정산일 · 정산액.
+ *   * 정산 유형: 비슷한 말은 맞춘다 (팀장님 결정) — 카드·신용카드·법인카드 → 카드결제, 송금·계좌·이체·입금·현금 → 계좌송금.
+ *   * 정산일: 2026-12-07 · 2026.12.07 · 2026. 12. 7. · 2026/12/7 · 20261207 · 12/7 · 12-7 (해는 올해) · 엑셀 날짜 숫자(45998).
+ *   * 정산액: 1,234,000 · ₩1,234,000 · 1234000원 · 1,234.5 — 쉼표·통화 기호·'원' 을 뗀다.
+ */
+
+export const SETTLE_COLUMNS = ['PRCODE', '정산 유형', '정산일', '정산액'] as const
+export type Cells = [string, string, string, string]
+
+export const emptyCells = (): Cells => ['', '', '', '']
+
+/** 붙여넣은 글 → 줄·칸. 끝의 빈 줄은 버린다. 따옴표로 묶인 칸(줄바꿈 포함)도 푼다. */
+export function parseClipboard(text: string): string[][] {
+  const rows: string[][] = []
+  let row: string[] = []
+  let cell = ''
+  let quoted = false
+  const src = text.replace(/\r\n?/g, '\n')
+  for (let i = 0; i < src.length; i++) {
+    const ch = src[i]!
+    if (quoted) {
+      if (ch === '"' && src[i + 1] === '"') {
+        cell += '"'
+        i++
+      } else if (ch === '"') quoted = false
+      else cell += ch
+    } else if (ch === '"' && cell === '') quoted = true
+    else if (ch === '\t') {
+      row.push(cell)
+      cell = ''
+    } else if (ch === '\n') {
+      row.push(cell)
+      rows.push(row)
+      row = []
+      cell = ''
+    } else cell += ch
+  }
+  row.push(cell)
+  rows.push(row)
+  while (rows.length && rows[rows.length - 1]!.every((c) => c.trim() === '')) rows.pop()
+  return rows.map((r) => r.map((c) => c.trim()))
+}
+
+/** 붙여넣기를 (row, col) 자리부터 덮어쓴다. 모자라면 줄을 늘린다. */
+export function pasteInto(grid: readonly Cells[], row: number, col: number, text: string): Cells[] {
+  const data = parseClipboard(text)
+  const next = grid.map((r) => [...r] as Cells)
+  data.forEach((cells, i) => {
+    const at = row + i
+    while (next.length <= at) next.push(emptyCells())
+    cells.forEach((v, j) => {
+      const c = col + j
+      if (c < 4) next[at]![c] = v
+    })
+  })
+  return next
+}
+
+/** 첫 줄이 머리글(PRCODE·정산 유형 …)이면 true — 머리글까지 복사한 경우 뺀다. */
+export const isHeaderRow = (cells: readonly string[]): boolean => /^(prcode|prj ?code|프로젝트 ?코드)$/i.test((cells[0] ?? '').trim())
+
+export function normalizeMethod(raw: string): '카드결제' | '계좌송금' | null {
+  const s = raw.replace(/\s+/g, '')
+  if (!s) return null
+  if (/카드|card/i.test(s)) return '카드결제'
+  if (/송금|계좌|이체|입금|현금|transfer|bank|wire/i.test(s)) return '계좌송금'
+  return null
+}
+
+const pad = (n: number) => String(n).padStart(2, '0')
+const valid = (y: number, m: number, d: number): string | null => {
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d ? `${String(y)}-${pad(m)}-${pad(d)}` : null
+}
+
+/** 날짜 → YYYY-MM-DD. 해가 없으면 thisYear. 못 알아보면 null. */
+export function normalizeDay(raw: string, thisYear: number): string | null {
+  const s = raw.trim().replace(/\s+/g, '').replace(/\.$/, '')
+  if (!s) return null
+  let m = /^(\d{4})[-./년](\d{1,2})[-./월](\d{1,2})일?$/.exec(s)
+  if (m) return valid(Number(m[1]), Number(m[2]), Number(m[3]))
+  m = /^(\d{4})(\d{2})(\d{2})$/.exec(s)
+  if (m) return valid(Number(m[1]), Number(m[2]), Number(m[3]))
+  m = /^(\d{2})[-./](\d{1,2})[-./](\d{1,2})$/.exec(s)
+  if (m) return valid(2000 + Number(m[1]), Number(m[2]), Number(m[3]))
+  m = /^(\d{1,2})[-./월](\d{1,2})일?$/.exec(s)
+  if (m) return valid(thisYear, Number(m[1]), Number(m[2]))
+  // 엑셀 날짜 일련번호 (1900 날짜 체계, 2000~2099 범위만).
+  if (/^\d{5}$/.test(s)) {
+    const n = Number(s)
+    if (n >= 36526 && n <= 73050) {
+      const dt = new Date(Date.UTC(1899, 11, 30) + n * 86400000)
+      return valid(dt.getUTCFullYear(), dt.getUTCMonth() + 1, dt.getUTCDate())
+    }
+  }
+  return null
+}
+
+/** 금액 → '1234000' / '1234.5'. 소수 셋째 자리까지. 못 알아보면 null. */
+export function normalizeAmount(raw: string): string | null {
+  const s = raw.replace(/[\s,₩원$￦]/g, '').replace(/^KRW/i, '')
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return null
+  const n = Math.round(Number(s) * 1000) / 1000
+  return Number.isFinite(n) ? String(n) : null
+}
+
+export type LocalRow =
+  | { line: number; ok: true; value: { prjCode: string; method: '카드결제' | '계좌송금'; day: string; amount: string } }
+  | { line: number; ok: false; problem: string }
+
+/** 채운 줄만 골라 값 맞추기. line = 시트의 줄 번호(1부터). */
+export function readGrid(grid: readonly Cells[], thisYear: number): LocalRow[] {
+  const out: LocalRow[] = []
+  grid.forEach((cells, i) => {
+    if (cells.every((c) => c.trim() === '')) return
+    if (i === 0 && isHeaderRow(cells)) return
+    const line = i + 1
+    const prjCode = cells[0].trim()
+    const method = normalizeMethod(cells[1])
+    const day = normalizeDay(cells[2], thisYear)
+    const amount = normalizeAmount(cells[3])
+    const problems = [
+      prjCode ? null : 'PRCODE 없음',
+      method ? null : cells[1].trim() ? `정산 유형 '${cells[1].trim()}' 모름` : '정산 유형 없음',
+      day ? null : cells[2].trim() ? `정산일 '${cells[2].trim()}' 모름` : '정산일 없음',
+      amount ? (Number(amount) > 0 ? null : '정산액은 0보다 커야 함') : cells[3].trim() ? `정산액 '${cells[3].trim()}' 모름` : '정산액 없음',
+    ].filter((p): p is string => !!p)
+    out.push(problems.length || !method || !day || !amount ? { line, ok: false, problem: problems.join(' · ') } : { line, ok: true, value: { prjCode, method, day, amount } })
+  })
+  return out
+}

@@ -205,6 +205,7 @@ import {
   matchInvoicePos,
 } from "./invoicesubmit/NeotmsInvoiceSubmission.js";
 import { billingFileUrl, BillingUploadSchema, createBillingUpload } from "./projects/NeotmsBillingFiles.js";
+import { bulkSettlements, listSettlements, SettlementBulkSchema } from "./projects/NeotmsSettlements.js";
 import { getDashboard } from "./dashboard/NeotmsDashboardManager.js";
 import {
   createWorkspaceColumn,
@@ -935,6 +936,13 @@ const handleActOnBillingRequest: RRHandler = async (request) => {
   const parsed = parseBody(BillingRequestActionSchema, request.body);
   return parsed.ok ? actOnBillingRequest(callerOf(request), id, parsed.value, writeContext(request)) : parsed.response;
 };
+// 결제 > 정산 확인 (팀장님 2026-12-07) — 경영지원부·시스템관리자, 매니저가 거른다.
+const SETTLEMENTS = "/api/v0/settlements";
+const handleListSettlements: RRHandler = async (request) => listSettlements(callerOf(request), request);
+const handleBulkSettlements: RRHandler = async (request) => {
+  const parsed = parseBody(SettlementBulkSchema, request.body);
+  return parsed.ok ? bulkSettlements(callerOf(request), parsed.value, writeContext(request)) : parsed.response;
+};
 // 카드결제 정산 첨부 (팀장님 2026-12-07, db/030).
 const handleBillingUpload: RRHandler = async (request) => {
   const id = recordId(request);
@@ -1601,6 +1609,8 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${PROJECTS}/:id/billing/file`, method: "GET", handler: handleBillingFile, permission: NEOTMS_PERMISSION_PROJECT_READ },
   { path: `${PROJECTS}/:id/billing-requests`, method: "POST", handler: handleCreateBillingRequest, permission: NEOTMS_PERMISSION_PROJECT_READ },
   { path: BILLING_REQUESTS, method: "GET", handler: handleListBillingRequests, anyStaff: true },
+  { path: SETTLEMENTS, method: "GET", handler: handleListSettlements, anyStaff: true },
+  { path: `${SETTLEMENTS}/bulk`, method: "POST", handler: handleBulkSettlements, anyStaff: true },
   { path: `${BILLING_REQUESTS}/:id`, method: "PATCH", handler: handleActOnBillingRequest, anyStaff: true },
   { path: `${INVOICE_SUBMISSIONS}/match`, method: "POST", handler: handleMatchInvoicePos, permission: NEOTMS_PERMISSION_PO_READ },
   { path: `${INVOICE_SUBMISSIONS}/uploads`, method: "POST", handler: handleInvoiceUpload, permission: NEOTMS_PERMISSION_PO_READ },
