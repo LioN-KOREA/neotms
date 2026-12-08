@@ -33,11 +33,13 @@
   top: calc(50% + 70px);
   left: 0;
   transform: translateY(-50%);
-  width: 20px;
+  width: 14px;
   height: 56px;
   padding: 0;
   border: 1px solid #d0d5dc;
   border-left: none;
+  touch-action: none;
+  user-select: none;
   border-radius: 0 8px 8px 0;
   background: #fff;
   color: #5f6368;
@@ -48,7 +50,7 @@
   box-shadow: 2px 0 6px rgba(0, 0, 0, 0.08);
 }
 .foldHandle:hover {
-  width: 24px;
+  width: 16px;
   color: #fff;
   background: #ec9820;
   border-color: #ec9820;
@@ -138,12 +140,13 @@
   flex: 1;
   min-width: 0;
   overflow: auto;
-  padding: 16px 20px 40px;
+  /* 여백 없이 도구모음부터 (팀장님 2026-12-08) */
+  padding: 0;
 }
 .sheetWrap {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 0;
   font-family: 'Malgun Gothic', '맑은 고딕', sans-serif;
 }
 .titleRow {

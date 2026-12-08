@@ -1121,7 +1121,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         }}
       />
 
-      <div ref={gridBox} className={pm.gridWrap} style={{ ['--pm-zoom' as string]: String(z), maxHeight: 'calc(100vh - 300px)' } as CSSProperties}>
+      <div ref={gridBox} className={pm.gridWrap} style={{ ['--pm-zoom' as string]: String(z), maxHeight: 'calc(100vh - 140px)' } as CSSProperties}>
         <ReactGrid
           rows={[lettersRow, ...gridRows]}
           columns={columns}

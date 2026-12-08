@@ -7,7 +7,7 @@
  * 고치기: 그 프로젝트의 PM 이거나 팀장 이상인 IMC 직원, 관리자 (서버가 mayEdit 로 알려 주고 쓰기마다 다시 본다).
  * 사용내역의 PO 없는 줄은 칸을 떠날 때 저장된다. [등록] = 그 줄 값을 채운 IMC PO 등록창, [PO 생성됨] = 그 PO 수정창.
  */
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useProfile } from '@/apis/queries/neotms.query'
 import { useImcSheetPeople, useImcSheetProjects, type ImcSheetProject } from '@/apis/imcSheet.api'
@@ -18,6 +18,7 @@ import css from './ImcSheetView.module.css'
 
 const ENDED = '종료'
 const FOLD_KEY = 'neotms.imcSheet.sideFolded'
+const HANDLE_KEY = 'neotms.imcSheet.handleY'
 /** 사람 고르기 글 — '{부서} | {이름} {직위}' (팀장님 2026-12-08). 빈 부분은 뺀다. */
 const personLabel = (p: { id: string; name: string | null; team: string | null; position: string | null }) => {
   const who = [p.name ?? p.id, p.position].filter(Boolean).join(' ')
@@ -45,6 +46,13 @@ export function ImcSheetView() {
   const [yearOpen, setYearOpen] = useState<Set<number>>(new Set())
   // 왼쪽 목록 접기 (팀장님 2026-12-08) — 이 컴퓨터에 기억. 관리자의 시트 종류 손잡이(세로 가운데)는 그대로 두고 단추는 위쪽.
   const [folded, setFolded] = useState(() => localStorage.getItem(FOLD_KEY) === '1')
+  // 손잡이 높이 (끌어서 옮긴 자리, px — 목록·시트 경계 맨 위에서). 없으면 CSS 기본(가운데 +70px).
+  const [handleY, setHandleY] = useState<number | null>(() => {
+    const v = Number(localStorage.getItem(HANDLE_KEY))
+    return Number.isFinite(v) && v > 0 ? v : null
+  })
+  const drag = useRef<{ startY: number; from: number; railH: number; moved: boolean } | null>(null)
+  const dragged = useRef(false)
   const fold = (v: boolean) => {
     setFolded(v)
     localStorage.setItem(FOLD_KEY, v ? '1' : '0')
@@ -130,6 +138,35 @@ export function ImcSheetView() {
         <button
           type="button"
           className={css.foldHandle}
+          style={handleY !== null ? { top: handleY } : undefined}
+          onPointerDown={(e) => {
+            // 위아래로 끌어 옮긴다 (팀장님 2026-12-08). 거의 안 움직였으면 누르기(접기·펴기)로 본다.
+            const rail = e.currentTarget.parentElement?.getBoundingClientRect()
+            if (!rail) return
+            e.currentTarget.setPointerCapture(e.pointerId)
+            drag.current = { startY: e.clientY, from: handleY ?? e.currentTarget.getBoundingClientRect().top - rail.top + 28, railH: rail.height, moved: false }
+          }}
+          onPointerMove={(e) => {
+            const d = drag.current
+            if (!d) return
+            const dy = e.clientY - d.startY
+            if (!d.moved && Math.abs(dy) < 4) return
+            d.moved = true
+            setHandleY(Math.max(30, Math.min(d.railH - 30, d.from + dy)))
+          }}
+          onPointerUp={() => {
+            const d = drag.current
+            drag.current = null
+            dragged.current = !!d?.moved
+            if (d?.moved && handleY !== null) localStorage.setItem(HANDLE_KEY, String(Math.round(handleY)))
+          }}
+          onClickCapture={(e) => {
+            if (dragged.current) {
+              e.preventDefault()
+              e.stopPropagation()
+              dragged.current = false
+            }
+          }}
           title={folded ? '프로젝트 목록 펼치기' : '프로젝트 목록 접기'}
           aria-label={folded ? '프로젝트 목록 펼치기' : '프로젝트 목록 접기'}
           aria-expanded={!folded}
