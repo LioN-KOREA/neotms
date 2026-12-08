@@ -43,6 +43,7 @@ import { BorderMenu, type BorderKind } from '@/features/pmsheet/BorderMenu'
 import { FreezeMenu, IconMenu } from '@/features/pmsheet/IconMenus'
 import { ALIGN_ICONS, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS } from '@/features/pmsheet/menuIcons'
 import pm from '@/features/pmsheet/PmSheet.module.css'
+import { useImeTyping } from '@/features/pmsheet/imeTyping'
 import { buildSpendRows, isBlankSpend, type SpendRow } from './imcSheetCalc'
 import { COLS, DEFAULT_WIDTH, buildGrid, fmtKey, type ColId, type GridRowModel } from './imcGridModel'
 import css from './ImcSheetView.module.css'
@@ -115,7 +116,15 @@ function innerStyle(st: PmStyle): CSSProperties {
   return out
 }
 
+/** 시트를 다 받은 뒤에 본문을 그린다 — 본문의 한글 입력 연결(useImeTyping)은 처음 그릴 때 시트 칸에 붙는다. */
 export function ImcProjectSheet({ projectId }: { projectId: string }) {
+  const sheet = useImcSheet(projectId)
+  if (sheet.isLoading) return <p className={css.empty}>시트를 불러오는 중…</p>
+  if (!sheet.data) return <ErrorNotice error={sheet.error} sticky />
+  return <ImcSheetBody projectId={projectId} />
+}
+
+function ImcSheetBody({ projectId }: { projectId: string }) {
   const qc = useQueryClient()
   const sheet = useImcSheet(projectId)
   const writes = useImcSheetLineWrites(projectId)
@@ -201,6 +210,14 @@ export function ImcProjectSheet({ projectId }: { projectId: string }) {
         const input = payloadOf(r)
         if (!input) return
         const id = lineIdOf(r)
+        if (id && isBlankSpend(r)) {
+          // 다 비운 줄(지우기·실행 취소로 빈 줄이 됨)은 서버에서 지운다 — 빈 줄이 쌓이지 않게.
+          idByKey.current.delete(key)
+          await writes.remove.mutateAsync(id)
+          const cur = stRef.current
+          if (cur) setAll({ ...cur, rows: cur.rows.map((x) => (x.key === key ? { ...x, lineId: undefined } : x)) })
+          return
+        }
         if (id) {
           await writes.update.mutateAsync({ id, input })
           return
@@ -574,6 +591,23 @@ export function ImcProjectSheet({ projectId }: { projectId: string }) {
   const [focus, setFocus] = useState<{ rowId: string; col: ColId } | null>(null)
   const [ranges, setRanges] = useState<{ rowIds: string[]; cols: ColId[] }[]>([])
   const [fxDraft, setFxDraft] = useState<{ key: string; text: string } | null>(null)
+  /** 합친 칸 안의 열 → 그 합친 칸의 첫 열 (제목·띠 칸을 눌러도 꾸밈이 보이는 칸에 간다). */
+  const ownerCol = (row: GridRowModel, col: ColId): ColId => {
+    let owner: ColId = col
+    let span = 0
+    for (const c of COLS) {
+      const m = row.cells[c]
+      if (span > 0) {
+        span--
+        if (c === col) return owner
+        continue
+      }
+      owner = c
+      span = (m.colspan ?? 1) - 1
+      if (c === col) return c
+    }
+    return col
+  }
   const onFocusLocationChanged = (loc: CellLocation) => {
     const rowId = String(loc.rowId)
     const col = String(loc.columnId)
@@ -582,7 +616,7 @@ export function ImcProjectSheet({ projectId }: { projectId: string }) {
       setFocus(null)
       return
     }
-    setFocus({ rowId, col: col as ColId })
+    setFocus({ rowId, col: ownerCol(rowById.get(rowId)!, col as ColId) })
   }
   const onSelectionChanged = (rs: Range[]) => {
     setRanges(
@@ -600,7 +634,8 @@ export function ImcProjectSheet({ projectId }: { projectId: string }) {
       rg.rowIds.forEach((rid, ri) => {
         const row = rowById.get(rid)
         if (!row) return
-        rg.cols.forEach((col, ci) => {
+        rg.cols.forEach((raw, ci) => {
+          const col = ownerCol(row, raw)
           const k = fmtKey(row, col)
           if (seen.has(k)) return
           seen.add(k)
@@ -767,8 +802,22 @@ export function ImcProjectSheet({ projectId }: { projectId: string }) {
     })
   }
 
+  /* --- 칸에서 바로 한글 치기 (PM 시트와 같은 imeTyping) --- */
+  const gridBox = useRef<HTMLDivElement | null>(null)
+  const imeActive = useImeTyping(gridBox, {
+    canStart: () => {
+      if (!mayEdit || !focus) return false
+      const m = rowById.get(focus.rowId)?.cells[focus.col]
+      return !!m && m.editable && m.role !== 'kind'
+    },
+    commit: (text) => {
+      if (focus) writeCells('칸 고치기', [{ rowId: focus.rowId, col: focus.col, text }])
+    },
+  })
+
   /* --- 단축키 --- */
   const onKeyDownCapture = (e: React.KeyboardEvent) => {
+    if (imeActive.current) return
     const t = e.target as HTMLElement
     const hidden = t.classList.contains('rg-hidden-element')
     const typing = (t.tagName === 'INPUT' && !hidden) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'
@@ -1061,7 +1110,7 @@ export function ImcProjectSheet({ projectId }: { projectId: string }) {
         }}
       />
 
-      <div className={pm.gridWrap} style={{ ['--pm-zoom' as string]: String(z), maxHeight: 'calc(100vh - 300px)' } as CSSProperties}>
+      <div ref={gridBox} className={pm.gridWrap} style={{ ['--pm-zoom' as string]: String(z), maxHeight: 'calc(100vh - 300px)' } as CSSProperties}>
         <ReactGrid
           rows={[lettersRow, ...gridRows]}
           columns={columns}
