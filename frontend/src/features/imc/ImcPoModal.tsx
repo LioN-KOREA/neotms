@@ -211,6 +211,8 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
   const pickRow = (e: ReactMouseEvent, i: number) => {
     if (e.button !== 0) return
     e.preventDefault()
+    // preventDefault 로 글자 칸의 포커스가 남아 칸 떠날 때 처리(날짜 바꾸기 등)가 안 돌았다 — 직접 내려 준다 (2026-12-08).
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     setMenu(null)
     if (e.shiftKey && anchor !== null) setSelRows(rangeSet(anchor, i))
     else if (e.ctrlKey || e.metaKey) {
