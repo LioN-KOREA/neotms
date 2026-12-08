@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useRegisterSelf } from '@/apis/queries/neotms.mutation'
-import type { ProfilePrefill, SelfProfileInput } from '@/apis/neotms.types'
+import { STAFF_POSITIONS, type ProfilePrefill, type SelfProfileInput } from '@/apis/neotms.types'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import ui from '@/shared/ui/ui.module.css'
 import { AuthGateCard } from './AuthGate'
@@ -225,13 +225,15 @@ export function SignupView({
             <label className={ui.label} htmlFor="signup-position">
               직위
             </label>
-            <input
-              id="signup-position"
-              className={ui.input}
-              value={form.position}
-              onChange={set('position')}
-              maxLength={100}
-            />
+            {/* 매니저·파트장·팀장·이사·대표 중에서 (팀장님 2026-12-08). 관리자가 승인할 때 다시 확인한다. */}
+            <select id="signup-position" className={ui.select} value={form.position} onChange={set('position')}>
+              <option value="">(고르지 않음)</option>
+              {STAFF_POSITIONS.map((p) => (
+                <option key={p} value={p}>
+                  {p}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
 

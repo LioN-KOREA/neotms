@@ -61,6 +61,8 @@ export type StaffAdminRow = {
   email: string | null;
   phone: string | null;
   position: string | null;
+  /** 팀 (db/033). */
+  team: string | null;
   roleId: string | null;
   roleCode: string | null;
   roleName: string | null;
@@ -122,6 +124,7 @@ const staffAdminColumns = (alias: string) => `
   ${alias}.mgr_email    AS staff_email,
   ${alias}.mgr_phone    AS staff_phone,
   ${alias}.mgr_position AS staff_position,
+  ${alias}.mgr_team     AS staff_team,
   ${alias}.role_id      AS staff_role_id,
   ${alias}.view_scope   AS staff_view_scope,
   ${alias}.active       AS staff_active,
@@ -148,6 +151,7 @@ const toStaffAdminRow = (row: SqlRow): StaffAdminRow => ({
   email: readText(row, "staff_email"),
   phone: readText(row, "staff_phone"),
   position: readText(row, "staff_position"),
+  team: readText(row, "staff_team"),
   roleId: readId(row, "staff_role_id"),
   roleCode: readText(row, "role_code"),
   roleName: readText(row, "role_name"),
@@ -277,6 +281,9 @@ export const RoleListOps: () => SqlOps<RoleOption[]> = () => ({
 const STAFF_ADMIN_FIELDS: readonly FieldSpec<StaffAdminUpdate>[] = [
   { column: "role_id", kind: "id", read: (i) => i.roleId },
   { column: "active", kind: "bool", read: (i) => i.active },
+  // 팀·직위 (db/033, 팀장님 2026-12-08) — 직위가 IMC 시트의 '팀장 이상' 권한을 정하므로 관리자 쪽에 둔다.
+  { column: "mgr_team", kind: "text", read: (i) => (i.team === undefined ? undefined : i.team || null) },
+  { column: "mgr_position", kind: "text", read: (i) => i.position },
 ];
 
 /**
@@ -320,7 +327,7 @@ export const StaffAdminUpdateOps: (
          WHERE id = :id
            AND deleted = false
         RETURNING id, mgr_id, mgr_name, mgr_name_eng, mgr_email, mgr_phone, mgr_position,
-                  role_id, view_scope, active, created_at, lpx_sub
+                  mgr_team, role_id, view_scope, active, created_at, lpx_sub
       )
       SELECT ${staffAdminColumns("u")}
         FROM updated u

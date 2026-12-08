@@ -29,7 +29,10 @@
 
 import { pgQuery } from "../../utils/PostgresUtils.js";
 import {
+  actAsTarget,
   holdsBootstrapAuthority,
+  mayActAs,
+  resolveActAs,
   resolveRegistration,
   type LpxIdentity,
   type NeotmsCaller,
@@ -140,6 +143,12 @@ export type ProfileView = {
    * leaving them to wonder why their own name is missing from the picker.
    */
   attributes: string[];
+  /** 계정 전환 중이면 진짜 시스템관리자 (팀장님 2026-12-08). */
+  actingAs?: { staffId: string; name: string };
+  /** 계정 전환을 요청했지만 거절된 까닭 — 화면이 전환을 풀고 알려 준다. */
+  actAsRefused?: string;
+  /** [계정 전환]·[계정 복귀] 단추를 보일까. */
+  mayActAs?: boolean;
 };
 
 /** The navigation tree. Order and labels only - what may be done is the permission list. */
@@ -161,6 +170,7 @@ async function menuTree(): Promise<MenuGrant[]> {
  */
 export async function getProfile(
   identity: LpxIdentity,
+  headers?: Record<string, string>,
 ): Promise<ResponseData<ProfileView | string>> {
   return runDb("read profile", async () => {
     const state = await resolveRegistration(identity);
@@ -208,7 +218,20 @@ export async function getProfile(
       });
     }
 
-    const caller = state.caller;
+    /*
+     * 계정 전환 (팀장님 2026-12-08). The profile is the switched-to person's, so every screen is
+     * that person's, plus `actingAs` for the banner and the [계정 복귀] button. A refused switch (the
+     * target was deactivated meanwhile) answers with the real profile and the reason, so the SPA can
+     * drop the switch instead of being stuck behind a 403 on its very first call.
+     */
+    let caller = state.caller;
+    let actAsRefused: string | undefined;
+    const target = actAsTarget(headers);
+    if (target) {
+      const acted = await resolveActAs(caller, target);
+      if (acted.ok) caller = acted.caller;
+      else actAsRefused = typeof acted.response.body === "string" ? acted.response.body : "계정 전환이 거절됐습니다.";
+    }
     const approved = caller.roleId !== null;
     return ok<ProfileView>({
       registration: approved ? "active" : "pending",
@@ -232,6 +255,10 @@ export async function getProfile(
         ? [...(caller.isSuperuser ? NEOTMS_PERMISSIONS : caller.permissions)].sort()
         : [],
       attributes: [...caller.attributes].sort(),
+      ...(caller.actingAs ? { actingAs: { staffId: caller.actingAs.staffId, name: caller.actingAs.name } } : {}),
+      ...(actAsRefused ? { actAsRefused } : {}),
+      /** 계정 전환 단추를 보일까 — 진짜 사람이 시스템관리자일 때. */
+      mayActAs: caller.actingAs ? true : mayActAs(state.caller),
     });
   });
 }

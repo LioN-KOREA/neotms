@@ -114,6 +114,12 @@ export const PROJECT_PAY_METHODS = ["세금계산서", "카드결제", "나라�
 
 const settable = <S extends v.GenericSchema>(schema: S) => v.optional(v.nullable(schema));
 
+/** 직위 — 낮은 것부터 (팀장님 2026-12-08). 순서가 곧 서열이다 (staffRank). */
+export const STAFF_POSITIONS = ["매니저", "파트장", "팀장", "이사", "대표"] as const;
+/** 직위 서열 — 목록 밖의 옛 값('PM' 등)·빈 값은 -1. */
+export const staffRank = (position: string | null | undefined): number =>
+  STAFF_POSITIONS.indexOf((position ?? "").trim() as (typeof STAFF_POSITIONS)[number]);
+
 /* -------------------------------------------------------------------------- */
 /* Customer                                                                   */
 /* -------------------------------------------------------------------------- */
@@ -974,6 +980,13 @@ export const StaffAdminUpdateSchema = v.partial(
      */
     /** False removes the sign-in without deleting the history attributed to this `mgr_id`. */
     active: v.boolean(),
+    /** 팀 (db/033, 팀장님 2026-12-08) — 직접 입력. 빈 값 = 지움. */
+    team: settable(text(50)),
+    /**
+     * 직위 (팀장님 2026-12-08) — 매니저·파트장·팀장·이사·대표 중 하나. 이제 IMC 업무 워크시트의 '팀장 이상' 권한을
+     * 정하므로 관리자만 바꾼다(본인 정보 화면에는 없다).
+     */
+    position: settable(v.picklist(STAFF_POSITIONS)),
   }),
 );
 

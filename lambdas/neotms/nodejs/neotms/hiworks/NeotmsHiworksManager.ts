@@ -153,6 +153,7 @@ export async function saveHiworksCredential(
   caller: NeotmsCaller,
   input: HiworksCredentialSave,
 ): Promise<ResponseData<HiworksCredentialView | string>> {
+  if (caller.actingAs) return ACTING_AS_MAIL;
   if (!isHiworksVaultConfigured()) {
     console.warn(
       "[hiworks] save refused: no CMK is configured for this deployment " +
@@ -236,6 +237,7 @@ export async function saveHiworksCredential(
 export async function forgetHiworksCredential(
   caller: NeotmsCaller,
 ): Promise<ResponseData<string>> {
+  if (caller.actingAs) return ACTING_AS_MAIL;
   return runDb("forget the Hiworks credential", async () => {
     await pgExecute(HiworksCredentialDeleteOps(caller.staffId));
     return { status: 204, body: "" };
@@ -257,10 +259,18 @@ export type ResolvedHiworks =
  * mail from a different account is a real need (a shared team account, somebody covering for a
  * colleague), and it must not require deleting and re-storing a credential to do it once.
  */
+/** 계정 전환 중 하이웍스 거절 (팀장님 2026-12-08). */
+const ACTING_AS_MAIL: ResponseData<string> = {
+  status: 409,
+  body: "계정 전환 중에는 하이웍스 메일을 보내거나 읽을 수 없습니다 — [계정 복귀] 후 원래 계정으로 해 주세요.",
+};
+
 export async function resolveHiworksCredentials(
   caller: NeotmsCaller,
   typed: { hiworksId?: string; hiworksPassword?: string },
 ): Promise<ResolvedHiworks> {
+  // 계정 전환 중에는 하이웍스를 쓰지 않는다 (팀장님 2026-12-08) — 그 사람의 메일함으로 진짜 메일이 나가거나 읽히면 안 된다.
+  if (caller.actingAs) return { ok: false, response: ACTING_AS_MAIL };
   const id = typed.hiworksId?.trim() ?? "";
   const password = typed.hiworksPassword ?? "";
 

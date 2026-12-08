@@ -1766,8 +1766,11 @@ describe("사용자 관리 route gating", () => {
     const fields = lambdaSource("staff/NeotmsStaffAdmin.dbops.ts");
     const block = /STAFF_ADMIN_FIELDS[\s\S]*?\n\];/.exec(fields)?.[0] ?? "";
     expect(block).not.toBe("");
+    // 팀·직위 추가 (팀장님 2026-12-08, db/033) — 직위가 IMC 시트의 '팀장 이상' 권한을 정해서 관리자만 쓴다.
     expect([...block.matchAll(/column: "(\w+)"/g)].map((m) => m[1]).sort()).toEqual([
       "active",
+      "mgr_position",
+      "mgr_team",
       "role_id",
     ]);
     for (const forbidden of ["mgr_id", "lpx_sub", "corp_code", "view_scope"]) {

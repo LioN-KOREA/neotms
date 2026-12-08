@@ -243,6 +243,15 @@ import {
 import { readCellHistory } from "./pmsheet/NeotmsPmSheetManager.js";
 import { pmSheetAccess } from "./pmsheet/NeotmsSheetAccess.js";
 import {
+  createImcSheetLine,
+  deleteImcSheetLine,
+  ImcSheetLineSchema,
+  listImcSheetPeople,
+  listImcSheetProjects,
+  readImcSheet,
+  updateImcSheetLine,
+} from "./imcsheet/NeotmsImcSheet.js";
+import {
   PmCellsSchema,
   PmHandoverAnswerSchema,
   PmHandoverCreateSchema,
@@ -298,7 +307,8 @@ import {
 /* CORS                                                                       */
 /* -------------------------------------------------------------------------- */
 
-const ALLOWED_CORS_HEADERS = ["Authorization", "Content-Type"];
+// X-Neotms-Act-As: 시스템관리자 계정 전환 (팀장님 2026-12-08) — NeotmsAuthGuard.ACT_AS_HEADER.
+const ALLOWED_CORS_HEADERS = ["Authorization", "Content-Type", "X-Neotms-Act-As"];
 /*
  * PATCH is in the list because every edit in this API is a partial update.
  *
@@ -403,7 +413,7 @@ const handleLogout: RRHandler = async (request) => endSession(request);
  * no staff row has to be able to learn that this is what is wrong with them. See the header of
  * NeotmsProfileManager.
  */
-const handleGetProfile: RRHandler = async (request) => getProfile(identityOf(request));
+const handleGetProfile: RRHandler = async (request) => getProfile(identityOf(request), request.headers);
 
 /*
  * The sign-up form. The other account-only route, and the only write in this table with no actor.
@@ -953,6 +963,30 @@ const handleBillingUpload: RRHandler = async (request) => {
 const handleBillingFile: RRHandler = async (request) => {
   const id = recordId(request);
   return id ? billingFileUrl(id, request) : NOT_A_RECORD_ID;
+};
+// IMC 업무 워크시트 (팀장님 2026-12-08, db/033). 보기·고치기 권한은 매니저가 본다 (IMC 속성·PM·직위 팀장 이상).
+const IMC_SHEET = "/api/v0/imc-sheet";
+const handleImcSheetPeople: RRHandler = async (request) => listImcSheetPeople(callerOf(request));
+const handleImcSheetProjects: RRHandler = async (request) => listImcSheetProjects(callerOf(request), request);
+const handleReadImcSheet: RRHandler = async (request) => {
+  const id = recordId(request);
+  return id ? readImcSheet(callerOf(request), id) : NOT_A_RECORD_ID;
+};
+const handleCreateImcSheetLine: RRHandler = async (request) => {
+  const id = recordId(request);
+  if (!id) return NOT_A_RECORD_ID;
+  const parsed = parseBody(ImcSheetLineSchema, request.body);
+  return parsed.ok ? createImcSheetLine(callerOf(request), id, parsed.value) : parsed.response;
+};
+const handleUpdateImcSheetLine: RRHandler = async (request) => {
+  const id = recordId(request);
+  if (!id) return NOT_A_RECORD_ID;
+  const parsed = parseBody(ImcSheetLineSchema, request.body);
+  return parsed.ok ? updateImcSheetLine(callerOf(request), id, parsed.value) : parsed.response;
+};
+const handleDeleteImcSheetLine: RRHandler = async (request) => {
+  const id = recordId(request);
+  return id ? deleteImcSheetLine(callerOf(request), id) : NOT_A_RECORD_ID;
 };
 // 인보이스 확인·제출 (팀장님 2026-12-07, db/029). 누가 무엇을 할 수 있는지는 매니저가 줄마다 거른다.
 const INVOICE_SUBMISSIONS = "/api/v0/invoice-submissions";
@@ -1614,6 +1648,12 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${BILLING_REQUESTS}/:id`, method: "PATCH", handler: handleActOnBillingRequest, anyStaff: true },
   { path: `${INVOICE_SUBMISSIONS}/match`, method: "POST", handler: handleMatchInvoicePos, permission: NEOTMS_PERMISSION_PO_READ },
   { path: `${INVOICE_SUBMISSIONS}/uploads`, method: "POST", handler: handleInvoiceUpload, permission: NEOTMS_PERMISSION_PO_READ },
+  { path: `${IMC_SHEET}/people`, method: "GET", handler: handleImcSheetPeople, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${IMC_SHEET}/projects`, method: "GET", handler: handleImcSheetProjects, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${IMC_SHEET}/projects/:id`, method: "GET", handler: handleReadImcSheet, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${IMC_SHEET}/projects/:id/lines`, method: "POST", handler: handleCreateImcSheetLine, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${IMC_SHEET}/lines/:id`, method: "PATCH", handler: handleUpdateImcSheetLine, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${IMC_SHEET}/lines/:id`, method: "DELETE", handler: handleDeleteImcSheetLine, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: INVOICE_SUBMISSIONS, method: "GET", handler: handleListInvoiceSubmissions, anyStaff: true },
   { path: INVOICE_SUBMISSIONS, method: "POST", handler: handleCreateInvoiceSubmission, permission: NEOTMS_PERMISSION_PO_READ },
   { path: `${INVOICE_SUBMISSIONS}/:id`, method: "PATCH", handler: handleActOnInvoiceSubmission, anyStaff: true },

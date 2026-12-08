@@ -52,7 +52,7 @@ describe("server: who may use the PM sheet", () => {
 
 describe("screen: sheet kinds", () => {
   test("only built kinds; PM sheet at /workspace, 영업 sheet at /workspace/sales", () => {
-    expect(SHEET_KINDS.map((k) => k.kind)).toEqual(["pm", "sales"]);
+    expect(SHEET_KINDS.map((k) => k.kind)).toEqual(["pm", "sales", "imc"]);
     expect(sheetKindAt("/workspace")?.kind).toBe("pm");
     expect(sheetKindAt("/workspace/sales")?.kind).toBe("sales");
   });
@@ -62,6 +62,9 @@ describe("screen: sheet kinds", () => {
     expect(sheetKindsFor(profile("SALES_MGR", [SUPER]))).toEqual(SHEET_KINDS);
     expect(sheetKindsFor(profile("SALES_MGR")).map((k) => k.kind)).toEqual(["sales"]);
     expect(sheetKindsFor(profile("ROLE_IMC"))).toEqual([]);
+    // IMC 업무 워크시트는 역할이 아니라 IMC 속성으로 (2026-12-08).
+    expect(sheetKindsFor(profile("ROLE_IMC", ["NEOTMS_USER_ATTRIBUTE_IMC"])).map((k) => k.kind)).toEqual(["imc"]);
+    expect(sheetKindsFor(profile("PRJ_MGR", ["NEOTMS_USER_ATTRIBUTE_IMC"])).map((k) => k.kind)).toEqual(["pm", "imc"]);
     expect(sheetKindsFor(undefined)).toEqual([]);
     expect(isSheetAdmin(profile("ROLE_X", [SUPER]))).toBe(true);
   });

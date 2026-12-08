@@ -1,4 +1,5 @@
 import { NeotmsApiException } from './neotms.exception'
+import { readActAs } from '@/shared/actAs'
 import { currentAccessToken, notifySignedOut, refreshAccessToken } from './neotms.session-bridge'
 
 /**
@@ -133,6 +134,9 @@ export async function neotmsApi<T>(path: string, init: NeotmsRequestInit = {}): 
 async function send(path: string, init: NeotmsRequestInit, token: string): Promise<Response> {
   const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
   if (init.body !== undefined) headers['Content-Type'] = 'application/json'
+  // 계정 전환 중이면 (팀장님 2026-12-08) — 서버가 진짜 사람이 시스템관리자인지 매번 다시 본다.
+  const actAs = readActAs()
+  if (actAs) headers['X-Neotms-Act-As'] = actAs.staffId
 
   /*
    * 503 은 기다렸다 다시 보낸다.

@@ -1,0 +1,180 @@
+/**
+ * IMC 업무 워크시트 계산 (팀장님 2026-12-08). 화면을 가져오지 않는다 — jest 가 그대로 시험한다(상대 경로 import 만).
+ *
+ * 위쪽 '프로젝트 수익 관리 현황': 대분류 · 소분류 · 액면 예산 · 실 예산 · 잔액(액면 − 실). 같은 대분류가 이어지면
+ *   칸을 실제로 합치지 않고 합친 것처럼만 보인다 — 이름은 묶음의 가운데 줄에 한 번, 안쪽 가로선은 지운다.
+ * 아래쪽 '예산 사용내역': IMC PO + 시트에 먼저 적어 둔 줄. 지출일자 순(날짜 없는 줄은 끝).
+ * 오른쪽 요약: 총 예산(액면 합) · 누적 사용 금액(지출금액 합, 공제 전) · 잔여 금액 — 부·포 기준.
+ */
+import type { ImcDeduct, ImcSheetJob, ImcSheetLine, ImcSheetPo } from '../../apis/imcSheet.types'
+import { splitInclusive } from '../jobs/vat'
+import { deduct, deductFromRate, toCents, withVat } from '../imc/imc'
+import { dayLabel } from '../imc/poGrid'
+
+/** 입력한 금액(포함가 여부)을 보기 기준(부·포 또는 공급가)으로. */
+export function shownMoney(text: string | null, enteredIncl: boolean, viewIncl: boolean): bigint | null {
+  const c = toCents(text)
+  if (c === null) return null
+  if (viewIncl) return enteredIncl ? c : withVat(c)
+  return enteredIncl ? splitInclusive(c).supply : c
+}
+
+export interface TopRow {
+  key: string
+  jobId: string
+  major: string
+  minor: string
+  face: bigint | null
+  real: bigint | null
+  /** 잔액 = 액면 − 실 (실이 비면 0 으로). 액면이 비면 null. */
+  rest: bigint | null
+  /** 대분류 이름을 이 줄에 쓰는가 (묶음의 가운데 줄). */
+  majorLabel: boolean
+  /** 같은 대분류 묶음의 첫 줄·마지막 줄 — 안쪽 가로선을 지우는 데 쓴다. */
+  groupFirst: boolean
+  groupLast: boolean
+}
+
+export function topRows(jobs: readonly ImcSheetJob[], viewIncl: boolean): TopRow[] {
+  const rows: TopRow[] = []
+  for (const j of jobs) {
+    j.subtasks.forEach((s, i) => {
+      if (!s.major.trim() && !s.minor.trim() && !(s.face ?? '').trim() && !(s.real ?? '').trim()) return
+      const face = shownMoney(s.face, s.faceVatIncl, viewIncl)
+      const real = shownMoney(s.real, s.realVatIncl, viewIncl)
+      rows.push({
+        key: `${j.id}:${String(i)}`,
+        jobId: j.id,
+        major: s.major.trim(),
+        minor: s.minor.trim(),
+        face,
+        real,
+        rest: face === null ? null : face - (real ?? 0n),
+        majorLabel: true,
+        groupFirst: true,
+        groupLast: true,
+      })
+    })
+  }
+  // 같은 대분류가 이어지는 묶음 — 빈 대분류는 묶지 않는다.
+  let start = 0
+  for (let i = 1; i <= rows.length; i++) {
+    const same = i < rows.length && rows[i]!.major !== '' && rows[i]!.major === rows[start]!.major
+    if (same) continue
+    const end = i - 1
+    const mid = start + Math.floor((end - start) / 2)
+    for (let k = start; k <= end; k++) {
+      rows[k]!.groupFirst = k === start
+      rows[k]!.groupLast = k === end
+      rows[k]!.majorLabel = k === mid
+    }
+    start = i
+  }
+  return rows
+}
+
+export function topTotals(rows: readonly TopRow[]): { face: bigint; real: bigint; rest: bigint } {
+  let face = 0n
+  let real = 0n
+  for (const r of rows) {
+    face += r.face ?? 0n
+    real += r.real ?? 0n
+  }
+  return { face, real, rest: face - real }
+}
+
+/** 사용내역 한 줄 — PO 줄이거나(po 있음) 시트 줄(lineId 가 있으면 저장된 줄, 없으면 아직 화면에만). */
+export interface SpendRow {
+  key: string
+  po?: ImcSheetPo
+  lineId?: string
+  jobId: string
+  subtask: string
+  /** 칸에 보이는 글 ('mm월 dd일' 또는 아직 못 읽은 글). */
+  day: string
+  /** 그 글이 뜻하는 날짜 YYYY-MM-DD. */
+  iso?: string
+  memo: string
+  amount: string
+  kind: ImcDeduct
+}
+
+const amountText = (t: string | null) => (t === null ? '' : t)
+
+export function poRow(po: ImcSheetPo, lineId?: string): SpendRow {
+  return {
+    key: `po:${po.id}`,
+    po,
+    lineId,
+    jobId: po.jobId,
+    subtask: po.subtask ?? '',
+    day: po.day ? dayLabel(po.day) : '',
+    iso: po.day ?? undefined,
+    memo: po.memo ?? '',
+    amount: amountText(po.amount),
+    kind: deductFromRate(po.rate),
+  }
+}
+
+export function lineRow(l: ImcSheetLine, fallbackJob: string): SpendRow {
+  return {
+    key: `line:${l.id}`,
+    lineId: l.id,
+    jobId: l.jobId ?? fallbackJob,
+    subtask: l.subtask ?? '',
+    day: l.day ? dayLabel(l.day) : '',
+    iso: l.day ?? undefined,
+    memo: l.memo ?? '',
+    amount: amountText(l.amount),
+    kind: l.kind,
+  }
+}
+
+/** PO 와 시트 줄을 합쳐 지출일자 순으로. PO 에 이어진 줄은 PO 값으로 보인다. */
+export function buildSpendRows(lines: readonly ImcSheetLine[], pos: readonly ImcSheetPo[], fallbackJob: string): SpendRow[] {
+  const byId = new Map(pos.map((p) => [p.id, p]))
+  const linked = new Set<string>()
+  const rows: { row: SpendRow; order: string }[] = []
+  for (const l of lines) {
+    const po = l.poId ? byId.get(l.poId) : undefined
+    if (po) linked.add(po.id)
+    const row = po ? poRow(po, l.id) : lineRow(l, fallbackJob)
+    rows.push({ row, order: `L${l.id.padStart(19, '0')}` })
+  }
+  for (const p of pos) if (!linked.has(p.id)) rows.push({ row: poRow(p), order: `P${p.id.padStart(19, '0')}` })
+  return rows
+    .sort((a, b) => {
+      const da = a.row.iso ?? '9999-99-99'
+      const db = b.row.iso ?? '9999-99-99'
+      return da !== db ? (da < db ? -1 : 1) : a.order < b.order ? -1 : a.order > b.order ? 1 : 0
+    })
+    .map((r) => r.row)
+}
+
+/** 지출금액(센트) — 못 읽으면 null. */
+export const spendCents = (r: Pick<SpendRow, 'amount'>): bigint | null => toCents(r.amount.replace(/[\s,₩원]/g, ''))
+
+/** 공제 후 금액(센트). PO 줄은 PO 에 저장된 값, 시트 줄은 계산. */
+export function afterCents(r: SpendRow): bigint | null {
+  if (r.po) return toCents(r.po.after)
+  const a = spendCents(r)
+  return a === null ? null : deduct(a, r.kind).after
+}
+
+/** 오른쪽 요약 — 부·포 기준. */
+export function summary(jobs: readonly ImcSheetJob[], rows: readonly SpendRow[]): { budget: bigint; used: bigint; left: bigint } {
+  const budget = topTotals(topRows(jobs, true)).face
+  let used = 0n
+  for (const r of rows) used += spendCents(r) ?? 0n
+  return { budget, used, left: budget - used }
+}
+
+/** PO 상태 — 지급완료 · 일부지급 · 승인 · 미승인. */
+export function poStatus(po: Pick<ImcSheetPo, 'approved' | 'moneyState'>): string {
+  if (po.moneyState === '정산완료') return '지급완료'
+  if (po.moneyState === '부분정산') return '일부지급'
+  return po.approved ? '승인' : '미승인'
+}
+
+/** 화면에만 있는 빈 줄인가 (저장하지 않는다). */
+export const isBlankSpend = (r: SpendRow): boolean => !r.po && !r.subtask.trim() && !r.day.trim() && !r.memo.trim() && !r.amount.trim()

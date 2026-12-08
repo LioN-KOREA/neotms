@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { Link, NavLink, Outlet, useLocation } from 'react-router'
 import { useProfile } from '@/apis/queries/neotms.query'
@@ -20,6 +20,8 @@ import { NoticeBell } from '@/features/pmsheet/NoticeBell'
 import { SheetKindSwitcher } from '@/features/pmsheet/SheetKindSwitcher'
 import { isSheetAdmin } from '@/shared/sheetKinds'
 import { Icon } from '@/shared/ui/Icon'
+import { ActAsDialog } from '@/features/staff/ActAsDialog'
+import { forgetActAs, readActAs, switchBack } from '@/shared/actAs'
 import ui from '@/shared/ui/ui.module.css'
 import styles from './NeotmsApp.module.css'
 
@@ -89,6 +91,18 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const profile = profileQuery.data
   const nav = readableNav(profile)
   const groups = readableNavGroups(profile)
+  const queryClient = useQueryClient()
+  /* 계정 전환 (팀장님 2026-12-08) — 시스템관리자만. 전환 중에는 [계정 복귀]. */
+  const [actAsOpen, setActAsOpen] = useState(false)
+  const actingAs = profile?.actingAs ?? null
+  const refused = profile?.actAsRefused ?? null
+  // 서버가 전환을 거절했으면(그 계정이 사용 중지됨 등) 저장을 지우고 원래 계정으로 다시 읽는다.
+  useEffect(() => {
+    if (refused && readActAs()) {
+      forgetActAs()
+      void queryClient.invalidateQueries()
+    }
+  }, [refused, queryClient])
 
   /*
    * 권한 정보가 오기 전에는 좌측을 그리지 않는다.
@@ -199,6 +213,20 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           </Link>
         ))}
 
+        {/* 계정 전환 — 내 정보 밑 (팀장님 2026-12-08). 전환 중에는 계정 복귀. */}
+        {actingAs ? (
+          <button type="button" className={`${styles.railItem} ${styles.railActAs}`} onClick={switchBack} title={`${actingAs.name} 계정으로 돌아갑니다`}>
+            <Icon name="logout" size={20} />
+            계정 복귀
+          </button>
+        ) : profile?.mayActAs ? (
+          <button type="button" className={styles.railItem} onClick={() => setActAsOpen(true)} title="다른 사용자 계정으로 화면을 써 봅니다">
+            <Icon name="users" size={20} />
+            계정 전환
+          </button>
+        ) : null}
+        {actAsOpen ? <ActAsDialog selfId={profile?.staffId} onClose={() => setActAsOpen(false)} /> : null}
+
         <div className={styles.railMe}>
           {/* 아바타는 장식이라 `aria-hidden` 이다 — 바로 아래에 이름이 글자로 있다. */}
           <div className={styles.railAvatar} aria-hidden="true">
@@ -270,6 +298,14 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           </span>
 
           <div className={styles.topRight}>
+            {actingAs ? (
+              <span className={styles.actAsBanner} role="status">
+                계정 전환 중 — 원래 {actingAs.name}
+                <button type="button" onClick={switchBack}>
+                  계정 복귀
+                </button>
+              </span>
+            ) : null}
             <span className={styles.topWho}>
               <b>{name}</b>
               {profile?.email ? ` · ${profile.email}` : ''}

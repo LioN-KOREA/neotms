@@ -1,0 +1,292 @@
+/* IMC 업무 워크시트 (팀장님 2026-12-08) — 왼쪽 프로젝트 목록 + 프로젝트 시트. */
+.page {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  background: #fff;
+}
+.side {
+  flex: none;
+  width: 250px;
+  border-right: 1px solid #e3e6ea;
+  padding: 14px 12px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.sideHead {
+  font-weight: 700;
+  font-size: 15px;
+  color: #217346;
+  margin-bottom: 8px;
+}
+.personLabel {
+  font-size: 12px;
+  color: #666;
+}
+.group {
+  margin-top: 14px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #555;
+}
+.empty {
+  color: #888;
+  font-size: 12.5px;
+  padding: 6px 2px;
+}
+.prj {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 1px solid transparent;
+  background: none;
+  border-radius: 6px;
+  padding: 6px 8px;
+  cursor: pointer;
+}
+.prj:hover {
+  background: #f3f6f4;
+}
+.prjOn {
+  background: #e3f1e8;
+  border-color: #9ccdb0;
+}
+.prjName {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: #222;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.prjMeta {
+  display: block;
+  font-size: 11.5px;
+  color: #777;
+}
+.prjMeta em {
+  font-style: normal;
+  margin-left: 6px;
+  color: #217346;
+}
+.folder,
+.yearBtn {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  padding: 6px 4px;
+  font-size: 13px;
+  color: #444;
+}
+.folder {
+  margin-top: 14px;
+  font-weight: 700;
+  border-top: 1px solid #eceff2;
+  padding-top: 10px;
+}
+.folder span,
+.yearBtn span {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: #888;
+  font-weight: 400;
+}
+.year {
+  padding-left: 10px;
+}
+.main {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  padding: 16px 20px 40px;
+}
+.sheetWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  font-family: 'Malgun Gothic', '맑은 고딕', sans-serif;
+}
+.titleRow {
+  text-align: center;
+  padding: 4px 0 6px;
+}
+.title {
+  font-size: 22px;
+  font-weight: 700;
+  margin: 0;
+  color: #222;
+}
+.titleMeta {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: #666;
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+.titleMeta em {
+  font-style: normal;
+  color: #217346;
+  font-weight: 600;
+}
+.band {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #2f3b4a;
+  color: #fff;
+  font-weight: 700;
+  font-size: 13px;
+  padding: 5px 10px;
+  margin-top: 8px;
+}
+.bandTools {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.basis {
+  border: 1px solid #8796a8;
+  background: transparent;
+  color: #cfd6df;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.basisOn {
+  background: #fff;
+  color: #2f3b4a;
+  font-weight: 700;
+}
+.topRow {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+}
+.topTable {
+  flex: 1;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12.5px;
+}
+.topTable th {
+  background: #1f5fa8;
+  color: #fff;
+  font-weight: 700;
+  padding: 5px 6px;
+  border: 1px solid #c6c6c6;
+}
+.topTable td {
+  border: 1px solid #d4d4d4;
+  padding: 4px 8px;
+  height: 22px;
+}
+/* 같은 대분류 — 실제로 합치지 않고 합친 것처럼만 (팀장님 2026-12-08) */
+.major {
+  text-align: center;
+  background: #fbfbfb;
+}
+.topTable td.noTop {
+  border-top-style: hidden;
+}
+.topTable td.noBottom {
+  border-bottom-style: hidden;
+}
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+.neg,
+.neg b {
+  color: #d93025;
+}
+.emptyCell {
+  text-align: center;
+  color: #888;
+}
+.topTable tfoot td {
+  background: #f3f6f4;
+  font-weight: 700;
+  border-top: 2px solid #217346;
+}
+.sumLabel {
+  text-align: center;
+}
+.summary {
+  flex: none;
+  width: 270px;
+  border: 1px solid #c6c6c6;
+  font-size: 13px;
+}
+.summary div {
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid #e0e0e0;
+}
+.summary span {
+  background: #2f3b4a;
+  color: #fff;
+  font-weight: 700;
+  padding: 6px 10px;
+  width: 120px;
+  text-align: center;
+}
+.summary b {
+  padding: 6px 10px;
+}
+.summary p {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 11.5px;
+  color: #777;
+}
+.spendSheet {
+  max-height: none;
+}
+.poRow td:not(:first-child) {
+  background: #fafbfc;
+}
+.bad {
+  color: #d93025 !important;
+  box-shadow: inset 0 0 0 1px #d93025;
+}
+.regCell,
+.stateCell {
+  text-align: center;
+  font-size: 12px;
+}
+.regBtn {
+  border: 1px solid #217346;
+  background: #fff;
+  color: #217346;
+  border-radius: 4px;
+  font-size: 12px;
+  padding: 1px 8px;
+  cursor: pointer;
+}
+.regBtn:hover:not(:disabled) {
+  background: #217346;
+  color: #fff;
+}
+.regBtn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.regDone {
+  border-color: #1f5fa8;
+  color: #1f5fa8;
+  background: #eef4fb;
+}
+.regDone:hover:not(:disabled) {
+  background: #1f5fa8;
+}

@@ -86,11 +86,16 @@ interface Props {
   jobScopeProjectId: string | null
   /** PO 구분을 바꿀 때 — 지금 고른 프로젝트도 넘겨 번역 PO 창이 그 프로젝트로 이어지게 (팀장님 2026-12-08). */
   onKindChange: (k: PoKind, projectId?: string | null) => void
+  /**
+   * IMC 업무 워크시트의 [등록] (팀장님 2026-12-08) — 시트 줄의 값을 채운 채로 새 PO 창을 연다.
+   * 주면 PO 구분 토글은 잠근다(시트 줄은 IMC PO 로만 등록).
+   */
+  seed?: { line: Line; memo: string } | null
   onClose: () => void
   onSaved: (message: string, saved?: { id: string; poCode: string }) => void
 }
 
-export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobScopeProjectId, onKindChange, onClose, onSaved }: Props) {
+export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobScopeProjectId, onKindChange, seed = null, onClose, onSaved }: Props) {
   const createPo = useCreatePurchaseOrder()
   const updatePo = useUpdatePurchaseOrder()
   const pending = createPo.isPending || updatePo.isPending
@@ -119,10 +124,10 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
   const sameMoney = editPos && editPos.every((p) => p.poMoneyState === first?.poMoneyState) ? (first?.poMoneyState ?? '') : ''
   const [moneyState, setMoneyState] = useState(editPos ? sameMoney : MONEY_STATE_UNPAID)
   const [moneyTouched, setMoneyTouched] = useState(false)
-  const [memo, setMemo] = useState(editPos && editPos.length === 1 ? (first?.poContent ?? '') : '')
+  const [memo, setMemo] = useState(editPos && editPos.length === 1 ? (first?.poContent ?? '') : (seed?.memo ?? ''))
   const [memoTouched, setMemoTouched] = useState(false)
   const [lines, setLines] = useState<Line[]>(() =>
-    editPos ? editPos.map(lineFromPo) : Array.from({ length: START_ROWS }, () => blank(fixedJob?.id ?? '')),
+    editPos ? editPos.map(lineFromPo) : seed ? [seed.line] : Array.from({ length: START_ROWS }, () => blank(fixedJob?.id ?? '')),
   )
   const [active, setActive] = useState<{ r: number; c: number }>({ r: 0, c: 0 })
 
@@ -367,6 +372,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
     }
     const updated: string[] = []
     const made: string[] = []
+    const madeRows: { id: string; poCode: string }[] = []
     try {
       for (const r of rows) {
         const orig = origOf(r.line.poId)
@@ -377,6 +383,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
         } else {
           const created = await createPo.mutateAsync({ ...inputOf(r), jobId: r.line.jobId } as PurchaseOrderInput)
           made.push(created.poCode)
+          madeRows.push({ id: created.id, poCode: created.poCode })
         }
       }
     } catch (err) {
@@ -392,6 +399,9 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
       made.length > 0 ? `등록 ${String(made.length)}건 (${made.join(', ')})` : '',
     ].filter(Boolean)
     if (po && !bulkPos && updated.length === 1) onSaved(`${po.poCode} PO를 수정했습니다.`, { id: po.id, poCode: po.poCode })
+    // 시트 [등록] 으로 연 창은 첫 줄이 그 시트 줄이다 — 줄을 더 넣었어도 첫 PO 를 그 줄에 잇는다.
+    else if (!editPos && (madeRows.length === 1 || (seed && madeRows.length > 0)))
+      onSaved(madeRows.length === 1 ? `IMC PO ${madeRows[0]!.poCode} 를 등록했습니다.` : `IMC PO ${parts.join(' · ')}`, madeRows[0])
     else onSaved(parts.length > 0 ? `IMC PO ${parts.join(' · ')}` : '바뀐 PO가 없습니다.')
     onClose()
   }
@@ -438,7 +448,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
       <div className={ui.formGrid}>
         {/* PO 구분 · 프로젝트 · 지급 한 줄 (팀장님 2026-12-08), 번역가 칸은 없앰 */}
         <div className={ui.formRow} style={{ gridTemplateColumns: 'auto minmax(0, 1fr) 180px' }}>
-          <PoKindToggle value="imc" onChange={(k) => onKindChange(k, projectId)} disabled={pending || !!editPos} />
+          <PoKindToggle value="imc" onChange={(k) => onKindChange(k, projectId)} disabled={pending || !!editPos || !!seed} />
           {editPos || fixedJob || jobScopeProjectId ? (
             <div className={ui.field}>
               <span className={ui.label}>프로젝트</span>

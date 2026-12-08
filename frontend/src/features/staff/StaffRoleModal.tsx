@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { useUpdateStaff } from '@/apis/queries/neotms.mutation'
-import { useRoles } from '@/apis/queries/neotms.query'
-import type { StaffRow, StaffUpdateInput } from '@/apis/neotms.types'
+import { useRoles, useStaff } from '@/apis/queries/neotms.query'
+import { STAFF_POSITIONS, type StaffRow, type StaffUpdateInput } from '@/apis/neotms.types'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
@@ -50,7 +50,14 @@ export function StaffRoleModal({ staff, isSelf, onClose, onSaved }: Props) {
 
   const [roleId, setRoleId] = useState<string>(staff.roleId ?? '')
   const [active, setActive] = useState<boolean>(staff.active)
+  // 팀·직위 (팀장님 2026-12-08, db/033). 직위는 IMC 시트의 '팀장 이상' 권한을 정해서 관리자만 바꾼다.
+  const [team, setTeam] = useState<string>(staff.team ?? '')
+  const [position, setPosition] = useState<string>(staff.position ?? '')
   const [dirty, setDirty] = useState(false)
+  const staffQuery = useStaff()
+  /** 이미 쓰인 팀 이름 — 추천. */
+  const teams = [...new Set((staffQuery.data?.items ?? []).map((r) => (r.team ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'))
+  const knownPosition = (STAFF_POSITIONS as readonly string[]).includes(staff.position ?? '')
 
   const roles = rolesQuery.data?.items ?? []
   const label = staff.name?.trim() || staff.mgrId
@@ -67,6 +74,8 @@ export function StaffRoleModal({ staff, isSelf, onClose, onSaved }: Props) {
     const nextRoleId = roleId === '' ? null : roleId
     if (nextRoleId !== staff.roleId) input.roleId = nextRoleId
     if (active !== staff.active) input.active = active
+    if (team.trim() !== (staff.team ?? '').trim()) input.team = team.trim() || null
+    if (position !== (staff.position ?? '')) input.position = position || null
 
     if (Object.keys(input).length === 0) {
       onClose()
@@ -79,13 +88,13 @@ export function StaffRoleModal({ staff, isSelf, onClose, onSaved }: Props) {
       nextRoleId === null
         ? '역할 없음'
         : roles.find((r) => r.id === nextRoleId)?.roleName ?? '변경된 역할'
-    onSaved(`${label} 님의 권한을 저장했습니다. (${roleLabel})`)
+    onSaved(`${label} 님의 권한·팀·직위를 저장했습니다. (${roleLabel})`)
     onClose()
   }
 
   return (
     <Modal
-      title={`${label} 님의 권한`}
+      title={`${label} 님의 권한·팀·직위`}
       onClose={onClose}
       isDirty={dirty && !pending}
       width={560}
@@ -166,7 +175,51 @@ export function StaffRoleModal({ staff, isSelf, onClose, onSaved }: Props) {
           </span>
         </div>
 
+        <div className={ui.field}>
+          <label className={ui.label} htmlFor="staff-team">
+            팀
+          </label>
+          <input
+            id="staff-team"
+            className={ui.input}
+            list="staff-team-list"
+            value={team}
+            placeholder="예: PM1팀, 마케팅팀"
+            onChange={(e) => {
+              setDirty(true)
+              setTeam(e.target.value)
+            }}
+          />
+          <datalist id="staff-team-list">
+            {teams.map((t) => (
+              <option key={t} value={t} />
+            ))}
+          </datalist>
+        </div>
 
+        <div className={ui.field}>
+          <label className={ui.label} htmlFor="staff-position">
+            직위
+          </label>
+          <select
+            id="staff-position"
+            className={ui.select}
+            value={position}
+            onChange={(e) => {
+              setDirty(true)
+              setPosition(e.target.value)
+            }}
+          >
+            <option value="">(없음)</option>
+            {STAFF_POSITIONS.map((p) => (
+              <option key={p} value={p}>
+                {p}
+              </option>
+            ))}
+            {staff.position && !knownPosition ? <option value={staff.position}>{staff.position} (예전 값 — 다시 골라 주세요)</option> : null}
+          </select>
+          <span className={ui.hint}>팀장 이상은 다른 IMC 직원의 IMC 업무 워크시트도 고칠 수 있습니다.</span>
+        </div>
 
         <div className={ui.fieldWide}>
           <label className={ui.check}>

@@ -24,6 +24,7 @@ import { LogoutView } from '@/features/auth/LogoutView'
 import { CustomersView } from '@/features/customers/CustomersView'
 import { DashboardView } from '@/features/dashboard/DashboardView'
 import { PmSheetView } from '@/features/pmsheet/PmSheetView'
+import { ImcSheetView } from '@/features/imcsheet/ImcSheetView'
 import { JobsView } from '@/features/jobs/JobsView'
 import { MaintenanceView } from '@/features/maintenance/MaintenanceView'
 import { MyInfoView } from '@/features/me/MyInfoView'
@@ -293,6 +294,17 @@ export const neotmsRouter = createBrowserRouter([
           <RequireMenu permission={NEOTMS_PERMISSION_WORKSPACE_READ}>
             <RequireSheetKind>
               <PmSheetView key="sales" mode="sales" />
+            </RequireSheetKind>
+          </RequireMenu>
+        ),
+      },
+      {
+        // IMC 업무 워크시트 (팀장님 2026-12-08) — IMC 직원·시스템관리자. 프로젝트마다 시트 한 장.
+        path: 'workspace/imc',
+        element: (
+          <RequireMenu permission={NEOTMS_PERMISSION_WORKSPACE_READ}>
+            <RequireSheetKind>
+              <ImcSheetView />
             </RequireSheetKind>
           </RequireMenu>
         ),

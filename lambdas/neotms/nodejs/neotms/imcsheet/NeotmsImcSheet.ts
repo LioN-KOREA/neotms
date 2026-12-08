@@ -1,0 +1,476 @@
+// SPDX-License-Identifier: MIT
+//
+// IMC 업무 워크시트 (팀장님 2026-12-08, db/033_staff_team_imc_sheet.sql).
+//
+// IMC 는 한 해 20개 남짓의 프로젝트를 하므로 프로젝트마다 시트가 하나다. 시트는 따로 입력하지 않고 이미 있는 것을 모아 보여 준다:
+//   - 위쪽 '프로젝트 수익 관리 현황' = 그 프로젝트 작업들의 세부작업(job.job_subtasks) — 대분류·소분류·액면 예산·실 예산·잔액.
+//   - 아래쪽 '예산 사용내역' = 그 프로젝트의 IMC PO + 시트에 먼저 적어 둔 줄(imc_sheet_line).
+//     줄에서 [등록] 으로 PO 를 만들면 줄의 po_id 가 그 PO 를 가리키고, 그 뒤로는 PO 값을 보여 준다.
+//
+// 누가:
+//   - 보기: IMC 속성(직무 IMC)이 있는 사람과 관리자 — 다른 IMC 직원의 시트도 본다.
+//   - 고치기: 관리자, 또는 IMC 직원 중 그 프로젝트의 PM(총괄PM·작업 담당PM, 추가 PM 포함)이거나 직위가 팀장 이상인 사람.
+//   PO 자체를 만들고 고치는 것은 지금처럼 PO 화면·PO 권한이 정한다 — 이 파일은 줄과 '어떤 PO 에 이어졌는가' 만 쓴다.
+
+import * as v from "valibot";
+import { param, pgExecute, pgExecuteCount, pgQuery, readBool, readId, readMoney, readText, sqlState, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
+import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
+import { badRequest, created, notFound, ok, runDb } from "../NeotmsResult.js";
+import { DateSchema, IdSchema, MoneySchema, staffRank } from "../neotms.schemas.js";
+import { canUseImcSheet, isSheetAdmin } from "../pmsheet/NeotmsSheetAccess.js";
+import { NEOTMS_USER_ATTRIBUTE_IMC } from "../../auth/NeotmsAuthorities.js";
+
+/** 직위 서열에서 '팀장' 의 자리 (매니저 0 · 파트장 1 · 팀장 2 · 이사 3 · 대표 4). */
+const TEAM_LEADER_RANK = 2;
+
+/* -------------------------------------------------------------------------- */
+/* 권한 — 순수 함수라 데이터베이스 없이 시험한다                                  */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 이 프로젝트 시트를 고칠 수 있는가 (팀장님 2026-12-08).
+ * 팀장이 아닌 IMC 직원은 자기 프로젝트만, 팀장 이상인 IMC 직원은 다른 사람 프로젝트도. 관리자는 모두.
+ */
+export const mayEditImcSheet = (who: { admin: boolean; imc: boolean; involved: boolean; position: string | null }): boolean =>
+  who.admin || (who.imc && (who.involved || staffRank(who.position) >= TEAM_LEADER_RANK));
+
+const FORBIDDEN_VIEW: ResponseData<string> = { status: 403, body: "IMC 업무 워크시트는 IMC 직원과 시스템관리자만 볼 수 있습니다." };
+const FORBIDDEN_EDIT: ResponseData<string> = {
+  status: 403,
+  body: "이 시트는 고칠 수 없습니다 — 다른 사람의 IMC 업무 워크시트는 그 프로젝트의 PM 이나 팀장 이상만 고칠 수 있습니다.",
+};
+
+/* -------------------------------------------------------------------------- */
+/* SQL 조각                                                                    */
+/* -------------------------------------------------------------------------- */
+
+/** 프로젝트 분야가 IMC 인가 — 분야 코드(PRJCAT)를 이름으로 찾는다 (dev 는 F4). 화면의 imc.ts 와 같은 기준. */
+const IS_IMC_PROJECT = `p.prj_field IN (SELECT c.code FROM sys_code c WHERE c.code_parent = 'PRJCAT' AND c.code_name = 'IMC')`;
+
+/** :sid 가 이 프로젝트의 PM 인가 — 총괄PM·추가 총괄PM·작업 담당PM·추가 담당PM. */
+const INVOLVED = (sid: string) => `(
+  p.prj_pm_id = :${sid}
+  OR :${sid} = ANY (p.prj_pm_extra)
+  OR EXISTS (SELECT 1 FROM job j
+              WHERE j.project_id = p.id AND j.deleted = false
+                AND (j.job_pm_id = :${sid} OR :${sid} = ANY (j.job_pm_extra)))
+)`;
+
+/* -------------------------------------------------------------------------- */
+/* 모양                                                                        */
+/* -------------------------------------------------------------------------- */
+
+export type ImcSheetPerson = { id: string; name: string | null; team: string | null; position: string | null };
+
+export type ImcSheetProject = {
+  id: string;
+  prjCode: string;
+  prjName: string | null;
+  prjState: string | null;
+  sday: string | null;
+  eday: string | null;
+  /** 종료 프로젝트를 연도별로 묶을 해 — 끝 날짜(없으면 시작 날짜, 없으면 만든 날)의 해. */
+  year: number;
+};
+
+export type ImcSheetSubtask = { major: string; minor: string; face: string | null; faceVatIncl: boolean; real: string | null; realVatIncl: boolean };
+export type ImcSheetJob = { id: string; jobCode: string | null; jobName: string | null; subtasks: ImcSheetSubtask[] };
+
+export type ImcSheetPo = {
+  id: string;
+  poCode: string;
+  jobId: string;
+  subtask: string | null;
+  day: string | null;
+  memo: string | null;
+  /** 지출금액 — 공제 전 (po_tax_sum). */
+  amount: string | null;
+  /** 공제 후 금액 (po_price_sum). */
+  after: string | null;
+  /** 공제율 (po_tax) — 10 = 부가세 공제, 3.3 = 3.3% 공제, 0 = 미공제. */
+  rate: string | null;
+  approved: boolean;
+  moneyState: string | null;
+};
+
+export type ImcSheetLine = {
+  id: string;
+  jobId: string | null;
+  subtask: string | null;
+  day: string | null;
+  memo: string | null;
+  amount: string | null;
+  kind: "vat" | "wht" | "none";
+  /** 이어진 PO — 지워진 PO 면 null(다시 PO 없는 줄). */
+  poId: string | null;
+};
+
+export type ImcSheetView = {
+  project: ImcSheetProject & { pmNames: string[] };
+  mayEdit: boolean;
+  jobs: ImcSheetJob[];
+  pos: ImcSheetPo[];
+  lines: ImcSheetLine[];
+};
+
+const toProject = (row: SqlRow): ImcSheetProject => ({
+  id: readId(row, "prj_id") ?? "",
+  prjCode: readText(row, "prj_code") ?? "",
+  prjName: readText(row, "prj_name"),
+  prjState: readText(row, "prj_state"),
+  sday: readText(row, "prj_sday"),
+  eday: readText(row, "prj_eday"),
+  year: Number(readText(row, "prj_year") ?? "0") || 0,
+});
+
+const PROJECT_COLUMNS = `
+  p.id AS prj_id, p.prj_code, p.prj_name, p.prj_state, p.prj_sday, p.prj_eday,
+  EXTRACT(YEAR FROM COALESCE(p.prj_eday, p.prj_sday, (p.created_at AT TIME ZONE 'Asia/Seoul')::date))::int::text AS prj_year
+`;
+
+function readSubtasks(raw: unknown): ImcSheetSubtask[] {
+  if (!Array.isArray(raw)) return [];
+  const str = (x: unknown): string => (typeof x === "string" ? x : x === null || x === undefined ? "" : String(x));
+  const money = (x: unknown): string | null => (x === null || x === undefined || x === "" ? null : String(x));
+  return raw.map((it: Record<string, unknown>) => ({
+    major: str(it?.major),
+    minor: str(it?.minor),
+    face: money(it?.face),
+    faceVatIncl: it?.faceVatIncl === true,
+    real: money(it?.real),
+    realVatIncl: it?.realVatIncl === true,
+  }));
+}
+
+const DEDUCTS = ["vat", "wht", "none"] as const;
+const toLine = (row: SqlRow): ImcSheetLine => {
+  const kind = readText(row, "line_deduct");
+  return {
+    id: readId(row, "line_id") ?? "",
+    jobId: readId(row, "job_id"),
+    subtask: readText(row, "line_subtask"),
+    day: readText(row, "line_day"),
+    memo: readText(row, "line_memo"),
+    amount: readMoney(row, "line_amount"),
+    kind: (DEDUCTS as readonly string[]).includes(kind ?? "") ? (kind as ImcSheetLine["kind"]) : "vat",
+    poId: readId(row, "live_po_id"),
+  };
+};
+
+const LINE_COLUMNS = `
+  l.id AS line_id, l.job_id, l.line_subtask, l.line_day, l.line_memo, l.line_amount, l.line_deduct,
+  (SELECT po.id FROM purchase_order po WHERE po.id = l.po_id AND po.deleted = false) AS live_po_id
+`;
+
+/* -------------------------------------------------------------------------- */
+/* 조회 Ops                                                                    */
+/* -------------------------------------------------------------------------- */
+
+const PeopleOps = (): SqlOps<ImcSheetPerson[]> => ({
+  sql: `
+    SELECT s.id, s.mgr_name, s.mgr_team, s.mgr_position
+      FROM staff s
+     WHERE s.deleted = false AND s.active = true
+       AND EXISTS (SELECT 1 FROM staff_attribute a WHERE a.staff_id = s.id AND a.attribute = '${NEOTMS_USER_ATTRIBUTE_IMC}')
+     ORDER BY s.mgr_name NULLS LAST, s.id
+  `,
+  parameters: [],
+  mapper: (rows) =>
+    rows.map((r) => ({ id: readId(r, "id") ?? "", name: readText(r, "mgr_name"), team: readText(r, "mgr_team"), position: readText(r, "mgr_position") })),
+});
+
+const StaffFactsOps = (staffId: string): SqlOps<{ position: string | null; imc: boolean } | null> => ({
+  sql: `
+    SELECT s.mgr_position,
+           EXISTS (SELECT 1 FROM staff_attribute a WHERE a.staff_id = s.id AND a.attribute = '${NEOTMS_USER_ATTRIBUTE_IMC}') AS imc
+      FROM staff s
+     WHERE s.id = :id AND s.deleted = false
+  `,
+  parameters: [param("id", staffId, "id")],
+  mapper: (rows) => (rows[0] ? { position: readText(rows[0], "mgr_position"), imc: readBool(rows[0], "imc") === true } : null),
+});
+
+const ProjectsOfOps = (staffId: string): SqlOps<ImcSheetProject[]> => ({
+  sql: `
+    SELECT ${PROJECT_COLUMNS}
+      FROM project p
+     WHERE p.deleted = false
+       AND ${IS_IMC_PROJECT}
+       AND ${INVOLVED("sid")}
+     ORDER BY COALESCE(p.prj_sday, (p.created_at AT TIME ZONE 'Asia/Seoul')::date) DESC, p.id DESC
+  `,
+  parameters: [param("sid", staffId, "id")],
+  mapper: (rows) => rows.map(toProject),
+});
+
+/** 프로젝트 한 건 + 부르는 사람이 PM 인가. IMC 프로젝트가 아니면 null. */
+const ProjectOps = (projectId: string, callerId: string): SqlOps<(ImcSheetProject & { pmNames: string[]; involved: boolean }) | null> => ({
+  sql: `
+    SELECT ${PROJECT_COLUMNS},
+           ${INVOLVED("cid")} AS involved,
+           ARRAY(
+             SELECT COALESCE(s.mgr_name, s.mgr_id)
+               FROM unnest(ARRAY[p.prj_pm_id] || p.prj_pm_extra) WITH ORDINALITY AS x(sid, n)
+               JOIN staff s ON s.id = x.sid
+              ORDER BY x.n
+           ) AS pm_names
+      FROM project p
+     WHERE p.id = :pid AND p.deleted = false AND ${IS_IMC_PROJECT}
+  `,
+  parameters: [param("pid", projectId, "id"), param("cid", callerId, "id")],
+  mapper: (rows) => {
+    const r = rows[0];
+    if (!r) return null;
+    const names = r["pm_names"];
+    return {
+      ...toProject(r),
+      involved: readBool(r, "involved") === true,
+      pmNames: Array.isArray(names) ? names.filter((n): n is string => typeof n === "string") : [],
+    };
+  },
+});
+
+const JobsOps = (projectId: string): SqlOps<ImcSheetJob[]> => ({
+  sql: `
+    SELECT j.id, j.job_code, j.job_name, j.job_subtasks
+      FROM job j
+     WHERE j.project_id = :pid AND j.deleted = false
+     ORDER BY j.id
+  `,
+  parameters: [param("pid", projectId, "id")],
+  mapper: (rows) =>
+    rows.map((r) => ({ id: readId(r, "id") ?? "", jobCode: readText(r, "job_code"), jobName: readText(r, "job_name"), subtasks: readSubtasks(r["job_subtasks"]) })),
+});
+
+const PosOps = (projectId: string): SqlOps<ImcSheetPo[]> => ({
+  sql: `
+    SELECT po.id, po.po_code, po.job_id, po.po_subtask, po.po_sday, po.po_content, po.po_tax_sum, po.po_price_sum,
+           po.po_tax, po.po_approved, po.po_money_state
+      FROM purchase_order po
+     WHERE po.project_id = :pid AND po.deleted = false AND po.po_type = 'IMC'
+     ORDER BY po.po_sday NULLS LAST, po.id
+  `,
+  parameters: [param("pid", projectId, "id")],
+  mapper: (rows) =>
+    rows.map((r) => ({
+      id: readId(r, "id") ?? "",
+      poCode: readText(r, "po_code") ?? "",
+      jobId: readId(r, "job_id") ?? "",
+      subtask: readText(r, "po_subtask"),
+      day: readText(r, "po_sday"),
+      memo: readText(r, "po_content"),
+      amount: readMoney(r, "po_tax_sum"),
+      after: readMoney(r, "po_price_sum"),
+      rate: readMoney(r, "po_tax"),
+      approved: readBool(r, "po_approved") === true,
+      moneyState: readText(r, "po_money_state"),
+    })),
+});
+
+const LinesOps = (projectId: string): SqlOps<ImcSheetLine[]> => ({
+  sql: `
+    SELECT ${LINE_COLUMNS}
+      FROM imc_sheet_line l
+     WHERE l.project_id = :pid
+     ORDER BY l.line_day NULLS LAST, l.id
+  `,
+  parameters: [param("pid", projectId, "id")],
+  mapper: (rows) => rows.map(toLine),
+});
+
+const LineProjectOps = (lineId: string): SqlOps<string | null> => ({
+  sql: `SELECT project_id FROM imc_sheet_line WHERE id = :id`,
+  parameters: [param("id", lineId, "id")],
+  mapper: (rows) => (rows[0] ? readId(rows[0], "project_id") : null),
+});
+
+/* -------------------------------------------------------------------------- */
+/* 입력 스키마                                                                 */
+/* -------------------------------------------------------------------------- */
+
+const settable = <S extends v.GenericSchema>(schema: S) => v.optional(v.nullable(schema));
+const text = (max: number) => v.pipe(v.string(), v.trim(), v.maxLength(max));
+
+export const ImcSheetLineSchema = v.object({
+  jobId: settable(IdSchema),
+  subtask: settable(text(100)),
+  day: settable(DateSchema),
+  memo: settable(text(1000)),
+  amount: settable(MoneySchema),
+  kind: v.optional(v.picklist(DEDUCTS)),
+  /** [등록] 으로 만든 PO — 같은 프로젝트의 IMC PO 여야 한다. null = 이음 풀기. */
+  poId: settable(IdSchema),
+});
+export type ImcSheetLineInput = v.InferOutput<typeof ImcSheetLineSchema>;
+
+/* -------------------------------------------------------------------------- */
+/* 매니저                                                                      */
+/* -------------------------------------------------------------------------- */
+
+const ID = /^\d{1,19}$/;
+
+/** 부르는 사람이 이 프로젝트를 고칠 수 있는가. 프로젝트가 IMC 가 아니면 null. */
+async function editRight(caller: NeotmsCaller, projectId: string): Promise<{ may: boolean } | null> {
+  const project = (await pgQuery(ProjectOps(projectId, caller.staffId))).data;
+  if (!project) return null;
+  const facts = (await pgQuery(StaffFactsOps(caller.staffId))).data;
+  return {
+    may: mayEditImcSheet({ admin: isSheetAdmin(caller), imc: facts?.imc === true, involved: project.involved, position: facts?.position ?? null }),
+  };
+}
+
+/** GET /api/v0/imc-sheet/people — 사람 고르기 목록(IMC 직원). */
+export async function listImcSheetPeople(caller: NeotmsCaller): Promise<ResponseData<{ items: ImcSheetPerson[] } | string>> {
+  if (!canUseImcSheet(caller)) return FORBIDDEN_VIEW;
+  return runDb("imc sheet people", async () => ok({ items: (await pgQuery(PeopleOps())).data }));
+}
+
+/** GET /api/v0/imc-sheet/projects?staffId= — 그 사람이 PM 인 IMC 프로젝트 (없으면 부르는 사람). */
+export async function listImcSheetProjects(caller: NeotmsCaller, request: RequestData): Promise<ResponseData<{ items: ImcSheetProject[] } | string>> {
+  if (!canUseImcSheet(caller)) return FORBIDDEN_VIEW;
+  const raw = (request.queryParams["staffId"] ?? "").trim();
+  if (raw && !ID.test(raw)) return badRequest("staffId 가 올바르지 않습니다.");
+  const staffId = raw || caller.staffId;
+  return runDb("imc sheet projects", async () => ok({ items: (await pgQuery(ProjectsOfOps(staffId))).data }));
+}
+
+/** GET /api/v0/imc-sheet/projects/:id — 시트 한 장. */
+export async function readImcSheet(caller: NeotmsCaller, projectId: string): Promise<ResponseData<ImcSheetView | string>> {
+  if (!canUseImcSheet(caller)) return FORBIDDEN_VIEW;
+  return runDb("imc sheet read", async () => {
+    const project = (await pgQuery(ProjectOps(projectId, caller.staffId))).data;
+    if (!project) return notFound("IMC project");
+    const [facts, jobs, pos, lines] = await Promise.all([
+      pgQuery(StaffFactsOps(caller.staffId)),
+      pgQuery(JobsOps(projectId)),
+      pgQuery(PosOps(projectId)),
+      pgQuery(LinesOps(projectId)),
+    ]);
+    const { involved, ...rest } = project;
+    return ok({
+      project: rest,
+      mayEdit: mayEditImcSheet({ admin: isSheetAdmin(caller), imc: facts.data?.imc === true, involved, position: facts.data?.position ?? null }),
+      jobs: jobs.data,
+      pos: pos.data,
+      lines: lines.data,
+    });
+  });
+}
+
+/** 줄의 작업·PO 가 이 프로젝트 것인지 — 아니면 거절 글. */
+async function checkRefs(projectId: string, input: ImcSheetLineInput): Promise<string | null> {
+  if (input.jobId) {
+    const hit = await pgQuery({
+      sql: `SELECT 1 FROM job WHERE id = :jid AND project_id = :pid AND deleted = false`,
+      parameters: [param("jid", input.jobId, "id"), param("pid", projectId, "id")],
+      mapper: (rows) => rows.length > 0,
+    });
+    if (!hit.data) return "그 작업은 이 프로젝트의 작업이 아닙니다.";
+  }
+  if (input.poId) {
+    const hit = await pgQuery({
+      sql: `SELECT 1 FROM purchase_order WHERE id = :po AND project_id = :pid AND deleted = false AND po_type = 'IMC'`,
+      parameters: [param("po", input.poId, "id"), param("pid", projectId, "id")],
+      mapper: (rows) => rows.length > 0,
+    });
+    if (!hit.data) return "그 PO 는 이 프로젝트의 IMC PO 가 아닙니다.";
+  }
+  return null;
+}
+
+const UNIQUE_VIOLATION = "23505";
+const PO_TAKEN: ResponseData<string> = { status: 409, body: "그 PO 는 이미 다른 줄에 이어져 있습니다." };
+
+/** 줄에 쓸 열 — 들어온 것만. */
+function lineAssignments(input: ImcSheetLineInput) {
+  const cols: { column: string; kind: "id" | "text" | "date" | "money"; value: unknown }[] = [];
+  if (input.jobId !== undefined) cols.push({ column: "job_id", kind: "id", value: input.jobId });
+  if (input.subtask !== undefined) cols.push({ column: "line_subtask", kind: "text", value: input.subtask || null });
+  if (input.day !== undefined) cols.push({ column: "line_day", kind: "date", value: input.day });
+  if (input.memo !== undefined) cols.push({ column: "line_memo", kind: "text", value: input.memo || null });
+  if (input.amount !== undefined) cols.push({ column: "line_amount", kind: "money", value: input.amount });
+  if (input.kind !== undefined) cols.push({ column: "line_deduct", kind: "text", value: input.kind });
+  if (input.poId !== undefined) cols.push({ column: "po_id", kind: "id", value: input.poId });
+  return cols;
+}
+
+/** POST /api/v0/imc-sheet/projects/:id/lines — 줄 하나 만들기. */
+export async function createImcSheetLine(caller: NeotmsCaller, projectId: string, input: ImcSheetLineInput): Promise<ResponseData<ImcSheetLine | string>> {
+  if (!canUseImcSheet(caller)) return FORBIDDEN_VIEW;
+  return runDb("imc sheet line create", async () => {
+    const right = await editRight(caller, projectId);
+    if (!right) return notFound("IMC project");
+    if (!right.may) return FORBIDDEN_EDIT;
+    const bad = await checkRefs(projectId, input);
+    if (bad) return badRequest(bad);
+    const cols = lineAssignments(input);
+    try {
+      const row = await pgExecute({
+        sql: `
+          WITH ins AS (
+            INSERT INTO imc_sheet_line (project_id, created_by${cols.map((c) => `, ${c.column}`).join("")})
+            VALUES (:pid, :actor${cols.map((c) => `, :${c.column}`).join("")})
+            RETURNING *
+          )
+          SELECT ${LINE_COLUMNS} FROM ins l
+        `,
+        parameters: [param("pid", projectId, "id"), param("actor", caller.mgrId, "text"), ...cols.map((c) => param(c.column, c.value, c.kind))],
+        mapper: (rows) => (rows[0] ? toLine(rows[0]) : null),
+      });
+      return row.data ? created(row.data) : badRequest("줄을 만들지 못했습니다.");
+    } catch (err) {
+      if (sqlState(err) === UNIQUE_VIOLATION) return PO_TAKEN;
+      throw err;
+    }
+  });
+}
+
+/** PATCH /api/v0/imc-sheet/lines/:id — 줄 고치기 (들어온 칸만). */
+export async function updateImcSheetLine(caller: NeotmsCaller, lineId: string, input: ImcSheetLineInput): Promise<ResponseData<ImcSheetLine | string>> {
+  if (!canUseImcSheet(caller)) return FORBIDDEN_VIEW;
+  const cols = lineAssignments(input);
+  if (cols.length === 0) return badRequest("고칠 칸이 없습니다.");
+  return runDb("imc sheet line update", async () => {
+    const projectId = (await pgQuery(LineProjectOps(lineId))).data;
+    if (!projectId) return notFound("IMC sheet line");
+    const right = await editRight(caller, projectId);
+    if (!right) return notFound("IMC project");
+    if (!right.may) return FORBIDDEN_EDIT;
+    const bad = await checkRefs(projectId, input);
+    if (bad) return badRequest(bad);
+    try {
+      const row = await pgExecute({
+        sql: `
+          WITH up AS (
+            UPDATE imc_sheet_line
+               SET ${cols.map((c) => `${c.column} = :${c.column}`).join(", ")}, updated_at = now(), updated_by = :actor
+             WHERE id = :id
+            RETURNING *
+          )
+          SELECT ${LINE_COLUMNS} FROM up l
+        `,
+        parameters: [param("id", lineId, "id"), param("actor", caller.mgrId, "text"), ...cols.map((c) => param(c.column, c.value, c.kind))],
+        mapper: (rows) => (rows[0] ? toLine(rows[0]) : null),
+      });
+      return row.data ? ok(row.data) : notFound("IMC sheet line");
+    } catch (err) {
+      if (sqlState(err) === UNIQUE_VIOLATION) return PO_TAKEN;
+      throw err;
+    }
+  });
+}
+
+/** DELETE /api/v0/imc-sheet/lines/:id — 줄 지우기. 이어진 PO 는 그대로 남는다(시트에 PO 줄로 다시 보인다). */
+export async function deleteImcSheetLine(caller: NeotmsCaller, lineId: string): Promise<ResponseData<string>> {
+  if (!canUseImcSheet(caller)) return FORBIDDEN_VIEW;
+  return runDb("imc sheet line delete", async () => {
+    const projectId = (await pgQuery(LineProjectOps(lineId))).data;
+    if (!projectId) return notFound("IMC sheet line");
+    const right = await editRight(caller, projectId);
+    if (!right) return notFound("IMC project");
+    if (!right.may) return FORBIDDEN_EDIT;
+    await pgExecuteCount({ sql: `DELETE FROM imc_sheet_line WHERE id = :id`, parameters: [param("id", lineId, "id")] });
+    return { status: 204, body: "" };
+  });
+}

@@ -7,6 +7,7 @@
  *   - PM 업무 워크시트: 역할 '프로젝트 매니저(PM)'(PRJ_MGR) 과 시스템관리자.
  *   - 영업 업무 워크시트 (2026-12-03): 역할 '영업담당자'(SALES_MGR) 과 시스템관리자. 영업담당자에게는 이것이
  *     '나의 업무' 다 — 메뉴의 나의 업무(/workspace)를 열면 이 시트로 간다.
+ *   - IMC 업무 워크시트 (2026-12-08): IMC 속성(직무 IMC)이 있는 사람과 시스템관리자. 프로젝트마다 시트가 하나.
  *   - 시스템관리자 = 역할 '시스템관리자' 또는 시스템관리자 속성 (둘 중 하나, 팀장님 "가/나 둘 다").
  *     모든 종류의 시트를 하나씩 가지며, 왼쪽 레일과 시트 사이 `›` 손잡이로 종류를 골라 옮겨 다닌다.
  *   - 어느 시트에도 해당하지 않는 사람에게는 '업무 워크시트' 메뉴가 보이지 않는다.
@@ -20,12 +21,15 @@ export const SYSADMIN_ROLE = 'NEOTMS_SYSADMIN'
 export const PM_ROLE = 'PRJ_MGR'
 export const SALES_ROLE = 'SALES_MGR'
 const SUPERUSER_ATTRIBUTE = 'NEOTMS_USER_ATTRIBUTE_SUPERUSER'
+export const IMC_ATTRIBUTE = 'NEOTMS_USER_ATTRIBUTE_IMC'
 
 export interface SheetKind {
   kind: string
   label: string
-  /** 이 시트를 쓰는 역할 코드. */
+  /** 이 시트를 쓰는 역할 코드 (속성으로 정하는 시트는 빈 글자). */
   role: string
+  /** 이 시트를 쓰는 속성 — 있으면 역할 대신 이것으로 본다 (IMC, 2026-12-08). */
+  attribute?: string
   /** 화면 주소. */
   path: string
 }
@@ -34,6 +38,7 @@ export interface SheetKind {
 export const SHEET_KINDS: readonly SheetKind[] = [
   { kind: 'pm', label: 'PM 업무 워크시트', role: PM_ROLE, path: '/workspace' },
   { kind: 'sales', label: '영업 업무 워크시트', role: SALES_ROLE, path: '/workspace/sales' },
+  { kind: 'imc', label: 'IMC 업무 워크시트', role: '', attribute: IMC_ATTRIBUTE, path: '/workspace/imc' },
 ]
 
 type Who = Pick<ProfileView, 'roleCode' | 'attributes' | 'bootstrapAdmin'> | undefined
@@ -43,7 +48,9 @@ export const isSheetAdmin = (who: Who): boolean =>
 
 /** 이 사람이 쓸 수 있는 시트 종류 — 관리자는 모두. */
 export const sheetKindsFor = (who: Who): readonly SheetKind[] =>
-  isSheetAdmin(who) ? SHEET_KINDS : SHEET_KINDS.filter((k) => k.role === who?.roleCode)
+  isSheetAdmin(who)
+    ? SHEET_KINDS
+    : SHEET_KINDS.filter((k) => (k.attribute ? !!who?.attributes.includes(k.attribute) : k.role === who?.roleCode))
 
 /** 주소에 맞는 시트 종류 (없으면 첫 종류). */
 export const sheetKindAt = (pathname: string): SheetKind | undefined =>

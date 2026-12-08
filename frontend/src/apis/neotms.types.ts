@@ -162,6 +162,12 @@ export interface ProfileView {
    * missing from the 담당PM picker instead of leaving them to guess.
    */
   attributes: string[]
+  /** 계정 전환 중이면 진짜 시스템관리자 (팀장님 2026-12-08). 이때 나머지 칸은 전환한 사람의 것이다. */
+  actingAs?: { staffId: string; name: string }
+  /** 계정 전환을 서버가 거절한 까닭. */
+  actAsRefused?: string
+  /** [계정 전환]·[계정 복귀] 단추를 보일까 (진짜 사람이 시스템관리자). */
+  mayActAs?: boolean
 }
 
 /**
@@ -293,7 +299,10 @@ export interface StaffRow {
   nameEng: string | null
   email: string | null
   phone: string | null
+  /** 직위 — 매니저·파트장·팀장·이사·대표 (팀장님 2026-12-08). 옛 값('PM' 등)이 남아 있을 수 있다. */
   position: string | null
+  /** 팀 (db/033). */
+  team?: string | null
   /** null 이면 역할 미배정 — 가입 요청 상태다. 로그인은 되지만 아무것도 할 수 없다. */
   roleId: string | null
   roleCode: string | null
@@ -620,7 +629,14 @@ export interface StaffUpdateInput {
    * 서버 스키마에서도 빠졌고, 보내면 400 이다 — 조용히 무시되는 것보다 낫다.
    */
   active?: boolean
+  /** 팀 (db/033, 팀장님 2026-12-08). 빈 값 = 지움. */
+  team?: string | null
+  /** 직위 — STAFF_POSITIONS 중 하나. IMC 시트의 '팀장 이상' 권한을 정하므로 관리자만 바꾼다. */
+  position?: string | null
 }
+
+/** 직위 — 낮은 것부터 (팀장님 2026-12-08). 서버 neotms.schemas.ts 의 STAFF_POSITIONS 와 같다. */
+export const STAFF_POSITIONS = ['매니저', '파트장', '팀장', '이사', '대표'] as const
 
 /* -------------------------------------------------------------------------- */
 /* 고객사                                                                      */

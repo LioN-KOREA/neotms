@@ -64,13 +64,13 @@ export function StaffAttributesModal({ staff, isSelf, onClose, onSaved }: Props)
 
   const onSubmit = async () => {
     await setAttributes.mutateAsync({ id: staff.id, input: { attributes: [...picked].sort() } })
-    onSaved(`'${label}' 님의 사용자 속성을 저장했습니다.`)
+    onSaved(`'${label}' 님의 직무를 저장했습니다.`)
     onClose()
   }
 
   return (
     <Modal
-      title={`사용자 속성 — ${label}`}
+      title={`직무 — ${label}`}
       onClose={onClose}
       isDirty={dirty && !pending}
       width={600}

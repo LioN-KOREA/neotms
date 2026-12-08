@@ -31,6 +31,7 @@ import {
   RolePermissionsOps,
   StaffAttributesOps,
   StaffBootstrapSuperuserOps,
+  StaffByIdOps,
   StaffByLpxSubOps,
   StaffClaimOps,
   StaffUnclaimedByEmailOps,
@@ -141,6 +142,13 @@ export type NeotmsCaller = {
   viewScope: string | null;
   /** Whether this person may see every row, or only the ones they own. */
   seesEveryRow: boolean;
+  /**
+   * 계정 전환 (팀장님 2026-12-08). Set when a system administrator is using the app AS this staff
+   * member: everything else on the caller is the switched-to person (their role, permissions,
+   * attributes, mgr_id for created_by), and this names the administrator who is really there.
+   * Absent on an ordinary request. See `resolveActAs`.
+   */
+  actingAs?: { staffId: string; mgrId: string; name: string };
 };
 
 /** The outcome of a guard check: either the caller, or the response to send back. */
@@ -696,7 +704,80 @@ export async function requireNeotmsAccess(
     };
   }
 
+  // 계정 전환 (팀장님 2026-12-08) - only after the real caller is known; see resolveActAs.
+  const target = actAsTarget(headers);
+  if (target) {
+    try {
+      return await resolveActAs(state.caller, target);
+    } catch (err) {
+      const detail = exceptionToErrorResponse(err);
+      console.error(`The act-as target ${target} could not be read : ${detail.name} ${detail.message}`);
+      return { ok: false, response: { status: detail.status, body: "The caller could not be identified" } };
+    }
+  }
+
   return { ok: true, caller: state.caller };
+}
+
+/* -------------------------------------------------------------------------- */
+/* 계정 전환 — a system administrator using the app as another staff member     */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The request header that asks for 계정 전환 (팀장님 2026-12-08): the staff id to act as.
+ *
+ * The SPA keeps the chosen id in sessionStorage and sends it on every call. The header is a REQUEST,
+ * never a grant: it is honoured only after the real caller has been resolved from their own token and
+ * found to be a system administrator, on every request. Anybody else sending it is refused with 403 -
+ * not ignored - so a forged header is noticed rather than silently dropped.
+ */
+export const ACT_AS_HEADER = "x-neotms-act-as";
+
+/** Who may switch: the 시스템관리자 role or the superuser override - the same test as the sheet admin. */
+export const mayActAs = (caller: Pick<NeotmsCaller, "roleCode" | "isSuperuser" | "attributes">): boolean =>
+  caller.roleCode === "NEOTMS_SYSADMIN" || caller.isSuperuser || caller.attributes.has(NEOTMS_USER_ATTRIBUTE_SUPERUSER);
+
+export function actAsTarget(headers: Record<string, string> | undefined): string | null {
+  if (!headers) return null;
+  for (const [name, value] of Object.entries(headers)) {
+    if (name.toLowerCase() === ACT_AS_HEADER) {
+      const v = (value ?? "").trim();
+      return v.length > 0 ? v : null;
+    }
+  }
+  return null;
+}
+
+/** An account with no authorities - so the switched caller never inherits the administrator's bootstrap override. */
+const NO_AUTHORITY: AccountInfo = { authorities: [], email: "", name: "" };
+
+/**
+ * Turn the real caller into the staff member they asked to act as, or refuse.
+ *
+ * The switched caller is built from the target's own staff row, role grants and attributes, exactly
+ * as that person's sign-in would build it - except that `isSuperuser` comes from the target's
+ * attributes alone (`NO_AUTHORITY`), so a switch to an ordinary PM really is an ordinary PM.
+ *
+ * Every switched request leaves a `console.warn` naming both people: records written during the
+ * switch carry the target's mgr_id in created_by, so this log line is where the real author is.
+ */
+export async function resolveActAs(real: NeotmsCaller, targetId: string): Promise<GuardResult> {
+  const refuse = (status: number, body: string): GuardResult => ({ ok: false, response: { status, body } });
+  if (!mayActAs(real)) return refuse(403, "계정 전환은 시스템관리자만 할 수 있습니다.");
+  if (!/^\d{1,19}$/.test(targetId)) return refuse(400, "전환할 계정 번호가 올바르지 않습니다.");
+  if (targetId === real.staffId) return { ok: true, caller: real };
+  const staff = (await pgQuery(StaffByIdOps(targetId))).data;
+  if (!staff || !staff.active || !staff.roleId) {
+    return refuse(409, "그 계정으로는 전환할 수 없습니다 — 사용 중지됐거나 역할이 없는 계정입니다. [계정 복귀]를 눌러 주세요.");
+  }
+  const permissions = (await pgQuery(RolePermissionsOps(staff.roleId))).data;
+  const attributes = (await pgQuery(StaffAttributesOps(staff.staffId))).data;
+  const caller: NeotmsCaller = {
+    ...toCaller(`act-as:${staff.staffId}`, staff, NO_AUTHORITY, permissions, attributes),
+    actingAs: { staffId: real.staffId, mgrId: real.mgrId, name: real.name },
+  };
+  console.warn(`NEOTMS ACT-AS: ${real.mgrId} (staff ${real.staffId}) is acting as ${staff.mgrId} (staff ${staff.staffId}).`);
+  return { ok: true, caller };
 }
 
 /* -------------------------------------------------------------------------- */

@@ -96,6 +96,8 @@ function readSubtasks(row: SqlRow): JobSubtask[] {
     face: money(it?.face),
     faceVatIncl: it?.faceVatIncl === true,
     real: money(it?.real),
+    // 실 예산 부가세 포함 여부 — 저장은 됐는데 읽을 때 빠져 다시 열면 늘 공급가로 보였다 (2026-12-08 고침).
+    realVatIncl: it?.realVatIncl === true,
   }));
 }
 

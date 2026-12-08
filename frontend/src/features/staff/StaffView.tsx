@@ -96,7 +96,7 @@ export function StaffView() {
                 <th>사번</th>
                 <th>연락처</th>
                 <th>역할</th>
-                <th>속성</th>
+                <th>직무</th>
                 <th>상태</th>
                 <th />
               </tr>
@@ -116,8 +116,9 @@ export function StaffView() {
                     <td>
                       {row.name || '(이름 없음)'}
                       {self ? <span className={ui.badge}>나</span> : null}
-                      {row.position ? (
-                        <div className={ui.cellMuted}>{row.position}</div>
+                      {/* 팀 · 직위 (팀장님 2026-12-08) */}
+                      {row.team || row.position ? (
+                        <div className={ui.cellMuted}>{[row.team, row.position].filter(Boolean).join(' · ')}</div>
                       ) : null}
                     </td>
                     <td className={ui.cellMono}>{row.mgrId}</td>
@@ -199,7 +200,7 @@ export function StaffView() {
                             className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
                             onClick={() => setAttributesFor(row)}
                           >
-                            속성
+                            직무
                           </button>
                         ) : null}
                       </div>

@@ -113,6 +113,24 @@ export const StaffByLpxSubOps: (sub: string) => SqlOps<StaffRow | null> = (sub) 
 });
 
 /**
+ * One staff row by id — the target of a system administrator's 계정 전환 (팀장님 2026-12-08).
+ * Same columns and the same role join as the sign-in lookup, so the switched caller is built exactly
+ * the way that person's own sign-in would build it.
+ */
+export const StaffByIdOps: (staffId: string) => SqlOps<StaffRow | null> = (staffId) => ({
+  sql: `
+    SELECT ${STAFF_COLUMNS}
+      FROM staff s
+      LEFT JOIN sys_role r ON r.id = s.role_id
+     WHERE s.id = :id
+       AND s.deleted = false
+     LIMIT 1
+  `,
+  parameters: [param("id", staffId, "id")],
+  mapper: firstStaffRow,
+});
+
+/**
  * An unclaimed staff row whose email matches, for just-in-time linking.
  *
  * The legacy accounts and the LPX accounts have virtually no overlap, so the link is made on first
