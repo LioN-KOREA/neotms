@@ -51,7 +51,7 @@ export interface GridCellModel {
   base: PmStyle
   colspan?: number
   /** 이 칸의 할 일 (화면이 붙인다). */
-  role?: 'subtask' | 'day' | 'kind' | 'register' | 'major' | 'minor' | 'code' | 'state'
+  role?: 'subtask' | 'day' | 'kind' | 'register' | 'major' | 'minor' | 'code' | 'state' | 'archive'
   /** 빨간 글씨 (못 읽은 날짜·금액, 마이너스 잔액). */
   bad?: boolean
 }
@@ -124,9 +124,11 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
   if (input.meta) {
     const GRAY: PmStyle = { fg: '#7F7F7F', size: 11 }
     const meta = empty()
-    meta.A = { text: input.meta.code, editable: false, base: GRAY, role: 'code' }
+    meta.A = { text: input.meta.code, editable: false, base: { ...GRAY, align: 'center' }, role: 'code' }
     meta.B = { text: input.meta.rest, editable: false, base: GRAY, colspan: 5 }
-    meta.G = { text: input.meta.state, editable: false, base: { align: 'right' }, colspan: 3, role: 'state' }
+    // H2 '진행 상태', I2 상태 값(▾ 로 고르기) — 팀장님 2026-12-08
+    meta.H = { text: '진행 상태', editable: false, base: { bold: true, align: 'right' } }
+    meta.I = { text: input.meta.state, editable: false, base: { align: 'center' }, role: 'state' }
     rows.push({ id: 'meta', kind: 'meta', fmtRow: 'meta', cells: meta })
   }
 
@@ -134,6 +136,8 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
   band1.A = { text: `프로젝트 수익 관리 현황 (${basis})`, editable: false, base: BAND, colspan: 5 }
   band1.F = { text: '총 예산 (부·포)', editable: false, base: BAND }
   band1.G = { text: money(sum.budget), editable: false, base: { ...NUM, bold: true } }
+  // I3 — 완료면 [아카이빙], 종료면 [아카이빙 풀기] 단추 자리 (ImcGrid 가 단추를 단다)
+  if (input.meta) band1.I = { text: '', editable: false, base: { align: 'center' }, role: 'archive' }
   rows.push({ id: 'band1', kind: 'band1', fmtRow: 'band1', cells: band1 })
 
   const head1 = empty()

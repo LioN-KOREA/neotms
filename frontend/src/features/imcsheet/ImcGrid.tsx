@@ -444,7 +444,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
               ]
                 .filter(Boolean)
                 .join('    '),
-              state: `진행 상태  ${st?.state || '-'}`,
+              state: st?.state || '-',
             }
           : undefined,
         salesText: data?.salesIncl ? formatMoney(data.salesIncl) : '0',
@@ -955,6 +955,9 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           cell.onCaret = (x, y) => setStatePick({ x, y })
           cell.caretAlways = true
         }
+      }
+      if (m.role === 'archive') {
+        cell.buttonOnly = true
         if (mayEdit && state === PROJECT_STATE_IMC_DONE) {
           cell.onOpen = () => setState(PROJECT_STATE_IMC_ENDED, '아카이빙')
           cell.openLabel = '아카이빙'

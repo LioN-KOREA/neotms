@@ -77,7 +77,7 @@ describe("IMC 시트 1·2행 (2026-12-08)", () => {
   test("1행 오른쪽 매출액 합계, 2행 회색 코드·기간·총괄PM + 오른쪽 진행 상태", () => {
     const g = buildGrid({
       title: "행사",
-      meta: { code: "WPJ_000001", rest: "2026-12-08 ~ 2026-12-29    총괄PM 김재윤", state: "진행 상태  진행" },
+      meta: { code: "WPJ_000001", rest: "2026-12-08 ~ 2026-12-29    총괄PM 김재윤", state: "진행" },
       salesText: "1,100,000",
       jobs: [],
       spend: [],
@@ -92,8 +92,9 @@ describe("IMC 시트 1·2행 (2026-12-08)", () => {
     expect(g[0]!.cells.G.base.align).toBe("right");
     expect(g[1]!.cells.A).toMatchObject({ text: "WPJ_000001", role: "code" });
     expect(g[1]!.cells.A.base.fg).toBe("#7F7F7F");
-    expect(g[1]!.cells.G).toMatchObject({ role: "state", colspan: 3 });
-    expect(g[1]!.cells.G.base.align).toBe("right");
+    expect(g[1]!.cells.H.text).toBe("진행 상태");
+    expect(g[1]!.cells.I).toMatchObject({ role: "state", text: "진행" });
+    expect(g[2]!.cells.I.role).toBe("archive");
   });
 });
 
