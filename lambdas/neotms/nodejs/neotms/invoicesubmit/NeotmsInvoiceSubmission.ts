@@ -499,7 +499,7 @@ const esc = (value: string): string => value.replace(/&/g, "&amp;").replace(/</g
 
 /** 화면이 메일을 보내지 않았을 때 쓰는 기본 메일 (화면 양식 invoiceMail.ts 와 같은 문장). */
 export function composeInvoiceMail(vendor: string, sender: string, now: Date): { subject: string; html: string } {
-  const head = `[${String(invoiceMonth(now))}월] ${vendor} 인보이스 전달드립니다.`;
+  const head = `${String(invoiceMonth(now))}월 ${vendor} 인보이스 전달드립니다.`;
   const html = `<div style="font-family:'맑은 고딕',sans-serif;font-size:13px"><p>안녕하세요, ${esc(sender)}입니다.</p><p>${esc(head)}<br>내역 이상 없으며, 지급 진행 부탁드리겠습니다.</p><p>감사합니다<br>- ${esc(sender)} 드림</p></div>`;
   return { subject: head, html };
 }

@@ -2,11 +2,11 @@
  * 인보이스 제출 메일 양식 (팀장님 2026-12-07). 가져오는 것이 없다 — jest 가 그대로 시험한다.
  *
  *   받는 사람 lion-korea@lion-korea.com (기본) · 참조 · 숨은 참조(접힘) — 즐겨찾기는 다른 메일 창과 같다.
- *   제목: [0월] [벤더명] 인보이스 전달드립니다.     — 0월: 1~10일이면 전월, 그 뒤면 이번 달 (한국 시각)
+ *   제목: 0월 [벤더명] 인보이스 전달드립니다.     — 0월: 1~10일이면 전월, 그 뒤면 이번 달 (한국 시각)
  *   본문:
  *     안녕하세요, [이름] [직위]입니다.
  *
- *     [0월] [벤더명] 인보이스 전달드립니다.
+ *     0월 [벤더명] 인보이스 전달드립니다.
  *     내역 이상 없으며, 지급 진행 부탁드리겠습니다.
  *
  *     감사합니다
@@ -33,7 +33,7 @@ export function vendorOf(name: string | null | undefined): string {
 }
 
 export function invoiceMailSubject(vendor: string, now: Date): string {
-  return `[${String(invoiceMonth(now))}월] ${vendor} 인보이스 전달드립니다.`.replace(/\s+/g, ' ').trim()
+  return `${String(invoiceMonth(now))}월 ${vendor} 인보이스 전달드립니다.`.replace(/\s+/g, ' ').trim()
 }
 
 const P = 'font-family:&quot;맑은 고딕&quot;,sans-serif;font-size:14px;line-height:1.6;margin:0;'

@@ -11,7 +11,7 @@ import { ErrorNotice, InfoNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { StatusChip } from '@/shared/ui/StatusChip'
 import { askConfirm, askText } from '@/shared/ui/dialogs'
 import ui from '@/shared/ui/ui.module.css'
-import { openInvoiceFile } from './invoiceFile'
+import { InvoiceFileModal } from './InvoiceFileModal'
 import { InvoiceLinesTable } from './InvoiceLinesTable'
 import { InvoiceMailModal } from './InvoiceMailModal'
 import { allConfirmed, formatAmount, linesSum } from './invoiceView'
@@ -24,15 +24,18 @@ interface Props {
   notes?: string[]
   /** 처음에 접어 둘지. */
   collapsed?: boolean
+  /** [원본 보기] 를 숨긴다 — 이미 원본이 옆에 보이는 곳 (등록 창·원본 보기 창). */
+  hideFileButton?: boolean
 }
 
-export function InvoiceSubmissionCard({ sub, me, mode, notes, collapsed }: Props) {
+export function InvoiceSubmissionCard({ sub, me, mode, notes, collapsed, hideFileButton }: Props) {
   const act = useActOnInvoice()
   const [error, setError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [open, setOpen] = useState(!collapsed)
   const [mailing, setMailing] = useState(false)
   const [code, setCode] = useState('')
+  const [viewing, setViewing] = useState(false)
   const owner = mode === 'owner' && sub.submittedBy === me
   const draft = sub.state === '작성중'
   const ready = allConfirmed(sub)
@@ -91,9 +94,11 @@ export function InvoiceSubmissionCard({ sub, me, mode, notes, collapsed }: Props
           {sub.total !== null && Math.abs(Number(sub.total) - sum) > 0.011 ? <span style={{ color: '#EC9820' }}> (PO 합 {formatAmount(sum, sub.currency)})</span> : null}
         </span>
         <span className={ui.spacer} />
-        <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => void openInvoiceFile(sub.id).catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)))} title={sub.fileName}>
-          원본 보기
-        </button>
+        {hideFileButton ? null : (
+          <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => setViewing(true)} title={`${sub.fileName} — 원본과 PO 표를 나란히 봅니다`}>
+            원본 보기
+          </button>
+        )}
         <span className={ui.hint}>
           {mode === 'requested' ? `${sub.submittedName ?? ''} 님 · ` : ''}
           {sub.submittedAt ? `제출 ${sub.submittedAt}` : `등록 ${sub.createdAt ?? ''}`}
@@ -153,6 +158,7 @@ export function InvoiceSubmissionCard({ sub, me, mode, notes, collapsed }: Props
           {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
         </div>
       ) : null}
+      {viewing ? <InvoiceFileModal sub={sub} me={me} mode={mode} onClose={() => setViewing(false)} /> : null}
       {mailing ? (
         <InvoiceMailModal
           sub={sub}

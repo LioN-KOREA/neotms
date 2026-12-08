@@ -1,0 +1,186 @@
+/* 인보이스 원본 보기 (팀장님 2026-12-08) */
+.workspace {
+  display: flex;
+  gap: 12px;
+  height: calc(100vh - 250px);
+  min-height: 420px;
+}
+.workspace.stack {
+  flex-direction: column;
+}
+.viewerSlot {
+  flex: 0 0 56%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+.stack .viewerSlot {
+  flex-basis: 52%;
+}
+.side {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 2px 4px 2px 2px;
+}
+
+.viewer {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid #d0d0d0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #eceef2;
+}
+.bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: #fff;
+  border-bottom: 1px solid #d0d0d0;
+}
+.arrow {
+  width: 38px;
+  height: 34px;
+  border: 1px solid #7030a0;
+  border-radius: 8px;
+  background: #fff;
+  color: #7030a0;
+  font-size: 26px;
+  line-height: 1;
+  font-weight: 700;
+  cursor: pointer;
+}
+.arrow:hover:not(:disabled) {
+  background: #7030a0;
+  color: #fff;
+}
+.arrow:disabled {
+  border-color: #d0d0d0;
+  color: #bfbfbf;
+  cursor: default;
+}
+.count {
+  min-width: 46px;
+  text-align: center;
+  font-weight: 700;
+  font-size: 13px;
+}
+.name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  color: #3f3f3f;
+}
+.zoom {
+  display: inline-flex;
+  gap: 2px;
+}
+.zoom button {
+  min-width: 30px;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid #d0d0d0;
+  background: #fff;
+  border-radius: 6px;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.zoom button:hover {
+  background: #f2f2f2;
+}
+.zoom .pct {
+  min-width: 52px;
+  font-weight: 700;
+}
+.pane {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 14px;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.grabbing {
+  cursor: grabbing;
+}
+.page {
+  position: relative;
+  flex: none;
+  margin: 0 auto;
+  background: #fff;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+}
+.page img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.hit,
+.miss {
+  position: absolute;
+  box-sizing: border-box;
+  border-radius: 2px;
+  pointer-events: auto;
+}
+.hit {
+  border: 2px solid #ff0000;
+}
+.miss {
+  border: 2px dashed #e97132;
+}
+.empty {
+  margin: 40px auto;
+  color: #7f7f7f;
+  font-size: 13px;
+}
+.legend {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  color: #595959;
+  background: #fff;
+  border-top: 1px solid #d0d0d0;
+}
+.legendHit,
+.legendMiss {
+  display: inline-block;
+  width: 16px;
+  height: 10px;
+  border-radius: 2px;
+}
+.legendHit {
+  border: 2px solid #ff0000;
+}
+.legendMiss {
+  border: 2px dashed #e97132;
+  margin-left: 8px;
+}
+
+/* 지금 보고 있는 인보이스의 표 — 굵은 짙은 보라 테두리 */
+.current {
+  outline: 3px solid #7030a0;
+  outline-offset: 1px;
+  border-radius: 8px;
+}
+.pick {
+  cursor: pointer;
+}

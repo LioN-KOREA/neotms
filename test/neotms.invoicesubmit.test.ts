@@ -218,15 +218,15 @@ describe("인보이스 제출 메일·서버 규칙", () => {
 
   test("제목·본문 양식", () => {
     const now = new Date("2026-12-07T03:00:00Z");
-    expect(invoiceMailSubject("KWS Media", now)).toBe("[11월] KWS Media 인보이스 전달드립니다.");
+    expect(invoiceMailSubject("KWS Media", now)).toBe("11월 KWS Media 인보이스 전달드립니다.");
     const body = invoiceMailBody("KWS Media", { name: "김재윤", position: "팀장" }, now, "<table>SIG</table>");
     expect(body).toContain("안녕하세요, 김재윤 팀장입니다.");
-    expect(body).toContain("[11월] KWS Media 인보이스 전달드립니다.");
+    expect(body).toContain("11월 KWS Media 인보이스 전달드립니다.");
     expect(body).toContain("내역 이상 없으며, 지급 진행 부탁드리겠습니다.");
     expect(body).toContain("- 김재윤 드림");
     expect(body.endsWith("<table>SIG</table></div>")).toBe(true);
     expect(vendorOf("[거래처] KWS Media")).toBe("KWS Media");
-    expect(composeInvoiceMail("CCJK", "김재윤", now).subject).toBe("[11월] CCJK 인보이스 전달드립니다.");
+    expect(composeInvoiceMail("CCJK", "김재윤", now).subject).toBe("11월 CCJK 인보이스 전달드립니다.");
   });
 
   test("번호 → 찾아볼 PO 코드", () => {
