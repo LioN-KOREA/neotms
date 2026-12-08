@@ -1135,6 +1135,8 @@ export interface JobSubtask {
   face: string | null
   faceVatIncl: boolean
   real: string | null
+  /** 실 예산을 부가세 포함가로 넣었는가 (2026-12-08). 없으면 공급가. */
+  realVatIncl?: boolean
 }
 
 export interface JobRow {

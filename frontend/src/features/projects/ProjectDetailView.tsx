@@ -8,7 +8,7 @@ import { ProjectBillingRequests } from './ProjectBillingRequests'
 import { ProjectSettlements } from './ProjectSettlements'
 import { PM_ROLE } from '@/shared/sheetKinds'
 import { isImcProject } from '@/features/imc/imc'
-import { SubtaskRows } from '@/features/imc/SubtaskRows'
+import { SubtaskTableRow } from '@/features/imc/SubtaskTableRow'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { isPoAction, type PoAction, type PoDraft } from '@/features/purchaseorders/poDraft'
 import {
@@ -1172,8 +1172,8 @@ export function ProjectDetailView() {
                           </div>
                         </td>
                       </tr>
-                      {/* IMC 세부작업 — 그 작업 아래 'ㄴ' 줄 (팀장님 2026-12-07). */}
-                      <SubtaskRows job={job} lead={3} span={10} trail={1} />
+                      {/* IMC 세부작업 — 그 작업 아래 별도 표 (팀장님 2026-12-08, 전에는 'ㄴ' 줄). */}
+                      <SubtaskTableRow job={job} lead={3} span={11} />
                       </Fragment>
                     )
                   })}

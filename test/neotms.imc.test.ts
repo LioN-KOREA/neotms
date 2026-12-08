@@ -10,6 +10,7 @@ import {
   isImcProject,
   kindFieldCode,
   kindOfField,
+  realSupply,
   nextProjectKind,
   subtaskDiff,
   subtaskTotals,
@@ -62,6 +63,13 @@ describe("프로젝트 창 모양 토글 (팀장님 2026-12-08)", () => {
 });
 
 describe("IMC — 세부작업 계산", () => {
+  test("실 예산도 포함가로 넣으면 공급가로 바꿔 차액·합계를 낸다 (2026-12-08)", () => {
+    expect(realSupply({ real: "11000", realVatIncl: true })).toBe(won(10000));
+    expect(realSupply({ real: "5000" })).toBe(won(5000));
+    const row = { major: "a", minor: "b", face: "22000", faceVatIncl: true, real: "11000", realVatIncl: true };
+    expect(subtaskDiff(row)).toBe(won(10000));
+    expect(subtaskTotals([row]).real).toBe(won(10000));
+  });
   test("액면 예산 포함가는 홈택스 방식으로 공급가가 된다", () => {
     expect(faceSupply({ face: "11000", faceVatIncl: true })).toBe(won(10000));
     expect(faceSupply({ face: "10000", faceVatIncl: true })).toBe(won(9091));
@@ -127,5 +135,34 @@ describe("IMC — 추가 PM 은 대표 PM 과 동등 (db/031)", () => {
     expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS prj_pm_extra/);
     expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS job_subtasks/);
     expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS po_subtask/);
+  });
+});
+
+/* 세부작업 엑셀 표 (팀장님 2026-12-08) — 붙여넣기·끌어서 복사(그대로). */
+import { fillSubtasks, fillTarget, isMultiCellPaste, pasteSubtasks } from "../frontend/src/features/imc/subtaskGrid";
+
+describe("IMC — 세부작업 엑셀 표", () => {
+  const row = (major: string, face = "") => ({ major, minor: "", face, faceVatIncl: false, real: "", realVatIncl: false });
+  test("엑셀에서 복사한 칸들을 고른 칸부터 그대로 넣고, 모자란 줄은 늘린다", () => {
+    const out = pasteSubtasks([row("")], 0, 0, "인쇄\t포스터\t1,100,000\t₩900,000\n행사\t부스\t2000000원\t\n", { face: true, real: false });
+    expect(out).toHaveLength(2);
+    expect(out[0]).toMatchObject({ major: "인쇄", minor: "포스터", face: "1100000", real: "900000" });
+    expect(out[1]).toMatchObject({ major: "행사", minor: "부스", face: "2000000", faceVatIncl: true });
+  });
+  test("넘치는 열은 버리고, 금액이 아닌 글은 금액 칸에 넣지 않는다", () => {
+    const out = pasteSubtasks([row("a", "5")], 0, 2, "협의\t100\t남는 칸", { face: false, real: false });
+    expect(out[0]).toMatchObject({ major: "a", face: "5", real: "100" });
+  });
+  test("한 칸짜리 붙여넣기는 보통 입력으로 둔다", () => {
+    expect(isMultiCellPaste("1,000\n")).toBe(false);
+    expect(isMultiCellPaste("a\tb")).toBe(true);
+  });
+  test("끌어서 복사는 같은 값을 그대로 (번호가 늘지 않음)", () => {
+    const rows = [row("인쇄", "100"), row(""), row("")];
+    const out = fillSubtasks(rows, { r: 0, c: 2 }, { r: 2, c: 2 });
+    expect(out.map((r) => r.face)).toEqual(["100", "100", "100"]);
+    expect(out.map((r) => r.major)).toEqual(["인쇄", "", ""]);
+    expect(fillTarget({ r: 0, c: 0 }, { r: 3, c: 1 })).toEqual({ r: 3, c: 0 });
+    expect(fillTarget({ r: 0, c: 0 }, { r: 0, c: 2 })).toEqual({ r: 0, c: 2 });
   });
 });

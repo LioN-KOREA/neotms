@@ -143,6 +143,11 @@ export interface PmViewPref {
   otherPms?: string[]
   /** 영업 시트의 '타 영업 업무' 에 열어 둔 사람들 (2026-12-03). */
   otherSales?: string[]
+  /**
+   * IMC 작업 창의 공급가/부가세 포함 토글 기억 (나만 적용, 팀장님 2026-12-08) — 새 작업 창이 이 값으로 열린다.
+   * price = 매출액 입력 기준, face = 세부작업 액면 예산 기준, real = 세부작업 실 예산 기준. true = 부가세 포함.
+   */
+  imcVat?: { price?: boolean; face?: boolean; real?: boolean }
 }
 
 export interface CcFavorite {
@@ -478,6 +483,25 @@ export function useSaveCcFav() {
       qc.setQueryData<PmPrefs>(myPrefsKey, (old) => ({ ...(old ?? {}), view: { ...(old?.view ?? {}), ccFav } }))
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: pmKeys.all }),
+  })
+}
+
+/** IMC 작업 창 토글 기억 저장 — 언어 즐겨찾기와 같은 방식, 바뀐 칸만 덮는다 (팀장님 2026-12-08). */
+export function useSaveImcVat() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (patch: NonNullable<PmViewPref['imcVat']>) => {
+      const fresh = await fetchMyPmPrefs()
+      const view = fresh.view ?? {}
+      await writePmPref(undefined, 'view', { ...view, imcVat: { ...(view.imcVat ?? {}), ...patch } })
+    },
+    onMutate: (patch) => {
+      qc.setQueryData<PmPrefs>(myPrefsKey, (old) => ({
+        ...(old ?? {}),
+        view: { ...(old?.view ?? {}), imcVat: { ...(old?.view?.imcVat ?? {}), ...patch } },
+      }))
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: myPrefsKey }),
   })
 }
 

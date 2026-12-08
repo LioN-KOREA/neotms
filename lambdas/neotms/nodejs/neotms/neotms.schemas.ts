@@ -288,13 +288,15 @@ export const ProjectUpdateSchema = v.partial(ProjectCreateSchema);
  * `coinRate` is likewise supplied, not looked up: it is the rate used at transaction time, and a
  * report re-run years later must reproduce the original number. Today's rate would not.
  */
-/** 세부작업 한 줄 (db/031). face = 액면 예산(입력한 그대로, faceVatIncl 이면 부가세 포함가), real = 실 예산(공급가). */
+/** 세부작업 한 줄 (db/031). face = 액면 예산(입력한 그대로, faceVatIncl 이면 부가세 포함가), real = 실 예산(입력한 그대로, realVatIncl 이면 부가세 포함가). */
 export const JobSubtaskSchema = v.object({
   major: v.pipe(v.string(), v.trim(), v.maxLength(100)),
   minor: v.pipe(v.string(), v.trim(), v.maxLength(100)),
   face: v.nullable(MoneySchema),
   faceVatIncl: v.boolean(),
   real: v.nullable(MoneySchema),
+  /** 실 예산을 부가세 포함가로 넣었는가 (팀장님 2026-12-08). 없으면 공급가 — 이전에 저장한 줄과 같다. */
+  realVatIncl: v.optional(v.boolean()),
 });
 export type JobSubtask = v.InferOutput<typeof JobSubtaskSchema>;
 

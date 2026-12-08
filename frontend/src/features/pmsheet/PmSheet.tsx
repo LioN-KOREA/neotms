@@ -12,7 +12,7 @@
  * 2단계: 진행 상태, 서식 확장(테두리·세로정렬·소수 자리·메모), 조건부 서식, 필터 즐겨찾기,
  * 단축키 사용자 지정, 별도 관리 묶음·월별 머리행, 행 통합.
  */
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -1994,8 +1994,52 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       const next = change.newCell as unknown as SheetCell
       list.push({ row, column, text: next.raw ?? next.text, tid: next.pickedId ?? null })
     }
-    if (list.length > 0) void applyValues(list)
     if (free.length > 0) writeFree(free)
+    if (list.length === 0) return
+    /*
+     * 끌어서 복사·붙여넣기로 DB 와 이어진 칸(작업·번역가·PO·진행 상태 등)이 여러 행에서 한꺼번에 바뀌면 먼저 묻는다
+     * (팀장님 2026-12-08). 시트에만 쓰는 칸(추가 열·덧붙임)은 묻지 않는다. 되돌리기는 Ctrl+Z.
+     */
+    const linkedRows = new Set(
+      list.filter((c) => c.column.spec.source !== 'custom' && c.column.spec.source !== 'readonly' && !APPEND_KEYS.has(c.column.key)).map((c) => c.row.jobId),
+    )
+    if (linkedRows.size <= 1) {
+      void applyValues(list)
+      return
+    }
+    void askConfirm({
+      title: '여러 행 바꾸기',
+      message: `${String(linkedRows.size)}개 행의 작업 정보가 바뀝니다. 바꿀까요?`,
+      detail: '프로젝트·작업·PO 에도 반영됩니다. 바꾼 뒤 Ctrl+Z 로 되돌릴 수 있습니다.',
+      confirmLabel: '바꾸기',
+      tone: 'warn',
+    }).then((ok) => {
+      if (ok) void applyValues(list)
+    })
+  }
+
+  /**
+   * 수식을 쓰는 중에 다른 칸을 누르면 그 열의 `[열 이름]` 을 커서 자리에 넣는다 (팀장님 2026-12-08).
+   * 칸 안 입력란이든 위 데이터 줄이든, `=` 로 시작하는 글을 고치는 중일 때만. 수식은 같은 행의 열을
+   * 가리키므로(sheetFormula) 어느 행을 눌러도 열 이름만 들어간다. 누른 칸으로 포커스가 옮겨 가지 않게 막는다.
+   */
+  const insertFormulaRef = (e: ReactPointerEvent<HTMLDivElement> | ReactMouseEvent<HTMLDivElement>) => {
+    const active = document.activeElement
+    if (!(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) return
+    if (!active.value.trimStart().startsWith('=')) return
+    const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-cell-colidx]')
+    if (!cell || cell.contains(active)) return
+    const col = gridColumns[Number(cell.dataset.cellColidx)]
+    const column = col ? columnOf(String(col.columnId)) : null
+    if (!column) return
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.type !== 'pointerdown') return
+    const start = active.selectionStart ?? active.value.length
+    const end = active.selectionEnd ?? start
+    active.setRangeText(`[${column.label}]`, start, end, 'end')
+    // 제어 입력란(React)이 바뀐 글을 받도록 input 이벤트를 보낸다.
+    active.dispatchEvent(new Event('input', { bubbles: true }))
   }
 
   const onSelectionChanged = (ranges: Range[]) => {
@@ -3189,6 +3233,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       <div
         className={css.gridWrap}
         ref={gridBox}
+        onPointerDownCapture={insertFormulaRef}
+        onMouseDownCapture={insertFormulaRef}
         onClick={(e) => {
           // 왼쪽 위 모서리 칸 → 시트 전체 선택 (팀장님 2026-12-03). 클릭은 표의 바깥 칸(rg-cell)에서 일어나므로 여기서 받는다.
           const cell = (e.target as HTMLElement).closest('.rg-cell')

@@ -5,7 +5,7 @@
 import type { JobRow } from '@/apis/neotms.types'
 import ui from '@/shared/ui/ui.module.css'
 import { formatMoney } from '@/shared/utils/money'
-import { centsToText, faceSupply, subtaskDiff, toCents } from './imc'
+import { centsToText, faceSupply, realSupply, subtaskDiff, toCents } from './imc'
 
 interface Props {
   job: Pick<JobRow, 'id' | 'jobSubtasks'>
@@ -34,7 +34,8 @@ export function SubtaskRows({ job, lead, span, trail }: Props) {
             {[r.major, r.minor].filter((x) => x.trim()).join(' › ') || '(이름 없음)'}
             <span style={{ marginLeft: 12 }}>
               액면 {money(faceSupply(r))}
-              {r.faceVatIncl ? <span className={ui.hint}> (포함가 {money(toCents(r.face))})</span> : null} · 실 {money(toCents(r.real))} · 차액{' '}
+              {r.faceVatIncl ? <span className={ui.hint}> (포함가 {money(toCents(r.face))})</span> : null} · 실 {money(realSupply(r))}
+              {r.realVatIncl ? <span className={ui.hint}> (포함가 {money(toCents(r.real))})</span> : null} · 차액{' '}
               {(() => {
                 const d = subtaskDiff(r)
                 return <b style={{ color: d !== null && d < 0n ? '#d93025' : undefined }}>{money(d)}</b>

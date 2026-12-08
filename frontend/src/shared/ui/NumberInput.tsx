@@ -29,6 +29,8 @@ export function NumberInput({
 }) {
   const ref = useRef<HTMLInputElement>(null)
   const caretDigits = useRef<number | null>(null)
+  /** 0 칸을 눌러 들어왔을 때 — 다음 mouseup 이 전체 선택을 풀지 않게 한 번 막는다. */
+  const keepSelect = useRef(false)
   /** 마지막으로 친 값 — 이 값이면 친 그대로(끝의 0·점 포함) 보여 준다. */
   const [typed, setTyped] = useState<string | null>(null)
   const isText = allowText && isWordy(value)
@@ -55,6 +57,28 @@ export function NumberInput({
       className={bare ? (className ?? '') : `${ui.input} ${ui.inputNum} ${className ?? ''}`}
       inputMode={allowText ? undefined : 'decimal'}
       value={shown}
+      /*
+       * 값이 0 인 칸에 들어오면 전체 선택 — 누르자마자 새 숫자를 치면 0 이 바뀐다 (팀장님 2026-12-08, 숫자 칸 공통).
+       * 마우스로 누르면 브라우저가 mouseup 에서 커서를 다시 놓으므로 그 한 번을 막는다.
+       */
+      onFocus={(e) => {
+        rest.onFocus?.(e)
+        if (!e.currentTarget.readOnly && isZeroText(e.currentTarget.value)) {
+          e.currentTarget.select()
+          keepSelect.current = true
+        }
+      }}
+      onMouseUp={(e) => {
+        rest.onMouseUp?.(e)
+        if (keepSelect.current) {
+          keepSelect.current = false
+          e.preventDefault()
+        }
+      }}
+      onBlur={(e) => {
+        keepSelect.current = false
+        rest.onBlur?.(e)
+      }}
       onChange={(e) => {
         const text = e.target.value
         if (allowText && isWordy(text)) {
@@ -71,6 +95,9 @@ export function NumberInput({
     />
   )
 }
+
+/** '0', '0.00', '-0' 처럼 값이 0 인 글인지. */
+const isZeroText = (text: string) => /^-?0+(\.0*)?$/.test(text.replace(/[,\s]/g, ''))
 
 /** 숫자·쉼표·점·부호·공백 말고 다른 글자가 있는지. */
 const isWordy = (text: string) => /[^\d.,\s-]/.test(text)

@@ -90,10 +90,17 @@ export function faceSupply(s: Pick<JobSubtask, 'face' | 'faceVatIncl'>): bigint 
   return s.faceVatIncl ? splitInclusive(c).supply : c
 }
 
-/** 차액 = 액면 예산(공급가) − 실 예산. 둘 중 하나라도 비면 null. */
+/** 실 예산의 공급가 — 포함가로 넣었으면(팀장님 2026-12-08) 홈택스 방식으로 공급가를 낸다. */
+export function realSupply(s: Pick<JobSubtask, 'real' | 'realVatIncl'>): bigint | null {
+  const c = toCents(s.real)
+  if (c === null) return null
+  return s.realVatIncl ? splitInclusive(c).supply : c
+}
+
+/** 차액 = 액면 예산(공급가) − 실 예산(공급가). 둘 중 하나라도 비면 null. */
 export function subtaskDiff(s: JobSubtask): bigint | null {
   const f = faceSupply(s)
-  const r = toCents(s.real)
+  const r = realSupply(s)
   return f === null || r === null ? null : f - r
 }
 
@@ -105,7 +112,7 @@ export function subtaskTotals(rows: readonly JobSubtask[]): SubtaskTotals {
   let real = 0n
   for (const r of rows) {
     face += faceSupply(r) ?? 0n
-    real += toCents(r.real) ?? 0n
+    real += realSupply(r) ?? 0n
   }
   return { face, real, diff: face - real }
 }

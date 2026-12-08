@@ -44,6 +44,7 @@ import { MultiStaffPicker } from '@/features/staff/MultiStaffPicker'
 import { SubtaskEditor } from '@/features/imc/SubtaskEditor'
 import { isBlankSubtask } from '@/features/imc/imc'
 import { isImcUser } from '@/shared/permissions'
+import { useMyPmPrefs, useSaveImcVat } from '@/apis/pmsheet.api'
 import { PrepayField } from '@/features/prepayments/PrepayPicker'
 import { prepayShortNotice, type PrepayPick } from '@/features/prepayments/prepayMath'
 import { askConfirmText } from '@/shared/ui/dialogs'
@@ -451,6 +452,39 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   /** IMC 화면을 쓰는가 — IMC 사용자의 비언어 단건 작업. */
   const imcForm = imc && !isLinguistic(form.jobType) && !isGroup
 
+  /*
+   * 새 IMC 작업 (팀장님 2026-12-08):
+   *  - 시작일·완료일 기본 = 프로젝트 시작일·완료일(시각 포함). 프로젝트 정보가 오면 한 번만 채운다 —
+   *    그 전에 날짜를 손댔으면 채우지 않는다.
+   *  - 공급가/부가세 포함 토글은 사용자별로 기억(prefs.view.imcVat) — 새 창이 마지막 고른 값으로 열린다.
+   *  이펙트 대신 렌더 중에 한 번 맞춘다(위 `set` 주석과 같은 이유).
+   */
+  const [periodSeeded, setPeriodSeeded] = useState<string | null>(job ? 'edit' : null)
+  const seedProject = projectRow.data
+  if (imcForm && !job && seedProject && periodSeeded !== seedProject.id && periodSeeded !== 'touched') {
+    setPeriodSeeded(seedProject.id)
+    setForm((prev) => ({
+      ...prev,
+      ...(seedProject.prjSday
+        ? { jobSday: toDateInputValue(seedProject.prjSday), jobSdayTime: seedProject.prjSdayTime ?? prev.jobSdayTime }
+        : {}),
+      ...(seedProject.prjEday
+        ? { jobEday: toDateInputValue(seedProject.prjEday), jobEdayTime: seedProject.prjEdayTime ?? prev.jobEdayTime }
+        : {}),
+    }))
+  }
+  const myPrefs = useMyPmPrefs()
+  const saveImcVat = useSaveImcVat()
+  const imcVatPref = myPrefs.data?.view?.imcVat
+  const [vatSeeded, setVatSeeded] = useState(!!job || !!groupList)
+  if (!vatSeeded && imcForm && myPrefs.data) {
+    setVatSeeded(true)
+    if (imcVatPref?.price !== undefined && imcVatPref.price !== vatIncl) setVatIncl(imcVatPref.price)
+  }
+  const rememberImcVat = (patch: { price?: boolean; face?: boolean; real?: boolean }) => {
+    if (imcForm) saveImcVat.mutate(patch)
+  }
+
   const suggestedSum = computeSum(form)
   const targetsSubtotal = (() => {
     const plan = planJobs(targets, '0')
@@ -544,6 +578,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   const setPeriod = (start: string, end: string, changed: 'start' | 'end') => {
     const next = alignPeriod(start, end, changed)
     setDirty(true)
+    if (periodSeeded === null) setPeriodSeeded('touched')
     setForm((prev) => ({ ...prev, jobSday: next.start, jobEday: next.end }))
   }
 
@@ -791,6 +826,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   const changeVatIncl = (on: boolean) => {
     if (on === vatIncl) return
     setVatIncl(on)
+    setVatSeeded(true)
+    rememberImcVat({ price: on })
     setDirty(true)
     setMoneyTouched(true)
     // 세팅 칸은 기준이 바뀌었으니 비운다(맞춘 할인·합계는 그대로).
@@ -1656,6 +1693,9 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
             }}
             salesSupply={toCents(ksum)}
             disabled={pending}
+            faceDefault={!job && !!imcVatPref?.face}
+            realDefault={!job && !!imcVatPref?.real}
+            onPref={rememberImcVat}
           />
         ) : null}
 
