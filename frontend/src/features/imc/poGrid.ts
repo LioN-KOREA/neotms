@@ -4,7 +4,26 @@
  */
 import type { DeductKind } from './imc'
 
-export type Line = { jobId: string; subtask: string; day: string; amount: string; kind: DeductKind }
+/** day = 칸에 보이는 글(칸을 떠나면 'mm월 dd일'), iso = 그 글이 뜻하는 날짜 YYYY-MM-DD(해를 잃지 않게, 2026-12-08). */
+export type Line = { jobId: string; subtask: string; day: string; iso?: string; amount: string; kind: DeductKind }
+
+/** 'YYYY-MM-DD' → 'mm월 dd일' (팀장님 2026-12-08 — 지출일자는 칸을 떠나면 이 모양). */
+export function dayLabel(iso: string): string {
+  const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(iso)
+  return m ? `${m[1]!}월 ${m[2]!}일` : iso
+}
+
+/** 글을 날짜로 읽어 칸 모양으로 — 못 읽으면 글 그대로(iso 없음). */
+export function withDay(l: Line, text: string, read: (t: string) => string | null): Line {
+  const iso = read(text)
+  return iso ? { ...l, day: dayLabel(iso), iso } : { ...l, day: text, iso: undefined }
+}
+
+/** 저장할 날짜 — 보이는 글이 iso 의 모양 그대로면 iso, 아니면 글을 다시 읽는다. */
+export function lineIso(l: Line, read: (t: string) => string | null): string | null {
+  if (l.iso && dayLabel(l.iso) === l.day) return l.iso
+  return read(l.day)
+}
 
 const LINE_KEYS = ['jobId', 'subtask', 'day', 'amount', 'kind'] as const
 
@@ -17,7 +36,9 @@ export function fillPoLines(lines: readonly Line[], from: { r: number; c: number
   return lines.map((l, i) => {
     if (i < a || i > b || i === from.r) return l
     // 작업을 바꾸면 소분류는 그 작업의 것이 아닐 수 있어 같이 복사한다.
-    return key === 'jobId' ? { ...l, jobId: src.jobId, subtask: src.subtask } : { ...l, [key]: src[key] }
+    if (key === 'jobId') return { ...l, jobId: src.jobId, subtask: src.subtask }
+    if (key === 'day') return { ...l, day: src.day, iso: src.iso }
+    return { ...l, [key]: src[key] }
   })
 }
 

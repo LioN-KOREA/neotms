@@ -29,7 +29,7 @@ import css from '@/features/payment/SettlementBulkModal.module.css'
 // 표 모양은 세부작업 표와 같게 (팀장님 2026-12-08 — '세부작업 입력창을 준용')
 import sub from './SubtaskEditor.module.css'
 import { PoJobPicker, PoTranslatorPicker } from '@/features/purchaseorders/PoPickers'
-import { fillPoLines, type Line } from './poGrid'
+import { dayLabel, fillPoLines, lineIso, withDay, type Line } from './poGrid'
 import { centsToText, deduct, deductFromRate, DEDUCT_KINDS, toCents, type DeductKind } from './imc'
 
 export type PoKind = 'trans' | 'imc'
@@ -55,7 +55,9 @@ const START_ROWS = 8
 function thisYear(): number {
   return new Date().getFullYear()
 }
-const blank = (jobId = ''): Line => ({ jobId, subtask: '', day: '', amount: '', kind: 'none' })
+// 공제 분류 기본 = 부가세 공제 (팀장님 2026-12-08)
+const blank = (jobId = ''): Line => ({ jobId, subtask: '', day: '', amount: '', kind: 'vat' })
+const readDay = (t: string) => normalizeDay(t, thisYear())
 const COLS = ['작업', '소분류', '지출일자', '지출금액', '공제 분류', '공제 후 금액'] as const
 const isBlank = (l: Line) => !l.subtask.trim() && !l.day.trim() && !l.amount.trim()
 /** 합계 줄의 '합계' 칸이 덮는 열 수 (A·B·C). */
@@ -100,7 +102,10 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
           {
             jobId: po.jobId,
             subtask: po.poSubtask ?? '',
-            day: po.poMoneyDay ?? po.poSday ?? '',
+            ...(() => {
+              const iso = po.poMoneyDay ?? po.poSday ?? ''
+              return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? { day: dayLabel(iso), iso } : { day: iso }
+            })(),
             amount: po.poTaxSum ?? po.poPriceSum ?? '',
             kind: deductFromRate(po.poTax),
           },
@@ -181,7 +186,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
           const hit = jobs.find((j) => j.jobCode === t || (j.jobName ?? '').trim() === t)
           if (hit) line.jobId = hit.id
         } else if (col === 1) line.subtask = t
-        else if (col === 2) line.day = t
+        else if (col === 2) Object.assign(line, withDay(line, t, readDay))
         else if (col === 3) line.amount = t
         else if (col === 4) {
           const hit = DEDUCT_KINDS.find((d) => d.label === t || t.replace(/\s/g, '').includes(d.label.replace(/\s/g, '').replace('공제', '')))
@@ -290,7 +295,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
     const box = btn.getBoundingClientRect()
     el.style.left = `${String(box.left)}px`
     el.style.top = `${String(box.bottom)}px`
-    el.value = normalizeDay(lines[r]?.day ?? '', thisYear()) ?? todayKst()
+    el.value = (lines[r] ? lineIso(lines[r]!, readDay) : null) ?? todayKst()
     setCalRow(r)
     try {
       el.showPicker()
@@ -306,7 +311,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
       if (isBlank(l)) continue
       const n = i + 1
       if (!l.jobId) return { rows, problem: `${String(n)}행: 작업을 골라 주세요.` }
-      const day = normalizeDay(l.day, thisYear())
+      const day = lineIso(l, readDay)
       if (!day) return { rows, problem: `${String(n)}행: 지출일자를 읽을 수 없습니다 (예: 1207, 2026-12-07).` }
       const c = calc(l)
       if (!c || c.amount <= 0n) return { rows, problem: `${String(n)}행: 지출금액을 넣어 주세요.` }
@@ -399,7 +404,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
         style={{ position: 'fixed', width: 1, height: 1, opacity: 0, pointerEvents: 'none', border: 0, padding: 0 }}
         onChange={(e) => {
           if (calRow !== null && e.target.value) {
-            patch(calRow, { day: e.target.value })
+            patch(calRow, { day: dayLabel(e.target.value), iso: e.target.value })
             focusCell(calRow, 2)
           }
         }}
@@ -577,12 +582,14 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                           onFocus={() => setActive({ r, c: 2 })}
                           onKeyDown={onKey(r, 2)}
                           onPaste={onPaste(r, 2)}
-                          onChange={(e) => patch(r, { day: e.target.value })}
+                          onChange={(e) => patch(r, { day: e.target.value, iso: undefined })}
                           onBlur={() => {
-                            const d = normalizeDay(l.day, thisYear())
-                            if (d && d !== l.day) patch(r, { day: d })
+                            // 칸을 떠나면 어떤 모양으로 넣었든 'mm월 dd일' 로 (팀장님 2026-12-08). 해는 iso 에 남는다.
+                            const next = withDay(l, l.day, readDay)
+                            if (next.day !== l.day || next.iso !== l.iso) patch(r, { day: next.day, iso: next.iso })
                           }}
-                          placeholder={r === 0 && !l.day ? todayKst() : undefined}
+                          placeholder={r === 0 && !l.day ? dayLabel(todayKst()) : undefined}
+                          title={l.iso ?? undefined}
                           aria-label={`${String(r + 1)}행 지출일자`}
                         />
                         {/* 달력 단추 (팀장님 2026-12-08) — 숨은 날짜 칸의 브라우저 달력을 띄운다 */}

@@ -139,7 +139,8 @@ describe("IMC — 추가 PM 은 대표 PM 과 동등 (db/031)", () => {
 });
 
 /* 세부작업 엑셀 표 (팀장님 2026-12-08) — 붙여넣기·끌어서 복사(그대로). */
-import { fillPoLines } from "../frontend/src/features/imc/poGrid";
+import { dayLabel, fillPoLines, lineIso, withDay } from "../frontend/src/features/imc/poGrid";
+import { normalizeDay } from "../frontend/src/features/payment/settlePaste";
 import { deleteSubtaskRows, fillSubtasks, fillTarget, insertSubtaskRows, isMultiCellPaste, pasteSubtasks } from "../frontend/src/features/imc/subtaskGrid";
 
 describe("IMC — 세부작업 엑셀 표", () => {
@@ -185,5 +186,20 @@ describe("IMC PO 표 끌어서 복사", () => {
     expect(j[1]).toMatchObject({ jobId: "j1", subtask: "s1" });
     expect(j[2]!.jobId).toBe("j3");
     expect(fillPoLines(lines, { r: 2, c: 0 }, 0).map((l) => l.jobId)).toEqual(["j3", "j3", "j3"]);
+  });
+});
+
+describe("IMC PO 지출일자 — 칸을 떠나면 mm월 dd일", () => {
+  const read = (t: string) => normalizeDay(t, 2026);
+  const L = { jobId: "", subtask: "", day: "", amount: "", kind: "vat" as const };
+  test("여러 모양 → 12월 07일, 해는 iso 에", () => {
+    for (const t of ["20261207", "1207", "12/07", "12/7", "2026-12-07", "2026.12.07", "12월 7일", "12월 07일", "2026년 12월 7일"]) {
+      expect([t, withDay(L, t, read)]).toEqual([t, { ...L, day: "12월 07일", iso: "2026-12-07" }]);
+    }
+    expect(dayLabel("2025-01-05")).toBe("01월 05일");
+    const past = withDay(L, "2025-12-30", read);
+    expect(lineIso(past, read)).toBe("2025-12-30");
+    expect(lineIso({ ...past, day: "12월 31일" }, read)).toBe("2026-12-31");
+    expect(withDay(L, "아무거나", read)).toEqual({ ...L, day: "아무거나", iso: undefined });
   });
 });
