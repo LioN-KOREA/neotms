@@ -457,6 +457,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
    *  - 시작일·완료일 기본 = 프로젝트 시작일·완료일(시각 포함). 프로젝트 정보가 오면 한 번만 채운다 —
    *    그 전에 날짜를 손댔으면 채우지 않는다.
    *  - 공급가/부가세 포함 토글은 사용자별로 기억(prefs.view.imcVat) — 새 창이 마지막 고른 값으로 열린다.
+   *    기억한 값이 없으면 셋(매출액·액면 예산·실 예산) 모두 부가세 포함가가 기본 (팀장님 2026-12-08).
    *  이펙트 대신 렌더 중에 한 번 맞춘다(위 `set` 주석과 같은 이유).
    */
   const [periodSeeded, setPeriodSeeded] = useState<string | null>(job ? 'edit' : null)
@@ -479,7 +480,9 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   const [vatSeeded, setVatSeeded] = useState(!!job || !!groupList)
   if (!vatSeeded && imcForm && myPrefs.data) {
     setVatSeeded(true)
-    if (imcVatPref?.price !== undefined && imcVatPref.price !== vatIncl) setVatIncl(imcVatPref.price)
+    // 기억한 값이 없으면 부가세 포함가가 기본 (팀장님 2026-12-08).
+    const want = imcVatPref?.price ?? true
+    if (want !== vatIncl) setVatIncl(want)
   }
   const rememberImcVat = (patch: { price?: boolean; face?: boolean; real?: boolean }) => {
     if (imcForm) saveImcVat.mutate(patch)
@@ -1693,8 +1696,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
             }}
             salesSupply={toCents(ksum)}
             disabled={pending}
-            faceDefault={!job && !!imcVatPref?.face}
-            realDefault={!job && !!imcVatPref?.real}
+            faceDefault={!job && (imcVatPref?.face ?? true)}
+            realDefault={!job && (imcVatPref?.real ?? true)}
             onPref={rememberImcVat}
           />
         ) : null}
