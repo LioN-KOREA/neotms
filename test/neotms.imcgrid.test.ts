@@ -73,6 +73,30 @@ describe("IMC 시트 칸 배치", () => {
   });
 });
 
+describe("IMC 시트 1·2행 (2026-12-08)", () => {
+  test("1행 오른쪽 매출액 합계, 2행 회색 코드·기간·총괄PM + 오른쪽 진행 상태", () => {
+    const g = buildGrid({
+      title: "행사",
+      meta: { code: "WPJ_000001", rest: "2026-12-08 ~ 2026-12-29    총괄PM 김재윤", state: "진행 상태  진행" },
+      salesText: "1,100,000",
+      jobs: [],
+      spend: [],
+      viewIncl: true,
+      mayEdit: false,
+      readAmount: read,
+      readDay: day,
+    });
+    expect(g.slice(0, 3).map((r) => r.kind)).toEqual(["title", "meta", "band1"]);
+    expect(g[0]!.cells.A.colspan).toBe(6);
+    expect(g[0]!.cells.G.text).toContain("1,100,000");
+    expect(g[0]!.cells.G.base.align).toBe("right");
+    expect(g[1]!.cells.A).toMatchObject({ text: "WPJ_000001", role: "code" });
+    expect(g[1]!.cells.A.base.fg).toBe("#7F7F7F");
+    expect(g[1]!.cells.G).toMatchObject({ role: "state", colspan: 3 });
+    expect(g[1]!.cells.G.base.align).toBe("right");
+  });
+});
+
 describe("소분류 회색 자동완성", () => {
   test("친 글로 시작하는 첫 항목 (대소문자 무시), 같은 글이면 없음", () => {
     expect(ghostOf("케", ["케이터링", "음료"])).toBe("케이터링");

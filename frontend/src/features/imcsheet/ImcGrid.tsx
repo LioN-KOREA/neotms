@@ -12,6 +12,7 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { useQueryClient } from '@tanstack/react-query'
+import { useNavigate } from 'react-router'
 import { ReactGrid, type CellChange, type CellLocation, type CellStyle, type Column, type Id, type Range, type Row } from '@silevis/reactgrid'
 import '@silevis/reactgrid/styles.css'
 import { usePurchaseOrder } from '@/apis/queries/neotms.query'
@@ -29,7 +30,6 @@ import {
 import { askConfirm, askText, showAlert } from '@/shared/ui/dialogs'
 import { CalendarPopup } from '@/shared/ui/DateField'
 import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
-import ui from '@/shared/ui/ui.module.css'
 import { formatMoney } from '@/shared/utils/money'
 import { todayKst } from '@/shared/utils/format'
 import { normalizeAmount, normalizeDay } from '@/features/payment/settlePaste'
@@ -126,6 +126,7 @@ export function ImcProjectSheet({ projectId }: { projectId: string }) {
 
 function ImcSheetBody({ projectId }: { projectId: string }) {
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const sheet = useImcSheet(projectId)
   const writes = useImcSheetLineWrites(projectId)
   const updateJob = useUpdateJob()
@@ -433,6 +434,20 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     () =>
       buildGrid({
         title: data?.project.prjName || data?.project.prjCode || '',
+        meta: data
+          ? {
+              code: data.project.prjCode,
+              rest: [
+                [data.project.sday, data.project.eday].filter(Boolean).join(' ~ '),
+                data.project.pmNames.length > 0 ? `총괄PM ${data.project.pmNames.join(', ')}` : '',
+                mayEdit ? '' : '보기 전용 — 그 프로젝트의 PM 이나 팀장 이상만 고칠 수 있습니다',
+              ]
+                .filter(Boolean)
+                .join('    '),
+              state: `진행 상태  ${st?.state || '-'}`,
+            }
+          : undefined,
+        salesText: data?.salesIncl ? formatMoney(data.salesIncl) : '0',
         jobs: jobsView,
         spend: spendShown,
         allSpend: allRows,
@@ -441,7 +456,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         readAmount: normalizeAmount,
         readDay: (t: string) => normalizeDay(t, thisYear),
       }),
-    [data, jobsView, spendShown, allRows, viewIncl, mayEdit, thisYear],
+    [data, st?.state, jobsView, spendShown, allRows, viewIncl, mayEdit, thisYear],
   )
   const rowById = useMemo(() => new Map(model.map((r) => [r.id, r])), [model])
   const rowNo = useMemo(() => new Map(model.map((r, i) => [r.id, i + 1])), [model])
@@ -470,19 +485,22 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const calAnchor = useRef<HTMLElement | null>(null)
   const [calKey, setCalKey] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ rowId: string; x: number; y: number } | null>(null)
+  const [statePick, setStatePick] = useState<{ x: number; y: number } | null>(null)
   const popRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    if (!menu && !subPick) return
+    if (!menu && !subPick && !statePick) return
     // 메뉴 바깥을 누르면 닫는다 (팀장님 2026-12-08 — [닫기] 없음).
     const onDown = (e: PointerEvent) => {
       if (popRef.current && popRef.current.contains(e.target as Node)) return
       setMenu(null)
       setSubPick(null)
+      setStatePick(null)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMenu(null)
         setSubPick(null)
+        setStatePick(null)
       }
     }
     window.addEventListener('pointerdown', onDown, true)
@@ -491,7 +509,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       window.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('keydown', onKey)
     }
-  }, [menu, subPick])
+  }, [menu, subPick, statePick])
 
   /* --- [등록] / [PO 생성됨] --- */
   const [reg, setReg] = useState<{ key: string; line: Line; memo: string } | null>(null)
@@ -851,6 +869,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   if (sheet.isLoading || (data && !st)) return <p className={css.empty}>시트를 불러오는 중…</p>
   if (!data || !st) return <ErrorNotice error={sheet.error} sticky />
 
+  const state = st.state ?? ''
+  const ended = state === PROJECT_STATE_IMC_ENDED
+  const setState = (next: string, label: string) => act(label, (d) => (d.state = next))
+
   /* --- ReactGrid 행·열 --- */
   const widthOf = (c: ColId) => st.cols[c] ?? DEFAULT_WIDTH[c]
   const columns: Column[] = [{ columnId: RH, width: Math.round(44 * z) }, ...COLS.map((c) => ({ columnId: c, width: Math.round(widthOf(c) * z), resizable: true }))]
@@ -921,6 +943,24 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         }
       }
       if (m.role === 'kind' && m.editable && !isBlankSpend(r!)) cell.choices = DEDUCT_KINDS.map((d) => d.label)
+      if (m.role === 'code') {
+        // 프로젝트 코드 → 그 프로젝트 상세 (팀장님 2026-12-08)
+        cell.href = `/projects/${projectId}`
+        cell.internal = true
+        cell.onNavigate = (href) => void navigate(href)
+        cell.tooltip = '누르면 프로젝트 상세로'
+      }
+      if (m.role === 'state') {
+        if (mayEdit) cell.onCaret = (x, y) => setStatePick({ x, y })
+        if (mayEdit && state === PROJECT_STATE_IMC_DONE) {
+          cell.onOpen = () => setState(PROJECT_STATE_IMC_ENDED, '아카이빙')
+          cell.openLabel = '아카이빙'
+          cell.tooltip = "아카이빙하면 왼쪽 '종료 프로젝트' 로 옮겨집니다"
+        } else if (mayEdit && ended) {
+          cell.onOpen = () => setState(PROJECT_STATE_IMC_DONE, '아카이빙 풀기')
+          cell.openLabel = '아카이빙 풀기'
+        }
+      }
       if (m.role === 'register' && r && !isBlankSpend(r)) {
         if (r.po) {
           cell.onOpen = () => setEditPoId(r.po!.id)
@@ -940,70 +980,27 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const fxCell = fxRow && focus ? fxRow.cells[focus.col] : undefined
   const fxKey = focus ? `${focus.rowId}:${focus.col}` : ''
   const calRow = calKey ? st.rows.find((r) => r.key === calKey) : undefined
-  const p = data.project
-  const state = st.state ?? ''
-  const ended = state === PROJECT_STATE_IMC_ENDED
-  const setState = (next: string, label: string) => act(label, (d) => (d.state = next))
 
   return (
     <div className={css.sheetWrap} onKeyDownCapture={onKeyDownCapture}>
-      {/* 프로젝트 줄 — 이름 · 진행 상태 · 매출액 합계(부·포) · 아카이빙 */}
-      <div className={css.sheetHead}>
-        <h1 className={css.title}>{p.prjName || p.prjCode}</h1>
-        <span className={css.titleMeta}>
-          {p.prjCode}
-          {p.sday || p.eday ? <span>{[p.sday, p.eday].filter(Boolean).join(' ~ ')}</span> : null}
-          {p.pmNames.length > 0 ? <span>총괄PM {p.pmNames.join(', ')}</span> : null}
-        </span>
-        <span className={css.headRight}>
-          <label className={css.headField}>
-            진행 상태
-            <select className={ui.select} value={state} disabled={!mayEdit} onChange={(e) => setState(e.target.value, '진행 상태')} aria-label="진행 상태">
-              {state ? null : <option value="">(없음)</option>}
-              {codeOptions(IMC_PROJECT_STATES, state).map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <span className={css.headField}>
-            매출액 합계 <small>(부가세 포함)</small>
-            <b className={css.sales}>{data.salesIncl ? formatMoney(data.salesIncl) : '0'}</b>
-          </span>
-        </span>
-      </div>
-      {mayEdit && (state === PROJECT_STATE_IMC_DONE || ended) ? (
-        <div className={css.archiveBar}>
-          {ended ? (
-            <>
-              <span>아카이빙된 프로젝트입니다 (왼쪽 '종료 프로젝트').</span>
-              <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => setState(PROJECT_STATE_IMC_DONE, '아카이빙 풀기')}>
-                아카이빙 풀기
-              </button>
-            </>
-          ) : (
-            <>
-              <span>완료된 프로젝트입니다 — 아카이빙하면 왼쪽 '종료 프로젝트' 로 옮겨집니다.</span>
-              <button type="button" className={`${ui.btn} ${ui.btnSm} ${ui.btnPrimary}`} onClick={() => setState(PROJECT_STATE_IMC_ENDED, '아카이빙')}>
-                {TOOL_ICONS.archive}아카이빙
-              </button>
-            </>
-          )}
+      {/*
+       * 도구모음 위에는 아무것도 두지 않는다 (팀장님 2026-12-08) — 프로젝트 이름·코드·기간·총괄PM·진행 상태·매출액 합계는
+       * 시트 1·2행에 있다. 안내·오류는 자리를 차지하지 않게 위에 떠 있다 (안내는 3초 뒤 사라지고, 오류는 눌러야 닫힌다).
+       */}
+      {notice || error ? (
+        <div className={css.toast}>
+          {notice ? (
+            <div role="status" onClick={() => setNotice(null)} title="눌러서 닫기">
+              <SuccessNotice>{notice}</SuccessNotice>
+            </div>
+          ) : null}
+          {error ? (
+            <div onClick={() => setError(null)} title="눌러서 닫기">
+              <ErrorNotice error={error} />
+            </div>
+          ) : null}
         </div>
       ) : null}
-      {mayEdit ? null : (
-        <div className={`${ui.alert} ${ui.alertInfo}`} role="note">
-          보기 전용입니다 — 다른 사람의 IMC 업무 워크시트는 그 프로젝트의 PM 이나 팀장 이상만 고칠 수 있습니다.
-        </div>
-      )}
-      {/* 안내는 자리를 차지하지 않게 위에 잠깐 떴다 사라진다 (팀장님 2026-12-08). */}
-      {notice ? (
-        <div className={css.toast} role="status" onClick={() => setNotice(null)} title="눌러서 닫기">
-          <SuccessNotice>{notice}</SuccessNotice>
-        </div>
-      ) : null}
-      <ErrorNotice error={error} />
 
       {/* 도구모음 — PM 시트와 같은 것 중 이 시트에 맞는 것 */}
       <div className={pm.toolbar}>
@@ -1187,6 +1184,29 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
                     act('소분류', (d) => {
                       d.rows = d.rows.map((r) => (r.key === key ? { ...r, subtask: o.minor, jobId: o.jobId } : r))
                     })
+                  }}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
+
+      {statePick
+        ? createPortal(
+            <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(statePick.x, window.innerWidth - 220), top: Math.min(statePick.y, window.innerHeight - 260) }} role="listbox">
+              {codeOptions(IMC_PROJECT_STATES, state).map((o) => (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="option"
+                  aria-selected={o.value === state}
+                  style={o.value === state ? { fontWeight: 700 } : undefined}
+                  onClick={() => {
+                    setStatePick(null)
+                    if (o.value !== state) setState(o.value, '진행 상태')
                   }}
                 >
                   {o.label}

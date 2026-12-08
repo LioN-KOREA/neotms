@@ -40,7 +40,7 @@ const SUM: PmStyle = { bg: '#F2F2F2', bold: true }
 const NUM: PmStyle = { align: 'right' }
 const CENTER: PmStyle = { align: 'center' }
 
-export type RowKind = 'title' | 'band1' | 'head1' | 'job' | 'top' | 'topNew' | 'topEmpty' | 'tsum' | 'gap' | 'band2' | 'head2' | 'spend' | 'ssum'
+export type RowKind = 'title' | 'meta' | 'band1' | 'head1' | 'job' | 'top' | 'topNew' | 'topEmpty' | 'tsum' | 'gap' | 'band2' | 'head2' | 'spend' | 'ssum'
 
 export interface GridCellModel {
   text: string
@@ -51,7 +51,7 @@ export interface GridCellModel {
   base: PmStyle
   colspan?: number
   /** 이 칸의 할 일 (화면이 붙인다). */
-  role?: 'subtask' | 'day' | 'kind' | 'register' | 'major' | 'minor'
+  role?: 'subtask' | 'day' | 'kind' | 'register' | 'major' | 'minor' | 'code' | 'state'
   /** 빨간 글씨 (못 읽은 날짜·금액, 마이너스 잔액). */
   bad?: boolean
 }
@@ -89,6 +89,10 @@ const empty = (): Record<ColId, GridCellModel> =>
 
 export interface BuildInput {
   title: string
+  /** 제목 아래 회색 줄 (팀장님 2026-12-08): 프로젝트 코드(누르면 그 프로젝트) · 기간 · 총괄PM, 오른쪽 진행 상태. */
+  meta?: { code: string; rest: string; state: string }
+  /** 1행 오른쪽 — 작업 매출액 합계(부가세 포함). */
+  salesText?: string
   jobs: readonly ImcSheetJob[]
   spend: readonly SpendRow[]
   /** 요약(누적 사용·잔여)에 쓰는 모든 줄 — 필터로 숨긴 줄도 센다. 없으면 spend. */
@@ -109,8 +113,22 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
   const basis = viewIncl ? '부·포' : '공급가'
 
   const title = empty()
-  title.A = { text: input.title, editable: false, base: { bold: true, size: 18, align: 'center' }, colspan: COLS.length }
+  if (input.salesText !== undefined) {
+    title.A = { text: input.title, editable: false, base: { bold: true, size: 18, align: 'center' }, colspan: 6 }
+    title.G = { text: `매출액 합계 (부가세 포함)  ${input.salesText}`, editable: false, base: { bold: true, align: 'right' }, colspan: 3 }
+  } else {
+    title.A = { text: input.title, editable: false, base: { bold: true, size: 18, align: 'center' }, colspan: COLS.length }
+  }
   rows.push({ id: 'title', kind: 'title', fmtRow: 'title', cells: title })
+
+  if (input.meta) {
+    const GRAY: PmStyle = { fg: '#7F7F7F', size: 11 }
+    const meta = empty()
+    meta.A = { text: input.meta.code, editable: false, base: GRAY, role: 'code' }
+    meta.B = { text: input.meta.rest, editable: false, base: GRAY, colspan: 5 }
+    meta.G = { text: input.meta.state, editable: false, base: { align: 'right' }, colspan: 3, role: 'state' }
+    rows.push({ id: 'meta', kind: 'meta', fmtRow: 'meta', cells: meta })
+  }
 
   const band1 = empty()
   band1.A = { text: `프로젝트 수익 관리 현황 (${basis})`, editable: false, base: BAND, colspan: 5 }

@@ -82,21 +82,9 @@ export function ImcSheetView() {
 
   return (
     <div className={css.page}>
-      {folded ? (
-        <aside className={css.sideFolded}>
-          <button type="button" className={css.foldBtn} title="프로젝트 목록 펼치기" aria-label="프로젝트 목록 펼치기" onClick={() => fold(false)}>
-            »
-          </button>
-          <span className={css.foldLabel}>프로젝트 목록</span>
-        </aside>
-      ) : (
+      {folded ? null : (
       <aside className={css.side}>
-        <div className={css.sideHead}>
-          IMC 업무 워크시트
-          <button type="button" className={css.foldBtn} title="프로젝트 목록 접기" aria-label="프로젝트 목록 접기" onClick={() => fold(true)}>
-            «
-          </button>
-        </div>
+        <div className={css.sideHead}>IMC 업무 워크시트</div>
         <label className={css.personLabel} htmlFor="imc-sheet-person">
           사람
         </label>
@@ -134,6 +122,22 @@ export function ImcSheetView() {
         {(endedOpen || pickedEnded) && ended.length === 0 ? <p className={css.empty}>종료된 프로젝트가 없습니다.</p> : null}
       </aside>
       )}
+      {/*
+       * 접고 펴는 손잡이 — 목록과 시트의 경계, 세로 가운데보다 조금 아래 (팀장님 2026-12-08: 관리자 시트 종류 손잡이와
+       * 나란히 붙지 않게). 모양은 그 손잡이와 같다.
+       */}
+      <div className={css.foldRail}>
+        <button
+          type="button"
+          className={css.foldHandle}
+          title={folded ? '프로젝트 목록 펼치기' : '프로젝트 목록 접기'}
+          aria-label={folded ? '프로젝트 목록 펼치기' : '프로젝트 목록 접기'}
+          aria-expanded={!folded}
+          onClick={() => fold(!folded)}
+        >
+          {folded ? '»' : '«'}
+        </button>
+      </div>
 
       <main className={css.main}>
         <ErrorNotice error={projects.error ?? people.error} sticky />
