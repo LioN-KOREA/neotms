@@ -415,4 +415,30 @@
   font-size: 12.5px;
   color: #888;
 }
-
+/* 잠깐 떴다 사라지는 안내 (팀장님 2026-12-08) — 시트 자리를 밀어내지 않는다 */
+.toast {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1300;
+  min-width: 320px;
+  max-width: 70vw;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+  border-radius: 6px;
+  cursor: pointer;
+  animation: imcToastIn 0.18s ease-out;
+}
+.toast > * {
+  margin: 0 !important;
+}
+@keyframes imcToastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}

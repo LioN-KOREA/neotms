@@ -141,6 +141,11 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const [viewIncl, setViewIncl] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  useEffect(() => {
+    if (!notice) return
+    const t = window.setTimeout(() => setNotice(null), 3000)
+    return () => window.clearTimeout(t)
+  }, [notice])
   const [st, setSt] = useState<Draft | null>(null)
   const stRef = useRef<Draft | null>(null)
   const [syncedAt, setSyncedAt] = useState(0)
@@ -992,7 +997,12 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           보기 전용입니다 — 다른 사람의 IMC 업무 워크시트는 그 프로젝트의 PM 이나 팀장 이상만 고칠 수 있습니다.
         </div>
       )}
-      {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
+      {/* 안내는 자리를 차지하지 않게 위에 잠깐 떴다 사라진다 (팀장님 2026-12-08). */}
+      {notice ? (
+        <div className={css.toast} role="status" onClick={() => setNotice(null)} title="눌러서 닫기">
+          <SuccessNotice>{notice}</SuccessNotice>
+        </div>
+      ) : null}
       <ErrorNotice error={error} />
 
       {/* 도구모음 — PM 시트와 같은 것 중 이 시트에 맞는 것 */}
