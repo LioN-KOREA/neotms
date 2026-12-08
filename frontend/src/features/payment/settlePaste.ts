@@ -85,15 +85,43 @@ export function stripWeekday(raw: string): string {
   return raw.trim().replace(WEEKDAY, '').trim()
 }
 
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec']
+const monthOf = (name: string): number => MONTHS.indexOf(name.slice(0, 3).toLowerCase()) + 1
+
 export function normalizeDay(raw: string, thisYear: number): string | null {
-  const s = stripWeekday(raw).replace(/\s+/g, '').replace(/\.$/, '')
+  // 뒤에 붙은 시각(ISO 'T09:00', ' 14:30', ' 오후 2:30')은 뗀다 (2026-12-08).
+  const noTime = stripWeekday(raw)
+    .replace(/T\d{1,2}:\d{2}.*$/i, '')
+    .replace(/\s+(오전|오후|am|pm)?\s*\d{1,2}:\d{2}(:\d{2})?\s*(am|pm)?$/i, '')
+  const s = stripWeekday(noTime).replace(/\s+/g, '').replace(/\.$/, '')
   if (!s) return null
   let m = /^(\d{4})[-./년](\d{1,2})[-./월](\d{1,2})일?$/.exec(s)
   if (m) return valid(Number(m[1]), Number(m[2]), Number(m[3]))
   m = /^(\d{4})(\d{2})(\d{2})$/.exec(s)
   if (m) return valid(Number(m[1]), Number(m[2]), Number(m[3]))
-  m = /^(\d{2})[-./](\d{1,2})[-./](\d{1,2})$/.exec(s)
+  // 두 자리 해 — 26.12.7 · 26-12-07 · 26년 12월 7일 · 261207
+  m = /^(\d{2})[-./년](\d{1,2})[-./월](\d{1,2})일?$/.exec(s)
   if (m) return valid(2000 + Number(m[1]), Number(m[2]), Number(m[3]))
+  m = /^(\d{2})(\d{2})(\d{2})$/.exec(s)
+  if (m) return valid(2000 + Number(m[1]), Number(m[2]), Number(m[3]))
+  // 해가 맨 뒤 — 12/7/2026 (월/일, 앞이 12 보다 크면 일/월: 25/12/2026)
+  m = /^(\d{1,2})[-./](\d{1,2})[-./](\d{4})$/.exec(s)
+  if (m) {
+    const a = Number(m[1])
+    const b = Number(m[2])
+    return a > 12 ? valid(Number(m[3]), b, a) : valid(Number(m[3]), a, b)
+  }
+  // 영문 달 — Dec 7, 2026 · 7 Dec 2026 · 7-Dec-26 · December 7
+  m = /^([a-z]{3,9})\.?-?(\d{1,2})(?:st|nd|rd|th)?,?-?(\d{2}|\d{4})?$/i.exec(s)
+  if (m && monthOf(m[1]!) > 0) {
+    const y = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : thisYear
+    return valid(y, monthOf(m[1]!), Number(m[2]))
+  }
+  m = /^(\d{1,2})(?:st|nd|rd|th)?-?([a-z]{3,9})\.?,?-?(\d{2}|\d{4})?$/i.exec(s)
+  if (m && monthOf(m[2]!) > 0) {
+    const y = m[3] ? (m[3].length === 2 ? 2000 + Number(m[3]) : Number(m[3])) : thisYear
+    return valid(y, monthOf(m[2]!), Number(m[1]))
+  }
   m = /^(\d{1,2})[-./월](\d{1,2})일?$/.exec(s)
   if (m) return valid(thisYear, Number(m[1]), Number(m[2]))
   // mmdd (네 자리) — 1207 → 올해 12월 7일.

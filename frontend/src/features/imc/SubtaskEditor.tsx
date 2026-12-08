@@ -8,6 +8,7 @@
  */
 import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { useRowDeselect } from './useRowDeselect'
 import type { JobSubtask } from '@/apis/neotms.types'
 import { NumberInput } from '@/shared/ui/NumberInput'
 import ui from '@/shared/ui/ui.module.css'
@@ -197,6 +198,7 @@ export function SubtaskEditor({ rows, onChange, salesSupply, salesIncl = null, d
   const [anchor, setAnchor] = useState<number | null>(null)
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  useRowDeselect(selRows.size > 0 && !menu, setSelRows)
   const rangeSet = (a: number, b: number) => new Set(Array.from({ length: Math.abs(a - b) + 1 }, (_, k) => Math.min(a, b) + k))
   const pickRow = (e: ReactMouseEvent, i: number) => {
     if (e.button !== 0) return
@@ -375,6 +377,7 @@ export function SubtaskEditor({ rows, onChange, salesSupply, salesIncl = null, d
               return (
                 <tr key={i} className={`${active?.r === i ? css.activeRow : ''} ${selRows.has(i) ? css.selRow : ''}`} onContextMenu={(e) => openMenu(e, i)}>
                   <td
+                    data-row-head
                     className={css.rowHead}
                     title="누르면 행 선택 · Shift/Ctrl 로 여러 행 · 우클릭: 행 추가·삭제"
                     onMouseDown={(e) => pickRow(e, i)}

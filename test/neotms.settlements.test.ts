@@ -36,6 +36,12 @@ describe("settle paste helpers", () => {
     expect(normalizeDay("2026. 12. 7.", 2026)).toBe("2026-12-07");
     expect(normalizeDay("2026/12/7", 2026)).toBe("2026-12-07");
     expect(normalizeDay("20261207", 2026)).toBe("2026-12-07");
+    // 더 많은 모양 (2026-12-08)
+    for (const t of ["26.12.7", "26-12-07", "26년 12월 7일", "261207", "12/7/2026", "Dec 7, 2026", "7 Dec 2026", "7-Dec-26", "December 7th, 2026", "2026-12-07T09:30:00", "2026-12-07 14:30", "2026. 12. 7. 오후 2:30", "2026년 12월 7일 (월)", "12월 7일", "12/7", "1207", "2026.12.07(월)"]) {
+      expect([t, normalizeDay(t, 2026)]).toEqual([t, "2026-12-07"]);
+    }
+    expect(normalizeDay("25/12/2026", 2026)).toBe("2026-12-25");
+    expect(normalizeDay("2026-02-30", 2026)).toBeNull();
     expect(normalizeDay("12/7", 2027)).toBe("2027-12-07");
     expect(normalizeDay("26.12.07", 2026)).toBe("2026-12-07");
     expect(normalizeDay("2026년 12월 7일", 2026)).toBe("2026-12-07");

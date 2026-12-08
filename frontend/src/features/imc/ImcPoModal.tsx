@@ -11,8 +11,9 @@
  *   po_tax_sum = 지출금액(공제 전) · po_tax_price = 세액 · po_price_sum = po_price_ksum = 공제 후 금액(PO 비용)
  *   po_sday = po_eday = po_money_day = 지출일자.
  */
-import { useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
+import { useRowDeselect } from './useRowDeselect'
 import { useCreatePurchaseOrder, useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import { useJob, useJobs } from '@/apis/queries/neotms.query'
 import { codeOptions, MONEY_STATE_UNPAID, MONEY_STATES } from '@/apis/neotms.codes'
@@ -108,6 +109,17 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
   )
   const [active, setActive] = useState<{ r: number; c: number }>({ r: 0, c: 0 })
 
+  /*
+   * 프로젝트에 작업이 하나뿐이면 작업 칸이 빈 줄을 모두 그 작업으로 (팀장님 2026-12-08).
+   * 이펙트 대신 렌더 중에 한 번 맞춘다 — 작업 목록이 처음 하나로 확인됐을 때만.
+   */
+  const onlyJobId = !po && !jobsQuery.isFetching && jobs.length === 1 ? jobs[0]!.id : null
+  const [seededJob, setSeededJob] = useState<string | null>(null)
+  if (onlyJobId && seededJob !== onlyJobId) {
+    setSeededJob(onlyJobId)
+    if (lines.some((l) => !l.jobId)) setLines(lines.map((l) => (l.jobId ? l : { ...l, jobId: onlyJobId })))
+  }
+
   const edit = (next: Line[]) => {
     setLines(next)
     setDirty(true)
@@ -138,7 +150,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
     const atEnd = !text || el.selectionStart === el.value.length
     if ((e.key === 'Enter' && !e.shiftKey) || (text && e.key === 'ArrowDown')) {
       e.preventDefault()
-      if (r === lines.length - 1 && !po) edit([...lines, blank(lines[r]?.jobId ?? '')])
+      if (r === lines.length - 1 && !po) edit([...lines, blank(lines[r]?.jobId || (onlyJobId ?? ''))])
       setTimeout(() => focusCell(r + 1, c))
     } else if ((e.key === 'Enter' && e.shiftKey) || (text && e.key === 'ArrowUp')) {
       e.preventDefault()
@@ -160,7 +172,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
     data.forEach((cells, i) => {
       const row = r + i
       if (po && row > 0) return
-      while (next.length <= row) next.push(blank(next[next.length - 1]?.jobId ?? ''))
+      while (next.length <= row) next.push(blank(next[next.length - 1]?.jobId || (onlyJobId ?? '')))
       cells.forEach((v, k) => {
         const col = c + k
         const t = v.trim()
@@ -188,6 +200,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
   const [anchor, setAnchor] = useState<number | null>(null)
   const [dragFrom, setDragFrom] = useState<number | null>(null)
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  useRowDeselect(selRows.size > 0 && !menu, setSelRows)
   const [fill, setFill] = useState<{ from: { r: number; c: number }; toR: number } | null>(null)
   const rangeSet = (a: number, b: number) => new Set(Array.from({ length: Math.abs(a - b) + 1 }, (_, k) => Math.min(a, b) + k))
   const pickRow = (e: ReactMouseEvent, i: number) => {
@@ -219,7 +232,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
   const closeMenu = () => setMenu(null)
   const picked = [...selRows].sort((a, b) => a - b)
   const pickedLabel = picked.length === 1 ? `${String(picked[0]! + 1)}행` : `${String(picked.length)}개 행`
-  const defaultJob = () => baseJob?.id ?? lines[0]?.jobId ?? ''
+  const defaultJob = () => onlyJobId ?? baseJob?.id ?? lines[0]?.jobId ?? ''
   const doInsert = (where: 'above' | 'below') => {
     const at = where === 'above' ? picked[0]! : picked[picked.length - 1]! + 1
     const add = Array.from({ length: picked.length }, () => blank(defaultJob()))
@@ -235,7 +248,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
     setAnchor(null)
     closeMenu()
   }
-  const addRows = (n: number) => edit([...lines, ...Array.from({ length: n }, () => blank(lines[lines.length - 1]?.jobId ?? defaultJob()))])
+  const addRows = (n: number) => edit([...lines, ...Array.from({ length: n }, () => blank(lines[lines.length - 1]?.jobId || defaultJob()))])
 
   const fillMove = (ev: ReactPointerEvent<HTMLSpanElement>) => {
     if (!fill) return
@@ -265,6 +278,26 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
       />
     ) : null
   const tdProps = (r: number, c: number) => ({ 'data-po-pos': `${String(r)}:${String(c)}`, className: inFill(r, c) ? sub.fillRange : undefined })
+
+  /*
+   * 지출일자 달력 — 화면에 하나 있는 숨은 <input type="date"> 를 누른 단추 자리로 옮겨 showPicker() 로 연다.
+   */
+  const calRef = useRef<HTMLInputElement>(null)
+  const [calRow, setCalRow] = useState<number | null>(null)
+  const openCalendar = (r: number, btn: HTMLElement) => {
+    const el = calRef.current
+    if (!el) return
+    const box = btn.getBoundingClientRect()
+    el.style.left = `${String(box.left)}px`
+    el.style.top = `${String(box.bottom)}px`
+    el.value = normalizeDay(lines[r]?.day ?? '', thisYear()) ?? todayKst()
+    setCalRow(r)
+    try {
+      el.showPicker()
+    } catch {
+      el.focus()
+    }
+  }
 
   /** 검사 — 저장할 줄과 첫 문제. */
   const check = (): { rows: { line: Line; day: string; c: NonNullable<ReturnType<typeof calc>> }[]; problem: string | null } => {
@@ -358,6 +391,19 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
       }
     >
       <ErrorNotice error={error ?? createPo.error ?? updatePo.error} />
+      <input
+        ref={calRef}
+        type="date"
+        tabIndex={-1}
+        aria-hidden
+        style={{ position: 'fixed', width: 1, height: 1, opacity: 0, pointerEvents: 'none', border: 0, padding: 0 }}
+        onChange={(e) => {
+          if (calRow !== null && e.target.value) {
+            patch(calRow, { day: e.target.value })
+            focusCell(calRow, 2)
+          }
+        }}
+      />
       {po ? (
         <p className={ui.hint}>
           PO 코드 <strong>{po.poCode}</strong> — 코드는 변경할 수 없습니다.
@@ -472,6 +518,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                   return (
                     <tr key={r} className={`${active.r === r ? sub.activeRow : ''} ${selRows.has(r) ? sub.selRow : ''}`} onContextMenu={(e) => openMenu(e, r)}>
                       <td
+                        data-row-head
                         className={sub.rowHead}
                         title={po ? undefined : '누르면 행 선택 · Shift/Ctrl 로 여러 행 · 우클릭: 행 추가·삭제'}
                         onMouseDown={(e) => pickRow(e, r)}
@@ -524,7 +571,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                       <td {...tdProps(r, 2)}>
                         <input
                           id={cellId(r, 2)}
-                          className={sub.cell}
+                          className={`${sub.cell} ${sub.cellWithPick}`}
                           value={l.day}
                           disabled={pending}
                           onFocus={() => setActive({ r, c: 2 })}
@@ -538,6 +585,21 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                           placeholder={r === 0 && !l.day ? todayKst() : undefined}
                           aria-label={`${String(r + 1)}행 지출일자`}
                         />
+                        {/* 달력 단추 (팀장님 2026-12-08) — 숨은 날짜 칸의 브라우저 달력을 띄운다 */}
+                        {pending ? null : (
+                          <button
+                            type="button"
+                            className={sub.pickArrow}
+                            style={{ fontSize: 12, top: 2 }}
+                            tabIndex={-1}
+                            aria-label={`${String(r + 1)}행 지출일자 달력`}
+                            title="달력에서 고르기"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={(e) => openCalendar(r, e.currentTarget)}
+                          >
+                            📅
+                          </button>
+                        )}
                         {handle(r, 2)}
                       </td>
                       <td {...tdProps(r, 3)}>
