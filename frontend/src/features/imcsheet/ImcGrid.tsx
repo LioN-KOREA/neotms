@@ -9,7 +9,7 @@
  *   * 실행 취소: 모든 동작은 '바꾸기 전 상태 → 바꾼 뒤 상태' 로 기록되고, 되돌릴 때는 그 차이만큼 서버에 다시 쓴다.
  *     PO 삭제만은 되돌릴 수 없다 (지울 때 안내창에 적는다).
  */
-import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
@@ -25,6 +25,7 @@ import {
   patchImcSheetFormat,
   useImcSheet,
   useImcSheetLineWrites,
+  type ImcExtraRow,
   type ImcSheetFormat,
   type ImcSheetLineInput,
   type ImcSheetSubtask,
@@ -47,7 +48,8 @@ import { ALIGN_ICONS, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS } from '@/features/pm
 import pm from '@/features/pmsheet/PmSheet.module.css'
 import { useImeTyping } from '@/features/pmsheet/imeTyping'
 import { buildSpendRows, isBlankSpend, poLocked, type SpendRow } from './imcSheetCalc'
-import { COLS, DEFAULT_WIDTH, buildGrid, fmtKey, type ColId, type GridRowModel } from './imcGridModel'
+import { colIndexToLetter } from './imcFormula'
+import { DEFAULT_WIDTH, EXTRA_COL_WIDTH, buildGrid, fmtKey, isBaseCol, normalizeColOrder, type ColId, type GridRowModel } from './imcGridModel'
 import css from './ImcSheetView.module.css'
 
 const RH = 'RH'
@@ -65,7 +67,23 @@ interface Draft {
   subs: Record<string, ImcSheetSubtask[]>
   cells: ImcSheetFormat['cells']
   cols: ImcSheetFormat['cols']
+  colOrder: string[]
+  extraRows: ImcExtraRow[]
   state: string | null
+}
+
+function nextColId(order: readonly string[]): string {
+  let n = 1
+  const set = new Set(order)
+  while (set.has(`x${String(n)}`)) n++
+  return `x${String(n)}`
+}
+
+function nextExtraRowId(extras: readonly ImcExtraRow[]): string {
+  let n = 1
+  const set = new Set(extras.map((e) => e.id))
+  while (set.has(`ex:${String(n)}`)) n++
+  return `ex:${String(n)}`
 }
 interface UndoEntry {
   label: string
@@ -186,6 +204,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       subs: Object.fromEntries(data.jobs.map((j) => [j.id, j.subtasks.map((s) => ({ ...s }))])),
       cells: st?.cells ?? { ...(data.format.cells ?? {}) },
       cols: st?.cols ?? { ...(data.format.cols ?? {}) },
+      colOrder: st?.colOrder ?? normalizeColOrder(data.format.colOrder),
+      extraRows: st?.extraRows ?? [...(data.format.extraRows ?? [])],
       state: data.project.prjState,
     }
     setSt(next)
@@ -324,7 +344,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     for (const jobId of new Set([...Object.keys(from.subs), ...Object.keys(to.subs)])) {
       if (subsKey(from.subs[jobId]) !== subsKey(to.subs[jobId])) saveSubs(jobId)
     }
-    const cells: Record<string, { s?: Record<string, string | number | boolean | null>; n?: string } | null> = {}
+    const cells: Record<string, { s?: Record<string, string | number | boolean | null>; n?: string; v?: string } | null> = {}
     for (const k of new Set([...Object.keys(from.cells), ...Object.keys(to.cells)])) {
       if (JSON.stringify(from.cells[k] ?? null) !== JSON.stringify(to.cells[k] ?? null)) cells[k] = to.cells[k] ?? null
     }
@@ -332,8 +352,15 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     for (const k of new Set([...Object.keys(from.cols), ...Object.keys(to.cols)])) {
       if (from.cols[k] !== to.cols[k]) cols[k] = to.cols[k] ?? null
     }
-    if (Object.keys(cells).length > 0 || Object.keys(cols).length > 0) {
-      patchImcSheetFormat(projectId, { cells, cols }).catch((err: unknown) => setError(err))
+    const orderChanged = JSON.stringify(from.colOrder) !== JSON.stringify(to.colOrder)
+    const extraChanged = JSON.stringify(from.extraRows) !== JSON.stringify(to.extraRows)
+    if (Object.keys(cells).length > 0 || Object.keys(cols).length > 0 || orderChanged || extraChanged) {
+      patchImcSheetFormat(projectId, {
+        ...(Object.keys(cells).length > 0 ? { cells } : {}),
+        ...(Object.keys(cols).length > 0 ? { cols } : {}),
+        ...(orderChanged ? { colOrder: to.colOrder } : {}),
+        ...(extraChanged ? { extraRows: to.extraRows } : {}),
+      }).catch((err: unknown) => setError(err))
     }
     if ((from.state ?? '') !== (to.state ?? '') && to.state) {
       updateProject
@@ -352,6 +379,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       subs: Object.fromEntries(Object.entries(before.subs).map(([k, v]) => [k, v.map((s) => ({ ...s }))])),
       cells: { ...before.cells },
       cols: { ...before.cols },
+      colOrder: [...before.colOrder],
+      extraRows: before.extraRows.map((x) => ({ ...x })),
       state: before.state,
     }
     change(d)
@@ -467,6 +496,25 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     return list
   }, [allRows, filters, sort, viewIncl, thisYear])
 
+  const colOrder = useMemo(() => normalizeColOrder(st?.colOrder), [st?.colOrder])
+  const extraRows = useMemo(() => st?.extraRows ?? [], [st?.extraRows])
+  const stCells = st?.cells
+  const freeValues = useMemo(() => {
+    const out: Record<string, string> = {}
+    if (!stCells) return out
+    for (const [k, cell] of Object.entries(stCells)) {
+      if (cell.v !== undefined && cell.v !== '') out[k] = cell.v
+    }
+    return out
+  }, [stCells])
+  const colLetterOf = (colId: ColId) => {
+    const i = colOrder.indexOf(colId)
+    return i >= 0 ? colIndexToLetter(i) : colId
+  }
+
+  const stateNow = st?.state ?? ''
+  const archiveActive = mayEdit && (stateNow === PROJECT_STATE_IMC_DONE || stateNow === PROJECT_STATE_IMC_ENDED)
+
   const model = useMemo(
     () =>
       buildGrid({
@@ -481,7 +529,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
               ]
                 .filter(Boolean)
                 .join('    '),
-              state: st?.state || '-',
+              state: stateNow || '-',
+              archiveActive,
             }
           : undefined,
         salesText: data?.salesIncl ? formatMoney(data.salesIncl) : '0',
@@ -492,8 +541,11 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         mayEdit,
         readAmount: normalizeAmount,
         readDay: (t: string) => normalizeDay(t, thisYear),
+        colOrder,
+        extraRows,
+        freeValues,
       }),
-    [data, st?.state, jobsView, spendShown, allRows, viewIncl, mayEdit, thisYear],
+    [data, stateNow, archiveActive, jobsView, spendShown, allRows, viewIncl, mayEdit, thisYear, colOrder, extraRows, freeValues],
   )
   const rowById = useMemo(() => new Map(model.map((r) => [r.id, r])), [model])
   const rowNo = useMemo(() => new Map(model.map((r, i) => [r.id, i + 1])), [model])
@@ -501,8 +553,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const styleAt = (row: GridRowModel, col: ColId): PmStyle => {
     const m = row.cells[col]
     const own = (st?.cells[fmtKey(row, col)]?.s ?? {}) as PmStyle
-    const out: PmStyle = { ...m.base, ...clean(own) }
-    if (m.bad && !own.fg) out.fg = '#C00000'
+    const out: PmStyle = { ...(m?.base ?? {}), ...clean(own) }
+    if (m?.bad && !own.fg) out.fg = '#C00000'
     return out
   }
 
@@ -522,20 +574,23 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const calAnchor = useRef<HTMLElement | null>(null)
   const [calKey, setCalKey] = useState<string | null>(null)
   const [menu, setMenu] = useState<{ rowId: string; x: number; y: number } | null>(null)
+  const [colMenu, setColMenu] = useState<{ colId: ColId; x: number; y: number } | null>(null)
   const [statePick, setStatePick] = useState<{ x: number; y: number } | null>(null)
   const popRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    if (!menu && !subPick && !statePick) return
+    if (!menu && !colMenu && !subPick && !statePick) return
     // 메뉴 바깥을 누르면 닫는다 (팀장님 2026-12-08 — [닫기] 없음).
     const onDown = (e: PointerEvent) => {
       if (popRef.current && popRef.current.contains(e.target as Node)) return
       setMenu(null)
+      setColMenu(null)
       setSubPick(null)
       setStatePick(null)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMenu(null)
+        setColMenu(null)
         setSubPick(null)
         setStatePick(null)
       }
@@ -546,7 +601,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       window.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('keydown', onKey)
     }
-  }, [menu, subPick, statePick])
+  }, [menu, colMenu, subPick, statePick])
 
   /* --- [등록] / [PO 생성됨] --- */
   const [reg, setReg] = useState<{ key: string; line: Line; memo: string } | null>(null)
@@ -629,11 +684,22 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     act(label, (d) => {
       for (const e of edits) {
         const row = rowById.get(e.rowId)
-        if (!row || !row.cells[e.col].editable) continue
-        if (row.spend) {
+        const cell = row?.cells[e.col]
+        if (!row || !cell || !cell.editable) continue
+        if (cell.free) {
+          const k = fmtKey(row, e.col)
+          const old = d.cells[k] ?? {}
+          const next = {
+            ...(old.s ? { s: old.s } : {}),
+            ...(old.n ? { n: old.n } : {}),
+            ...(e.text !== '' ? { v: e.text } : {}),
+          }
+          if (Object.keys(next).length === 0) delete d.cells[k]
+          else d.cells[k] = next
+        } else if (row.spend) {
           const i = d.rows.findIndex((x) => x.key === row.spend!.key)
           if (i >= 0) d.rows[i] = applySpend(d.rows[i]!, e.col, e.text)
-        } else if (row.kind === 'top' || row.kind === 'topNew') {
+        } else if (row.kind === 'top') {
           const p = applyTop(d, row, e.col, e.text)
           if (p) problems.push(p)
         }
@@ -656,7 +722,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const ownerCol = (row: GridRowModel, col: ColId): ColId => {
     let owner: ColId = col
     let span = 0
-    for (const c of COLS) {
+    for (const c of colOrder) {
       const m = row.cells[c]
       if (span > 0) {
         span--
@@ -664,7 +730,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         continue
       }
       owner = c
-      span = (m.colspan ?? 1) - 1
+      span = (m?.colspan ?? 1) - 1
       if (c === col) return c
     }
     return col
@@ -677,13 +743,13 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       setFocus(null)
       return
     }
-    setFocus({ rowId, col: ownerCol(rowById.get(rowId)!, col as ColId) })
+    setFocus({ rowId, col: ownerCol(rowById.get(rowId)!, col) })
   }
   const onSelectionChanged = (rs: Range[]) => {
     setRanges(
       rs.map((r) => ({
         rowIds: r.rows.map((x) => String(x.rowId)).filter((id) => rowById.has(id)),
-        cols: (r.columns.some((c) => String(c.columnId) === RH) ? [...COLS] : r.columns.map((c) => String(c.columnId)).filter((c) => c !== RH)) as ColId[],
+        cols: (r.columns.some((c) => String(c.columnId) === RH) ? [...colOrder] : r.columns.map((c) => String(c.columnId)).filter((c) => c !== RH)) as ColId[],
       })),
     )
   }
@@ -721,7 +787,11 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         const own = (old.s ?? {}) as PmStyle
         const p = typeof patch === 'function' ? patch(t, own) : patch
         const s = clean({ ...own, ...p })
-        const next = { ...(Object.keys(s).length > 0 ? { s: s as Record<string, string | number | boolean | null> } : {}), ...(old.n ? { n: old.n } : {}) }
+        const next = {
+          ...(Object.keys(s).length > 0 ? { s: s as Record<string, string | number | boolean | null> } : {}),
+          ...(old.n ? { n: old.n } : {}),
+          ...(old.v !== undefined ? { v: old.v } : {}),
+        }
         if (Object.keys(next).length === 0) delete d.cells[k]
         else d.cells[k] = next
       }
@@ -759,8 +829,9 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     act('서식 지우기', (d) => {
       for (const t of ts) {
         const k = fmtKey(t.row, t.col)
-        const n = d.cells[k]?.n
-        if (n) d.cells[k] = { n }
+        const old = d.cells[k]
+        const next = { ...(old?.n ? { n: old.n } : {}), ...(old?.v !== undefined ? { v: old.v } : {}) }
+        if (Object.keys(next).length > 0) d.cells[k] = next
         else delete d.cells[k]
       }
     })
@@ -769,35 +840,66 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     if (!mayEdit || !focus || !focusRow) return
     const k = fmtKey(focusRow, focus.col)
     const old = st?.cells[k]
-    const text = await askText({ title: '메모', message: `${focus.col}${String(rowNo.get(focus.rowId) ?? '')} 칸 메모 — 비우면 지웁니다.`, initial: old?.n ?? '', confirmLabel: '저장' })
+    const text = await askText({ title: '메모', message: `${colLetterOf(focus.col)}${String(rowNo.get(focus.rowId) ?? '')} 칸 메모 — 비우면 지웁니다.`, initial: old?.n ?? '', confirmLabel: '저장' })
     if (text === null) return
     act(text.trim() ? '메모' : '메모 지우기', (d) => {
-      const s = d.cells[k]?.s
-      const next = { ...(s ? { s } : {}), ...(text.trim() ? { n: text.trim() } : {}) }
+      const cur = d.cells[k]
+      const next = { ...(cur?.s ? { s: cur.s } : {}), ...(text.trim() ? { n: text.trim() } : {}), ...(cur?.v !== undefined ? { v: cur.v } : {}) }
       if (Object.keys(next).length === 0) delete d.cells[k]
       else d.cells[k] = next
     })
   }
   const clearValues = (): boolean => {
-    const ts = targets().filter((t) => t.row.cells[t.col].editable && t.row.cells[t.col].role !== 'kind')
+    const ts = targets().filter((t) => t.row.cells[t.col]?.editable && t.row.cells[t.col]?.role !== 'kind')
     if (ts.length === 0) return false
     writeCells('지우기', ts.map((t) => ({ rowId: t.row.id, col: t.col, text: '' })))
     return true
   }
 
-  /* --- 행 넣기 · 지우기 --- */
+  /* --- 행·열 넣기 · 지우기 --- */
+  const insertCol = (colId: ColId, where: 'left' | 'right') => {
+    setColMenu(null)
+    act(where === 'left' ? '왼쪽에 열 추가' : '오른쪽에 열 추가', (d) => {
+      const idx = d.colOrder.indexOf(colId)
+      if (idx < 0) return
+      const added = nextColId(d.colOrder)
+      d.colOrder.splice(where === 'left' ? idx : idx + 1, 0, added)
+    })
+  }
+  const deleteCol = (colId: ColId) => {
+    setColMenu(null)
+    if (isBaseCol(colId)) return
+    act('열 지우기', (d) => {
+      d.colOrder = d.colOrder.filter((c) => c !== colId)
+      delete d.cols[colId]
+      const suffix = `:${colId}`
+      for (const k of Object.keys(d.cells)) {
+        if (k.endsWith(suffix)) delete d.cells[k]
+      }
+    })
+  }
+  const addSubtaskRow = (jobId: string) => {
+    setMenu(null)
+    act('세부작업 행 추가', (d) => {
+      const list = d.subs[jobId] ?? []
+      list.push(blankSub(viewIncl))
+      d.subs[jobId] = list
+    })
+  }
   const menuRows = (rowId: string): GridRowModel[] => {
     const clicked = rowById.get(rowId)
     if (!clicked) return []
     const picked = new Set(ranges.flatMap((r) => r.rowIds))
-    const same = (r: GridRowModel) => (clicked.spend ? !!r.spend : r.kind === 'top' && r.jobId === clicked.jobId)
+    const same = (r: GridRowModel) =>
+      clicked.spend ? !!r.spend : clicked.kind === 'top' ? r.kind === 'top' && r.jobId === clicked.jobId : clicked.kind === 'extra' ? r.kind === 'extra' : r.id === clicked.id
     const list = picked.has(rowId) ? model.filter((r) => picked.has(r.id) && same(r)) : [clicked]
     return list.length > 0 ? list : [clicked]
   }
   const insertRows = (rowId: string, where: 'above' | 'below') => {
     const rows = menuRows(rowId)
-    const first = rows[0]!
-    const last = rows[rows.length - 1]!
+    const first = rows[0]
+    const last = rows[rows.length - 1]
+    if (!first || !last) return
     const n = rows.length
     setMenu(null)
     if (first.spend) {
@@ -807,12 +909,31 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         const at = where === 'above' ? i : i + 1
         d.rows.splice(at, 0, ...Array.from({ length: n }, () => blankRow(first.spend!.jobId || fallbackJob)))
       })
-    } else if (first.jobId) {
+    } else if (first.kind === 'top' && first.jobId) {
       act(`세부작업 행 ${String(n)}개 넣기`, (d) => {
         const list = d.subs[first.jobId!] ?? []
         const at = where === 'above' ? first.index! : last.index! + 1
         list.splice(at, 0, ...Array.from({ length: n }, () => blankSub(viewIncl)))
         d.subs[first.jobId!] = list
+      })
+    } else {
+      // 그 외 위치는 프로젝트 미연동 자유 행으로 넣는다.
+      const firstIdx = model.findIndex((r) => r.id === first.id)
+      const anchor = where === 'above' ? (firstIdx > 0 ? model[firstIdx - 1]!.id : null) : last.id
+      if (!anchor) return
+      act(`행 ${String(n)}개 넣기`, (d) => {
+        let prev = anchor
+        const created: ImcExtraRow[] = []
+        for (let i = 0; i < n; i++) {
+          const id = nextExtraRowId([...d.extraRows, ...created])
+          created.push({ id, after: prev })
+          prev = id
+        }
+        // 기존에 anchor 바로 아래에 붙어 있던 자유 행은 새로 넣은 마지막 행 아래로 이어준다.
+        for (const ex of d.extraRows) {
+          if (ex.after === anchor) ex.after = prev
+        }
+        d.extraRows.push(...created)
       })
     }
   }
@@ -854,13 +975,58 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       return
     }
     const top = rows.filter((r) => r.kind === 'top' && r.jobId && r.index !== undefined)
-    if (top.length === 0) return
-    act(`세부작업 행 ${String(top.length)}개 지우기`, (d) => {
-      const drop = new Set(top.map((r) => `${r.jobId!}:${String(r.index)}`))
-      for (const jobId of new Set(top.map((r) => r.jobId!))) {
-        d.subs[jobId] = (d.subs[jobId] ?? []).filter((_, i) => !drop.has(`${jobId}:${String(i)}`))
-      }
-    })
+    if (top.length > 0) {
+      act(`세부작업 행 ${String(top.length)}개 지우기`, (d) => {
+        const drop = new Set(top.map((r) => `${r.jobId!}:${String(r.index)}`))
+        for (const jobId of new Set(top.map((r) => r.jobId!))) {
+          d.subs[jobId] = (d.subs[jobId] ?? []).filter((_, i) => !drop.has(`${jobId}:${String(i)}`))
+        }
+      })
+      return
+    }
+    const extras = rows.filter((r) => r.kind === 'extra')
+    if (extras.length > 0) {
+      act(`행 ${String(extras.length)}개 지우기`, (d) => {
+        for (const ex of extras) {
+          const found = d.extraRows.find((x) => x.id === ex.id)
+          if (!found) continue
+          for (const other of d.extraRows) {
+            if (other.after === ex.id) other.after = found.after
+          }
+          d.extraRows = d.extraRows.filter((x) => x.id !== ex.id)
+          const prefix = `${ex.id}:`
+          for (const k of Object.keys(d.cells)) {
+            if (k.startsWith(prefix)) delete d.cells[k]
+          }
+        }
+      })
+    }
+  }
+
+  /**
+   * 수식을 쓰는 중에 다른 칸을 누르면 그 칸의 엑셀 주소(예: `C5`)를 커서 자리에 넣는다 (PM 시트와 같은 UX).
+   */
+  const insertFormulaRef = (e: ReactPointerEvent<HTMLDivElement> | ReactMouseEvent<HTMLDivElement>) => {
+    const active = document.activeElement
+    if (!(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) return
+    if (!active.value.trimStart().startsWith('=')) return
+    const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-cell-colidx]')
+    if (!cell || cell.contains(active)) return
+    const colIdx = Number(cell.dataset.cellColidx)
+    const rowIdx = Number(cell.dataset.cellRowidx)
+    if (!Number.isInteger(colIdx) || !Number.isInteger(rowIdx) || colIdx < 1 || rowIdx < 1) return
+    const row = model[rowIdx - 1]
+    const rawCol = colOrder[colIdx - 1]
+    if (!row || !rawCol) return
+    const col = ownerCol(row, rawCol)
+    const addr = `${colLetterOf(col)}${String(rowIdx)}`
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.type !== 'pointerdown') return
+    const start = active.selectionStart ?? active.value.length
+    const end = active.selectionEnd ?? start
+    active.setRangeText(addr, start, end, 'end')
+    active.dispatchEvent(new Event('input', { bubbles: true }))
   }
 
   /* --- 칸에서 바로 한글 치기 (PM 시트와 같은 imeTyping) --- */
@@ -912,8 +1078,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const setState = (next: string, label: string) => act(label, (d) => (d.state = next))
 
   /* --- ReactGrid 행·열 --- */
-  const widthOf = (c: ColId) => st.cols[c] ?? DEFAULT_WIDTH[c]
-  const columns: Column[] = [{ columnId: RH, width: Math.round(44 * z) }, ...COLS.map((c) => ({ columnId: c, width: Math.round(widthOf(c) * z), resizable: true }))]
+  const widthOf = (c: ColId) => st.cols[c] ?? DEFAULT_WIDTH[c] ?? EXTRA_COL_WIDTH
+  const columns: Column[] = [{ columnId: RH, width: Math.round(44 * z) }, ...colOrder.map((c) => ({ columnId: c, width: Math.round(widthOf(c) * z), resizable: true }))]
   const headCell = (text: string, extra: Partial<SheetHeaderCell> = {}): SheetHeaderCell => ({
     type: 'sheetHeader',
     text,
@@ -924,22 +1090,34 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const lettersRow: Row<SheetCell | SheetHeaderCell> = {
     rowId: LETTERS,
     height: Math.round(22 * z),
-    cells: [headCell('', { style: { background: '#E8EAED' } }), ...COLS.map((c) => headCell(c))],
+    cells: [
+      headCell('', { style: { background: '#E8EAED' } }),
+      ...colOrder.map((colId, idx) =>
+        headCell(
+          colIndexToLetter(idx),
+          mayEdit
+            ? {
+                onMenu: (x, y) => setColMenu({ colId, x, y }),
+              }
+            : {},
+        ),
+      ),
+    ],
   }
   const gridRows: Row<SheetCell | SheetHeaderCell>[] = model.map((row) => {
     const n = rowNo.get(row.id) ?? 0
-    const rowMenu = mayEdit && (row.spend || row.kind === 'top' || row.kind === 'topNew') ? (x: number, y: number) => setMenu({ rowId: row.id, x, y }) : undefined
+    const rowMenu = mayEdit ? (x: number, y: number) => setMenu({ rowId: row.id, x, y }) : undefined
     const cells: (SheetCell | SheetHeaderCell)[] = [headCell(String(n), rowMenu ? { onMenu: rowMenu } : {})]
     let skip = 0
-    for (const col of COLS) {
-      const m = row.cells[col]
+    for (const col of colOrder) {
+      const m = row.cells[col] ?? { text: '', editable: mayEdit, free: true, base: {} }
       if (skip > 0) {
         skip--
         cells.push({ type: 'sheet', text: '', nonEditable: true })
         continue
       }
       if (m.colspan && m.colspan > 1) skip = m.colspan - 1
-      if (row.kind === 'head2') {
+      if (row.kind === 'head2' && isBaseCol(col)) {
         const filtered = (filters[col]?.length ?? 0) > 0
         cells.push({
           type: 'sheetHeader',
@@ -964,6 +1142,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         inner: innerStyle(s),
         wrap: s.wrap === 'wrap' || s.wrap === 'clip' ? s.wrap : null,
         note: f?.n,
+        tooltip: m.formulaError,
         colspan: m.colspan,
         onMenu: rowMenu,
       }
@@ -994,7 +1173,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           cell.caretAlways = true
         }
       }
-      if (m.role === 'archive') {
+      if (m.role === 'archive' && archiveActive) {
         cell.buttonOnly = true
         if (mayEdit && state === PROJECT_STATE_IMC_DONE) {
           cell.onOpen = () => setState(PROJECT_STATE_IMC_ENDED, '아카이빙')
@@ -1150,7 +1329,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       </div>
 
       <FormulaBar
-        address={focus ? `${focus.col}${String(rowNo.get(focus.rowId) ?? '')}` : ''}
+        address={focus ? `${colLetterOf(focus.col)}${String(rowNo.get(focus.rowId) ?? '')}` : ''}
         value={fxCell ? (fxCell.raw ?? fxCell.text) : ''}
         editable={!!fxCell?.editable && mayEdit}
         draft={fxDraft && fxDraft.key === fxKey ? fxDraft.text : null}
@@ -1162,7 +1341,13 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         }}
       />
 
-      <div ref={gridBox} className={`${pm.gridWrap} ${pm.edgeBtns}`} style={{ ['--pm-zoom' as string]: String(z), flex: '1 1 0', minHeight: 0, maxHeight: 'none' } as CSSProperties}>
+      <div
+        ref={gridBox}
+        className={`${pm.gridWrap} ${pm.edgeBtns}`}
+        style={{ ['--pm-zoom' as string]: String(z), flex: '1 1 0', minHeight: 0, maxHeight: 'none' } as CSSProperties}
+        onPointerDownCapture={insertFormulaRef}
+        onMouseDownCapture={insertFormulaRef}
+      >
         <ReactGrid
           rows={[lettersRow, ...gridRows]}
           columns={columns}
@@ -1187,16 +1372,28 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
 
       {menu
         ? createPortal(
-            <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.min(menu.y, window.innerHeight - 140) }} role="menu">
+            <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.min(menu.y, window.innerHeight - 180) }} role="menu">
               {(() => {
                 const rows = menuRows(menu.rowId)
-                const label = rows.length === 1 ? `${String(rowNo.get(rows[0]!.id) ?? '')}행` : `${String(rows.length)}개 행`
-                const deletable = rows.some((r) => r.spend || r.kind === 'top')
+                const first = rows[0]
+                if (!first) return null
+                const firstIdx = model.findIndex((r) => r.id === first.id)
+                const label = rows.length === 1 ? `${String(rowNo.get(first.id) ?? '')}행` : `${String(rows.length)}개 행`
+                const deletable = rows.some((r) => r.spend || r.kind === 'top' || r.kind === 'extra')
+                const canAbove = first.spend || first.kind === 'top' || firstIdx > 0
+                const subJobId = first.kind === 'job' ? first.jobId : (first.kind === 'head1' || first.kind === 'tsum') && fallbackJob ? fallbackJob : undefined
                 return (
                   <>
-                    <button type="button" role="menuitem" onClick={() => insertRows(menu.rowId, 'above')}>
-                      위에 행 {rows.length}개 넣기
-                    </button>
+                    {subJobId ? (
+                      <button type="button" role="menuitem" onClick={() => addSubtaskRow(subJobId)}>
+                        세부작업 행 추가
+                      </button>
+                    ) : null}
+                    {canAbove ? (
+                      <button type="button" role="menuitem" onClick={() => insertRows(menu.rowId, 'above')}>
+                        위에 행 {rows.length}개 넣기
+                      </button>
+                    ) : null}
                     <button type="button" role="menuitem" onClick={() => insertRows(menu.rowId, 'below')}>
                       아래에 행 {rows.length}개 넣기
                     </button>
@@ -1208,6 +1405,25 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
                   </>
                 )
               })()}
+            </div>,
+            document.body,
+          )
+        : null}
+
+      {colMenu
+        ? createPortal(
+            <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(colMenu.x, window.innerWidth - 220), top: Math.min(colMenu.y, window.innerHeight - 140) }} role="menu">
+              <button type="button" role="menuitem" onClick={() => insertCol(colMenu.colId, 'left')}>
+                왼쪽에 열 추가
+              </button>
+              <button type="button" role="menuitem" onClick={() => insertCol(colMenu.colId, 'right')}>
+                오른쪽에 열 추가
+              </button>
+              {!isBaseCol(colMenu.colId) ? (
+                <button type="button" role="menuitem" className={css.ctxDanger} onClick={() => deleteCol(colMenu.colId)}>
+                  {colLetterOf(colMenu.colId)}열 지우기
+                </button>
+              ) : null}
             </div>,
             document.body,
           )

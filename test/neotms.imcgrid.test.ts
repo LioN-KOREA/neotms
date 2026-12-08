@@ -1,7 +1,8 @@
 // IMC 업무 워크시트 엑셀 모양 (팀장님 2026-12-08) — 칸 배치·자동완성·서식 고치기 나누기.
 import * as fs from "fs";
 import * as path from "path";
-import { buildGrid, fmtKey, formatThousands, spendFmtRow } from "../frontend/src/features/imcsheet/imcGridModel";
+import { buildGrid, fmtKey, formatThousands, normalizeColOrder, spendFmtRow } from "../frontend/src/features/imcsheet/imcGridModel";
+import { colIndexToLetter, evaluateImcFormula, letterToColIndex } from "../frontend/src/features/imcsheet/imcFormula";
 import { poLocked } from "../frontend/src/features/imcsheet/imcSheetCalc";
 import { imcPoInput } from "../frontend/src/features/imc/imcPoInput";
 import { ghostOf } from "../frontend/src/features/pmsheet/sheetFormat";
@@ -40,8 +41,8 @@ describe("IMC 시트 칸 배치", () => {
     readAmount: read,
     readDay: day,
   });
-  test("엑셀과 같은 줄 순서", () => {
-    expect(grid.map((r) => r.kind)).toEqual(["title", "band1", "head1", "top", "top", "topNew", "tsum", "gap", "band2", "head2", "spend", "spend", "ssum"]);
+  test("엑셀과 같은 줄 순서 (세부작업 자동 빈 줄 없음 — 팀장님 가)", () => {
+    expect(grid.map((r) => r.kind)).toEqual(["title", "band1", "head1", "top", "top", "tsum", "gap", "band2", "head2", "spend", "spend", "ssum"]);
   });
   test("요약 — 총 예산·누적 사용·잔여 (늘 부·포)", () => {
     expect(grid[1]!.cells.G.text).toBe("1,320,000");
@@ -55,19 +56,19 @@ describe("IMC 시트 칸 배치", () => {
     expect(grid[4]!.cells.A.raw).toBe("식음");
   });
   test("빈 사용내역 줄은 순번·공제 분류·등록 단추 없음, 지출일자는 가운데", () => {
-    const blank = grid[11]!;
+    const blank = grid[10]!;
     expect(blank.cells.A.text).toBe("");
     expect(blank.cells.F.text).toBe("");
-    expect(grid[10]!.cells.A.text).toBe("1");
-    expect(grid[10]!.cells.C.base.align).toBe("center");
+    expect(grid[9]!.cells.A.text).toBe("1");
+    expect(grid[9]!.cells.C.base.align).toBe("center");
   });
   test("서식 열쇠 — 저장된 줄은 줄 id, PO 는 PO id", () => {
-    expect(fmtKey(grid[10]!, "B")).toBe("line:5:B");
+    expect(fmtKey(grid[9]!, "B")).toBe("line:5:B");
     expect(spendFmtRow(spend("po:9", "1", { po: { id: "9" } as SpendRow["po"] }))).toBe("po:9");
   });
-  test("보기 전용이면 빈 세부작업 줄이 없다", () => {
+  test("보기 전용이면 빈 셀도 편집 불가", () => {
     const ro = buildGrid({ title: "", jobs: [job("1", [])], spend: [], viewIncl: true, mayEdit: false, readAmount: read, readDay: day });
-    expect(ro.some((r) => r.kind === "topNew")).toBe(false);
+    expect(ro.every((r) => Object.values(r.cells).every((c) => !c.editable))).toBe(true);
   });
   test("세 자리 쉼표, 소수는 0 이 아닐 때만", () => {
     expect(formatThousands("1234567.50")).toBe("1,234,567.5");
@@ -145,5 +146,78 @@ describe("PO 줄 바로 고치기 (2026-12-08)", () => {
   test("PO 저장 내용 — 부가세 공제 11,000원", () => {
     const i = imcPoInput({ memo: " 점심 ", subtask: "케이터링", kind: "vat", day: "2025-12-08", amount: 1100000n }, { moneyState: null, content: null });
     expect(i).toMatchObject({ poName: "점심", poSubtask: "케이터링", poSday: "2025-12-08", poTax: "10", poTaxSum: "11000", poPriceSum: "10000" });
+  });
+});
+
+describe("IMC 시트 — 중간 열 추가·자유 행·빈 셀 입력·수식 (2026-12-08)", () => {
+  test("열 문자 변환 (A~Z, AA)", () => {
+    expect(colIndexToLetter(0)).toBe("A");
+    expect(colIndexToLetter(8)).toBe("I");
+    expect(colIndexToLetter(25)).toBe("Z");
+    expect(colIndexToLetter(26)).toBe("AA");
+    expect(letterToColIndex("AA")).toBe(26);
+  });
+  test("중간 열 추가 시 병합 칸이 자연스럽게 늘어나고 추가 열은 미연동 자유 셀", () => {
+    const colOrder = normalizeColOrder(["A", "B", "x1", "C", "D", "E", "F", "G", "H", "I"]);
+    const g = buildGrid({
+      title: "행사",
+      jobs: [job("1", [["식음", "케이터링", "1000000"]])],
+      spend: [spend("line:5", "300000", { lineId: "5" })],
+      viewIncl: false,
+      mayEdit: true,
+      readAmount: read,
+      readDay: day,
+      colOrder,
+      freeValues: {
+        "head2:x1": "담당자",
+        "line:5:x1": "김재윤",
+        "t:1:0:H": "메모값",
+        "gap:B": "빈 줄 입력",
+      },
+    });
+    expect(g[1]!.cells.A.colspan).toBe(6); // A~E 사이에 x1 이 끼어들어 5 → 6
+    expect(g[7]!.cells.x1).toMatchObject({ text: "담당자", editable: true, free: true });
+    expect(g[8]!.cells.x1).toMatchObject({ text: "김재윤", editable: true, free: true });
+    // 3~13행 빈 셀(H열·gap 행)도 편집·표시 가능
+    expect(g[3]!.cells.H).toMatchObject({ text: "메모값", editable: true, free: true });
+    expect(g[5]!.cells.B).toMatchObject({ text: "빈 줄 입력", editable: true, free: true });
+  });
+  test("자유 행 끼워 넣기 및 수식 계산 (셀 주소·범위·[열 이름]·순환 참조 오류)", () => {
+    const g = buildGrid({
+      title: "행사",
+      jobs: [job("1", [["식음", "케이터링", "1000000"], ["식음", "음료", "200000"]])],
+      spend: [spend("line:5", "300000", { lineId: "5" })],
+      viewIncl: false,
+      mayEdit: true,
+      readAmount: read,
+      readDay: day,
+      extraRows: [{ id: "ex:1", after: "gap" }],
+      freeValues: {
+        "t:1:0:H": "=C4+C5",
+        "t:1:1:H": "=SUM(C4:C5)",
+        "t:1:1:I": "=[액면 예산]*0.1",
+        "ex:1:A": "=IF(H4>1000000,\"초과\",\"정상\")",
+        "ex:1:B": "=B7", // 자기 자신 순환 참조 (ex:1 은 7번째 행)
+      },
+    });
+    // 0:title(1행), 1:band1(2행), 2:head1(3행), 3:top0(4행), 4:top1(5행), 5:tsum(6행), 6:gap(7행), 7:ex:1(8행)
+    expect(g[3]!.cells.H.text).toBe("1,200,000");
+    expect(g[3]!.cells.H.raw).toBe("=C4+C5");
+    expect(g[4]!.cells.H.text).toBe("1,200,000");
+    expect(g[4]!.cells.I.text).toBe("20,000");
+    expect(g[7]!.kind).toBe("extra");
+    expect(g[7]!.cells.A.text).toBe("초과");
+  });
+  test("수식 엔진 — 범위 안 빈 칸 무시, IFERROR·COUNT·ROUND", () => {
+    const grid = [
+      [100, "", "글자"],
+      [200, 300, 0],
+    ];
+    const r = { cell: (c: number, row: number) => grid[row]?.[c] ?? "" };
+    expect(evaluateImcFormula("=SUM(A1:C2)", r)).toEqual({ ok: true, value: 600 });
+    expect(evaluateImcFormula("=AVERAGE(A1:B2)", r)).toEqual({ ok: true, value: 200 });
+    expect(evaluateImcFormula("=COUNT(A1:C2)", r)).toEqual({ ok: true, value: 4 });
+    expect(evaluateImcFormula("=IFERROR(1/0, \"대체\")", r)).toEqual({ ok: true, value: "대체" });
+    expect(evaluateImcFormula("=ROUND(10/3, 2)", r)).toEqual({ ok: true, value: 3.33 });
   });
 });

@@ -1,35 +1,68 @@
 /**
  * IMC 업무 워크시트 — 엑셀 모양 한 장의 칸 배치 (팀장님 2026-12-08). 화면을 가져오지 않는다 — jest 가 그대로 시험한다.
  *
- * 팀장님이 쓰던 엑셀과 같은 배치 (열 A~I):
+ * 팀장님이 쓰던 엑셀과 같은 배치 (기본 열 A~I + 중간 열 추가·행 추가·빈 셀 자유 입력·수식 지원):
  *
- *   1  제목 (프로젝트명, A~I 합침)
- *   2  [프로젝트 수익 관리 현황 (A~E)]                         F 총 예산        G 값
- *   3  대분류 | 소분류 | 액면 예산 | 실 예산 | 잔액              F 누적 사용 금액 G 값
- *   4… 세부작업 줄 (작업이 여럿이면 작업 이름 줄)                F 잔여 금액      G 값 (첫 줄)
+ *   1  제목 (프로젝트명, A~F) + 매출액 합계 (G~I)
+ *   2  프로젝트 코드 (A) · 기간 · 총괄PM (B~F) | 빈 셀 (G) | 진행 상태 (H) | 상태 (I)
+ *   3  [프로젝트 수익 관리 현황 (A~E)]                         F 총 예산        G 값   H~I 빈 셀(완료/종료 시 I 아카이빙)
+ *   4  대분류 | 소분류 | 액면 예산 | 실 예산 | 잔액              F 누적 사용 금액 G 값   H~I 빈 셀
+ *   5… 세부작업 줄 (작업이 여럿이면 작업 이름 줄)                F 잔여 금액      G 값 (첫 줄, 이후 F~I 빈 셀)
  *      합계
- *      (빈 줄)
+ *      (빈 줄 — 모든 칸 자유 입력)
  *      [예산 사용내역 (A~I)]
  *      순번 | 소분류 | 지출일자 | 지출내역 | 지출금액 | 공제 분류 | 공제 후 금액 | TMS 등록 | 상태
  *      사용내역 줄 (IMC PO + PO 없는 줄) · 빈 줄
  *      합계
  *
- * 칸마다 '서식 열쇠'(fmtKey)가 있다 — 서식(db/034)은 이 열쇠로 저장된다. 행 열쇠는 내용에 묶인다:
- * 세부작업 줄 = 작업·순서, 사용내역 줄 = 줄 id / PO id (아직 저장 안 된 줄은 화면 열쇠 — 저장되기 전 서식은 남지 않는다).
+ * - 세부작업 자동 빈 줄(옛 11행)은 두지 않는다(팀장님 가) 선택) — 우클릭 '위에/아래에 행 넣기'로 추가한다.
+ * - 중간에 추가된 열과 자유 행, 그리고 3~13행 등의 빈 셀은 모두 '프로젝트 미연동 자유 셀'로 취급해
+ *   무엇이든(글·숫자·'=' 수식) 적고 imc_sheet_format.data.cells[key].v 에 저장한다.
  */
-import type { ImcDeduct, ImcSheetJob } from '../../apis/imcSheet.types'
+import type { ImcDeduct, ImcExtraRow, ImcSheetJob } from '../../apis/imcSheet.types'
 import type { PmStyle } from '../../apis/pmsheet.types'
 import { DEDUCT_KINDS, centsToText } from '../imc/imc'
+import { asNumber, formatNumber } from '../pmsheet/sheetFormat'
+import { evaluateImcFormula, isFormula, type FormulaValue } from './imcFormula'
 import { afterCents, poLocked, poStatus, shownMoney, spendCents, summary, topRows, topTotals, type SpendRow } from './imcSheetCalc'
 
 export const COLS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'] as const
-export type ColId = (typeof COLS)[number]
-export const DEFAULT_WIDTH: Record<ColId, number> = { A: 110, B: 180, C: 110, D: 320, E: 120, F: 130, G: 120, H: 110, I: 90 }
+export type BaseColId = (typeof COLS)[number]
+export type ColId = string
+const BASE_SET = new Set<string>(COLS)
+export const isBaseCol = (col: string): col is BaseColId => BASE_SET.has(col)
+
+export const DEFAULT_WIDTH: Record<string, number> = { A: 110, B: 180, C: 110, D: 320, E: 120, F: 130, G: 120, H: 110, I: 90 }
+export const EXTRA_COL_WIDTH = 110
+
+/** 저장된 열 순서를 안전하게 정리한다 — 기본 열 A~I 가 빠지지 않게 보장. */
+export function normalizeColOrder(colOrder?: readonly string[]): string[] {
+  if (!colOrder || colOrder.length === 0) return [...COLS]
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const c of colOrder) {
+    if (!c || seen.has(c)) continue
+    seen.add(c)
+    out.push(c)
+  }
+  for (const b of COLS) {
+    if (!seen.has(b)) out.push(b)
+  }
+  return out
+}
+
+/** 두 열 사이의 물리 칸 수 (중간에 추가된 열이 있으면 합친 칸이 자연스럽게 늘어난다). */
+function spanBetween(cols: readonly string[], start: string, end: string): number {
+  const a = cols.indexOf(start)
+  const b = cols.indexOf(end)
+  if (a < 0 || b < a) return 1
+  return b - a + 1
+}
 
 /** 사용내역 열 → 줄 값. */
-export const SPEND_FIELD: Partial<Record<ColId, 'subtask' | 'day' | 'memo' | 'amount' | 'kind'>> = { B: 'subtask', C: 'day', D: 'memo', E: 'amount', F: 'kind' }
+export const SPEND_FIELD: Partial<Record<BaseColId, 'subtask' | 'day' | 'memo' | 'amount' | 'kind'>> = { B: 'subtask', C: 'day', D: 'memo', E: 'amount', F: 'kind' }
 /** 세부작업 열 → 세부작업 값. */
-export const TOP_FIELD: Partial<Record<ColId, 'major' | 'minor' | 'face' | 'real'>> = { A: 'major', B: 'minor', C: 'face', D: 'real' }
+export const TOP_FIELD: Partial<Record<BaseColId, 'major' | 'minor' | 'face' | 'real'>> = { A: 'major', B: 'minor', C: 'face', D: 'real' }
 
 export const DEDUCT_BG: Record<ImcDeduct, string> = { vat: '#FFC8AA', wht: '#FFE5A0', none: '#E8EAED' }
 export const deductLabel = (k: ImcDeduct) => DEDUCT_KINDS.find((d) => d.value === k)?.label ?? ''
@@ -40,20 +73,24 @@ const SUM: PmStyle = { bg: '#F2F2F2', bold: true }
 const NUM: PmStyle = { align: 'right' }
 const CENTER: PmStyle = { align: 'center' }
 
-export type RowKind = 'title' | 'meta' | 'band1' | 'head1' | 'job' | 'top' | 'topNew' | 'topEmpty' | 'tsum' | 'gap' | 'band2' | 'head2' | 'spend' | 'ssum'
+export type RowKind = 'title' | 'meta' | 'band1' | 'head1' | 'job' | 'top' | 'topEmpty' | 'tsum' | 'gap' | 'band2' | 'head2' | 'spend' | 'ssum' | 'extra'
 
 export interface GridCellModel {
   text: string
-  /** 고칠 때 입력란의 글 (없으면 text). */
+  /** 고칠 때 입력란의 글 (없으면 text). 수식이면 '=' 원문. */
   raw?: string
   editable: boolean
+  /** 프로젝트 미연동 자유 셀인가 (빈 셀 · 추가된 열 · 자유 행). */
+  free?: boolean
   /** 기본 꾸밈 — 사용자가 고친 서식이 그 위에 덮인다. */
   base: PmStyle
   colspan?: number
   /** 이 칸의 할 일 (화면이 붙인다). */
   role?: 'subtask' | 'day' | 'kind' | 'register' | 'major' | 'minor' | 'code' | 'state' | 'archive'
-  /** 빨간 글씨 (못 읽은 날짜·금액, 마이너스 잔액). */
+  /** 빨간 글씨 (못 읽은 날짜·금액, 마이너스 잔액, 수식 오류). */
   bad?: boolean
+  /** 수식 오류 이유 (칸 툴팁으로 보인다). */
+  formulaError?: string
 }
 
 export interface GridRowModel {
@@ -84,13 +121,13 @@ export function formatThousands(t: string): string {
   return `${m[1]!}${int}${frac ? `.${frac}` : ''}`
 }
 
-const empty = (): Record<ColId, GridCellModel> =>
-  Object.fromEntries(COLS.map((c) => [c, { text: '', editable: false, base: {} }])) as Record<ColId, GridCellModel>
+const makeEmpty = (cols: readonly string[], mayEdit: boolean): Record<ColId, GridCellModel> =>
+  Object.fromEntries(cols.map((c) => [c, { text: '', editable: mayEdit, free: true, base: {} }])) as Record<ColId, GridCellModel>
 
 export interface BuildInput {
   title: string
   /** 제목 아래 회색 줄 (팀장님 2026-12-08): 프로젝트 코드(누르면 그 프로젝트) · 기간 · 총괄PM, 오른쪽 진행 상태. */
-  meta?: { code: string; rest: string; state: string }
+  meta?: { code: string; rest: string; state: string; archiveActive?: boolean }
   /** 1행 오른쪽 — 작업 매출액 합계(부가세 포함). */
   salesText?: string
   jobs: readonly ImcSheetJob[]
@@ -101,23 +138,186 @@ export interface BuildInput {
   mayEdit: boolean
   readAmount: (t: string) => string | null
   readDay: (t: string) => string | null
+  /** 열 순서 (중간에 추가된 열 포함). 없으면 기본 A~I. */
+  colOrder?: readonly string[]
+  /** 미연동 자유 행 목록. */
+  extraRows?: readonly ImcExtraRow[]
+  /** 미연동 자유 셀 값 맵 ('<fmtRow>:<colId>' → 원문/수식). */
+  freeValues?: Readonly<Record<string, string | undefined>>
+  /** 수식 TODAY/NOW 기준 시각 (테스트용). */
+  now?: Date
 }
 
 /** 화면 줄 열쇠 → 서식 행 열쇠 (저장된 줄·PO 는 id 로). */
 export const spendFmtRow = (r: SpendRow) => (r.po ? `po:${r.po.id}` : r.lineId ? `line:${r.lineId}` : r.key)
 
+/** 칸 열쇠 — 서식(db/034) 저장 열쇠. */
+export const fmtKey = (row: Pick<GridRowModel, 'fmtRow'>, col: ColId) => `${row.fmtRow}:${col}`
+
+/** 자유 행을 기준 행(after) 바로 아래에 끼워 넣는다. */
+function spliceExtraRows(base: GridRowModel[], extras: readonly ImcExtraRow[], cols: readonly string[], mayEdit: boolean): GridRowModel[] {
+  if (extras.length === 0) return base
+  const rows = [...base]
+  for (const ex of extras) {
+    const row: GridRowModel = { id: ex.id, kind: 'extra', fmtRow: ex.id, cells: makeEmpty(cols, mayEdit) }
+    const at = rows.findIndex((r) => r.id === ex.after)
+    if (at >= 0) rows.splice(at + 1, 0, row)
+    else rows.push(row)
+  }
+  return rows
+}
+
+/** 병합(colspan)에 덮인 칸 집합을 구한다. */
+function coveredCols(row: GridRowModel, cols: readonly string[]): Set<string> {
+  const out = new Set<string>()
+  let skip = 0
+  for (const c of cols) {
+    if (skip > 0) {
+      out.add(c)
+      skip--
+      continue
+    }
+    const span = row.cells[c]?.colspan ?? 1
+    if (span > 1) skip = span - 1
+  }
+  return out
+}
+
+/** 자유 셀에 저장된 값과 '=' 수식을 적용한다 (순환 참조 방지·메모이제이션). */
+function applyFreeValuesAndFormulas(
+  rows: GridRowModel[],
+  cols: readonly string[],
+  freeValues: Readonly<Record<string, string | undefined>> | undefined,
+  now: Date,
+) {
+  // 1) 자유 셀에 저장된 원문 채우기
+  if (freeValues) {
+    for (const row of rows) {
+      const covered = coveredCols(row, cols)
+      for (const col of cols) {
+        if (covered.has(col)) continue
+        const cell = row.cells[col]
+        if (!cell || !cell.free) continue
+        const val = freeValues[fmtKey(row, col)]
+        if (val !== undefined && val !== '') {
+          cell.text = val
+          cell.raw = val
+        }
+      }
+    }
+  }
+
+  // 2) [열 이름] → colId 맵 (위쪽 표 head1, 아래쪽 표 head2)
+  const head1Idx = rows.findIndex((r) => r.kind === 'head1')
+  const head2Idx = rows.findIndex((r) => r.kind === 'head2')
+  const mapHeaders = (idx: number): Map<string, string> => {
+    const m = new Map<string, string>()
+    if (idx < 0) return m
+    const r = rows[idx]!
+    for (const c of cols) {
+      const label = r.cells[c]?.text.trim()
+      if (label && !m.has(label)) m.set(label, c)
+    }
+    return m
+  }
+  const topHeaders = mapHeaders(head1Idx)
+  const botHeaders = mapHeaders(head2Idx)
+  const coveredByRow = rows.map((r) => coveredCols(r, cols))
+
+  // 3) 수식 계산 (지연 평가 + 캐시 + 순환 참조 체크)
+  type EvalState = { ok: true; value: FormulaValue } | { ok: false; reason: string }
+  const cache = new Map<string, EvalState>()
+  const visiting = new Set<string>()
+
+  const cellValueAt = (colIdx: number, rowIdx: number): FormulaValue => {
+    if (rowIdx < 0 || rowIdx >= rows.length || colIdx < 0 || colIdx >= cols.length) return ''
+    const row = rows[rowIdx]!
+    const col = cols[colIdx]!
+    if (coveredByRow[rowIdx]!.has(col)) return ''
+    const cell = row.cells[col]
+    if (!cell) return ''
+    const raw = cell.raw ?? cell.text
+    if (cell.free && isFormula(raw)) {
+      const res = evalCell(rowIdx, colIdx, raw)
+      if (!res.ok) throw new Error(res.reason)
+      return res.value
+    }
+    const text = cell.text
+    const n = asNumber(text)
+    return n !== null ? n : text
+  }
+
+  const evalCell = (rowIdx: number, colIdx: number, expr: string): EvalState => {
+    const key = `${String(rowIdx)}:${String(colIdx)}`
+    const cached = cache.get(key)
+    if (cached) return cached
+    if (visiting.has(key)) return { ok: false, reason: '순환 참조입니다.' }
+    visiting.add(key)
+    const primaryHeaders = head2Idx >= 0 && rowIdx >= head2Idx ? botHeaders : topHeaders
+    const secondaryHeaders = primaryHeaders === botHeaders ? topHeaders : botHeaders
+    const res = evaluateImcFormula(
+      expr,
+      {
+        cell: (c, r) => cellValueAt(c, r),
+        named: (name) => {
+          const targetCol = primaryHeaders.get(name) ?? secondaryHeaders.get(name)
+          if (!targetCol) throw new Error(`열 [${name}] 을(를) 찾을 수 없습니다.`)
+          const cIdx = cols.indexOf(targetCol)
+          if (cIdx < 0) throw new Error(`열 [${name}] 을(를) 찾을 수 없습니다.`)
+          return cellValueAt(cIdx, rowIdx)
+        },
+      },
+      now,
+    )
+    visiting.delete(key)
+    cache.set(key, res)
+    return res
+  }
+
+  for (let r = 0; r < rows.length; r++) {
+    const row = rows[r]!
+    for (let c = 0; c < cols.length; c++) {
+      const col = cols[c]!
+      if (coveredByRow[r]!.has(col)) continue
+      const cell = row.cells[col]
+      if (!cell || !cell.free) continue
+      const raw = cell.raw ?? cell.text
+      if (!isFormula(raw)) continue
+      const res = evalCell(r, c, raw)
+      if (res.ok) {
+        if (typeof res.value === 'number') {
+          cell.text = formatNumber(res.value, null)
+          if (!cell.base.align) cell.base = { ...cell.base, align: 'right' }
+        } else if (typeof res.value === 'boolean') {
+          cell.text = res.value ? 'TRUE' : 'FALSE'
+        } else {
+          cell.text = res.value
+        }
+        cell.raw = raw
+      } else {
+        cell.text = '#오류'
+        cell.raw = raw
+        cell.bad = true
+        cell.formulaError = res.reason
+      }
+    }
+  }
+}
+
 export function buildGrid(input: BuildInput): GridRowModel[] {
   const { jobs, spend, viewIncl, mayEdit } = input
+  const cols = normalizeColOrder(input.colOrder)
+  const empty = () => makeEmpty(cols, mayEdit)
   const rows: GridRowModel[] = []
   const sum = summary(jobs, input.allSpend ?? spend)
   const basis = viewIncl ? '부·포' : '공급가'
 
   const title = empty()
   if (input.salesText !== undefined) {
-    title.A = { text: input.title, editable: false, base: { bold: true, size: 18, align: 'center' }, colspan: 6 }
-    title.G = { text: `매출액 합계 (부가세 포함)  ${input.salesText}`, editable: false, base: { bold: true, align: 'right' }, colspan: 3 }
+    title.A = { text: input.title, editable: false, base: { bold: true, size: 18, align: 'center' }, colspan: spanBetween(cols, 'A', 'F') }
+    title.G = { text: `매출액 합계 (부가세 포함)  ${input.salesText}`, editable: false, base: { bold: true, align: 'right' }, colspan: spanBetween(cols, 'G', 'I') }
   } else {
-    title.A = { text: input.title, editable: false, base: { bold: true, size: 18, align: 'center' }, colspan: COLS.length }
+    title.A = { text: input.title, editable: false, base: { bold: true, size: 18, align: 'center' }, colspan: spanBetween(cols, 'A', 'I') }
   }
   rows.push({ id: 'title', kind: 'title', fmtRow: 'title', cells: title })
 
@@ -125,7 +325,7 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
     const GRAY: PmStyle = { fg: '#7F7F7F', size: 11 }
     const meta = empty()
     meta.A = { text: input.meta.code, editable: false, base: { ...GRAY, align: 'center' }, role: 'code' }
-    meta.B = { text: input.meta.rest, editable: false, base: GRAY, colspan: 5 }
+    meta.B = { text: input.meta.rest, editable: false, base: GRAY, colspan: spanBetween(cols, 'B', 'F') }
     // H2 '진행 상태', I2 상태 값(▾ 로 고르기) — 팀장님 2026-12-08
     meta.H = { text: '진행 상태', editable: false, base: { bold: true, align: 'right' } }
     meta.I = { text: input.meta.state, editable: false, base: { align: 'center' }, role: 'state' }
@@ -133,14 +333,22 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
   }
 
   const band1 = empty()
-  band1.A = { text: `프로젝트 수익 관리 현황 (${basis})`, editable: false, base: BAND, colspan: 5 }
+  band1.A = { text: `프로젝트 수익 관리 현황 (${basis})`, editable: false, base: BAND, colspan: spanBetween(cols, 'A', 'E') }
   band1.F = { text: '총 예산 (부·포)', editable: false, base: BAND }
   band1.G = { text: money(sum.budget), editable: false, base: { ...NUM, bold: true } }
-  // I3 — 완료면 [아카이빙], 종료면 [아카이빙 풀기] 단추 자리 (ImcGrid 가 단추를 단다)
-  if (input.meta) band1.I = { text: '', editable: false, base: { align: 'center' }, role: 'archive' }
+  // I3 — 완료면 [아카이빙], 종료면 [아카이빙 풀기] 단추 자리; 그 외 상태면 빈 셀로 자유 입력 가능
+  if (input.meta) {
+    const active = input.meta.archiveActive === true
+    band1.I = { text: '', editable: !active && mayEdit, free: !active, base: active ? { align: 'center' } : {}, role: 'archive' }
+  }
   rows.push({ id: 'band1', kind: 'band1', fmtRow: 'band1', cells: band1 })
 
   const head1 = empty()
+  const idxE = cols.indexOf('E')
+  for (let i = 0; i < cols.length; i++) {
+    const c = cols[i]!
+    if (!isBaseCol(c) && i < idxE) head1[c] = { text: '', editable: mayEdit, free: true, base: HEAD }
+  }
   ;(['대분류', '소분류', '액면 예산', '실 예산', '잔액'] as const).forEach((t, i) => {
     head1[COLS[i]!] = { text: t, editable: false, base: HEAD }
   })
@@ -148,7 +356,8 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
   head1.G = { text: money(sum.used), editable: false, base: { ...NUM, bold: true } }
   rows.push({ id: 'head1', kind: 'head1', fmtRow: 'head1', cells: head1 })
 
-  const top = topRows(jobs, viewIncl)
+  // 세부작업: 편집 중 우클릭으로 추가한 빈 줄은 그대로 보인다(keepBlank = mayEdit). 자동 빈 줄(topNew)은 두지 않는다(팀장님 가).
+  const top = topRows(jobs, viewIncl, mayEdit)
   let firstBody = true
   const withLeft = (cells: Record<ColId, GridCellModel>) => {
     if (!firstBody) return
@@ -159,7 +368,7 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
   for (const j of jobs) {
     if (jobs.length > 1) {
       const c = empty()
-      c.A = { text: `작업 ${j.jobName || j.jobCode || ''}`, editable: false, base: { bold: true, bg: '#DBE9F7' }, colspan: 5 }
+      c.A = { text: `작업 ${j.jobName || j.jobCode || ''}`, editable: false, base: { bold: true, bg: '#DBE9F7' }, colspan: spanBetween(cols, 'A', 'E') }
       withLeft(c)
       rows.push({ id: `job:${j.id}`, kind: 'job', fmtRow: `job:${j.id}`, cells: c, jobId: j.id })
     }
@@ -177,38 +386,37 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
       // 같은 대분류는 합친 것처럼 — 안쪽 가로선을 지운다 (진짜로 합치지 않는다).
       rows.push({ id: `t:${j.id}:${String(index)}`, kind: 'top', fmtRow: `t:${j.id}:${String(index)}`, cells: c, jobId: j.id, index, groupFirst: r.groupFirst, groupLast: r.groupLast })
     }
-    if (mayEdit) {
-      const c = empty()
-      c.A = { text: '', editable: true, base: CENTER, role: 'major' }
-      c.B = { text: '', editable: true, base: {}, role: 'minor' }
-      c.C = { text: '', editable: true, base: NUM }
-      c.D = { text: '', editable: true, base: NUM }
-      withLeft(c)
-      rows.push({ id: `tn:${j.id}`, kind: 'topNew', fmtRow: `tn:${j.id}`, cells: c, jobId: j.id, index: j.subtasks.length })
-    }
   }
   if (jobs.length === 0) {
     const c = empty()
-    c.A = { text: '작업이 없습니다 — 프로젝트에 IMC 작업을 등록하면 세부작업을 적을 수 있습니다.', editable: false, base: { fg: '#7F7F7F' }, colspan: 5 }
+    c.A = { text: '작업이 없습니다 — 프로젝트에 IMC 작업을 등록하면 세부작업을 적을 수 있습니다.', editable: false, base: { fg: '#7F7F7F' }, colspan: spanBetween(cols, 'A', 'E') }
     withLeft(c)
     rows.push({ id: 'tempty', kind: 'topEmpty', fmtRow: 'tempty', cells: c })
   }
   const tt = topTotals(top)
   const tsum = empty()
-  tsum.A = { text: `합계 (${basis})`, editable: false, base: { ...SUM, align: 'center' }, colspan: 2 }
+  tsum.A = { text: `합계 (${basis})`, editable: false, base: { ...SUM, align: 'center' }, colspan: spanBetween(cols, 'A', 'B') }
   tsum.C = { text: money(tt.face), editable: false, base: { ...SUM, ...NUM } }
   tsum.D = { text: money(tt.real), editable: false, base: { ...SUM, ...NUM } }
   tsum.E = { text: money(tt.rest), editable: false, base: { ...SUM, ...NUM }, bad: tt.rest < 0n }
+  // B~E 사이 추가된 열은 합계 배경색을 맞추되 자유 입력 가능
+  for (let i = cols.indexOf('C'); i < idxE; i++) {
+    const c = cols[i]!
+    if (!isBaseCol(c)) tsum[c] = { text: '', editable: mayEdit, free: true, base: SUM }
+  }
   withLeft(tsum)
   rows.push({ id: 'tsum', kind: 'tsum', fmtRow: 'tsum', cells: tsum })
 
   rows.push({ id: 'gap', kind: 'gap', fmtRow: 'gap', cells: empty() })
 
   const band2 = empty()
-  band2.A = { text: '예산 사용내역', editable: false, base: BAND, colspan: COLS.length }
+  band2.A = { text: '예산 사용내역', editable: false, base: BAND, colspan: spanBetween(cols, 'A', 'I') }
   rows.push({ id: 'band2', kind: 'band2', fmtRow: 'band2', cells: band2 })
 
   const head2 = empty()
+  for (const c of cols) {
+    if (!isBaseCol(c)) head2[c] = { text: '', editable: mayEdit, free: true, base: HEAD }
+  }
   ;(['순번', '소분류', '지출일자', '지출내역', '지출금액', '공제 분류', '공제 후 금액', 'TMS 등록', '상태'] as const).forEach((t, i) => {
     head2[COLS[i]!] = { text: t, editable: false, base: HEAD }
   })
@@ -241,18 +449,21 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
     rows.push({ id: `s:${r.key}`, kind: 'spend', fmtRow: spendFmtRow(r), cells: c, spend: r })
   }
   const ssum = empty()
-  ssum.A = { text: '합계', editable: false, base: { ...SUM, align: 'center' }, colspan: 4 }
+  ssum.A = { text: '합계', editable: false, base: { ...SUM, align: 'center' }, colspan: spanBetween(cols, 'A', 'D') }
   ssum.E = { text: money(spendTotal), editable: false, base: { ...SUM, ...NUM } }
-  ssum.F = { text: '', editable: false, base: SUM }
+  ssum.F = { text: '', editable: mayEdit, free: true, base: SUM }
   ssum.G = { text: money(afterTotal), editable: false, base: { ...SUM, ...NUM } }
-  ssum.H = { text: '', editable: false, base: SUM }
-  ssum.I = { text: '', editable: false, base: SUM }
+  ssum.H = { text: '', editable: mayEdit, free: true, base: SUM }
+  ssum.I = { text: '', editable: mayEdit, free: true, base: SUM }
+  for (const c of cols) {
+    if (!isBaseCol(c)) ssum[c] = { text: '', editable: mayEdit, free: true, base: SUM }
+  }
   rows.push({ id: 'ssum', kind: 'ssum', fmtRow: 'ssum', cells: ssum })
-  return rows
-}
 
-/** 칸 열쇠 — 서식(db/034) 저장 열쇠. */
-export const fmtKey = (row: Pick<GridRowModel, 'fmtRow'>, col: ColId) => `${row.fmtRow}:${col}`
+  const all = spliceExtraRows(rows, input.extraRows ?? [], cols, mayEdit)
+  applyFreeValuesAndFormulas(all, cols, input.freeValues, input.now ?? new Date())
+  return all
+}
 
 /** 사용자가 고친 금액 글 → 세부작업 값 (보기 기준이 부·포면 부·포로 저장). */
 export function topAmountPatch(text: string, viewIncl: boolean, read: (t: string) => string | null, which: 'face' | 'real'): Record<string, unknown> | null {

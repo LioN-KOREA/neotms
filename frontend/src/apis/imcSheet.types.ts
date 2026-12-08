@@ -77,14 +77,29 @@ export interface ImcSheetView {
 
 /** 칸 꾸밈 — PM 시트 PmStyle 과 같은 모양. */
 export type ImcCellStyle = Record<string, string | number | boolean | null>
-/** db/034 — 칸 열쇠 '<행>:<열>' → { s: 꾸밈, n: 메모 }, 열 → 폭(px). */
+/** 미연동 자유 행 — 기준 행 id(after) 바로 아래에 붙는다 (팀장님 2026-12-08). */
+export interface ImcExtraRow {
+  id: string
+  after: string
+}
+export interface ImcCellData {
+  s?: ImcCellStyle
+  n?: string
+  /** 미연동 자유 셀 값(일반 글·숫자·'=' 수식). */
+  v?: string
+}
+/** db/034 — 칸 열쇠 '<행>:<열>' → { s: 꾸밈, n: 메모, v: 자유 값 }, 열 → 폭(px), 열 순서, 자유 행. */
 export interface ImcSheetFormat {
-  cells: Record<string, { s?: ImcCellStyle; n?: string }>
+  cells: Record<string, ImcCellData>
   cols: Record<string, number>
+  colOrder?: string[]
+  extraRows?: ImcExtraRow[]
 }
 export interface ImcSheetFormatPatch {
-  cells?: Record<string, { s?: ImcCellStyle; n?: string } | null>
+  cells?: Record<string, ImcCellData | null>
   cols?: Record<string, number | null>
+  colOrder?: string[]
+  extraRows?: ImcExtraRow[]
 }
 
 export interface ImcSheetLineInput {

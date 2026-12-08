@@ -118,7 +118,13 @@ export type ImcSheetView = {
   format: ImcSheetFormat;
 };
 
-export type ImcSheetFormat = { cells: Record<string, { s?: Record<string, unknown>; n?: string }>; cols: Record<string, number> };
+export type ImcExtraRow = { id: string; after: string };
+export type ImcSheetFormat = {
+  cells: Record<string, { s?: Record<string, unknown>; n?: string; v?: string }>;
+  cols: Record<string, number>;
+  colOrder?: string[];
+  extraRows?: ImcExtraRow[];
+};
 
 const toProject = (row: SqlRow): ImcSheetProject => ({
   id: readId(row, "prj_id") ?? "",
@@ -294,7 +300,16 @@ const FormatOps = (projectId: string): SqlOps<ImcSheetFormat> => ({
     const d = asRecord(rows[0]?.["data"]);
     const cols: Record<string, number> = {};
     for (const [k, w] of Object.entries(asRecord(d["cols"]))) if (typeof w === "number") cols[k] = w;
-    return { cells: asRecord(d["cells"]) as ImcSheetFormat["cells"], cols };
+    const rawOrder = Array.isArray(d["colOrder"]) ? d["colOrder"].filter((x): x is string => typeof x === "string" && x.length > 0) : undefined;
+    const rawExtra = Array.isArray(d["extraRows"])
+      ? d["extraRows"].filter((x): x is ImcExtraRow => !!x && typeof x === "object" && typeof (x as ImcExtraRow).id === "string" && typeof (x as ImcExtraRow).after === "string")
+      : undefined;
+    return {
+      cells: asRecord(d["cells"]) as ImcSheetFormat["cells"],
+      cols,
+      ...(rawOrder && rawOrder.length > 0 ? { colOrder: rawOrder } : {}),
+      ...(rawExtra ? { extraRows: rawExtra } : {}),
+    };
   },
 });
 
@@ -398,16 +413,34 @@ export async function readImcSheet(caller: NeotmsCaller, projectId: string): Pro
 
 const CELL_KEY = v.pipe(v.string(), v.minLength(1), v.maxLength(120));
 const StyleValue = v.union([v.string(), v.number(), v.boolean(), v.null()]);
+const ColKey = v.pipe(v.string(), v.minLength(1), v.maxLength(16));
+const ExtraRowSchema = v.object({
+  id: v.pipe(v.string(), v.minLength(1), v.maxLength(40)),
+  after: v.pipe(v.string(), v.minLength(1), v.maxLength(80)),
+});
 export const ImcSheetFormatPatchSchema = v.object({
-  /** 칸 서식·메모 — null 이면 그 칸 서식을 지운다. */
+  /** 칸 서식·메모·미연동 자유 셀 값 — null 이면 그 칸 서식을 지운다. */
   cells: v.optional(
     v.pipe(
-      v.record(CELL_KEY, v.nullable(v.object({ s: v.optional(v.record(v.pipe(v.string(), v.maxLength(30)), StyleValue)), n: v.optional(v.pipe(v.string(), v.maxLength(2000))) }))),
+      v.record(
+        CELL_KEY,
+        v.nullable(
+          v.object({
+            s: v.optional(v.record(v.pipe(v.string(), v.maxLength(30)), StyleValue)),
+            n: v.optional(v.pipe(v.string(), v.maxLength(2000))),
+            v: v.optional(v.pipe(v.string(), v.maxLength(2000))),
+          }),
+        ),
+      ),
       v.check((r) => Object.keys(r).length <= 5000, "한 번에 고칠 수 있는 칸이 너무 많습니다."),
     ),
   ),
   /** 열 폭(px) — null 이면 기본 폭. */
-  cols: v.optional(v.record(v.pipe(v.string(), v.maxLength(10)), v.nullable(v.pipe(v.number(), v.minValue(12), v.maxValue(2000))))),
+  cols: v.optional(v.record(ColKey, v.nullable(v.pipe(v.number(), v.minValue(12), v.maxValue(2000))))),
+  /** 열 순서(중간 열 추가·삭제, 팀장님 2026-12-08) — 있으면 덮어쓴다. */
+  colOrder: v.optional(v.pipe(v.array(ColKey), v.maxLength(60))),
+  /** 미연동 자유 행 목록 — 있으면 덮어쓴다. */
+  extraRows: v.optional(v.pipe(v.array(ExtraRowSchema), v.maxLength(200))),
 });
 export type ImcSheetFormatPatch = v.InferOutput<typeof ImcSheetFormatPatchSchema>;
 
@@ -430,15 +463,29 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
     if (!right.may) return FORBIDDEN_EDIT;
     const cells = splitPatch(input.cells);
     const cols = splitPatch(input.cols);
+    const hasOrder = input.colOrder !== undefined;
+    const hasExtra = input.extraRows !== undefined;
     await pgExecuteCount({
       sql: `
         INSERT INTO imc_sheet_format (project_id, data, updated_at, updated_by)
-        VALUES (:pid, jsonb_build_object('cells', :cset, 'cols', :colset), now(), :by)
+        VALUES (
+          :pid,
+          jsonb_strip_nulls(jsonb_build_object(
+            'cells', :cset,
+            'cols', :colset,
+            'colOrder', CASE WHEN :hasOrder THEN :colOrder ELSE NULL END,
+            'extraRows', CASE WHEN :hasExtra THEN :extraRows ELSE NULL END
+          )),
+          now(),
+          :by
+        )
         ON CONFLICT (project_id) DO UPDATE SET
-          data = jsonb_build_object(
+          data = jsonb_strip_nulls(jsonb_build_object(
             'cells', (COALESCE(imc_sheet_format.data->'cells', '{}'::jsonb) || :cset) - :cdel,
-            'cols',  (COALESCE(imc_sheet_format.data->'cols',  '{}'::jsonb) || :colset) - :coldel
-          ),
+            'cols',  (COALESCE(imc_sheet_format.data->'cols',  '{}'::jsonb) || :colset) - :coldel,
+            'colOrder', CASE WHEN :hasOrder THEN :colOrder ELSE imc_sheet_format.data->'colOrder' END,
+            'extraRows', CASE WHEN :hasExtra THEN :extraRows ELSE imc_sheet_format.data->'extraRows' END
+          )),
           updated_at = now(),
           updated_by = :by
       `,
@@ -448,6 +495,10 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
         param("cdel", cells.del, "textArray"),
         param("colset", cols.set, "json"),
         param("coldel", cols.del, "textArray"),
+        param("hasOrder", hasOrder),
+        param("colOrder", input.colOrder ?? null, "json"),
+        param("hasExtra", hasExtra),
+        param("extraRows", input.extraRows ?? null, "json"),
         param("by", caller.mgrId),
       ],
     });

@@ -36,11 +36,11 @@ export interface TopRow {
   groupLast: boolean
 }
 
-export function topRows(jobs: readonly ImcSheetJob[], viewIncl: boolean): TopRow[] {
+export function topRows(jobs: readonly ImcSheetJob[], viewIncl: boolean, keepBlank = false): TopRow[] {
   const rows: TopRow[] = []
   for (const j of jobs) {
     j.subtasks.forEach((s, i) => {
-      if (!s.major.trim() && !s.minor.trim() && !(s.face ?? '').trim() && !(s.real ?? '').trim()) return
+      if (!keepBlank && !s.major.trim() && !s.minor.trim() && !(s.face ?? '').trim() && !(s.real ?? '').trim()) return
       const face = shownMoney(s.face, s.faceVatIncl, viewIncl)
       const real = shownMoney(s.real, s.realVatIncl, viewIncl)
       rows.push({
