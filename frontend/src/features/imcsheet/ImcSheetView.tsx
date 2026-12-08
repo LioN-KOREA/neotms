@@ -249,6 +249,12 @@ function ImcProjectSheet({ projectId }: { projectId: string }) {
   const subOptions = jobs.flatMap((j) =>
     j.subtasks.filter((s) => s.minor.trim()).map((s) => ({ jobId: j.id, minor: s.minor.trim(), label: jobs.length > 1 ? `${s.minor.trim()} (${j.jobName || j.jobCode || ''})` : s.minor.trim() })),
   )
+  /** 소분류 칸 값 — 목록 항목은 '작업번호|소분류' 이고, 줄에는 소분류만 있다 (같은 작업 먼저). */
+  const subValue = (r: SpendRow): string => {
+    if (!r.subtask) return ''
+    const hit = subOptions.find((o) => o.minor === r.subtask && o.jobId === r.jobId) ?? subOptions.find((o) => o.minor === r.subtask)
+    return hit ? `${hit.jobId}|${hit.minor}` : r.subtask
+  }
 
   /* --- 엑셀처럼: 방향키·Enter, 행 고르기·우클릭·끌어서 복사·붙여넣기 --- */
   const cellId = (r: number, c: number) => `imcsheet-${String(r)}-${String(c)}`
@@ -622,7 +628,7 @@ function ImcProjectSheet({ projectId }: { projectId: string }) {
                     <select
                       id={cellId(i, 0)}
                       className={sub.cell}
-                      value={r.subtask}
+                      value={subValue(r)}
                       disabled={ro}
                       onFocus={() => setActive({ r: i, c: 0 })}
                       onKeyDown={onKey(i, 0)}
