@@ -11,7 +11,8 @@
  *   po_tax_sum = 지출금액(공제 전) · po_tax_price = 세액 · po_price_sum = po_price_ksum = 공제 후 금액(PO 비용)
  *   po_sday = po_eday = po_money_day = 지출일자.
  */
-import { useState, type ClipboardEvent, type KeyboardEvent } from 'react'
+import { useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import { useCreatePurchaseOrder, useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import { useJob, useJobs } from '@/apis/queries/neotms.query'
 import { codeOptions, MONEY_STATE_UNPAID, MONEY_STATES } from '@/apis/neotms.codes'
@@ -24,7 +25,10 @@ import { formatMoney } from '@/shared/utils/money'
 import { todayKst } from '@/shared/utils/format'
 import { normalizeAmount, normalizeDay, parseClipboard } from '@/features/payment/settlePaste'
 import css from '@/features/payment/SettlementBulkModal.module.css'
+// 표 모양은 세부작업 표와 같게 (팀장님 2026-12-08 — '세부작업 입력창을 준용')
+import sub from './SubtaskEditor.module.css'
 import { PoJobPicker, PoTranslatorPicker } from '@/features/purchaseorders/PoPickers'
+import { fillPoLines, type Line } from './poGrid'
 import { centsToText, deduct, deductFromRate, DEDUCT_KINDS, toCents, type DeductKind } from './imc'
 
 export type PoKind = 'trans' | 'imc'
@@ -45,7 +49,6 @@ export function PoKindToggle({ value, onChange, disabled }: { value: PoKind; onC
   )
 }
 
-type Line = { jobId: string; subtask: string; day: string; amount: string; kind: DeductKind }
 const START_ROWS = 8
 /** 연도 없는 날짜(1207)의 해. */
 function thisYear(): number {
@@ -54,12 +57,16 @@ function thisYear(): number {
 const blank = (jobId = ''): Line => ({ jobId, subtask: '', day: '', amount: '', kind: 'none' })
 const COLS = ['작업', '소분류', '지출일자', '지출금액', '공제 분류', '공제 후 금액'] as const
 const isBlank = (l: Line) => !l.subtask.trim() && !l.day.trim() && !l.amount.trim()
+/** 합계 줄의 '합계' 칸이 덮는 열 수 (A·B·C). */
+const SUM_LABEL_COLS = 3
+
 
 interface Props {
   purchaseOrder: PurchaseOrderRow | null
   fixedJob: PickerOption | null
   jobScopeProjectId: string | null
-  onKindChange: (k: PoKind) => void
+  /** PO 구분을 바꿀 때 — 지금 고른 프로젝트도 넘겨 번역 PO 창이 그 프로젝트로 이어지게 (팀장님 2026-12-08). */
+  onKindChange: (k: PoKind, projectId?: string | null) => void
   onClose: () => void
   onSaved: (message: string, saved?: { id: string; poCode: string }) => void
 }
@@ -173,6 +180,92 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
     edit(next)
   }
 
+  /*
+   * 행 고르기·우클릭 메뉴·끌어서 복사 (팀장님 2026-12-08 — 세부작업 표와 같은 방식). 수정 창(한 줄)은 줄을 늘리거나 빼지 않는다.
+   */
+  const sheetOn = !po && !pending
+  const [selRows, setSelRows] = useState<Set<number>>(new Set())
+  const [anchor, setAnchor] = useState<number | null>(null)
+  const [dragFrom, setDragFrom] = useState<number | null>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const [fill, setFill] = useState<{ from: { r: number; c: number }; toR: number } | null>(null)
+  const rangeSet = (a: number, b: number) => new Set(Array.from({ length: Math.abs(a - b) + 1 }, (_, k) => Math.min(a, b) + k))
+  const pickRow = (e: ReactMouseEvent, i: number) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    setMenu(null)
+    if (e.shiftKey && anchor !== null) setSelRows(rangeSet(anchor, i))
+    else if (e.ctrlKey || e.metaKey) {
+      const next = new Set(selRows)
+      if (next.has(i)) next.delete(i)
+      else next.add(i)
+      setSelRows(next)
+      setAnchor(i)
+    } else {
+      setSelRows(new Set([i]))
+      setAnchor(i)
+      setDragFrom(i)
+    }
+  }
+  const openMenu = (e: ReactMouseEvent, i: number) => {
+    if (!sheetOn) return
+    e.preventDefault()
+    if (!selRows.has(i)) {
+      setSelRows(new Set([i]))
+      setAnchor(i)
+    }
+    setMenu({ x: Math.min(e.clientX, window.innerWidth - 200), y: Math.min(e.clientY, window.innerHeight - 120) })
+  }
+  const closeMenu = () => setMenu(null)
+  const picked = [...selRows].sort((a, b) => a - b)
+  const pickedLabel = picked.length === 1 ? `${String(picked[0]! + 1)}행` : `${String(picked.length)}개 행`
+  const defaultJob = () => baseJob?.id ?? lines[0]?.jobId ?? ''
+  const doInsert = (where: 'above' | 'below') => {
+    const at = where === 'above' ? picked[0]! : picked[picked.length - 1]! + 1
+    const add = Array.from({ length: picked.length }, () => blank(defaultJob()))
+    edit([...lines.slice(0, at), ...add, ...lines.slice(at)])
+    setSelRows(rangeSet(at, at + picked.length - 1))
+    setAnchor(at)
+    closeMenu()
+  }
+  const doDelete = () => {
+    const left = lines.filter((_, i) => !selRows.has(i))
+    edit(left.length > 0 ? left : [blank(defaultJob())])
+    setSelRows(new Set())
+    setAnchor(null)
+    closeMenu()
+  }
+  const addRows = (n: number) => edit([...lines, ...Array.from({ length: n }, () => blank(lines[lines.length - 1]?.jobId ?? defaultJob()))])
+
+  const fillMove = (ev: ReactPointerEvent<HTMLSpanElement>) => {
+    if (!fill) return
+    const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-po-pos]')
+    if (!hit) return
+    const r = Number((hit.dataset.poPos ?? '').split(':')[0])
+    if (Number.isFinite(r) && r !== fill.toR) setFill({ from: fill.from, toR: r })
+  }
+  const fillEnd = () => {
+    if (fill && fill.toR !== fill.from.r) edit(fillPoLines(lines, fill.from, fill.toR))
+    setFill(null)
+  }
+  const inFill = (r: number, c: number) => !!fill && c === fill.from.c && r >= Math.min(fill.from.r, fill.toR) && r <= Math.max(fill.from.r, fill.toR)
+  const handle = (r: number, c: number) =>
+    sheetOn && ((fill && fill.from.r === r && fill.from.c === c) || (!fill && active.r === r && active.c === c)) ? (
+      <span
+        className={sub.handle}
+        title="끌어서 같은 값 복사"
+        onPointerDown={(e) => {
+          e.preventDefault()
+          e.currentTarget.setPointerCapture(e.pointerId)
+          setFill({ from: { r, c }, toR: r })
+        }}
+        onPointerMove={fillMove}
+        onPointerUp={fillEnd}
+        onPointerCancel={() => setFill(null)}
+      />
+    ) : null
+  const tdProps = (r: number, c: number) => ({ 'data-po-pos': `${String(r)}:${String(c)}`, className: inFill(r, c) ? sub.fillRange : undefined })
+
   /** 검사 — 저장할 줄과 첫 문제. */
   const check = (): { rows: { line: Line; day: string; c: NonNullable<ReturnType<typeof calc>> }[]; problem: string | null } => {
     const rows: { line: Line; day: string; c: NonNullable<ReturnType<typeof calc>> }[] = []
@@ -273,7 +366,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
 
       <div className={ui.formGrid}>
         <div className={ui.formRow} style={{ gridTemplateColumns: 'auto minmax(0, 1fr)' }}>
-          <PoKindToggle value="imc" onChange={onKindChange} disabled={pending || !!po} />
+          <PoKindToggle value="imc" onChange={(k) => onKindChange(k, projectId)} disabled={pending || !!po} />
           {po || fixedJob || jobScopeProjectId ? (
             <div className={ui.field}>
               <span className={ui.label}>프로젝트</span>
@@ -329,10 +422,21 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
             <b>
               {COLS[active.c]} {active.r + 1}
             </b>
-            <span>엑셀·구글 시트에서 여러 줄을 복사해 붙여넣을 수 있습니다. 한 줄이 PO 한 건으로 등록됩니다. (지출일자 예: 1207, 12/07, 2026-12-07(월))</span>
+            <span>엑셀·구글 시트에서 여러 줄을 복사해 붙여넣을 수 있습니다. 한 줄이 PO 한 건으로 등록됩니다. (지출일자 예: 1207, 12/07, 2026-12-07(월)) 칸 오른쪽 아래 네모를 끌면 같은 값 복사 · 행 번호 우클릭으로 행 추가·삭제</span>
+            {/* 줄 추가 단추는 위 오른쪽 — 세부작업 표와 같다 */}
+            {po ? null : (
+              <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+                <span className={ui.hint}>행 추가</span>
+                {[1, 5, 10, 20].map((n) => (
+                  <button key={n} type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={pending} onClick={() => addRows(n)}>
+                    +{n}
+                  </button>
+                ))}
+              </span>
+            )}
           </div>
-          <div className={css.sheet}>
-            <table className={css.grid}>
+          <div className={sub.sheet}>
+            <table className={sub.grid}>
               <colgroup>
                 <col style={{ width: 40 }} />
                 <col style={{ width: '22%' }} />
@@ -342,13 +446,20 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                 <col style={{ width: '13%' }} />
                 <col style={{ width: '15%' }} />
               </colgroup>
+              {/* 머리: 열 문자 줄 / 열 이름 줄(가운데), 사이 테두리 — 세부작업 표와 같다 */}
               <thead>
                 <tr>
-                  <th className={css.corner} />
+                  <th className={sub.corner} rowSpan={2} />
                   {COLS.map((name, i) => (
-                    <th key={name} className={css.colHead}>
-                      <span className={css.letter}>{String.fromCharCode(65 + i)}</span>
-                      <span className={css.name}>{name}</span>
+                    <th key={name} className={`${sub.colHead} ${sub.letterHead}`}>
+                      {String.fromCharCode(65 + i)}
+                    </th>
+                  ))}
+                </tr>
+                <tr>
+                  {COLS.map((name) => (
+                    <th key={name} className={`${sub.colHead} ${sub.nameHead}`}>
+                      <span className={sub.name}>{name}</span>
                     </th>
                   ))}
                 </tr>
@@ -359,12 +470,21 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                   const subs = [...new Set((job?.jobSubtasks ?? []).map((s) => s.minor.trim()).filter(Boolean))]
                   const c = calc(l)
                   return (
-                    <tr key={r} className={active.r === r ? css.activeRow : undefined}>
-                      <td className={css.rowHead}>{r + 1}</td>
-                      <td>
+                    <tr key={r} className={`${active.r === r ? sub.activeRow : ''} ${selRows.has(r) ? sub.selRow : ''}`} onContextMenu={(e) => openMenu(e, r)}>
+                      <td
+                        className={sub.rowHead}
+                        title={po ? undefined : '누르면 행 선택 · Shift/Ctrl 로 여러 행 · 우클릭: 행 추가·삭제'}
+                        onMouseDown={(e) => pickRow(e, r)}
+                        onMouseEnter={(e) => {
+                          if (e.buttons === 1 && dragFrom !== null) setSelRows(rangeSet(dragFrom, r))
+                        }}
+                      >
+                        {r + 1}
+                      </td>
+                      <td {...tdProps(r, 0)}>
                         <select
                           id={cellId(r, 0)}
-                          className={css.cell}
+                          className={sub.cell}
                           value={l.jobId}
                           disabled={pending || !!po}
                           onFocus={() => setActive({ r, c: 0 })}
@@ -379,11 +499,12 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                             </option>
                           ))}
                         </select>
+                        {handle(r, 0)}
                       </td>
-                      <td>
+                      <td {...tdProps(r, 1)}>
                         <select
                           id={cellId(r, 1)}
-                          className={css.cell}
+                          className={sub.cell}
                           value={l.subtask}
                           disabled={pending}
                           onFocus={() => setActive({ r, c: 1 })}
@@ -398,11 +519,12 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                             </option>
                           ))}
                         </select>
+                        {handle(r, 1)}
                       </td>
-                      <td>
+                      <td {...tdProps(r, 2)}>
                         <input
                           id={cellId(r, 2)}
-                          className={css.cell}
+                          className={sub.cell}
                           value={l.day}
                           disabled={pending}
                           onFocus={() => setActive({ r, c: 2 })}
@@ -416,11 +538,12 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                           placeholder={r === 0 && !l.day ? todayKst() : undefined}
                           aria-label={`${String(r + 1)}행 지출일자`}
                         />
+                        {handle(r, 2)}
                       </td>
-                      <td>
+                      <td {...tdProps(r, 3)}>
                         <input
                           id={cellId(r, 3)}
-                          className={`${css.cell} ${css.num}`}
+                          className={`${sub.cell} ${sub.num}`}
                           value={l.amount === '' ? '' : (normalizeAmount(l.amount) ? formatMoney(normalizeAmount(l.amount)) : l.amount)}
                           disabled={pending}
                           inputMode="decimal"
@@ -430,11 +553,12 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                           onChange={(e) => patch(r, { amount: e.target.value.replace(/,/g, '') })}
                           aria-label={`${String(r + 1)}행 지출금액`}
                         />
+                        {handle(r, 3)}
                       </td>
-                      <td>
+                      <td {...tdProps(r, 4)}>
                         <select
                           id={cellId(r, 4)}
-                          className={css.cell}
+                          className={sub.cell}
                           value={l.kind}
                           disabled={pending}
                           onFocus={() => setActive({ r, c: 4 })}
@@ -448,21 +572,58 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                             </option>
                           ))}
                         </select>
+                        {handle(r, 4)}
                       </td>
-                      <td className={`${css.result} ${css.num}`} style={{ textAlign: 'right' }} title={c && l.kind === 'wht' ? `소득세 ${view(c.incomeTax)} + 지방소득세 ${view(c.localTax)}` : undefined}>
+                      <td className={sub.calc} title={c && l.kind === 'wht' ? `소득세 ${view(c.incomeTax)} + 지방소득세 ${view(c.localTax)}` : undefined}>
                         {c ? view(c.after) : ''}
                       </td>
                     </tr>
                   )
                 })}
               </tbody>
+              {/* 맨 아래 고정 합계 줄 (팀장님 2026-12-08 — 세부작업 표와 같다) */}
+              <tfoot>
+                <tr className={sub.sumRow}>
+                  <td className={sub.rowHead}>Σ</td>
+                  <td colSpan={SUM_LABEL_COLS} className={sub.sumLabel}>
+                    합계
+                  </td>
+                  <td className={sub.sumCell}>{view(totals.before)}</td>
+                  <td className={sub.sumCell} title="세액 합계">
+                    {totals.tax > 0n ? `세액 ${view(totals.tax)}` : ''}
+                  </td>
+                  <td className={sub.sumCell}>{view(totals.after)}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
-          {po ? null : (
-            <button type="button" className={ui.btn} style={{ marginTop: 6 }} disabled={pending} onClick={() => edit([...lines, ...Array.from({ length: 5 }, () => blank(lines[lines.length - 1]?.jobId ?? baseJob?.id ?? ''))])}>
-              + 5줄 추가
-            </button>
-          )}
+          {menu && picked.length > 0
+            ? createPortal(
+                <>
+                  <div
+                    style={{ position: 'fixed', inset: 0, zIndex: 999 }}
+                    onMouseDown={closeMenu}
+                    onContextMenu={(e) => {
+                      e.preventDefault()
+                      closeMenu()
+                    }}
+                  />
+                  <div className={sub.menu} style={{ left: menu.x, top: menu.y }} role="menu" onKeyDown={(e) => e.key === 'Escape' && closeMenu()}>
+                    <button type="button" role="menuitem" autoFocus onClick={() => doInsert('above')}>
+                      위에 행 {picked.length}개 삽입
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => doInsert('below')}>
+                      아래에 행 {picked.length}개 삽입
+                    </button>
+                    <hr />
+                    <button type="button" role="menuitem" className={sub.menuDanger} onClick={doDelete}>
+                      {pickedLabel} 삭제
+                    </button>
+                  </div>
+                </>,
+                document.body,
+              )
+            : null}
         </div>
 
         <div className={ui.fieldWide}>

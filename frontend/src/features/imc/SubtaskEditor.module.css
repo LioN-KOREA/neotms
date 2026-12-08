@@ -122,3 +122,140 @@
 .del:hover {
   color: #d93025;
 }
+
+/* 머리 두 줄 — 열 문자 줄과 열 이름 줄 사이 테두리 (팀장님 2026-12-08) */
+.letterHead {
+  font-size: 11px;
+  color: #888;
+  height: 16px !important;
+  line-height: 14px;
+}
+.nameHead {
+  top: 17px !important;
+  font-weight: 600;
+  color: #333;
+  border-top: 1px solid #bdbdbd !important;
+  padding: 0 4px !important;
+}
+.nameHead .name {
+  justify-content: center;
+  padding: 0;
+}
+.rowHead {
+  cursor: pointer;
+  user-select: none;
+}
+.selRow .rowHead {
+  background: #c9e3d3;
+  color: #14532d;
+  font-weight: 600;
+}
+.selRow td:not(.rowHead) {
+  background: #eef7f1;
+}
+/* 우클릭 메뉴 */
+.menu {
+  position: fixed;
+  z-index: 1000;
+  min-width: 180px;
+  background: #fff;
+  border: 1px solid #d0d4da;
+  border-radius: 6px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+  padding: 4px 0;
+  font-size: 13px;
+}
+.menu button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 6px 14px;
+  cursor: pointer;
+}
+.menu button:hover,
+.menu button:focus {
+  background: #f1f3f4;
+  outline: none;
+}
+.menu hr {
+  border: 0;
+  border-top: 1px solid #e3e3e3;
+  margin: 4px 0;
+}
+.menuDanger {
+  color: #d93025;
+}
+
+/* 대분류·소분류 추천 ▾ — 누를 때만 목록 (팀장님 2026-12-08) */
+.cellWithPick {
+  padding-right: 18px;
+}
+.pickArrow {
+  position: absolute;
+  right: 1px;
+  top: 3px;
+  width: 16px;
+  height: 18px;
+  border: 0;
+  background: none;
+  color: #888;
+  font-size: 11px;
+  cursor: pointer;
+  padding: 0;
+}
+.pickArrow:hover {
+  color: #217346;
+  background: #eef3ef;
+}
+.pickList {
+  position: fixed;
+  z-index: 1000;
+  max-height: 200px;
+  overflow: auto;
+  background: #fff;
+  border: 1px solid #d0d4da;
+  border-radius: 4px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.15);
+  font-size: 12.5px;
+}
+.pickList button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  background: none;
+  padding: 5px 10px;
+  cursor: pointer;
+}
+.pickList button:hover {
+  background: #f1f3f4;
+}
+.pickEmpty {
+  padding: 6px 10px;
+  color: #999;
+}
+
+/* 맨 아래 고정 합계 줄 (팀장님 2026-12-08) */
+.sumRow td {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  background: #f3f6f4;
+  border-top: 2px solid #217346 !important;
+  font-weight: 600;
+}
+.sumRow .rowHead {
+  z-index: 3;
+  color: #217346;
+}
+.sumLabel {
+  text-align: center;
+  color: #333;
+}
+.sumCell {
+  text-align: right;
+  padding: 0 6px !important;
+  white-space: nowrap;
+}

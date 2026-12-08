@@ -91,3 +91,20 @@ export function fillSubtasks(
 export function fillTarget(from: { r: number; c: number }, over: { r: number; c: number }): { r: number; c: number } {
   return Math.abs(over.r - from.r) >= Math.abs(over.c - from.c) ? { r: over.r, c: from.c } : { r: from.r, c: over.c }
 }
+
+/** (at) 자리에 빈 줄 n 개를 끼운다 — 우클릭 '위/아래에 행 삽입' (팀장님 2026-12-08). */
+export function insertSubtaskRows(
+  rows: readonly JobSubtask[],
+  at: number,
+  n: number,
+  defaults: { face: boolean; real: boolean },
+): JobSubtask[] {
+  const pos = Math.max(0, Math.min(rows.length, at))
+  const add = Array.from({ length: Math.max(0, n) }, () => blankSubtask(defaults.face, defaults.real))
+  return [...rows.slice(0, pos), ...add, ...rows.slice(pos)]
+}
+
+/** 고른 줄들을 뺀다 — 우클릭 '행 삭제'. */
+export function deleteSubtaskRows(rows: readonly JobSubtask[], picked: ReadonlySet<number>): JobSubtask[] {
+  return rows.filter((_, i) => !picked.has(i))
+}

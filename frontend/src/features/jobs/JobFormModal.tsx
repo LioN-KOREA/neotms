@@ -296,7 +296,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
      * 만들어 낸다.
      */
     jobSday: job ? toDateInputValue(job.jobSday) : todayKst(),
-    jobSdayTime: job ? (job.jobSdayTime ?? '') : nowTimeKst(),
+    // IMC 작업은 시간이 중요하지 않아 새 작업도 시간 칸 공란이 기본 (팀장님 2026-12-08).
+    jobSdayTime: job ? (job.jobSdayTime ?? '') : imc ? '' : nowTimeKst(),
     jobEday: toDateInputValue(job?.jobEday),
     jobEdayTime: job?.jobEdayTime ?? '',
     jobState: job?.jobState ?? JOB_STATE_WAITING,
@@ -454,7 +455,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
 
   /*
    * 새 IMC 작업 (팀장님 2026-12-08):
-   *  - 시작일·완료일 기본 = 프로젝트 시작일·완료일(시각 포함). 프로젝트 정보가 오면 한 번만 채운다 —
+   *  - 시작일·완료일 기본 = 프로젝트 시작일·완료일(날짜만 — 시간 칸은 공란이 기본, 2026-12-08). 프로젝트 정보가 오면 한 번만 채운다 —
    *    그 전에 날짜를 손댔으면 채우지 않는다.
    *  - 공급가/부가세 포함 토글은 사용자별로 기억(prefs.view.imcVat) — 새 창이 마지막 고른 값으로 열린다.
    *    기억한 값이 없으면 셋(매출액·액면 예산·실 예산) 모두 부가세 포함가가 기본 (팀장님 2026-12-08).
@@ -467,10 +468,10 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
     setForm((prev) => ({
       ...prev,
       ...(seedProject.prjSday
-        ? { jobSday: toDateInputValue(seedProject.prjSday), jobSdayTime: seedProject.prjSdayTime ?? prev.jobSdayTime }
+        ? { jobSday: toDateInputValue(seedProject.prjSday) }
         : {}),
       ...(seedProject.prjEday
-        ? { jobEday: toDateInputValue(seedProject.prjEday), jobEdayTime: seedProject.prjEdayTime ?? prev.jobEdayTime }
+        ? { jobEday: toDateInputValue(seedProject.prjEday) }
         : {}),
     }))
   }
@@ -484,7 +485,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
     const want = imcVatPref?.price ?? true
     if (want !== vatIncl) setVatIncl(want)
   }
-  const rememberImcVat = (patch: { price?: boolean; face?: boolean; real?: boolean }) => {
+  const rememberImcVat = (patch: { price?: boolean; face?: boolean; real?: boolean; diff?: boolean }) => {
     if (imcForm) saveImcVat.mutate(patch)
   }
 
@@ -851,7 +852,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
         onClick={() => changeVatIncl(!vatIncl)}
       >
         <span className={ui.vatBasisIcon}>⇄</span>
-        {vatIncl ? '부가세 포함' : '공급가'}
+        {vatIncl ? '부·포' : '공급가'}
       </button>
     ) : null
 
@@ -1300,11 +1301,14 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
          */}
         {/* 언어 작업의 담당 PM 은 언어별 설정 표에서 줄마다 정한다. */}
         {linguistic ? null : imcForm ? (
-          <div className={ui.field}>
+          // 담당 PM — 한 줄 전체를 쓰고 고른 PM 은 입력칸 오른쪽에 (팀장님 2026-12-08)
+          <div className={ui.fieldWide}>
             <MultiStaffPicker
               attribute={PM_ATTRIBUTE}
               id="job-pm"
-              label="담당 PM (여러 명)"
+              label="담당 PM"
+              labelNote="*단일 또는 다수 선택 가능"
+              chipsBeside
               value={pmList}
               onChange={(next) => {
                 setDirty(true)
@@ -1695,9 +1699,11 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
               setSubtasks(next)
             }}
             salesSupply={toCents(ksum)}
+            salesIncl={inclTotal}
             disabled={pending}
             faceDefault={!job && (imcVatPref?.face ?? true)}
             realDefault={!job && (imcVatPref?.real ?? true)}
+            diffDefault={imcVatPref?.diff ?? true}
             onPref={rememberImcVat}
           />
         ) : null}

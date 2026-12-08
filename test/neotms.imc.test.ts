@@ -139,7 +139,8 @@ describe("IMC — 추가 PM 은 대표 PM 과 동등 (db/031)", () => {
 });
 
 /* 세부작업 엑셀 표 (팀장님 2026-12-08) — 붙여넣기·끌어서 복사(그대로). */
-import { fillSubtasks, fillTarget, isMultiCellPaste, pasteSubtasks } from "../frontend/src/features/imc/subtaskGrid";
+import { fillPoLines } from "../frontend/src/features/imc/poGrid";
+import { deleteSubtaskRows, fillSubtasks, fillTarget, insertSubtaskRows, isMultiCellPaste, pasteSubtasks } from "../frontend/src/features/imc/subtaskGrid";
 
 describe("IMC — 세부작업 엑셀 표", () => {
   const row = (major: string, face = "") => ({ major, minor: "", face, faceVatIncl: false, real: "", realVatIncl: false });
@@ -164,5 +165,25 @@ describe("IMC — 세부작업 엑셀 표", () => {
     expect(out.map((r) => r.major)).toEqual(["인쇄", "", ""]);
     expect(fillTarget({ r: 0, c: 0 }, { r: 3, c: 1 })).toEqual({ r: 3, c: 0 });
     expect(fillTarget({ r: 0, c: 0 }, { r: 0, c: 2 })).toEqual({ r: 0, c: 2 });
+  });
+  test("우클릭 행 삽입·삭제 (고른 행 수만큼)", () => {
+    const rows = [row("a"), row("b"), row("c")];
+    const ins = insertSubtaskRows(rows, 1, 2, { face: true, real: true });
+    expect(ins.map((r) => r.major)).toEqual(["a", "", "", "b", "c"]);
+    expect(ins[1]).toMatchObject({ faceVatIncl: true, realVatIncl: true });
+    expect(insertSubtaskRows(rows, 3, 1, { face: false, real: false }).map((r) => r.major)).toEqual(["a", "b", "c", ""]);
+    expect(deleteSubtaskRows(rows, new Set([0, 2])).map((r) => r.major)).toEqual(["b"]);
+  });
+});
+
+describe("IMC PO 표 끌어서 복사", () => {
+  const L = (jobId: string, subtask = "", amount = "") => ({ jobId, subtask, day: "", amount, kind: "none" as const });
+  test("같은 열 위·아래로 그대로, 작업은 소분류와 같이", () => {
+    const lines = [L("j1", "s1", "100"), L("j2"), L("j3")];
+    expect(fillPoLines(lines, { r: 0, c: 3 }, 2).map((l) => l.amount)).toEqual(["100", "100", "100"]);
+    const j = fillPoLines(lines, { r: 0, c: 0 }, 1);
+    expect(j[1]).toMatchObject({ jobId: "j1", subtask: "s1" });
+    expect(j[2]!.jobId).toBe("j3");
+    expect(fillPoLines(lines, { r: 2, c: 0 }, 0).map((l) => l.jobId)).toEqual(["j3", "j3", "j3"]);
   });
 });

@@ -211,7 +211,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
      * 그대로 저장하면 없던 시각이 생긴다. 기본값은 신규에만 해당한다.
      */
     prjSday: project ? toDateInputValue(project.prjSday) : todayKst(),
-    prjSdayTime: project ? (project.prjSdayTime ?? '') : nowTimeKst(),
+    // IMC·MICE 창은 시간이 중요하지 않아 새 프로젝트도 시간 칸 공란이 기본 (팀장님 2026-12-08).
+    prjSdayTime: project ? (project.prjSdayTime ?? '') : kind === 'translation' ? nowTimeKst() : '',
     prjEday: toDateInputValue(project?.prjEday),
     prjEdayTime: project?.prjEdayTime ?? '',
     prjContent: project?.prjContent ?? '',
@@ -230,6 +231,11 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
     const next = nextProjectKind(kind)
     setKindChoice(next)
     set('prjField', kindFieldCode(next, codeItems) ?? '')
+    // 새 프로젝트: IMC·MICE 는 시작 시간 공란, 번역으로 돌아오면 비어 있을 때만 지금 시각 (팀장님 2026-12-08).
+    if (!isEdit) {
+      if (next !== 'translation') set('prjSdayTime', '')
+      else if (!form.prjSdayTime) set('prjSdayTime', nowTimeKst())
+    }
     if (next === 'translation') {
       if (pms[0]) setPm(pms[0])
     } else if (!multiPm) {

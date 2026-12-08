@@ -5230,7 +5230,8 @@ describe("date defaults, bulk operations and in-place editing", () => {
       [frontendCode("features", "purchaseorders", "PurchaseOrderFormModal.tsx"), "po"],
     ] as const) {
       expect(file).toMatch(new RegExp(`${prefix}Sday: \\w+ \\? toDateInputValue\\([^)]+\\) : todayKst\\(\\)`));
-      expect(file).toMatch(new RegExp(`${prefix}SdayTime: \\w+ \\? \\([^)]+ \\?\\? ''\\) : nowTimeKst\\(\\)`));
+      // 새 항목 쪽 갈래에 nowTimeKst() 가 있으면 된다 — IMC·MICE 창은 시간 공란이 기본이라 갈래가 하나 더 있다 (2026-12-08).
+      expect(file).toMatch(new RegExp(`${prefix}SdayTime: \\w+ \\? \\([^)]+ \\?\\? ''\\) : [^\n]*nowTimeKst\\(\\)`));
       expect(file).not.toMatch(/\?\?\s*nowTimeKst\(\)/);
       expect(file).not.toMatch(/\?\?\s*todayKst\(\)/);
     }

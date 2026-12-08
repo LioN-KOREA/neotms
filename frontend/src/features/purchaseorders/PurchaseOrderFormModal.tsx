@@ -6,7 +6,7 @@ import {
   useCreatePurchaseOrder,
   useUpdatePurchaseOrder,
 } from '@/apis/queries/neotms.mutation'
-import { useFxRate, useJob, useProfile } from '@/apis/queries/neotms.query'
+import { useFxRate, useJob, useProfile, useProject } from '@/apis/queries/neotms.query'
 import { NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT, NEOTMS_USER_ATTRIBUTE_SUPERUSER } from '@/apis/neotms.authorities'
 import { hasAttribute, isImcUser } from '@/shared/permissions'
 import { ImcPoModal, PoKindToggle, type PoKind } from '@/features/imc/ImcPoModal'
@@ -122,6 +122,9 @@ export function PurchaseOrderFormModal({
    * 수정 창은 그 PO 의 구분(po_type IMC 면 IMC PO)으로 열리고 바꿀 수 없다.
    */
   const imcUser = isImcUser(useProfile().data)
+  /** IMC PO 창에서 고른 프로젝트 — 번역 PO 로 바꾸면 작업 검색을 이 프로젝트로 한정하고 위에 보인다 (2026-12-08). */
+  const [carryProjectId, setCarryProjectId] = useState<string | null>(null)
+  const scopeProjectId = jobScopeProjectId ?? carryProjectId
   const [poKind, setPoKind] = useState<PoKind>(() => (po ? (po.poType === 'IMC' ? 'imc' : 'trans') : imcUser && !draft ? 'imc' : 'trans'))
   const createPo = useCreatePurchaseOrder()
   const updatePo = useUpdatePurchaseOrder()
@@ -254,6 +257,15 @@ export function PurchaseOrderFormModal({
    */
   const jobQuery = useJob(!isEdit && job ? job.id : null)
   const inheritedType = jobQuery.data?.jobType?.trim() || JOB_TYPE_LINGUISTIC
+  /** IMC 사용자 번역 PO 창 위에 보이는 프로젝트 — PO 자신 → 고른 작업 → 넘겨받은 프로젝트 순 (2026-12-08). */
+  const scopeProject = useProject(imcUser && !po && !jobQuery.data ? scopeProjectId : null)
+  const shownProject: { name: string; code: string } | null = po
+    ? { name: po.prjName ?? '', code: po.prjCode ?? '' }
+    : jobQuery.data
+      ? { name: jobQuery.data.prjName ?? '', code: jobQuery.data.prjCode ?? '' }
+      : scopeProject.data
+        ? { name: scopeProject.data.prjName ?? '', code: scopeProject.data.prjCode ?? '' }
+        : null
 
   /** 지금 이 발주의 업무 구분. 입력란과 저장 본문이 모두 이 값에서 갈린다. */
   const poType = form.poType.trim() || inheritedType
@@ -587,8 +599,11 @@ export function PurchaseOrderFormModal({
       <ImcPoModal
         purchaseOrder={po}
         fixedJob={fixedJob}
-        jobScopeProjectId={jobScopeProjectId}
-        onKindChange={setPoKind}
+        jobScopeProjectId={scopeProjectId ?? jobQuery.data?.projectId ?? null}
+        onKindChange={(k, pid) => {
+          if (pid) setCarryProjectId(pid)
+          setPoKind(k)
+        }}
         onClose={onClose}
         onSaved={onSaved}
       />
@@ -626,9 +641,26 @@ export function PurchaseOrderFormModal({
       ) : null}
 
       <div className={ui.formGrid}>
+        {/*
+         * IMC 사용자: PO 구분 토글 + 프로젝트 (팀장님 2026-12-08) — IMC 프로젝트에도 번역 업무가 생기면 번역 PO 를
+         * 등록하므로, 번역 PO 로 바꿔도 프로젝트가 사라지지 않게 IMC PO 창과 같은 자리에 보인다.
+         */}
         {imcUser ? (
-          <div className={ui.fieldWide}>
+          <div className={ui.formRow} style={{ gridTemplateColumns: 'auto minmax(0, 1fr)' }}>
             <PoKindToggle value="trans" onChange={setPoKind} disabled={pending || isEdit} />
+            {shownProject ? (
+              <div className={ui.field}>
+                <span className={ui.label}>프로젝트</span>
+                <div className={ui.pickerSelected}>
+                  <span className={ui.pickerSelectedText}>
+                    <span className={ui.pickerItemTitle}>{shownProject.name || '-'}</span>
+                    <span className={ui.pickerItemSub}>{shownProject.code}</span>
+                  </span>
+                </div>
+              </div>
+            ) : (
+              <span />
+            )}
           </div>
         ) : null}
         <div className={ui.fieldWide}>
@@ -645,7 +677,7 @@ export function PurchaseOrderFormModal({
           ) : (
             <PoJobPicker
               value={job}
-              projectId={jobScopeProjectId}
+              projectId={scopeProjectId}
               disabled={pending}
               onChange={(option, row) => {
                 setDirty(true)
