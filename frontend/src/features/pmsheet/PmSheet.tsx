@@ -3762,7 +3762,7 @@ function useFitInView(ref: { current: HTMLElement | null }) {
   })
 }
 
-function Stepper(props: {
+export function Stepper(props: {
   title: string
   value: number
   min: number
@@ -3803,7 +3803,7 @@ function Stepper(props: {
   )
 }
 
-function FormulaBar(props: {
+export function FormulaBar(props: {
   address: string
   value: string
   editable: boolean
@@ -4166,7 +4166,7 @@ function ConfirmPop(props: { x: number; y: number; rowCount: number; onCell: () 
   )
 }
 
-function FilterPopover(props: {
+export function FilterPopover(props: {
   x: number
   y: number
   label: string

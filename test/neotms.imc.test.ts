@@ -181,7 +181,9 @@ describe("IMC PO 표 끌어서 복사", () => {
   const L = (jobId: string, subtask = "", amount = "") => ({ jobId, subtask, day: "", amount, kind: "none" as const });
   test("같은 열 위·아래로 그대로, 작업은 소분류와 같이", () => {
     const lines = [L("j1", "s1", "100"), L("j2"), L("j3")];
-    expect(fillPoLines(lines, { r: 0, c: 3 }, 2).map((l) => l.amount)).toEqual(["100", "100", "100"]);
+    // 열: 작업 0 · 소분류 1 · 지출일자 2 · 지출내역 3 (2026-12-08 추가) · 지출금액 4 · 공제 분류 5
+    expect(fillPoLines(lines, { r: 0, c: 4 }, 2).map((l) => l.amount)).toEqual(["100", "100", "100"]);
+    expect(fillPoLines([{ ...lines[0]!, memo: "점심" }, L("j2")], { r: 0, c: 3 }, 1).map((l) => l.memo)).toEqual(["점심", "점심"]);
     const j = fillPoLines(lines, { r: 0, c: 0 }, 1);
     expect(j[1]).toMatchObject({ jobId: "j1", subtask: "s1" });
     expect(j[2]!.jobId).toBe("j3");
@@ -201,5 +203,13 @@ describe("IMC PO 지출일자 — 칸을 떠나면 mm월 dd일", () => {
     expect(lineIso(past, read)).toBe("2025-12-30");
     expect(lineIso({ ...past, day: "12월 31일" }, read)).toBe("2026-12-31");
     expect(withDay(L, "아무거나", read)).toEqual({ ...L, day: "아무거나", iso: undefined });
+    // 해까지 친 날짜는 칸을 다시 오가도(보이는 글 '12월 08일' 을 다시 읽어도) 그 해를 지킨다 (2026-12-08).
+    const typed = withDay(L, "25-12-08", read);
+    expect(typed).toEqual({ ...L, day: "12월 08일", iso: "2025-12-08" });
+    expect(withDay(typed, typed.day, read).iso).toBe("2025-12-08");
+    expect(withDay(typed, "12월 08일 ", read).iso).toBe("2025-12-08");
+    expect(lineIso(withDay(typed, typed.day, read), read)).toBe("2025-12-08");
+    // 다른 날을 해 없이 새로 치면 올해
+    expect(withDay(typed, "12-09", read).iso).toBe("2026-12-09");
   });
 });

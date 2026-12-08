@@ -54,7 +54,7 @@ import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { JOB_KRW, JOB_KRW_JOIN, PO_KRW, PO_KRW_JOIN } from "../NeotmsMoney.js";
 import { scopeClause } from "../NeotmsQuery.js";
 import {
-  PROJECT_STATES,
+  PROJECT_STATES_KNOWN,
   PROJECT_STATES_CLOSED,
   PROJECT_STATE_ACTIVE,
   PROJECT_STATE_HOLD,
@@ -296,7 +296,7 @@ export const DashboardSummaryOps: (
     states.push(param(name, value, "text"));
     return `:${name}`;
   };
-  const knownList = PROJECT_STATES.map((s, i) => placeholder("st_known", i, s)).join(", ");
+  const knownList = PROJECT_STATES_KNOWN.map((s, i) => placeholder("st_known", i, s)).join(", ");
   const closedList = PROJECT_STATES_CLOSED.map((s, i) => placeholder("st_closed", i, s)).join(", ");
 
   return {

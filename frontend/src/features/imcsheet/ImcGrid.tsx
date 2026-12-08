@@ -1,0 +1,1207 @@
+/**
+ * IMC 업무 워크시트 — 프로젝트 시트 한 장을 엑셀처럼 (팀장님 2026-12-08). PM·영업 시트와 같은 ReactGrid 칸·도구모음.
+ *
+ *   * 칸 배치는 imcGridModel.ts (팀장님 엑셀과 같은 A~I 열).
+ *   * 위쪽 '프로젝트 수익 관리 현황' 은 시트에서 바로 고치고, 그 작업의 세부작업으로 저장된다.
+ *   * 아래쪽 '예산 사용내역' 의 PO 없는 줄은 고치면 바로 저장. PO 줄은 [PO 생성됨] 으로 PO 창에서 고친다.
+ *   * 꾸밈(글꼴·색·테두리·정렬·줄바꿈·메모)과 열 폭은 시트에 저장(db/034) — 모두가 같은 모양을 본다.
+ *     배율·틀 고정은 이 컴퓨터에만 (localStorage).
+ *   * 실행 취소: 모든 동작은 '바꾸기 전 상태 → 바꾼 뒤 상태' 로 기록되고, 되돌릴 때는 그 차이만큼 서버에 다시 쓴다.
+ *     PO 삭제만은 되돌릴 수 없다 (지울 때 안내창에 적는다).
+ */
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { createPortal } from 'react-dom'
+import { useQueryClient } from '@tanstack/react-query'
+import { ReactGrid, type CellChange, type CellLocation, type CellStyle, type Column, type Id, type Range, type Row } from '@silevis/reactgrid'
+import '@silevis/reactgrid/styles.css'
+import { usePurchaseOrder } from '@/apis/queries/neotms.query'
+import { useDeletePurchaseOrder, useUpdateJob, useUpdateProject } from '@/apis/queries/neotms.mutation'
+import { codeOptions, IMC_PROJECT_STATES, PROJECT_STATE_IMC_DONE, PROJECT_STATE_IMC_ENDED } from '@/apis/neotms.codes'
+import type { PmStyle } from '@/apis/pmsheet.types'
+import {
+  patchImcSheetFormat,
+  useImcSheet,
+  useImcSheetLineWrites,
+  type ImcSheetFormat,
+  type ImcSheetLineInput,
+  type ImcSheetSubtask,
+} from '@/apis/imcSheet.api'
+import { askConfirm, askText, showAlert } from '@/shared/ui/dialogs'
+import { CalendarPopup } from '@/shared/ui/DateField'
+import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
+import ui from '@/shared/ui/ui.module.css'
+import { formatMoney } from '@/shared/utils/money'
+import { todayKst } from '@/shared/utils/format'
+import { normalizeAmount, normalizeDay } from '@/features/payment/settlePaste'
+import { DEDUCT_KINDS, isBlankSubtask } from '@/features/imc/imc'
+import { ImcPoModal } from '@/features/imc/ImcPoModal'
+import { dayLabel, lineIso, withDay, type Line } from '@/features/imc/poGrid'
+import { SheetCellTemplate, SheetHeaderTemplate, type SheetCell, type SheetHeaderCell } from '@/features/pmsheet/sheetCells'
+import { FilterPopover, FormulaBar, Stepper } from '@/features/pmsheet/PmSheet'
+import { ColorPalette } from '@/features/pmsheet/ColorPalette'
+import { BorderMenu, type BorderKind } from '@/features/pmsheet/BorderMenu'
+import { FreezeMenu, IconMenu } from '@/features/pmsheet/IconMenus'
+import { ALIGN_ICONS, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS } from '@/features/pmsheet/menuIcons'
+import pm from '@/features/pmsheet/PmSheet.module.css'
+import { buildSpendRows, isBlankSpend, type SpendRow } from './imcSheetCalc'
+import { COLS, DEFAULT_WIDTH, buildGrid, fmtKey, type ColId, type GridRowModel } from './imcGridModel'
+import css from './ImcSheetView.module.css'
+
+const RH = 'RH'
+const LETTERS = 'letters'
+const BLANK_TAIL = 3
+const VIEW_KEY = 'neotms.imcSheet.view'
+let seq = 0
+const newKey = () => `new:${String(++seq)}`
+const blankRow = (jobId: string): SpendRow => ({ key: newKey(), jobId, subtask: '', day: '', memo: '', amount: '', kind: 'vat' })
+const blankSub = (incl: boolean): ImcSheetSubtask => ({ major: '', minor: '', face: null, faceVatIncl: incl, real: null, realVatIncl: incl })
+
+/** 시트 상태 한 벌 — 실행 취소는 이것을 통째로 기억한다. */
+interface Draft {
+  rows: SpendRow[]
+  subs: Record<string, ImcSheetSubtask[]>
+  cells: ImcSheetFormat['cells']
+  cols: ImcSheetFormat['cols']
+  state: string | null
+}
+interface UndoEntry {
+  label: string
+  before: Draft
+  after: Draft
+}
+interface ViewPref {
+  zoom?: number
+  freezeRows?: number
+  freezeCols?: number
+}
+
+const clean = (s: PmStyle): PmStyle => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== null && v !== undefined && v !== false)) as PmStyle
+const sameSpend = (a: SpendRow, b: SpendRow) =>
+  a.jobId === b.jobId && a.subtask === b.subtask && a.day === b.day && a.memo === b.memo && a.amount === b.amount && a.kind === b.kind
+const subsKey = (list: readonly ImcSheetSubtask[] | undefined) => JSON.stringify((list ?? []).filter((s) => !isBlankSubtask(s)))
+
+function toCellStyle(st: PmStyle, edges?: { top?: boolean; bottom?: boolean }): CellStyle {
+  const out: Record<string, unknown> = {}
+  if (st.bg) out.background = st.bg
+  if (st.fg) out.color = st.fg
+  const border: Record<string, unknown> = {}
+  if (st.border && st.border !== 'none' && st.borderSides) {
+    const b = { color: st.borderColor ?? '#000000', width: st.border === 'thick' ? '2px' : '1px', style: 'solid' }
+    if (st.borderSides.includes('t')) border.top = b
+    if (st.borderSides.includes('b')) border.bottom = b
+    if (st.borderSides.includes('l')) border.left = b
+    if (st.borderSides.includes('r')) border.right = b
+  }
+  // 같은 대분류 묶음 — 안쪽 가로선을 칸 색으로 덮어 합친 것처럼 보인다.
+  const hide = { color: st.bg ?? '#FFFFFF', width: '1px', style: 'solid' }
+  if (edges?.top && !border.top) border.top = hide
+  if (edges?.bottom && !border.bottom) border.bottom = hide
+  if (Object.keys(border).length > 0) out.border = border
+  return out as CellStyle
+}
+
+function innerStyle(st: PmStyle): CSSProperties {
+  const out: CSSProperties = {}
+  if (st.bold) out.fontWeight = 700
+  if (st.italic) out.fontStyle = 'italic'
+  const deco = [st.underline ? 'underline' : '', st.strike ? 'line-through' : ''].filter(Boolean).join(' ')
+  if (deco) out.textDecoration = deco
+  if (st.size) out.fontSize = `calc(${String(st.size)}px * var(--pm-zoom, 1))`
+  if (st.align) {
+    out.justifyContent = st.align === 'left' ? 'flex-start' : st.align === 'center' ? 'center' : 'flex-end'
+    out.textAlign = st.align
+  }
+  if (st.valign) out.alignItems = st.valign === 'top' ? 'flex-start' : st.valign === 'middle' ? 'center' : 'flex-end'
+  return out
+}
+
+export function ImcProjectSheet({ projectId }: { projectId: string }) {
+  const qc = useQueryClient()
+  const sheet = useImcSheet(projectId)
+  const writes = useImcSheetLineWrites(projectId)
+  const updateJob = useUpdateJob()
+  const updateProject = useUpdateProject()
+  const deletePo = useDeletePurchaseOrder()
+  const data = sheet.data
+  const jobs = useMemo(() => data?.jobs ?? [], [data])
+  const fallbackJob = jobs[0]?.id ?? ''
+  const mayEdit = data?.mayEdit === true
+  const thisYear = Number(todayKst().slice(0, 4))
+  const readDay = (t: string) => normalizeDay(t, thisYear)
+
+  const [viewIncl, setViewIncl] = useState(true)
+  const [error, setError] = useState<unknown>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  const [st, setSt] = useState<Draft | null>(null)
+  const stRef = useRef<Draft | null>(null)
+  const [syncedAt, setSyncedAt] = useState(0)
+  const idByKey = useRef(new Map<string, string>())
+  const chains = useRef(new Map<string, Promise<void>>())
+  const jobChains = useRef(new Map<string, Promise<void>>())
+  const [undoStack, setUndoStack] = useState<UndoEntry[]>([])
+  const [redoStack, setRedoStack] = useState<UndoEntry[]>([])
+
+  const withTail = (rows: SpendRow[]): SpendRow[] => {
+    if (!mayEdit) return rows
+    let tail = 0
+    for (let i = rows.length - 1; i >= 0 && !rows[i]!.po && isBlankSpend(rows[i]!); i--) tail++
+    return tail >= BLANK_TAIL ? rows : [...rows, ...Array.from({ length: BLANK_TAIL - tail }, () => blankRow(fallbackJob))]
+  }
+  const setAll = (next: Draft) => {
+    stRef.current = next
+    setSt(next)
+  }
+  // 다시 짠 상태를 동작들이 읽는 곳에도 (setAll 은 둘을 함께 바꾼다).
+  useEffect(() => {
+    stRef.current = st
+  }, [st])
+
+  // 서버에서 새로 읽으면(처음·PO 저장 뒤) 줄을 다시 짠다 — 아직 저장 안 된 줄은 끝에 남기고, 꾸밈은 처음 한 번만 받는다.
+  if (data && sheet.dataUpdatedAt !== syncedAt) {
+    setSyncedAt(sheet.dataUpdatedAt)
+    const built = buildSpendRows(data.lines, data.pos, fallbackJob)
+    const local = (st?.rows ?? []).filter((r) => !r.po && !r.lineId && !isBlankSpend(r))
+    const rows = [...built, ...local]
+    const tailed = data.mayEdit ? [...rows, ...Array.from({ length: BLANK_TAIL }, () => blankRow(fallbackJob))] : rows
+    const next: Draft = {
+      rows: tailed,
+      subs: Object.fromEntries(data.jobs.map((j) => [j.id, j.subtasks.map((s) => ({ ...s }))])),
+      cells: st?.cells ?? { ...(data.format.cells ?? {}) },
+      cols: st?.cols ?? { ...(data.format.cols ?? {}) },
+      state: data.project.prjState,
+    }
+    setSt(next)
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* 저장                                                                     */
+  /* ----------------------------------------------------------------------- */
+
+  const payloadOf = (r: SpendRow): ImcSheetLineInput | null => {
+    const iso = r.day.trim() ? lineIso(r as Line, readDay) : null
+    if (r.day.trim() && !iso) return null
+    const amount = r.amount.trim() ? normalizeAmount(r.amount) : null
+    if (r.amount.trim() && amount === null) return null
+    return { jobId: r.jobId || null, subtask: r.subtask.trim() || null, day: iso, memo: r.memo.trim() || null, amount, kind: r.kind }
+  }
+  const lineIdOf = (r: SpendRow) => idByKey.current.get(r.key) ?? r.lineId
+  const ident = (r: SpendRow) => {
+    if (r.po) return `po:${r.po.id}`
+    const id = lineIdOf(r)
+    return id ? `line:${id}` : r.key
+  }
+
+  /** 줄 저장 — 같은 줄의 저장은 차례로(두 번 만들지 않게). 새로 만든 줄은 꾸밈 열쇠를 줄 id 로 옮긴다. */
+  const save = (key: string): Promise<void> => {
+    const prev = chains.current.get(key) ?? Promise.resolve()
+    const next = prev
+      .then(async () => {
+        const r = stRef.current?.rows.find((x) => x.key === key)
+        if (!r || r.po) return
+        const input = payloadOf(r)
+        if (!input) return
+        const id = lineIdOf(r)
+        if (id) {
+          await writes.update.mutateAsync({ id, input })
+          return
+        }
+        if (isBlankSpend(r)) return
+        const made = await writes.create.mutateAsync(input)
+        idByKey.current.set(key, made.id)
+        const cur = stRef.current
+        if (!cur) return
+        const moved: ImcSheetFormat['cells'] = {}
+        const gone: Record<string, null> = {}
+        for (const [k, v] of Object.entries(cur.cells)) {
+          if (!k.startsWith(`${key}:`)) continue
+          moved[`line:${made.id}:${k.slice(key.length + 1)}`] = v
+          gone[k] = null
+        }
+        const cells = { ...cur.cells }
+        for (const k of Object.keys(gone)) delete cells[k]
+        setAll({ ...cur, rows: cur.rows.map((x) => (x.key === key ? { ...x, lineId: made.id } : x)), cells: { ...cells, ...moved } })
+        if (Object.keys(moved).length > 0) await patchImcSheetFormat(projectId, { cells: { ...gone, ...moved } })
+      })
+      .catch((err: unknown) => setError(err))
+    chains.current.set(key, next)
+    return next
+  }
+
+  const saveSubs = (jobId: string) => {
+    const prev = jobChains.current.get(jobId) ?? Promise.resolve()
+    const next = prev
+      .then(async () => {
+        const list = stRef.current?.subs[jobId] ?? []
+        await updateJob.mutateAsync({ id: jobId, input: { jobSubtasks: list.filter((s) => !isBlankSubtask(s)) } })
+      })
+      .catch((err: unknown) => setError(err))
+    jobChains.current.set(jobId, next)
+  }
+
+  /** 두 상태의 차이만큼 서버에 쓴다 — 동작·실행 취소·재실행이 모두 이 길로 간다. */
+  const persist = (from: Draft, to: Draft) => {
+    const fromBy = new Map(from.rows.filter((r) => !r.po).map((r) => [ident(r), r]))
+    const toIdents = new Set(to.rows.filter((r) => !r.po).map(ident))
+    for (const r of to.rows) {
+      if (r.po) continue
+      const f = fromBy.get(ident(r))
+      if (!f || !sameSpend(f, r)) void save(r.key)
+    }
+    for (const f of from.rows) {
+      if (f.po || toIdents.has(ident(f))) continue
+      const prev = chains.current.get(f.key) ?? Promise.resolve()
+      chains.current.set(
+        f.key,
+        prev
+          .then(async () => {
+            const id = lineIdOf(f)
+            if (!id) return
+            idByKey.current.delete(f.key)
+            await writes.remove.mutateAsync(id)
+          })
+          .catch((err: unknown) => setError(err)),
+      )
+    }
+    for (const jobId of new Set([...Object.keys(from.subs), ...Object.keys(to.subs)])) {
+      if (subsKey(from.subs[jobId]) !== subsKey(to.subs[jobId])) saveSubs(jobId)
+    }
+    const cells: Record<string, { s?: Record<string, string | number | boolean | null>; n?: string } | null> = {}
+    for (const k of new Set([...Object.keys(from.cells), ...Object.keys(to.cells)])) {
+      if (JSON.stringify(from.cells[k] ?? null) !== JSON.stringify(to.cells[k] ?? null)) cells[k] = to.cells[k] ?? null
+    }
+    const cols: Record<string, number | null> = {}
+    for (const k of new Set([...Object.keys(from.cols), ...Object.keys(to.cols)])) {
+      if (from.cols[k] !== to.cols[k]) cols[k] = to.cols[k] ?? null
+    }
+    if (Object.keys(cells).length > 0 || Object.keys(cols).length > 0) {
+      patchImcSheetFormat(projectId, { cells, cols }).catch((err: unknown) => setError(err))
+    }
+    if ((from.state ?? '') !== (to.state ?? '') && to.state) {
+      updateProject
+        .mutateAsync({ id: projectId, input: { prjState: to.state } })
+        .then(() => qc.invalidateQueries({ queryKey: ['imc-sheet', 'projects'] }))
+        .catch((err: unknown) => setError(err))
+    }
+  }
+
+  /** 한 동작 — 지금 상태를 복사해 고치고, 화면에 보이고, 서버에 쓰고, 실행 취소에 남긴다. */
+  const act = (label: string, change: (d: Draft) => void) => {
+    const before = stRef.current
+    if (!before) return
+    const d: Draft = {
+      rows: before.rows.map((r) => ({ ...r })),
+      subs: Object.fromEntries(Object.entries(before.subs).map(([k, v]) => [k, v.map((s) => ({ ...s }))])),
+      cells: { ...before.cells },
+      cols: { ...before.cols },
+      state: before.state,
+    }
+    change(d)
+    d.rows = withTail(d.rows)
+    setAll(d)
+    persist(before, d)
+    setUndoStack((u) => [...u.slice(-99), { label, before, after: d }])
+    setRedoStack([])
+    setError(null)
+  }
+
+  /** 기억해 둔 상태로 — 지금 줄과 같은 줄은 지금 열쇠를 쓰고, 지워진 줄은 새 줄로 다시 만든다. PO 줄은 지금 것 그대로. */
+  const restore = (target: Draft) => {
+    const cur = stRef.current
+    if (!cur) return
+    const byIdent = new Map(cur.rows.map((r) => [ident(r), r]))
+    const used = new Set<string>()
+    const rows: SpendRow[] = []
+    for (const t of target.rows) {
+      const id = ident(t)
+      const c = byIdent.get(id)
+      if (t.po) {
+        if (c) {
+          rows.push(c)
+          used.add(id)
+        }
+        continue
+      }
+      if (c && !c.po) {
+        rows.push({ ...t, key: c.key, lineId: lineIdOf(c) })
+        used.add(id)
+      } else rows.push({ ...t, key: newKey(), lineId: undefined })
+    }
+    for (const c of cur.rows) if (c.po && !used.has(ident(c))) rows.push(c)
+    const next: Draft = { ...target, rows: withTail(rows) }
+    setAll(next)
+    persist(cur, next)
+  }
+  const undo = () => {
+    const e = undoStack[undoStack.length - 1]
+    if (!e) return
+    restore(e.before)
+    setUndoStack(undoStack.slice(0, -1))
+    setRedoStack([...redoStack, e])
+    setNotice(`실행 취소: ${e.label}`)
+  }
+  const redo = () => {
+    const e = redoStack[redoStack.length - 1]
+    if (!e) return
+    restore(e.after)
+    setRedoStack(redoStack.slice(0, -1))
+    setUndoStack([...undoStack, e])
+    setNotice(`다시 실행: ${e.label}`)
+  }
+
+  /* ----------------------------------------------------------------------- */
+  /* 보기 (배율 · 틀 고정 · 필터 · 정렬)                                         */
+  /* ----------------------------------------------------------------------- */
+
+  const [view, setView] = useState<ViewPref>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as ViewPref
+    } catch {
+      return {}
+    }
+  })
+  const saveView = (v: ViewPref) => {
+    setView(v)
+    localStorage.setItem(VIEW_KEY, JSON.stringify(v))
+  }
+  const zoom = view.zoom ?? 100
+  const z = zoom / 100
+  const [filters, setFilters] = useState<Partial<Record<ColId, string[]>>>({})
+  const [sort, setSort] = useState<{ col: ColId; dir: 'asc' | 'desc' } | null>(null)
+  const [filterPop, setFilterPop] = useState<{ col: ColId; x: number; y: number } | null>(null)
+
+  /* ----------------------------------------------------------------------- */
+  /* 칸 그리기                                                                */
+  /* ----------------------------------------------------------------------- */
+
+  const allRows = useMemo(() => st?.rows ?? [], [st])
+  const jobsView = useMemo(() => jobs.map((j) => ({ ...j, subtasks: st?.subs[j.id] ?? j.subtasks })), [jobs, st])
+  const spendShown = useMemo(() => {
+    const active = Object.entries(filters).filter(([, v]) => v && v.length > 0) as [ColId, string[]][]
+    if (active.length === 0 && !sort) return allRows
+    const probe = buildGrid({ title: '', jobs: [], spend: allRows, viewIncl, mayEdit: false, readAmount: normalizeAmount, readDay: (t) => normalizeDay(t, thisYear) })
+    const textOf = new Map(probe.filter((r) => r.spend).map((r) => [r.spend!.key, r]))
+    let list = allRows.filter((r) => {
+      const m = textOf.get(r.key)
+      if (!m) return true
+      if (active.length > 0 && !r.po && isBlankSpend(r)) return false
+      return active.every(([c, vals]) => vals.includes(m.cells[c].text))
+    })
+    if (sort) {
+      const num = sort.col === 'E' || sort.col === 'G' || sort.col === 'A'
+      const keyOf = (r: SpendRow) => {
+        const m = textOf.get(r.key)
+        if (sort.col === 'C') return r.iso ?? r.day
+        if (num) return m ? Number(m.cells[sort.col].text.replace(/,/g, '')) || 0 : 0
+        return m ? m.cells[sort.col].text : ''
+      }
+      const blank = list.filter((r) => !r.po && isBlankSpend(r))
+      const body = list.filter((r) => r.po || !isBlankSpend(r))
+      body.sort((a, b) => {
+        const x = keyOf(a)
+        const y = keyOf(b)
+        const c = typeof x === 'number' && typeof y === 'number' ? x - y : String(x).localeCompare(String(y), 'ko')
+        return sort.dir === 'asc' ? c : -c
+      })
+      list = [...body, ...blank]
+    }
+    return list
+  }, [allRows, filters, sort, viewIncl, thisYear])
+
+  const model = useMemo(
+    () =>
+      buildGrid({
+        title: data?.project.prjName || data?.project.prjCode || '',
+        jobs: jobsView,
+        spend: spendShown,
+        allSpend: allRows,
+        viewIncl,
+        mayEdit,
+        readAmount: normalizeAmount,
+        readDay: (t: string) => normalizeDay(t, thisYear),
+      }),
+    [data, jobsView, spendShown, allRows, viewIncl, mayEdit, thisYear],
+  )
+  const rowById = useMemo(() => new Map(model.map((r) => [r.id, r])), [model])
+  const rowNo = useMemo(() => new Map(model.map((r, i) => [r.id, i + 1])), [model])
+
+  const styleAt = (row: GridRowModel, col: ColId): PmStyle => {
+    const m = row.cells[col]
+    const own = (st?.cells[fmtKey(row, col)]?.s ?? {}) as PmStyle
+    const out: PmStyle = { ...m.base, ...clean(own) }
+    if (m.bad && !own.fg) out.fg = '#C00000'
+    return out
+  }
+
+  /* --- 소분류 목록 · 달력 · 우클릭 메뉴 --- */
+  const subOptions = useMemo(
+    () =>
+      jobsView.flatMap((j) =>
+        j.subtasks
+          .filter((s) => s.minor.trim())
+          .map((s) => ({ jobId: j.id, minor: s.minor.trim(), label: jobsView.length > 1 ? `${s.minor.trim()} (${j.jobName || j.jobCode || ''})` : s.minor.trim() })),
+      ),
+    [jobsView],
+  )
+  const minorNames = useMemo(() => [...new Set(subOptions.map((o) => o.minor))], [subOptions])
+  const majorNames = useMemo(() => [...new Set(jobsView.flatMap((j) => j.subtasks.map((s) => s.major.trim()).filter(Boolean)))], [jobsView])
+  const [subPick, setSubPick] = useState<{ key: string; x: number; y: number } | null>(null)
+  const calAnchor = useRef<HTMLElement | null>(null)
+  const [calKey, setCalKey] = useState<string | null>(null)
+  const [menu, setMenu] = useState<{ rowId: string; x: number; y: number } | null>(null)
+  const popRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!menu && !subPick) return
+    // 메뉴 바깥을 누르면 닫는다 (팀장님 2026-12-08 — [닫기] 없음).
+    const onDown = (e: PointerEvent) => {
+      if (popRef.current && popRef.current.contains(e.target as Node)) return
+      setMenu(null)
+      setSubPick(null)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenu(null)
+        setSubPick(null)
+      }
+    }
+    window.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [menu, subPick])
+
+  /* --- [등록] / [PO 생성됨] --- */
+  const [reg, setReg] = useState<{ key: string; line: Line; memo: string } | null>(null)
+  const [editPoId, setEditPoId] = useState<string | null>(null)
+  const editPo = usePurchaseOrder(editPoId)
+  const openRegister = async (r: SpendRow) => {
+    await save(r.key)
+    const cur = stRef.current?.rows.find((x) => x.key === r.key) ?? r
+    setReg({
+      key: r.key,
+      // 지출내역은 PO 표의 지출내역 칸으로 (팀장님 2026-12-08) — 비고는 비워 둔다.
+      line: { jobId: cur.jobId || fallbackJob, subtask: cur.subtask, day: cur.day, iso: cur.iso, memo: cur.memo, amount: cur.amount, kind: cur.kind },
+      memo: '',
+    })
+  }
+  const afterPoSaved = async (message: string, saved?: { id: string; poCode: string }) => {
+    setNotice(message)
+    if (reg && saved) {
+      const r = stRef.current?.rows.find((x) => x.key === reg.key)
+      const id = r ? lineIdOf(r) : idByKey.current.get(reg.key)
+      try {
+        if (id) await writes.update.mutateAsync({ id, input: { poId: saved.id } })
+      } catch (err) {
+        setError(err)
+      }
+    }
+    await writes.refresh()
+  }
+
+  /* --- 칸 값 고치기 --- */
+  const applySpend = (r: SpendRow, col: ColId, raw: string): SpendRow => {
+    const t = raw.trim()
+    if (col === 'B') {
+      const hit = subOptions.find((o) => o.minor === t && o.jobId === r.jobId) ?? subOptions.find((o) => o.minor === t)
+      return { ...r, subtask: t, jobId: hit?.jobId ?? r.jobId }
+    }
+    if (col === 'C') return { ...r, ...withDay(r as Line, t, readDay) }
+    if (col === 'D') return { ...r, memo: raw }
+    if (col === 'E') {
+      const n = t ? normalizeAmount(t) : ''
+      return { ...r, amount: n === null ? t : n.replace(/,/g, '') }
+    }
+    if (col === 'F') {
+      if (!t) return r
+      const hit = DEDUCT_KINDS.find((d) => d.label === t || t.replace(/\s/g, '').includes(d.label.replace(/\s/g, '').replace('공제', '')))
+      return hit ? { ...r, kind: hit.value } : r
+    }
+    return r
+  }
+  const applyTop = (d: Draft, row: GridRowModel, col: ColId, raw: string): string | null => {
+    const jobId = row.jobId
+    if (!jobId || row.index === undefined) return null
+    const list = d.subs[jobId] ?? []
+    if (row.index >= list.length) {
+      if (!raw.trim()) return null
+      list.push(blankSub(viewIncl))
+    }
+    const s = list[row.index]!
+    const t = raw.trim()
+    if (col === 'A') s.major = t
+    else if (col === 'B') s.minor = t
+    else if (col === 'C' || col === 'D') {
+      const v = t ? normalizeAmount(t) : null
+      if (t && v === null) return `'${t}' 은(는) 금액으로 읽을 수 없습니다.`
+      const amount = v === null ? null : v.replace(/,/g, '')
+      if (col === 'C') {
+        s.face = amount
+        s.faceVatIncl = viewIncl
+      } else {
+        s.real = amount
+        s.realVatIncl = viewIncl
+      }
+    }
+    d.subs[jobId] = list
+    return null
+  }
+  const writeCells = (label: string, edits: { rowId: string; col: ColId; text: string }[]) => {
+    const problems: string[] = []
+    act(label, (d) => {
+      for (const e of edits) {
+        const row = rowById.get(e.rowId)
+        if (!row || !row.cells[e.col].editable) continue
+        if (row.spend) {
+          const i = d.rows.findIndex((x) => x.key === row.spend!.key)
+          if (i >= 0 && !d.rows[i]!.po) d.rows[i] = applySpend(d.rows[i]!, e.col, e.text)
+        } else if (row.kind === 'top' || row.kind === 'topNew') {
+          const p = applyTop(d, row, e.col, e.text)
+          if (p) problems.push(p)
+        }
+      }
+    })
+    if (problems.length > 0) setNotice(problems[0]!)
+  }
+  const onCellsChanged = (changes: CellChange<SheetCell>[]) => {
+    const edits = changes
+      .filter((c) => String(c.columnId) !== RH)
+      .map((c) => ({ rowId: String(c.rowId), col: String(c.columnId) as ColId, text: c.newCell.text ?? '' }))
+    if (edits.length > 0) writeCells(edits.length > 1 ? `칸 ${String(edits.length)}개 고치기` : '칸 고치기', edits)
+  }
+
+  /* --- 고른 칸 --- */
+  const [focus, setFocus] = useState<{ rowId: string; col: ColId } | null>(null)
+  const [ranges, setRanges] = useState<{ rowIds: string[]; cols: ColId[] }[]>([])
+  const [fxDraft, setFxDraft] = useState<{ key: string; text: string } | null>(null)
+  const onFocusLocationChanged = (loc: CellLocation) => {
+    const rowId = String(loc.rowId)
+    const col = String(loc.columnId)
+    setFxDraft(null)
+    if (col === RH || rowId === LETTERS || !rowById.has(rowId)) {
+      setFocus(null)
+      return
+    }
+    setFocus({ rowId, col: col as ColId })
+  }
+  const onSelectionChanged = (rs: Range[]) => {
+    setRanges(
+      rs.map((r) => ({
+        rowIds: r.rows.map((x) => String(x.rowId)).filter((id) => rowById.has(id)),
+        cols: (r.columns.some((c) => String(c.columnId) === RH) ? [...COLS] : r.columns.map((c) => String(c.columnId)).filter((c) => c !== RH)) as ColId[],
+      })),
+    )
+  }
+  const targets = (): { row: GridRowModel; col: ColId; t: boolean; b: boolean; l: boolean; r: boolean }[] => {
+    const out: { row: GridRowModel; col: ColId; t: boolean; b: boolean; l: boolean; r: boolean }[] = []
+    const seen = new Set<string>()
+    const list = ranges.length > 0 ? ranges : focus ? [{ rowIds: [focus.rowId], cols: [focus.col] }] : []
+    for (const rg of list) {
+      rg.rowIds.forEach((rid, ri) => {
+        const row = rowById.get(rid)
+        if (!row) return
+        rg.cols.forEach((col, ci) => {
+          const k = fmtKey(row, col)
+          if (seen.has(k)) return
+          seen.add(k)
+          out.push({ row, col, t: ri === 0, b: ri === rg.rowIds.length - 1, l: ci === 0, r: ci === rg.cols.length - 1 })
+        })
+      })
+    }
+    return out
+  }
+  const focusRow = focus ? rowById.get(focus.rowId) : undefined
+  const focusStyle: PmStyle = focusRow && focus ? styleAt(focusRow, focus.col) : {}
+
+  /* --- 꾸밈 --- */
+  const applyStyle = (patch: PmStyle | ((t: ReturnType<typeof targets>[number], own: PmStyle) => PmStyle), label: string) => {
+    if (!mayEdit) return
+    const ts = targets()
+    if (ts.length === 0) return
+    act(label, (d) => {
+      for (const t of ts) {
+        const k = fmtKey(t.row, t.col)
+        const old = d.cells[k] ?? {}
+        const own = (old.s ?? {}) as PmStyle
+        const p = typeof patch === 'function' ? patch(t, own) : patch
+        const s = clean({ ...own, ...p })
+        const next = { ...(Object.keys(s).length > 0 ? { s: s as Record<string, string | number | boolean | null> } : {}), ...(old.n ? { n: old.n } : {}) }
+        if (Object.keys(next).length === 0) delete d.cells[k]
+        else d.cells[k] = next
+      }
+    })
+  }
+  const toggle = (k: 'bold' | 'italic' | 'underline' | 'strike', label: string) => applyStyle({ [k]: !focusStyle[k] }, label)
+  const [borderColor, setBorderColor] = useState('#000000')
+  const [borderWeight, setBorderWeight] = useState<'thin' | 'thick'>('thin')
+  const applyBorder = (kind: BorderKind) => {
+    if (kind === 'clear') {
+      applyStyle({ border: null, borderSides: null, borderColor: null }, '테두리 지우기')
+      return
+    }
+    const label = { all: '모든 테두리', inner: '안쪽 테두리', hInner: '가로 안쪽 테두리', vInner: '세로 안쪽 테두리', outer: '바깥 테두리', left: '왼쪽 테두리', top: '위쪽 테두리', right: '오른쪽 테두리', bottom: '아래쪽 테두리' }[kind]
+    applyStyle((p, own) => {
+      const pick = (sides: [boolean, string][]) => sides.filter(([on]) => on).map(([, s]) => s).join('')
+      let sides: string
+      if (kind === 'all') sides = 'tblr'
+      else if (kind === 'inner') sides = pick([[!p.t, 't'], [!p.b, 'b'], [!p.l, 'l'], [!p.r, 'r']])
+      else if (kind === 'hInner') sides = pick([[!p.t, 't'], [!p.b, 'b']])
+      else if (kind === 'vInner') sides = pick([[!p.l, 'l'], [!p.r, 'r']])
+      else if (kind === 'outer') sides = pick([[p.t, 't'], [p.b, 'b'], [p.l, 'l'], [p.r, 'r']])
+      else {
+        const edge = { left: p.l, top: p.t, right: p.r, bottom: p.b }[kind]
+        if (!edge) return {}
+        const side = { left: 'l', top: 't', right: 'r', bottom: 'b' }[kind]
+        return { border: borderWeight, borderColor, borderSides: [...new Set(((own.borderSides ?? '') + side).split(''))].join('') }
+      }
+      return sides ? { border: borderWeight, borderColor, borderSides: sides } : { border: null, borderColor: null, borderSides: null }
+    }, label)
+  }
+  const clearFormat = () => {
+    if (!mayEdit) return
+    const ts = targets()
+    act('서식 지우기', (d) => {
+      for (const t of ts) {
+        const k = fmtKey(t.row, t.col)
+        const n = d.cells[k]?.n
+        if (n) d.cells[k] = { n }
+        else delete d.cells[k]
+      }
+    })
+  }
+  const editNote = async () => {
+    if (!mayEdit || !focus || !focusRow) return
+    const k = fmtKey(focusRow, focus.col)
+    const old = st?.cells[k]
+    const text = await askText({ title: '메모', message: `${focus.col}${String(rowNo.get(focus.rowId) ?? '')} 칸 메모 — 비우면 지웁니다.`, initial: old?.n ?? '', confirmLabel: '저장' })
+    if (text === null) return
+    act(text.trim() ? '메모' : '메모 지우기', (d) => {
+      const s = d.cells[k]?.s
+      const next = { ...(s ? { s } : {}), ...(text.trim() ? { n: text.trim() } : {}) }
+      if (Object.keys(next).length === 0) delete d.cells[k]
+      else d.cells[k] = next
+    })
+  }
+  const clearValues = (): boolean => {
+    const ts = targets().filter((t) => t.row.cells[t.col].editable && t.row.cells[t.col].role !== 'kind')
+    if (ts.length === 0) return false
+    writeCells('지우기', ts.map((t) => ({ rowId: t.row.id, col: t.col, text: '' })))
+    return true
+  }
+
+  /* --- 행 넣기 · 지우기 --- */
+  const menuRows = (rowId: string): GridRowModel[] => {
+    const clicked = rowById.get(rowId)
+    if (!clicked) return []
+    const picked = new Set(ranges.flatMap((r) => r.rowIds))
+    const same = (r: GridRowModel) => (clicked.spend ? !!r.spend : r.kind === 'top' && r.jobId === clicked.jobId)
+    const list = picked.has(rowId) ? model.filter((r) => picked.has(r.id) && same(r)) : [clicked]
+    return list.length > 0 ? list : [clicked]
+  }
+  const insertRows = (rowId: string, where: 'above' | 'below') => {
+    const rows = menuRows(rowId)
+    const first = rows[0]!
+    const last = rows[rows.length - 1]!
+    const n = rows.length
+    setMenu(null)
+    if (first.spend) {
+      act(`행 ${String(n)}개 넣기`, (d) => {
+        const anchorKey = (where === 'above' ? first : last).spend!.key
+        const i = d.rows.findIndex((r) => r.key === anchorKey)
+        const at = where === 'above' ? i : i + 1
+        d.rows.splice(at, 0, ...Array.from({ length: n }, () => blankRow(first.spend!.jobId || fallbackJob)))
+      })
+    } else if (first.jobId) {
+      act(`세부작업 행 ${String(n)}개 넣기`, (d) => {
+        const list = d.subs[first.jobId!] ?? []
+        const at = where === 'above' ? first.index! : last.index! + 1
+        list.splice(at, 0, ...Array.from({ length: n }, () => blankSub(viewIncl)))
+        d.subs[first.jobId!] = list
+      })
+    }
+  }
+  const deleteRows = async (rowId: string) => {
+    const rows = menuRows(rowId)
+    setMenu(null)
+    if (rows[0]?.spend) {
+      const pos = rows.map((r) => r.spend!).filter((r) => r.po)
+      const locked = pos.filter((r) => r.po!.approved || (r.po!.moneyState ?? '') !== '')
+      if (locked.length > 0) {
+        await showAlert({ title: 'PO 줄 지우기', message: '승인·지급된 PO는 지울 수 없습니다.', detail: locked.map((r) => r.po!.poCode).join(', '), tone: 'warn' })
+        return
+      }
+      if (pos.length > 0) {
+        const ok = await askConfirm({
+          title: 'PO 줄 지우기',
+          message: `PO ${pos.map((r) => r.po!.poCode).join(', ')} 도 함께 삭제됩니다. 지울까요?`,
+          detail: 'PO 삭제는 실행 취소로 되돌릴 수 없습니다.',
+          confirmLabel: '지우기',
+          tone: 'danger',
+        })
+        if (!ok) return
+      }
+      const keys = new Set(rows.map((r) => r.spend!.key))
+      const drafts = rows.filter((r) => !r.spend!.po)
+      if (drafts.length > 0) act(`행 ${String(drafts.length)}개 지우기`, (d) => (d.rows = d.rows.filter((r) => r.po || !keys.has(r.key))))
+      if (pos.length > 0) {
+        try {
+          for (const r of pos) {
+            await deletePo.mutateAsync(r.po!.id)
+            if (r.lineId) await writes.remove.mutateAsync(r.lineId)
+          }
+          setNotice(`PO ${String(pos.length)}건을 삭제했습니다.`)
+        } catch (err) {
+          setError(err)
+        }
+        await writes.refresh()
+      }
+      return
+    }
+    const top = rows.filter((r) => r.kind === 'top' && r.jobId && r.index !== undefined)
+    if (top.length === 0) return
+    act(`세부작업 행 ${String(top.length)}개 지우기`, (d) => {
+      const drop = new Set(top.map((r) => `${r.jobId!}:${String(r.index)}`))
+      for (const jobId of new Set(top.map((r) => r.jobId!))) {
+        d.subs[jobId] = (d.subs[jobId] ?? []).filter((_, i) => !drop.has(`${jobId}:${String(i)}`))
+      }
+    })
+  }
+
+  /* --- 단축키 --- */
+  const onKeyDownCapture = (e: React.KeyboardEvent) => {
+    const t = e.target as HTMLElement
+    const hidden = t.classList.contains('rg-hidden-element')
+    const typing = (t.tagName === 'INPUT' && !hidden) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'
+    if (typing) return
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.altKey && hidden && mayEdit) {
+      if (clearValues()) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+      return
+    }
+    if (!(e.ctrlKey || e.metaKey)) return
+    const k = e.key.toLowerCase()
+    const run = (f: () => void) => {
+      e.preventDefault()
+      e.stopPropagation()
+      f()
+    }
+    if (k === 'z' && !e.shiftKey) run(undo)
+    else if (k === 'y' || (k === 'z' && e.shiftKey)) run(redo)
+    else if (k === 'b') run(() => toggle('bold', '굵게'))
+    else if (k === 'i') run(() => toggle('italic', '기울임'))
+    else if (k === 'u') run(() => toggle('underline', '밑줄'))
+  }
+
+  if (sheet.isLoading || (data && !st)) return <p className={css.empty}>시트를 불러오는 중…</p>
+  if (!data || !st) return <ErrorNotice error={sheet.error} sticky />
+
+  /* --- ReactGrid 행·열 --- */
+  const widthOf = (c: ColId) => st.cols[c] ?? DEFAULT_WIDTH[c]
+  const columns: Column[] = [{ columnId: RH, width: Math.round(44 * z) }, ...COLS.map((c) => ({ columnId: c, width: Math.round(widthOf(c) * z), resizable: true }))]
+  const headCell = (text: string, extra: Partial<SheetHeaderCell> = {}): SheetHeaderCell => ({
+    type: 'sheetHeader',
+    text,
+    inner: { justifyContent: 'center', textAlign: 'center', color: '#5F6368' },
+    style: { background: '#F1F3F4' },
+    ...extra,
+  })
+  const lettersRow: Row<SheetCell | SheetHeaderCell> = {
+    rowId: LETTERS,
+    height: Math.round(22 * z),
+    cells: [headCell('', { style: { background: '#E8EAED' } }), ...COLS.map((c) => headCell(c))],
+  }
+  const gridRows: Row<SheetCell | SheetHeaderCell>[] = model.map((row) => {
+    const n = rowNo.get(row.id) ?? 0
+    const rowMenu = mayEdit && (row.spend || row.kind === 'top' || row.kind === 'topNew') ? (x: number, y: number) => setMenu({ rowId: row.id, x, y }) : undefined
+    const cells: (SheetCell | SheetHeaderCell)[] = [headCell(String(n), rowMenu ? { onMenu: rowMenu } : {})]
+    let skip = 0
+    for (const col of COLS) {
+      const m = row.cells[col]
+      if (skip > 0) {
+        skip--
+        cells.push({ type: 'sheet', text: '', nonEditable: true })
+        continue
+      }
+      if (m.colspan && m.colspan > 1) skip = m.colspan - 1
+      if (row.kind === 'head2') {
+        const filtered = (filters[col]?.length ?? 0) > 0
+        cells.push({
+          type: 'sheetHeader',
+          text: m.text,
+          filtered,
+          direction: sort?.col === col ? sort.dir : null,
+          onMenu: col === 'A' ? undefined : (x, y) => setFilterPop({ col, x, y }),
+          inner: { justifyContent: 'center', textAlign: 'center', color: '#FFFFFF', fontWeight: 700 },
+          style: { background: (styleAt(row, col).bg as string | undefined) ?? '#0070C0' },
+        })
+        continue
+      }
+      const s = styleAt(row, col)
+      const f = st.cells[fmtKey(row, col)]
+      const grouped = row.kind === 'top' && col === 'A' ? { top: !row.groupFirst, bottom: !row.groupLast } : undefined
+      const cell: SheetCell = {
+        type: 'sheet',
+        text: m.text,
+        raw: m.raw,
+        nonEditable: !m.editable,
+        style: toCellStyle(s, grouped),
+        inner: innerStyle(s),
+        wrap: s.wrap === 'wrap' || s.wrap === 'clip' ? s.wrap : null,
+        note: f?.n,
+        colspan: m.colspan,
+        onMenu: rowMenu,
+      }
+      const r = row.spend
+      if (m.role === 'subtask' && r && m.editable) {
+        cell.complete = minorNames
+        cell.onCaret = (x, y) => setSubPick({ key: r.key, x, y })
+      }
+      if (m.role === 'major' && m.editable) cell.complete = majorNames
+      if (m.role === 'minor' && m.editable) cell.complete = minorNames
+      if (m.role === 'day' && r && m.editable) {
+        cell.onCalendar = (el) => {
+          calAnchor.current = el
+          setCalKey(calKey === r.key ? null : r.key)
+        }
+      }
+      if (m.role === 'kind' && m.editable && !isBlankSpend(r!)) cell.choices = DEDUCT_KINDS.map((d) => d.label)
+      if (m.role === 'register' && r && !isBlankSpend(r)) {
+        if (r.po) {
+          cell.onOpen = () => setEditPoId(r.po!.id)
+          cell.openLabel = 'PO 생성됨'
+          cell.openApproved = r.po.approved
+        } else if (mayEdit) {
+          cell.onOpen = () => void openRegister(r)
+          cell.openLabel = '등록'
+        }
+      }
+      cells.push(cell)
+    }
+    return { rowId: row.id, height: Math.round((row.kind === 'title' ? 40 : 24) * z), cells }
+  })
+
+  const fxRow = focusRow
+  const fxCell = fxRow && focus ? fxRow.cells[focus.col] : undefined
+  const fxKey = focus ? `${focus.rowId}:${focus.col}` : ''
+  const calRow = calKey ? st.rows.find((r) => r.key === calKey) : undefined
+  const p = data.project
+  const state = st.state ?? ''
+  const ended = state === PROJECT_STATE_IMC_ENDED
+  const setState = (next: string, label: string) => act(label, (d) => (d.state = next))
+
+  return (
+    <div className={css.sheetWrap} onKeyDownCapture={onKeyDownCapture}>
+      {/* 프로젝트 줄 — 이름 · 진행 상태 · 매출액 합계(부·포) · 아카이빙 */}
+      <div className={css.sheetHead}>
+        <h1 className={css.title}>{p.prjName || p.prjCode}</h1>
+        <span className={css.titleMeta}>
+          {p.prjCode}
+          {p.sday || p.eday ? <span>{[p.sday, p.eday].filter(Boolean).join(' ~ ')}</span> : null}
+          {p.pmNames.length > 0 ? <span>총괄PM {p.pmNames.join(', ')}</span> : null}
+        </span>
+        <span className={css.headRight}>
+          <label className={css.headField}>
+            진행 상태
+            <select className={ui.select} value={state} disabled={!mayEdit} onChange={(e) => setState(e.target.value, '진행 상태')} aria-label="진행 상태">
+              {state ? null : <option value="">(없음)</option>}
+              {codeOptions(IMC_PROJECT_STATES, state).map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <span className={css.headField}>
+            매출액 합계 <small>(부가세 포함)</small>
+            <b className={css.sales}>{data.salesIncl ? formatMoney(data.salesIncl) : '0'}</b>
+          </span>
+        </span>
+      </div>
+      {mayEdit && (state === PROJECT_STATE_IMC_DONE || ended) ? (
+        <div className={css.archiveBar}>
+          {ended ? (
+            <>
+              <span>아카이빙된 프로젝트입니다 (왼쪽 '종료 프로젝트').</span>
+              <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => setState(PROJECT_STATE_IMC_DONE, '아카이빙 풀기')}>
+                아카이빙 풀기
+              </button>
+            </>
+          ) : (
+            <>
+              <span>완료된 프로젝트입니다 — 아카이빙하면 왼쪽 '종료 프로젝트' 로 옮겨집니다.</span>
+              <button type="button" className={`${ui.btn} ${ui.btnSm} ${ui.btnPrimary}`} onClick={() => setState(PROJECT_STATE_IMC_ENDED, '아카이빙')}>
+                {TOOL_ICONS.archive}아카이빙
+              </button>
+            </>
+          )}
+        </div>
+      ) : null}
+      {mayEdit ? null : (
+        <div className={`${ui.alert} ${ui.alertInfo}`} role="note">
+          보기 전용입니다 — 다른 사람의 IMC 업무 워크시트는 그 프로젝트의 PM 이나 팀장 이상만 고칠 수 있습니다.
+        </div>
+      )}
+      {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
+      <ErrorNotice error={error} />
+
+      {/* 도구모음 — PM 시트와 같은 것 중 이 시트에 맞는 것 */}
+      <div className={pm.toolbar}>
+        <span className={pm.group}>
+          <button type="button" className={pm.tool} disabled={undoStack.length === 0} title={`실행취소 (Ctrl+Z)${undoStack.length ? ` — ${undoStack[undoStack.length - 1]!.label}` : ''}`} onClick={undo}>
+            ↶
+          </button>
+          <button type="button" className={pm.tool} disabled={redoStack.length === 0} title={`재실행 (Ctrl+Y)${redoStack.length ? ` — ${redoStack[redoStack.length - 1]!.label}` : ''}`} onClick={redo}>
+            ↷
+          </button>
+        </span>
+        {mayEdit ? (
+          <>
+            <span className={pm.group}>
+              <Stepper title="글자 크기" value={focusStyle.size ?? 12} min={6} max={40} step={1} onChange={(n) => applyStyle({ size: n }, '글자 크기')} />
+              <button type="button" className={`${pm.tool} ${focusStyle.bold ? pm.toolOn : ''}`} title="굵게 (Ctrl+B)" onClick={() => toggle('bold', '굵게')}>
+                <b>B</b>
+              </button>
+              <button type="button" className={`${pm.tool} ${focusStyle.italic ? pm.toolOn : ''}`} title="기울임 (Ctrl+I)" onClick={() => toggle('italic', '기울임')}>
+                <i>I</i>
+              </button>
+              <button type="button" className={`${pm.tool} ${focusStyle.underline ? pm.toolOn : ''}`} title="밑줄 (Ctrl+U)" onClick={() => toggle('underline', '밑줄')}>
+                <u>U</u>
+              </button>
+              <button type="button" className={`${pm.tool} ${focusStyle.strike ? pm.toolOn : ''}`} title="취소선" onClick={() => toggle('strike', '취소선')}>
+                <s>S</s>
+              </button>
+            </span>
+            <span className={pm.group}>
+              <ColorPalette
+                title="글자색"
+                value={focusStyle.fg}
+                noneLabel="자동 (색 지우기)"
+                button={
+                  <span className={pm.inkBar}>
+                    <b>가</b>
+                    <i style={{ background: focusStyle.fg ?? '#000000' }} />
+                  </span>
+                }
+                onPick={(c) => applyStyle({ fg: c }, c ? '글자색' : '글자색 지우기')}
+              />
+              <ColorPalette
+                title="칸 색"
+                value={focusStyle.bg}
+                noneLabel="채우기 없음"
+                button={
+                  <span className={pm.inkBar}>
+                    <span aria-hidden="true">🪣</span>
+                    <i style={{ background: focusStyle.bg ?? '#FFFFFF', border: '1px solid #d0d0d0' }} />
+                  </span>
+                }
+                onPick={(c) => applyStyle({ bg: c }, c ? '칸 색' : '칸 색 지우기')}
+              />
+            </span>
+            <span className={pm.group}>
+              <BorderMenu color={borderColor} weight={borderWeight} onColor={setBorderColor} onWeight={setBorderWeight} onPick={applyBorder} />
+              <IconMenu title="가로 정렬" icons={ALIGN_ICONS} value={focusStyle.align ?? 'left'} onPick={(k) => applyStyle({ align: k }, '가로 정렬')} />
+              <IconMenu title="세로 정렬" icons={VALIGN_ICONS} value={focusStyle.valign ?? 'middle'} onPick={(k) => applyStyle({ valign: k }, '세로 정렬')} />
+              <IconMenu title="텍스트 줄바꿈" icons={WRAP_ICONS} value={focusStyle.wrap ?? 'overflow'} onPick={(k) => applyStyle({ wrap: k === 'overflow' ? null : k }, '텍스트 줄바꿈')} />
+              <button type="button" className={pm.iconTool} title="메모" onClick={() => void editNote()}>
+                {TOOL_ICONS.note}메모
+              </button>
+              <button type="button" className={pm.iconTool} title="서식 지우기" onClick={clearFormat}>
+                {TOOL_ICONS.clearFormat}서식 지우기
+              </button>
+            </span>
+          </>
+        ) : null}
+        <span className={pm.group}>
+          <FreezeMenu
+            icon={TOOL_ICONS.freeze}
+            cols={view.freezeCols ?? 0}
+            rows={view.freezeRows ?? 0}
+            onCols={(n) => saveView({ ...view, freezeCols: n })}
+            onRows={(n) => saveView({ ...view, freezeRows: n })}
+          />
+          {Object.values(filters).some((v) => v && v.length > 0) || sort ? (
+            <button
+              type="button"
+              className={pm.iconTool}
+              onClick={() => {
+                setFilters({})
+                setSort(null)
+              }}
+            >
+              {TOOL_ICONS.filterClear}필터·정렬 해제
+            </button>
+          ) : null}
+        </span>
+        <span className={pm.group} title="금액 보기 기준">
+          <button type="button" className={`${pm.tool} ${viewIncl ? '' : pm.toolOn}`} style={{ width: 'auto', padding: '0 8px' }} onClick={() => setViewIncl(false)}>
+            공급가
+          </button>
+          <button type="button" className={`${pm.tool} ${viewIncl ? pm.toolOn : ''}`} style={{ width: 'auto', padding: '0 8px' }} onClick={() => setViewIncl(true)}>
+            부·포
+          </button>
+        </span>
+        <span className={pm.group} title="시트 배율 (5% 단위, 이 컴퓨터에 저장)">
+          {TOOL_ICONS.zoom}
+          <Stepper title="시트 배율" value={zoom} min={50} max={200} step={5} suffix="%" wide onChange={(n) => saveView({ ...view, zoom: n })} />
+        </span>
+      </div>
+
+      <FormulaBar
+        address={focus ? `${focus.col}${String(rowNo.get(focus.rowId) ?? '')}` : ''}
+        value={fxCell ? (fxCell.raw ?? fxCell.text) : ''}
+        editable={!!fxCell?.editable && mayEdit}
+        draft={fxDraft && fxDraft.key === fxKey ? fxDraft.text : null}
+        onDraft={(text) => setFxDraft({ key: fxKey, text })}
+        onCancel={() => setFxDraft(null)}
+        onCommit={(text) => {
+          setFxDraft(null)
+          if (focus) writeCells('칸 고치기', [{ rowId: focus.rowId, col: focus.col, text }])
+        }}
+      />
+
+      <div className={pm.gridWrap} style={{ ['--pm-zoom' as string]: String(z), maxHeight: 'calc(100vh - 300px)' } as CSSProperties}>
+        <ReactGrid
+          rows={[lettersRow, ...gridRows]}
+          columns={columns}
+          minRowHeight={4}
+          customCellTemplates={{ sheet: new SheetCellTemplate(), sheetHeader: new SheetHeaderTemplate() }}
+          onCellsChanged={onCellsChanged as unknown as (changes: CellChange[]) => void}
+          onFocusLocationChanged={onFocusLocationChanged}
+          onSelectionChanged={onSelectionChanged}
+          onColumnResized={(id: Id, width: number) => {
+            if (String(id) === RH || !mayEdit) return
+            act('열 폭', (d) => (d.cols[String(id)] = Math.max(12, Math.round(width / z))))
+          }}
+          stickyTopRows={1 + Math.min(view.freezeRows ?? 0, model.length)}
+          stickyLeftColumns={1 + (view.freezeCols ?? 0)}
+          enableRangeSelection
+          enableRowSelection
+          enableColumnSelection
+          enableFillHandle
+          enableColumnResizeOnAllHeaders
+        />
+      </div>
+
+      {menu
+        ? createPortal(
+            <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.min(menu.y, window.innerHeight - 140) }} role="menu">
+              {(() => {
+                const rows = menuRows(menu.rowId)
+                const label = rows.length === 1 ? `${String(rowNo.get(rows[0]!.id) ?? '')}행` : `${String(rows.length)}개 행`
+                const deletable = rows.some((r) => r.spend || r.kind === 'top')
+                return (
+                  <>
+                    <button type="button" role="menuitem" onClick={() => insertRows(menu.rowId, 'above')}>
+                      위에 행 {rows.length}개 넣기
+                    </button>
+                    <button type="button" role="menuitem" onClick={() => insertRows(menu.rowId, 'below')}>
+                      아래에 행 {rows.length}개 넣기
+                    </button>
+                    {deletable ? (
+                      <button type="button" role="menuitem" className={css.ctxDanger} onClick={() => void deleteRows(menu.rowId)}>
+                        {label} 지우기
+                      </button>
+                    ) : null}
+                  </>
+                )
+              })()}
+            </div>,
+            document.body,
+          )
+        : null}
+
+      {subPick
+        ? createPortal(
+            <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(subPick.x, window.innerWidth - 260), top: Math.min(subPick.y, window.innerHeight - 260), maxHeight: 260, overflow: 'auto' }} role="listbox">
+              {subOptions.length === 0 ? <span className={css.ctxEmpty}>위쪽 표에 소분류를 먼저 적어 주세요.</span> : null}
+              {subOptions.map((o) => (
+                <button
+                  key={`${o.jobId}|${o.minor}`}
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  onClick={() => {
+                    const key = subPick.key
+                    setSubPick(null)
+                    act('소분류', (d) => {
+                      d.rows = d.rows.map((r) => (r.key === key ? { ...r, subtask: o.minor, jobId: o.jobId } : r))
+                    })
+                  }}
+                >
+                  {o.label}
+                </button>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
+
+      {calRow ? (
+        <CalendarPopup
+          key={calRow.key}
+          anchor={calAnchor}
+          value={lineIso(calRow as Line, readDay) ?? ''}
+          onPick={(next) => {
+            const key = calRow.key
+            setCalKey(null)
+            act('지출일자', (d) => {
+              d.rows = d.rows.map((r) => (r.key === key ? { ...r, day: dayLabel(next), iso: next } : r))
+            })
+          }}
+          onClose={() => setCalKey(null)}
+        />
+      ) : null}
+
+      {filterPop ? (
+        <FilterPopover
+          key={filterPop.col}
+          x={filterPop.x}
+          y={filterPop.y}
+          label={model.find((r) => r.kind === 'head2')?.cells[filterPop.col].text ?? ''}
+          values={[
+            ...new Set(
+              buildGrid({ title: '', jobs: [], spend: allRows, viewIncl, mayEdit: false, readAmount: normalizeAmount, readDay })
+                .filter((r) => r.spend && (r.spend.po || !isBlankSpend(r.spend)))
+                .map((r) => r.cells[filterPop.col].text),
+            ),
+          ].sort((a, b) => a.localeCompare(b, 'ko'))}
+          selected={filters[filterPop.col] ?? []}
+          onApply={(vals) => {
+            setFilters((f) => ({ ...f, [filterPop.col]: vals }))
+            setFilterPop(null)
+          }}
+          sortable
+          onSort={(dir) => {
+            setSort(dir ? { col: filterPop.col, dir } : null)
+            setFilterPop(null)
+          }}
+          onClose={() => setFilterPop(null)}
+        />
+      ) : null}
+
+      {reg ? (
+        <ImcPoModal
+          purchaseOrder={null}
+          fixedJob={{ id: reg.line.jobId, title: jobs.find((j) => j.id === reg.line.jobId)?.jobName ?? '' }}
+          jobScopeProjectId={projectId}
+          onKindChange={() => undefined}
+          seed={{ line: reg.line, memo: reg.memo }}
+          onClose={() => setReg(null)}
+          onSaved={(m, saved) => void afterPoSaved(m, saved)}
+        />
+      ) : null}
+      {editPoId && editPo.data ? (
+        <ImcPoModal
+          purchaseOrder={editPo.data}
+          fixedJob={null}
+          jobScopeProjectId={projectId}
+          onKindChange={() => undefined}
+          onClose={() => setEditPoId(null)}
+          onSaved={(m) => void afterPoSaved(m)}
+        />
+      ) : null}
+    </div>
+  )
+}

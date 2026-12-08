@@ -57,7 +57,7 @@ function thisYear(): number {
   return new Date().getFullYear()
 }
 // 공제 분류 기본 = 부가세 공제 (팀장님 2026-12-08)
-const blank = (jobId = ''): Line => ({ jobId, subtask: '', day: '', amount: '', kind: 'vat' })
+const blank = (jobId = ''): Line => ({ jobId, subtask: '', day: '', memo: '', amount: '', kind: 'vat' })
 const readDay = (t: string) => normalizeDay(t, thisYear())
 /** 공제 분류 칸 색 (팀장님 2026-12-08) — 부가세 공제 #FFC8AA · 3.3% #FFE5A0 · 미공제 #E8EAED. */
 const DEDUCT_BG: Record<DeductKind, string> = { vat: '#FFC8AA', wht: '#FFE5A0', none: '#E8EAED' }
@@ -68,14 +68,15 @@ function lineFromPo(p: PurchaseOrderRow): Line {
     jobId: p.jobId,
     subtask: p.poSubtask ?? '',
     ...(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? { day: dayLabel(iso), iso } : { day: iso }),
+    memo: p.poName ?? '',
     amount: p.poTaxSum ?? p.poPriceSum ?? '',
     kind: deductFromRate(p.poTax),
   }
 }
-const COLS = ['작업', '소분류', '지출일자', '지출금액', '공제 분류', '공제 후 금액'] as const
-const isBlank = (l: Line) => !l.subtask.trim() && !l.day.trim() && !l.amount.trim()
+const COLS = ['작업', '소분류', '지출일자', '지출내역', '지출금액', '공제 분류', '공제 후 금액'] as const
+const isBlank = (l: Line) => !l.subtask.trim() && !l.day.trim() && !(l.memo ?? '').trim() && !l.amount.trim()
 /** 합계 줄의 '합계' 칸이 덮는 열 수 (A·B·C). */
-const SUM_LABEL_COLS = 3
+const SUM_LABEL_COLS = 4
 
 
 interface Props {
@@ -164,7 +165,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
 
   /* 엑셀처럼 — 방향키·Enter·Tab, 여러 칸 붙여넣기(작업·소분류는 이름으로 찾는다). */
   const cellId = (r: number, c: number) => `imcpo-${String(r)}-${String(c)}`
-  const focusCell = (r: number, c: number) => document.getElementById(cellId(Math.max(0, Math.min(lines.length - 1, r)), Math.max(0, Math.min(4, c))))?.focus()
+  const focusCell = (r: number, c: number) => document.getElementById(cellId(Math.max(0, Math.min(lines.length - 1, r)), Math.max(0, Math.min(5, c))))?.focus()
   const onKey = (r: number, c: number) => (e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
     const el = e.currentTarget
     const text = el instanceof HTMLInputElement
@@ -177,7 +178,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
     } else if ((e.key === 'Enter' && e.shiftKey) || (text && e.key === 'ArrowUp')) {
       e.preventDefault()
       focusCell(r - 1, c)
-    } else if (e.key === 'ArrowRight' && atEnd && c < 4 && text) {
+    } else if (e.key === 'ArrowRight' && atEnd && c < 5 && text) {
       e.preventDefault()
       focusCell(r, c + 1)
     } else if (e.key === 'ArrowLeft' && atStart && c > 0 && text) {
@@ -203,8 +204,9 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
           if (hit) line.jobId = hit.id
         } else if (col === 1) line.subtask = t
         else if (col === 2) Object.assign(line, withDay(line, t, readDay))
-        else if (col === 3) line.amount = t
-        else if (col === 4) {
+        else if (col === 3) line.memo = v.trim()
+        else if (col === 4) line.amount = t
+        else if (col === 5) {
           const hit = DEDUCT_KINDS.find((d) => d.label === t || t.replace(/\s/g, '').includes(d.label.replace(/\s/g, '').replace('공제', '')))
           if (hit) line.kind = hit.value
         }
@@ -336,7 +338,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
       const orig = origOf(r.line.poId)
       const after = centsToText(r.c.after)
       return {
-        poName: orig?.poName ?? null,
+        poName: (r.line.memo ?? '').trim() || null,
         poWorkCode: orig?.poWorkCode ?? '기타',
         poType: 'IMC',
         poCategory: job?.jobCategory ?? orig?.poCategory ?? null,
@@ -365,6 +367,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
         moneyTouched ||
         memoTouched ||
         was.subtask !== r.line.subtask ||
+        (was.memo ?? '').trim() !== (r.line.memo ?? '').trim() ||
         lineIso(was, readDay) !== r.day ||
         toCents(normalizeAmount(was.amount) ?? '') !== r.c.amount ||
         was.kind !== r.line.kind
@@ -518,12 +521,13 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
             <table className={sub.grid}>
               <colgroup>
                 <col style={{ width: 40 }} />
-                <col style={{ width: '22%' }} />
-                <col style={{ width: '18%' }} />
+                <col style={{ width: '17%' }} />
                 <col style={{ width: '14%' }} />
-                <col style={{ width: '15%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '19%' }} />
                 <col style={{ width: '13%' }} />
-                <col style={{ width: '15%' }} />
+                <col style={{ width: '12%' }} />
+                <col style={{ width: '13%' }} />
               </colgroup>
               {/* 머리: 열 문자 줄 / 열 이름 줄(가운데), 사이 테두리 — 세부작업 표와 같다 */}
               <thead>
@@ -643,29 +647,46 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
                         {handle(r, 2)}
                       </td>
                       <td {...tdProps(r, 3)}>
+                        {/* 지출내역 (팀장님 2026-12-08) — IMC 업무 워크시트의 지출내역과 같은 값 (PO 의 po_name) */}
                         <input
                           id={cellId(r, 3)}
+                          autoComplete="off"
+                          className={sub.cell}
+                          value={l.memo ?? ''}
+                          disabled={pending}
+                          maxLength={500}
+                          onFocus={() => setActive({ r, c: 3 })}
+                          onKeyDown={onKey(r, 3)}
+                          onPaste={onPaste(r, 3)}
+                          onChange={(e) => patch(r, { memo: e.target.value })}
+                          aria-label={`${String(r + 1)}행 지출내역`}
+                        />
+                        {handle(r, 3)}
+                      </td>
+                      <td {...tdProps(r, 4)}>
+                        <input
+                          id={cellId(r, 4)}
                           autoComplete="off"
                           className={`${sub.cell} ${sub.num}`}
                           value={l.amount === '' ? '' : (normalizeAmount(l.amount) ? formatMoney(normalizeAmount(l.amount)) : l.amount)}
                           disabled={pending}
                           inputMode="decimal"
-                          onFocus={() => setActive({ r, c: 3 })}
-                          onKeyDown={onKey(r, 3)}
-                          onPaste={onPaste(r, 3)}
+                          onFocus={() => setActive({ r, c: 4 })}
+                          onKeyDown={onKey(r, 4)}
+                          onPaste={onPaste(r, 4)}
                           onChange={(e) => patch(r, { amount: e.target.value.replace(/,/g, '') })}
                           aria-label={`${String(r + 1)}행 지출금액`}
                         />
-                        {handle(r, 3)}
+                        {handle(r, 4)}
                       </td>
-                      <td {...tdProps(r, 4)}>
+                      <td {...tdProps(r, 5)}>
                         <select
-                          id={cellId(r, 4)}
+                          id={cellId(r, 5)}
                           className={sub.cell}
                           value={l.kind}
                           disabled={pending}
-                          onFocus={() => setActive({ r, c: 4 })}
-                          onKeyDown={onKey(r, 4)}
+                          onFocus={() => setActive({ r, c: 5 })}
+                          onKeyDown={onKey(r, 5)}
                           onChange={(e) => patch(r, { kind: e.target.value as DeductKind })}
                           style={{ background: DEDUCT_BG[l.kind] }}
                           aria-label={`${String(r + 1)}행 공제 분류`}
@@ -676,7 +697,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
                             </option>
                           ))}
                         </select>
-                        {handle(r, 4)}
+                        {handle(r, 5)}
                       </td>
                       <td className={sub.calc} title={c && l.kind === 'wht' ? `소득세 ${view(c.incomeTax)} + 지방소득세 ${view(c.localTax)}` : undefined}>
                         {c ? view(c.after) : ''}

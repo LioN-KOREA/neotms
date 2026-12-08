@@ -6,7 +6,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { neotmsApi } from './neotms.client'
 
-import type { ImcSheetLine, ImcSheetLineInput, ImcSheetPerson, ImcSheetProject, ImcSheetView } from './imcSheet.types'
+import type { ImcSheetFormat, ImcSheetFormatPatch, ImcSheetLine, ImcSheetLineInput, ImcSheetPerson, ImcSheetProject, ImcSheetView } from './imcSheet.types'
 export type * from './imcSheet.types'
 
 const BASE = '/api/v0/imc-sheet'
@@ -48,6 +48,9 @@ export const createImcSheetLine = (projectId: string, input: ImcSheetLineInput) 
   neotmsApi<ImcSheetLine>(`${BASE}/projects/${encodeURIComponent(projectId)}/lines`, { method: 'POST', body: input })
 export const updateImcSheetLine = (id: string, input: ImcSheetLineInput) =>
   neotmsApi<ImcSheetLine>(`${BASE}/lines/${encodeURIComponent(id)}`, { method: 'PATCH', body: input })
+/** 서식 고치기 (db/034) — 열쇠마다 덮어쓰고, null 은 지운다. */
+export const patchImcSheetFormat = (projectId: string, patch: ImcSheetFormatPatch) =>
+  neotmsApi<ImcSheetFormat>(`${BASE}/projects/${encodeURIComponent(projectId)}/format`, { method: 'PATCH', body: patch })
 export const deleteImcSheetLine = (id: string) => neotmsApi<void>(`${BASE}/lines/${encodeURIComponent(id)}`, { method: 'DELETE' })
 
 /**

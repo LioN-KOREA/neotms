@@ -7,7 +7,7 @@ import {
   MONEY_STATE_UNPAID,
   PROJECT_MONEY_STATES,
   PROJECT_STATE_QUOTE,
-  PROJECT_STATES,
+  projectStatesFor,
   unsetPlaceholder,
 } from '@/apis/neotms.codes'
 import { ASSIGNABLE_ATTRIBUTES, type ProjectInput, type ProjectRow } from '@/apis/neotms.types'
@@ -723,7 +723,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
              */}
             {unsetState ? <option value="">{unsetState}</option> : null}
             {/* 목록에 없는 값이 저장되어 있어도 지워지지 않게 한다 — neotms.codes.ts */}
-            {codeOptions(PROJECT_STATES, form.prjState).map((o) => (
+            {codeOptions(projectStatesFor(kind === 'imc'), form.prjState).map((o) => (
               <option key={o.value} value={o.value}>
                 {o.label}
               </option>

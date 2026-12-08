@@ -100,6 +100,8 @@ export interface NeotmsNavItem {
   superuserOnly?: true
   /** PM 유저(isPmUser)에게는 숨긴다 — 선결제 메뉴 (팀장님 2026-11-30). */
   hideForPmUser?: true
+  /** IMC 매니저 속성 보유자에게는 숨김 (시스템관리자 역할은 보임) — 인보이스 확인·제출 (팀장님 2026-12-08). */
+  hideForImcUser?: true
   /** 경영지원부·시스템관리자에게만 (청구요청, 팀장님 2026-12-04 — shared/billingAccess). */
   financeOnly?: true
   /** 업무 워크시트 — 쓸 수 있는 시트 종류가 하나라도 있는 사람에게만 (팀장님 2026-12-03, shared/sheetKinds). */
@@ -279,6 +281,7 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
     /* 인보이스 확인·제출 (팀장님 2026-12-07, db/029) — PO 를 볼 수 있는 사람. 벤더 인보이스를 올려 PO 를 확인하고 경영지원부에 제출. */
     menuId: NeotmsMenuId.PURCHASE_ORDER,
     readPermission: NEOTMS_PERMISSION_PO_READ,
+    hideForImcUser: true,
     path: '/invoice-submissions',
     label: '인보이스 확인·제출',
     hint: '벤더 인보이스의 PO 확인과 제출',
@@ -495,6 +498,7 @@ export function readableNav(profile: ProfileView | undefined): readonly NeotmsNa
       // 두면 `superuserOnly` 를 빼먹은 항목이 권한만으로 열리는 쪽으로 실수하게 된다.
       (!item.superuserOnly || hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER)) &&
       (!item.hideForPmUser || !isPmUser(profile)) &&
+      (!item.hideForImcUser || !isImcUser(profile) || profile?.roleCode === SYSADMIN_ROLE_CODE) &&
       (!item.financeOnly || mayProcessBilling(profile)) &&
       (!item.workSheet || sheetKindsFor(profile).length > 0),
   )

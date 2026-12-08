@@ -69,6 +69,22 @@ export interface ImcSheetView {
   jobs: ImcSheetJob[]
   pos: ImcSheetPo[]
   lines: ImcSheetLine[]
+  /** 작업 매출액 합계 — 부가세 포함가 (팀장님 2026-12-08). */
+  salesIncl: string | null
+  /** 시트 서식 (db/034). */
+  format: ImcSheetFormat
+}
+
+/** 칸 꾸밈 — PM 시트 PmStyle 과 같은 모양. */
+export type ImcCellStyle = Record<string, string | number | boolean | null>
+/** db/034 — 칸 열쇠 '<행>:<열>' → { s: 꾸밈, n: 메모 }, 열 → 폭(px). */
+export interface ImcSheetFormat {
+  cells: Record<string, { s?: ImcCellStyle; n?: string }>
+  cols: Record<string, number>
+}
+export interface ImcSheetFormatPatch {
+  cells?: Record<string, { s?: ImcCellStyle; n?: string } | null>
+  cols?: Record<string, number | null>
 }
 
 export interface ImcSheetLineInput {

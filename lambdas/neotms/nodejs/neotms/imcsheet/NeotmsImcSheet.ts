@@ -112,7 +112,13 @@ export type ImcSheetView = {
   jobs: ImcSheetJob[];
   pos: ImcSheetPo[];
   lines: ImcSheetLine[];
+  /** 작업 매출액 합계 — 부가세 포함가 (job_price_ksum + job_price_vat, 팀장님 2026-12-08). */
+  salesIncl: string | null;
+  /** 시트 서식 (db/034) — { cells, cols }. */
+  format: ImcSheetFormat;
 };
+
+export type ImcSheetFormat = { cells: Record<string, { s?: Record<string, unknown>; n?: string }>; cols: Record<string, number> };
 
 const toProject = (row: SqlRow): ImcSheetProject => ({
   id: readId(row, "prj_id") ?? "",
@@ -245,7 +251,7 @@ const JobsOps = (projectId: string): SqlOps<ImcSheetJob[]> => ({
 
 const PosOps = (projectId: string): SqlOps<ImcSheetPo[]> => ({
   sql: `
-    SELECT po.id, po.po_code, po.job_id, po.po_subtask, po.po_sday, po.po_content, po.po_tax_sum, po.po_price_sum,
+    SELECT po.id, po.po_code, po.job_id, po.po_subtask, po.po_sday, po.po_name, po.po_tax_sum, po.po_price_sum,
            po.po_tax, po.po_approved, po.po_money_state
       FROM purchase_order po
      WHERE po.project_id = :pid AND po.deleted = false AND po.po_type = 'IMC'
@@ -259,13 +265,37 @@ const PosOps = (projectId: string): SqlOps<ImcSheetPo[]> => ({
       jobId: readId(r, "job_id") ?? "",
       subtask: readText(r, "po_subtask"),
       day: readText(r, "po_sday"),
-      memo: readText(r, "po_content"),
+      // 지출내역 = PO 의 po_name (팀장님 2026-12-08 — IMC PO 창의 지출내역 칸). 비고(po_content)와 다르다.
+      memo: readText(r, "po_name"),
       amount: readMoney(r, "po_tax_sum"),
       after: readMoney(r, "po_price_sum"),
       rate: readMoney(r, "po_tax"),
       approved: readBool(r, "po_approved") === true,
       moneyState: readText(r, "po_money_state"),
     })),
+});
+
+const SalesOps = (projectId: string): SqlOps<string | null> => ({
+  sql: `
+    SELECT SUM(COALESCE(j.job_price_ksum, 0) + COALESCE(j.job_price_vat, 0)) AS sales
+      FROM job j
+     WHERE j.project_id = :pid AND j.deleted = false
+  `,
+  parameters: [param("pid", projectId, "id")],
+  mapper: (rows) => (rows[0] ? readMoney(rows[0], "sales") : null),
+});
+
+const asRecord = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+const FormatOps = (projectId: string): SqlOps<ImcSheetFormat> => ({
+  sql: `SELECT data FROM imc_sheet_format WHERE project_id = :pid`,
+  parameters: [param("pid", projectId, "id")],
+  mapper: (rows) => {
+    const d = asRecord(rows[0]?.["data"]);
+    const cols: Record<string, number> = {};
+    for (const [k, w] of Object.entries(asRecord(d["cols"]))) if (typeof w === "number") cols[k] = w;
+    return { cells: asRecord(d["cells"]) as ImcSheetFormat["cells"], cols };
+  },
 });
 
 const LinesOps = (projectId: string): SqlOps<ImcSheetLine[]> => ({
@@ -341,11 +371,13 @@ export async function readImcSheet(caller: NeotmsCaller, projectId: string): Pro
   return runDb("imc sheet read", async () => {
     const project = (await pgQuery(ProjectOps(projectId, caller.staffId))).data;
     if (!project) return notFound("IMC project");
-    const [facts, jobs, pos, lines] = await Promise.all([
+    const [facts, jobs, pos, lines, sales, format] = await Promise.all([
       pgQuery(StaffFactsOps(caller.staffId)),
       pgQuery(JobsOps(projectId)),
       pgQuery(PosOps(projectId)),
       pgQuery(LinesOps(projectId)),
+      pgQuery(SalesOps(projectId)),
+      pgQuery(FormatOps(projectId)),
     ]);
     const { involved, ...rest } = project;
     return ok({
@@ -354,7 +386,72 @@ export async function readImcSheet(caller: NeotmsCaller, projectId: string): Pro
       jobs: jobs.data,
       pos: pos.data,
       lines: lines.data,
+      salesIncl: sales.data,
+      format: format.data,
     });
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* 서식 (db/034, 팀장님 2026-12-08)                                             */
+/* -------------------------------------------------------------------------- */
+
+const CELL_KEY = v.pipe(v.string(), v.minLength(1), v.maxLength(120));
+const StyleValue = v.union([v.string(), v.number(), v.boolean(), v.null()]);
+export const ImcSheetFormatPatchSchema = v.object({
+  /** 칸 서식·메모 — null 이면 그 칸 서식을 지운다. */
+  cells: v.optional(
+    v.pipe(
+      v.record(CELL_KEY, v.nullable(v.object({ s: v.optional(v.record(v.pipe(v.string(), v.maxLength(30)), StyleValue)), n: v.optional(v.pipe(v.string(), v.maxLength(2000))) }))),
+      v.check((r) => Object.keys(r).length <= 5000, "한 번에 고칠 수 있는 칸이 너무 많습니다."),
+    ),
+  ),
+  /** 열 폭(px) — null 이면 기본 폭. */
+  cols: v.optional(v.record(v.pipe(v.string(), v.maxLength(10)), v.nullable(v.pipe(v.number(), v.minValue(12), v.maxValue(2000))))),
+});
+export type ImcSheetFormatPatch = v.InferOutput<typeof ImcSheetFormatPatchSchema>;
+
+/** 바꿀 것(set)·지울 것(del)으로 나눈다. 순수 함수 (시험용). */
+export function splitPatch<T>(rec: Record<string, T | null> | undefined): { set: Record<string, T>; del: string[] } {
+  const set: Record<string, T> = {};
+  const del: string[] = [];
+  for (const [k, val] of Object.entries(rec ?? {})) {
+    if (val === null) del.push(k);
+    else set[k] = val;
+  }
+  return { set, del };
+}
+
+export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: string, input: ImcSheetFormatPatch): Promise<ResponseData<ImcSheetFormat | string>> {
+  if (!canUseImcSheet(caller)) return FORBIDDEN_VIEW;
+  return runDb("imc sheet format", async () => {
+    const right = await editRight(caller, projectId);
+    if (!right) return notFound("IMC project");
+    if (!right.may) return FORBIDDEN_EDIT;
+    const cells = splitPatch(input.cells);
+    const cols = splitPatch(input.cols);
+    await pgExecuteCount({
+      sql: `
+        INSERT INTO imc_sheet_format (project_id, data, updated_at, updated_by)
+        VALUES (:pid, jsonb_build_object('cells', :cset, 'cols', :colset), now(), :by)
+        ON CONFLICT (project_id) DO UPDATE SET
+          data = jsonb_build_object(
+            'cells', (COALESCE(imc_sheet_format.data->'cells', '{}'::jsonb) || :cset) - :cdel,
+            'cols',  (COALESCE(imc_sheet_format.data->'cols',  '{}'::jsonb) || :colset) - :coldel
+          ),
+          updated_at = now(),
+          updated_by = :by
+      `,
+      parameters: [
+        param("pid", projectId, "id"),
+        param("cset", cells.set, "json"),
+        param("cdel", cells.del, "textArray"),
+        param("colset", cols.set, "json"),
+        param("coldel", cols.del, "textArray"),
+        param("by", caller.mgrId),
+      ],
+    });
+    return ok((await pgQuery(FormatOps(projectId))).data);
   });
 }
 

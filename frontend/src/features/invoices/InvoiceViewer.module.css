@@ -8,14 +8,17 @@
 .workspace.stack {
   flex-direction: column;
 }
+/* 기본 폭 = A4 세로 PDF 의 폭이 80% 로 다 보일 만큼 (팀장님 2026-12-08): 595pt×4/3×0.8 ≈ 635px + 여백·스크롤 막대. */
 .viewerSlot {
-  flex: 0 0 56%;
+  flex: 0 0 700px;
+  max-width: 62%;
   min-width: 0;
   min-height: 0;
   display: flex;
 }
 .stack .viewerSlot {
   flex-basis: 52%;
+  max-width: none;
 }
 .side {
   flex: 1 1 0;

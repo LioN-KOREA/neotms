@@ -63,7 +63,7 @@ export function InvoiceFileModal({
 
   return (
     <Modal
-      title={`인보이스 원본 — ${sub.vendorName || sub.fileName}`}
+      title={`인보이스 대조 검토 — ${sub.vendorName || sub.fileName}`}
       onClose={onClose}
       width={1880}
       footer={

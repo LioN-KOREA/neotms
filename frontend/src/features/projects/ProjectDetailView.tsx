@@ -28,9 +28,10 @@ import {
   useDeleteJob,
   useDeletePurchaseOrder,
   useUpdateJob,
+  useUpdateProject,
   useUpdatePurchaseOrder,
 } from '@/apis/queries/neotms.mutation'
-import { CODE_DOMAIN, codeOptions, JOB_STATES, PO_STATES, PROJECT_STATES_CLOSED } from '@/apis/neotms.codes'
+import { CODE_DOMAIN, codeOptions, JOB_STATES, PO_STATES, PROJECT_STATES_CLOSED, projectStatesFor } from '@/apis/neotms.codes'
 import {
   type JobRow,
   type PurchaseOrderRow,
@@ -175,6 +176,8 @@ export function ProjectDetailView() {
   const fieldName = useCodeNames(CODE_DOMAIN.PRJCAT)
   /** 분야 IMC 프로젝트 — 견적서·인계 단추를 숨긴다 (팀장님 2026-12-07). */
   const codesAll = useCodes().data?.items
+  const updateProject = useUpdateProject()
+  const [stateError, setStateError] = useState<unknown>(null)
   const subFieldName = useCodeNames(CODE_DOMAIN.FIELD)
 
   const [editingProject, setEditingProject] = useState(false)
@@ -704,7 +707,31 @@ export function ProjectDetailView() {
             <div className={ui.detailItem}>
               <span className={ui.detailLabel}>진행 상태</span>
               <span className={ui.detailValue}>
-                <StatusChip value={project.prjState} />
+                {/* 정보란에서 바로 바꾸기 (팀장님 2026-12-08) — 프로젝트를 고칠 수 있는 사람. IMC 는 '완료'. */}
+                {mayUpdateProject ? (
+                  <select
+                    className={ui.select}
+                    style={{ width: 'auto', minWidth: 110, height: 28, padding: '0 8px' }}
+                    value={project.prjState ?? ''}
+                    disabled={updateProject.isPending}
+                    aria-label="진행 상태"
+                    onChange={(e) => {
+                      const next = e.target.value
+                      setStateError(null)
+                      updateProject.mutate({ id: project.id, input: { prjState: next } }, { onError: (err) => setStateError(err) })
+                    }}
+                  >
+                    {project.prjState ? null : <option value="">(없음)</option>}
+                    {codeOptions(projectStatesFor(isImcProject(project.prjField, codesAll)), project.prjState).map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                ) : (
+                  <StatusChip value={project.prjState} />
+                )}
+                {stateError ? <ErrorNotice error={stateError} /> : null}
               </span>
             </div>
             {/*

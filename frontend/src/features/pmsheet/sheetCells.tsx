@@ -22,6 +22,8 @@ import {
   type UncertainCompatible,
 } from '@silevis/reactgrid'
 import { FunnelIcon } from './menuIcons'
+import { GhostInput } from './GhostInput'
+import { CalendarGlyph } from '@/shared/ui/DateField'
 import { PersonEditor } from './PersonEditor'
 import css from './PmSheet.module.css'
 import { HeaderName } from './HeaderName'
@@ -89,7 +91,16 @@ export interface SheetCell extends Cell {
   multiline?: boolean
   /** 입력기에서 목록으로 고른 번역가 id (고친 결과에 실려 시트로 간다). */
   pickedId?: string | null
+  /**
+   * 직접 입력 + 자동완성 (IMC 시트 소분류, 팀장님 2026-12-08): 치는 글과 앞부분이 맞는 항목이 있으면 나머지를 회색으로
+   * 보이고, Tab 을 누르면 그 글로 채운다.
+   */
+  complete?: string[]
+  /** 달력 단추 (IMC 시트 지출일자) — 누르면 그 단추를 기준으로 달력을 연다. */
+  onCalendar?: (anchor: HTMLElement) => void
 }
+
+
 
 /** 한 번 클릭 목록(onQuickPick)을 더블클릭과 가르는 타이머 — 더블클릭이면 목록 대신 직접 입력. */
 let quickTimer = 0
@@ -319,6 +330,21 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
               {cell.openLabel ?? '변경'}
             </button>
           ) : null}
+          {cell.onCalendar && !cell.nonEditable ? (
+            <button
+              type="button"
+              className={css.caretBtn}
+              title="달력"
+              aria-label="달력"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                cell.onCalendar?.(e.currentTarget)
+              }}
+            >
+              <CalendarGlyph />
+            </button>
+          ) : null}
           {cell.onCaret && !cell.nonEditable ? (
             <button
               type="button"
@@ -343,6 +369,17 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
     }
 
     const initial = cell.raw ?? cell.text
+    if (cell.complete) {
+      return (
+        <GhostInput
+          initial={initial}
+          options={cell.complete}
+          onChange={(text) => onCellChanged(this.getCompatibleCell({ ...cell, text, raw: text }), false)}
+          onCommit={(text) => onCellChanged(this.getCompatibleCell({ ...cell, text, raw: text }), true)}
+          onCancel={() => onCellChanged(cell, false)}
+        />
+      )
+    }
     if (cell.person) {
       return (
         <PersonEditor

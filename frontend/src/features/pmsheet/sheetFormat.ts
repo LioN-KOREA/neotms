@@ -220,3 +220,10 @@ export const isUrl = (text: string | null | undefined): text is string =>
   !!text && /^(https?:\/\/|www\.)\S+$/i.test(text.trim())
 
 export const hrefOf = (text: string) => (/^www\./i.test(text.trim()) ? `https://${text.trim()}` : text.trim())
+
+/** 자동완성 후보 — 친 글로 시작하는 첫 항목 (대소문자 무시, 친 글보다 길 때만). IMC 시트 소분류 (팀장님 2026-12-08). */
+export function ghostOf(typed: string, options: readonly string[]): string | null {
+  if (!typed) return null
+  const t = typed.toLowerCase()
+  return options.find((o) => o.length > typed.length && o.toLowerCase().startsWith(t)) ?? null
+}

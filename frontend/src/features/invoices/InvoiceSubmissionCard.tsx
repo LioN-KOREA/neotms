@@ -1,7 +1,7 @@
 /**
  * 인보이스 한 장 (팀장님 2026-12-07, db/029) — 등록 창과 업무 > 인보이스 확인·제출 목록이 같이 쓴다.
  *
- *   머리: 파일 이름 [원본 보기] · 벤더 · 합계 · 상태 · (돌려받았으면 사유)
+ *   머리: 파일 이름 [인보이스 대조 검토] · 벤더 · 합계 · 상태 · (돌려받았으면 사유)
  *   PO 줄 표 (InvoiceLinesTable) · [PO 추가] (작성 중일 때)
  *   아래 버튼 (작성 중인 내 인보이스): [제출·메일송부] [제출] [취소] — 앞의 둘은 모든 PO 가 확인되어야 켜진다.
  */
@@ -95,8 +95,15 @@ export function InvoiceSubmissionCard({ sub, me, mode, notes, collapsed, hideFil
         </span>
         <span className={ui.spacer} />
         {hideFileButton ? null : (
-          <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => setViewing(true)} title={`${sub.fileName} — 원본과 PO 표를 나란히 봅니다`}>
-            원본 보기
+          // 인보이스 대조 검토 (팀장님 2026-12-08) — 원본과 PO 표를 나란히. 짙은 보라 = 원본 보기 창의 ‹ ›·보고 있는 표 테두리와 같은 색.
+          <button
+            type="button"
+            className={`${ui.btn} ${ui.btnSm}`}
+            style={{ background: '#7030A0', borderColor: '#7030A0', color: '#FFFFFF', fontWeight: 700 }}
+            onClick={() => setViewing(true)}
+            title={`${sub.fileName} — 원본과 PO 표를 나란히 놓고 대조합니다`}
+          >
+            인보이스 대조 검토
           </button>
         )}
         <span className={ui.hint}>

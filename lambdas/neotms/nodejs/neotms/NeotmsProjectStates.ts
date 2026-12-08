@@ -65,6 +65,13 @@ export const PROJECT_STATE_CANCELLED = "취소";
  * The order is not load-bearing anywhere; it is kept aligned with the client so the two lists can
  * be compared by eye when production values are finally profiled.
  */
+/**
+ * IMC 프로젝트 (팀장님 2026-12-08): '납품' 대신 '완료', IMC 업무 워크시트에서 [아카이빙] 하면 '종료'
+ * (시트 왼쪽 '종료 프로젝트' 로 간다). 다른 프로젝트는 쓰지 않는다.
+ */
+export const PROJECT_STATE_IMC_DONE = "완료";
+export const PROJECT_STATE_IMC_ENDED = "종료";
+
 export const PROJECT_STATES: readonly string[] = [
   PROJECT_STATE_QUOTE,
   PROJECT_STATE_ACTIVE,
@@ -72,6 +79,9 @@ export const PROJECT_STATES: readonly string[] = [
   PROJECT_STATE_HOLD,
   PROJECT_STATE_CANCELLED,
 ];
+
+/** 화면이 아는 모든 진행 상태 — 위 다섯 + IMC 의 완료·종료 (대시보드 '알 수 없는 상태' 거르기에 쓴다). */
+export const PROJECT_STATES_KNOWN: readonly string[] = [...PROJECT_STATES, PROJECT_STATE_IMC_DONE, PROJECT_STATE_IMC_ENDED];
 
 /**
  * The states that end a project: nothing about it can be late any more.
@@ -90,4 +100,6 @@ export const PROJECT_STATES: readonly string[] = [
 export const PROJECT_STATES_CLOSED: readonly string[] = [
   PROJECT_STATE_DONE,
   PROJECT_STATE_CANCELLED,
+  PROJECT_STATE_IMC_DONE,
+  PROJECT_STATE_IMC_ENDED,
 ];
