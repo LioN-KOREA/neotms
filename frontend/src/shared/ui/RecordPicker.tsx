@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent } from 'react'
+import { useRef, type KeyboardEvent, type ReactNode } from 'react'
 import { describeError } from '@/shared/utils/errors'
 import ui from './ui.module.css'
 
@@ -26,7 +26,7 @@ export interface PickerOption {
 interface Props {
   /** `<label htmlFor>` 와 입력란을 잇는다. 화면 안에서 유일해야 한다. */
   id: string
-  label: string
+  label: ReactNode
   required?: boolean
   /** 이미 고른 값. null 이면 검색란을 보여 준다. */
   selected: PickerOption | null

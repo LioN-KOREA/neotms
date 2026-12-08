@@ -33,6 +33,7 @@
 // timezone ever has to be guessed: a date has no timezone, and a timestamp with an assumed one is
 // the classic way a KST deadline becomes the previous day.
 
+import { PROJECT_CORP_PREFIXES } from "./NeotmsCodes.js";
 import * as v from "valibot";
 import { HANDOVER_FORMATS, HANDOVER_LAYOUTS } from "./handover/NeotmsHandoverMail.js";
 import {
@@ -233,6 +234,11 @@ export const ProjectCreateSchema = v.object({
   customerId: IdSchema,
   /** Which group entity invoices this project, and therefore whose letterhead is used. */
   corpId: settable(IdSchema),
+  /**
+   * 법인 앞 글자 (팀장님 2026-12-08, db/032) — 등록창은 이것으로 법인을 고른다. 서버가 corp.id 로 바꿔
+   * `corpId` 에 넣는다. 등록 때는 필수(매니저가 확인), 수정 때 바꿔도 프로젝트 코드는 그대로.
+   */
+  corpPrefix: v.optional(v.picklist(PROJECT_CORP_PREFIXES)),
   coinCode: settable(CodeSchema),
   /** The SALES manager, who owns the customer relationship. */
   prjMgrId: settable(IdSchema),

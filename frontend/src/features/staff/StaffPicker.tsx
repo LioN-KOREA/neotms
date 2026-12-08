@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { useAssignableStaff } from '@/apis/queries/neotms.query'
 import type { AssignableAttribute, AssignableStaff } from '@/apis/neotms.types'
 import { RecordPicker, type PickerOption } from '@/shared/ui/RecordPicker'
@@ -23,7 +23,7 @@ interface Props {
   attribute: AssignableAttribute
   /** `<label htmlFor>` target; must be unique on the screen. */
   id: string
-  label: string
+  label: ReactNode
   value: PickerOption | null
   onChange: (option: PickerOption | null) => void
   required?: boolean

@@ -524,7 +524,12 @@ export function isImcUser(profile: ProfileView | undefined): boolean {
   return hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_IMC)
 }
 
-/** 선결제 생성·수정·삭제 — 영업·경영지원부·MICE·IMC·관리자(속성 또는 역할). 서버 mayWritePrepayment 와 같은 기준. */
+/** MICE 유저 — 'MICE 매니저' 속성 보유자. 프로젝트 등록창 기본 모양이 MICE (팀장님 2026-12-08). */
+export function isMiceUser(profile: ProfileView | undefined): boolean {
+  return hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_MICE)
+}
+
+/** 선결제 생성·수정·삭제 —영업·경영지원부·MICE·IMC·관리자(속성 또는 역할). 서버 mayWritePrepayment 와 같은 기준. */
 export function mayWritePrepayment(profile: ProfileView | undefined): boolean {
   return (
     profile?.roleCode === SYSADMIN_ROLE_CODE ||

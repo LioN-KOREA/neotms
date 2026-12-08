@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
+import { corpNameOf } from './corps'
 import { BillingRequestModal } from './BillingRequestModal'
 import { progressColor, projectMoneyFacts } from './billingRequestMath'
 import { useProjectBilling } from '@/apis/billing.api'
@@ -692,6 +693,11 @@ export function ProjectDetailView() {
                 같은 이유로 세금계산서 칸은 **남겨 두지 않았다.** 등록 폼에 그 칸이 없어진 뒤로는
                 여기 서 있는 값이 영원히 같은 값이고, '모든 필드' 격자에 바뀔 수 없는 칸이 끼면
                 담당자는 어디서 고치는지를 찾게 된다. */}
+            {/* 법인 — 정보란 맨 앞 (팀장님 2026-12-08, db/032) */}
+            <div className={ui.detailItem}>
+              <span className={ui.detailLabel}>법인</span>
+              <span className={ui.detailValue}>{project.corpName || corpNameOf(project.corpPrefix) || '-'}</span>
+            </div>
             <div className={ui.detailItem}>
               <span className={ui.detailLabel}>진행 상태</span>
               <span className={ui.detailValue}>

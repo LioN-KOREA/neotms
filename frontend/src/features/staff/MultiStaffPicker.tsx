@@ -15,12 +15,14 @@ interface Props {
   attribute: AssignableAttribute
   id: string
   label: string
+  /** 이름표 뒤 작은 안내 글 — 굵지 않게, 한 단계 작게 (팀장님 2026-12-08). */
+  labelNote?: string
   value: readonly PickerOption[]
   onChange: (next: PickerOption[]) => void
   disabled?: boolean
 }
 
-export function MultiStaffPicker({ attribute, id, label, value, onChange, disabled = false }: Props) {
+export function MultiStaffPicker({ attribute, id, label, labelNote, value, onChange, disabled = false }: Props) {
   // 고를 때마다 칸을 새로 그려 입력한 글자를 비운다.
   const [round, setRound] = useState(0)
   return (
@@ -29,7 +31,15 @@ export function MultiStaffPicker({ attribute, id, label, value, onChange, disabl
         key={round}
         attribute={attribute}
         id={id}
-        label={label}
+        label={
+          labelNote ? (
+            <>
+              {label} <span style={{ fontWeight: 400, fontSize: 10 }}>{labelNote}</span>
+            </>
+          ) : (
+            label
+          )
+        }
         suggest
         value={null}
         disabled={disabled}

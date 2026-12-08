@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import type { PickerOption } from './RecordPicker'
 import ui from './ui.module.css'
 
@@ -14,7 +14,7 @@ import ui from './ui.module.css'
  */
 export function SuggestPicker(props: {
   id: string
-  label: string
+  label: ReactNode
   required?: boolean
   disabled?: boolean
   placeholder?: string

@@ -6023,6 +6023,8 @@ describe("the handover mail", () => {
     prjCode: "PRJ_028961",
     prjName: "메타바이오메드 사용설명서",
     corpId: null,
+    corpName: null,
+    corpPrefix: null,
     coinCode: null,
     prjMgrId: null,
     prjMgrName: "조선미",

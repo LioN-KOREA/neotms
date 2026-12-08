@@ -71,3 +71,17 @@ export const INVOICE_TRAN_CODE: CodeMint = {
  */
 export const codeExpression = (mint: CodeMint): string =>
   `'${mint.prefix}' || lpad(nextval('${mint.sequence}')::text, ${mint.width}, '0')`;
+
+/**
+ * 법인별 프로젝트 코드 (팀장님 2026-12-08, db/032).
+ *
+ * 프로젝트 코드는 `PROJECT_CODE` 하나가 아니라 법인의 앞 글자로 만든다: `next_project_code(prefix)`
+ * 가 법인마다 따로 센 번호를 붙인다(PRJ 는 기존 `seq_project_code` 를 이어 씀). 코드는 처음 정해지면
+ * 바뀌지 않는다 — 법인을 바꿔도 그대로.
+ */
+export const PROJECT_CORP_PREFIXES = ["PRJ", "LPJ", "BPJ", "WPJ", "JPJ", "TRJ"] as const;
+export type ProjectCorpPrefix = (typeof PROJECT_CORP_PREFIXES)[number];
+
+/** 새 프로젝트 코드 — 그 프로젝트의 법인(`:corp_id`) 앞 글자로. 법인이 없으면 함수가 오류를 낸다. */
+export const PROJECT_CODE_BY_CORP =
+  "next_project_code((SELECT c.prj_prefix FROM corp c WHERE c.id = :corp_id))";

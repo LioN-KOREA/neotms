@@ -832,6 +832,9 @@ export interface ProjectRow {
   prjCode: string
   prjName: string | null
   corpId: string | null
+  /** 법인 이름·코드 앞 글자 (db/032, 2026-12-08). */
+  corpName?: string | null
+  corpPrefix?: string | null
   coinCode: string | null
   /** 영업담당자. */
   prjMgrId: string | null
@@ -900,6 +903,8 @@ export interface ProjectInput {
   /** 필수. 고객사 없는 프로젝트는 매출 귀속이 불가능하다. */
   customerId: string
   corpId?: string | null
+  /** 법인 앞 글자 PRJ·LPJ·BPJ·WPJ·JPJ·TRJ (db/032) — 등록 때 필수, 프로젝트 코드 앞 글자. */
+  corpPrefix?: string
   coinCode?: string | null
   prjMgrId?: string | null
   prjPmId?: string | null

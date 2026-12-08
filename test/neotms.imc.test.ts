@@ -8,6 +8,9 @@ import {
   imcFieldCode,
   isBlankSubtask,
   isImcProject,
+  kindFieldCode,
+  kindOfField,
+  nextProjectKind,
   subtaskDiff,
   subtaskTotals,
   toCents,
@@ -29,6 +32,32 @@ describe("IMC — 프로젝트 분야", () => {
     expect(isImcProject("F4", codes)).toBe(true);
     expect(isImcProject("F1", codes)).toBe(false);
     expect(isImcProject(null, codes)).toBe(false);
+  });
+});
+
+describe("프로젝트 창 모양 토글 (팀장님 2026-12-08)", () => {
+  const codes = [
+    { code: "F1", codeName: "번역", codeParent: "PRJCAT" },
+    { code: "F4", codeName: "IMC", codeParent: "PRJCAT" },
+    { code: "F5", codeName: "MICE", codeParent: "PRJCAT" },
+  ] as never[];
+  test("번역 → IMC → MICE → 번역 순서로 돈다", () => {
+    expect(nextProjectKind("translation")).toBe("imc");
+    expect(nextProjectKind("imc")).toBe("mice");
+    expect(nextProjectKind("mice")).toBe("translation");
+  });
+  test("모양마다 같은 이름의 분야 코드가 기본값", () => {
+    expect(kindFieldCode("translation", codes)).toBe("F1");
+    expect(kindFieldCode("imc", codes)).toBe("F4");
+    expect(kindFieldCode("mice", codes)).toBe("F5");
+    expect(kindFieldCode("mice", [] as never[])).toBeNull();
+  });
+  test("수정 창은 저장된 분야로 처음 모양을 정한다", () => {
+    expect(kindOfField("F4", codes)).toBe("imc");
+    expect(kindOfField("F5", codes)).toBe("mice");
+    expect(kindOfField("F1", codes)).toBe("translation");
+    expect(kindOfField("기술·공학", codes)).toBe("translation");
+    expect(kindOfField(null, codes)).toBe("translation");
   });
 });
 

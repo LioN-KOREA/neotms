@@ -13,8 +13,14 @@ import {
 import { ASSIGNABLE_ATTRIBUTES, type ProjectInput, type ProjectRow } from '@/apis/neotms.types'
 import { useCodes, useCustomer, useProfile } from '@/apis/queries/neotms.query'
 import { NEOTMS_PERMISSION_CUSTOMER_UPDATE } from '@/apis/neotms.authorities'
-import { isImcUser, may } from '@/shared/permissions'
-import { imcFieldCode } from '@/features/imc/imc'
+import { isImcUser, isMiceUser, may } from '@/shared/permissions'
+import {
+  kindFieldCode,
+  kindOfField,
+  nextProjectKind,
+  PROJECT_KIND_LABEL,
+  type ProjectKind,
+} from '@/features/imc/imc'
 import { MultiStaffPicker } from '@/features/staff/MultiStaffPicker'
 import { CodeSelect } from '@/shared/ui/CodeSelect'
 import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
@@ -29,6 +35,7 @@ import { StaffPicker } from '@/features/staff/StaffPicker'
 import { useProjectBilling } from '@/apis/billing.api'
 import { mayProcessBilling } from '@/shared/billingAccess'
 import { ProjectBillingTab } from './ProjectBillingTab'
+import { defaultCorpPrefix, PROJECT_CORPS } from './corps'
 import { askCloseUnconfirmed } from './billingClose'
 import { emptyDraft, hasUnconfirmed } from './billingDraft'
 import { billStateText, settleStateText } from './billingRequestMath'
@@ -141,11 +148,31 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
       : null,
   )
   /*
-   * IMC 사용자 (팀장님 2026-12-07, db/031): 총괄PM 여러 명 · 분야 IMC 기본.
-   * 첫 번째가 대표 PM(prjPmId), 나머지는 prjPmExtra — 권한·수락은 모두 같다.
+   * 창 모양 [번역 ⇄] 토글 탭 (팀장님 2026-12-08) — 누를 때마다 번역 → IMC → MICE.
+   * 기본: 새 프로젝트는 IMC 매니저 → IMC, MICE 매니저 → MICE, 나머지(영업담당·PM 등) → 번역.
+   * 수정은 저장된 분야로 (IMC → IMC, MICE → MICE, 나머지 → 번역).
+   * IMC·MICE 는 총괄PM 여러 명 (db/031) — 첫 번째가 대표 PM(prjPmId), 나머지는 prjPmExtra, 권한·수락은 모두 같다.
+   * MICE 전용 칸은 아직 없어 IMC 창과 같다. 작업·PO 창은 지금처럼 사람(속성) 기준.
    */
-  const imc = isImcUser(profile)
-  const imcCode = imcFieldCode(useCodes().data?.items)
+  const codeItems = useCodes().data?.items
+  const [kindChoice, setKindChoice] = useState<ProjectKind | null>(null)
+  const kind: ProjectKind =
+    kindChoice ??
+    (project
+      ? kindOfField(project.prjField, codeItems)
+      : isImcUser(profile)
+        ? 'imc'
+        : isMiceUser(profile)
+          ? 'mice'
+          : 'translation')
+  const multiPm = kind !== 'translation'
+  /**
+   * 법인 (팀장님 2026-12-08, db/032) — 필수. 기본: IMC·MICE 매니저 (주)워드캣, 나머지 (주)라이온코리아.
+   * 프로젝트 코드 앞 글자가 법인에서 나온다(PRJ·LPJ·BPJ·WPJ·JPJ·TRJ). 수정 때 바꿔도 코드는 그대로.
+   */
+  const [corpPrefix, setCorpPrefix] = useState<string>(
+    () => project?.corpPrefix ?? (project ? '' : defaultCorpPrefix(isImcUser(profile) || isMiceUser(profile))),
+  )
   const [pms, setPms] = useState<PickerOption[]>(() => {
     if (!project?.prjPmId) return []
     const names = project.prjPmExtraNames ?? []
@@ -192,11 +219,22 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
   })
   const [dirty, setDirty] = useState(false)
 
-  /** 분야 — IMC 사용자의 새 프로젝트는 비어 있으면 IMC 로 (팀장님 2026-12-07). */
-  const fieldValue = form.prjField || (imc && !isEdit ? (imcCode ?? '') : '')
+  /** 분야 — 새 프로젝트는 비어 있으면 창 모양과 같은 이름의 분야(번역·IMC·MICE)로 (팀장님 2026-12-08). 바꿀 수 있다. */
+  const fieldValue = form.prjField || (!isEdit ? (kindFieldCode(kind, codeItems) ?? '') : '')
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
     setDirty(true)
     setForm((prev) => ({ ...prev, [key]: value }))
+  }
+  /** [번역 ⇄] 탭을 다시 누르면 다음 모양으로 — 분야도 그 이름으로 바꾸고(나중에 바꿀 수 있음), 총괄PM 은 한 명 ↔ 여러 명으로 옮긴다. */
+  const switchKind = () => {
+    const next = nextProjectKind(kind)
+    setKindChoice(next)
+    set('prjField', kindFieldCode(next, codeItems) ?? '')
+    if (next === 'translation') {
+      if (pms[0]) setPm(pms[0])
+    } else if (!multiPm) {
+      setPms(pm ? [pm, ...pms.slice(1).filter((o) => o.id !== pm.id)] : pms)
+    }
   }
 
   /**
@@ -239,7 +277,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
     setNewContact((prev) => ({ ...prev, [key]: value }))
   }
 
-  const canSave = name.length > 0 && !!customer && !pending && !addContact.isPending
+  const canSave = name.length > 0 && !!customer && !!corpPrefix && !pending && !addContact.isPending
 
   /*
    * 다섯 칸('진행 상태'·'통화'·'입금'·'분야'·'세부 분야')은 '선택 없음' 을 제공하지 않는다. 비워 둘
@@ -302,6 +340,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
     const input: ProjectInput = {
       prjName: name,
       customerId: customer.id,
+      ...(corpPrefix ? { corpPrefix } : {}),
       coinCode: form.coinCode.trim() || null,
       prjField: fieldValue.trim() || null,
       prjField2: form.prjField2.trim() || null,
@@ -336,8 +375,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
        */
       prjPmId: pm?.id ?? null,
       prjMgrId: salesManager?.id ?? null,
-      // IMC 창은 여러 명 — 첫 사람이 대표, 나머지는 추가 PM.
-      ...(imc ? { prjPmId: pms[0]?.id ?? null, prjPmExtra: pms.slice(1).map((o) => o.id) } : {}),
+      // IMC·MICE 창은 여러 명 — 첫 사람이 대표, 나머지는 추가 PM.
+      ...(multiPm ? { prjPmId: pms[0]?.id ?? null, prjPmExtra: pms.slice(1).map((o) => o.id) } : {}),
     }
 
     if (project) {
@@ -376,11 +415,11 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
       <ErrorNotice error={createProject.error ?? updateProject.error ?? billingQuery.error} />
       {billingNotice && tab === 'billing' ? <SuccessNotice>{billingNotice}</SuccessNotice> : null}
 
-      {/* 탭 — 일반 / 청구·정산 (팀장님 2026-12-04) */}
+      {/* 탭 — [번역 ⇄] / 청구·정산 (팀장님 2026-12-04, 2026-12-08 첫 탭은 누를 때마다 번역 → IMC → MICE) */}
       <div role="tablist" style={{ display: 'flex', gap: 2, borderBottom: '1px solid #d0d4da', marginBottom: 12 }}>
         {(
           [
-            ['general', '일반'],
+            ['general', PROJECT_KIND_LABEL[kind]],
             ['billing', '청구·정산'],
           ] as const
         ).map(([key, label]) => (
@@ -390,8 +429,16 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
             role="tab"
             aria-selected={tab === key}
             disabled={key === 'billing' && !isEdit}
-            title={key === 'billing' && !isEdit ? '프로젝트를 등록한 뒤 수정 창에서 적을 수 있습니다' : undefined}
-            onClick={() => setTab(key)}
+            title={
+              key === 'billing'
+                ? !isEdit
+                  ? '프로젝트를 등록한 뒤 수정 창에서 적을 수 있습니다'
+                  : undefined
+                : tab === 'general'
+                  ? `누르면 ${PROJECT_KIND_LABEL[nextProjectKind(kind)]}(으)로 바뀝니다`
+                  : undefined
+            }
+            onClick={() => (key === 'general' && tab === 'general' ? switchKind() : setTab(key))}
             style={{
               border: 'none',
               background: 'none',
@@ -404,6 +451,11 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
             }}
           >
             {label}
+            {key === 'general' ? (
+              <span aria-hidden style={{ marginLeft: 6, color: '#EC9820', fontWeight: 700 }}>
+                ⇄
+              </span>
+            ) : null}
           </button>
         ))}
       </div>
@@ -431,17 +483,43 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
       ) : null}
 
       <div className={ui.formGrid}>
-        <div className={ui.fieldWide}>
-          <label className={`${ui.label} ${ui.required}`} htmlFor="prj-name">
-            프로젝트명
-          </label>
-          <input
-            id="prj-name"
-            className={ui.input}
-            value={form.prjName}
-            onChange={(e) => set('prjName', e.target.value)}
-            required
-          />
+        {/* 프로젝트명 + 오른쪽 법인 (팀장님 2026-12-08) */}
+        <div className={ui.fieldWide} style={{ display: 'flex', gap: 12, alignItems: 'flex-end' }}>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+            <label className={`${ui.label} ${ui.required}`} htmlFor="prj-name">
+              프로젝트명
+            </label>
+            <input
+              id="prj-name"
+              className={ui.input}
+              value={form.prjName}
+              onChange={(e) => set('prjName', e.target.value)}
+              required
+            />
+          </div>
+          <div style={{ width: 190, flex: 'none', display: 'flex', flexDirection: 'column' }}>
+            <label className={`${ui.label} ${ui.required}`} htmlFor="prj-corp">
+              법인
+            </label>
+            <select
+              id="prj-corp"
+              className={ui.select}
+              value={corpPrefix}
+              onChange={(e) => {
+                setDirty(true)
+                setCorpPrefix(e.target.value)
+              }}
+              required
+              title={isEdit ? '법인을 바꿔도 프로젝트 코드는 그대로입니다' : '프로젝트 코드 앞 글자가 법인에 따라 정해집니다'}
+            >
+              {corpPrefix ? null : <option value="">법인 선택</option>}
+              {PROJECT_CORPS.map((c) => (
+                <option key={c.prefix} value={c.prefix}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         {/*
@@ -576,11 +654,12 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
         ) : null}
 
         <div className={ui.field}>
-          {imc ? (
+          {multiPm ? (
             <MultiStaffPicker
               attribute={PM_ATTRIBUTE}
               id="prj-pm"
-              label="총괄PM (여러 명)"
+              label="총괄PM"
+              labelNote="*단일 또는 다수 선택 가능"
               value={pms}
               onChange={(next) => {
                 setDirty(true)

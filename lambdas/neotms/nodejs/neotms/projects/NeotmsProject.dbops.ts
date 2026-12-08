@@ -35,7 +35,7 @@ import {
   type SqlRow,
 } from "../../utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import { PROJECT_CODE, codeExpression } from "../NeotmsCodes.js";
+import { PROJECT_CODE_BY_CORP } from "../NeotmsCodes.js";
 import { JOB_KRW, JOB_KRW_JOIN, PO_KRW, PO_KRW_JOIN } from "../NeotmsMoney.js";
 import {
   cursorClause,
@@ -104,6 +104,9 @@ export type ProjectRow = {
   prjCode: string;
   prjName: string | null;
   corpId: string | null;
+  /** 법인 이름·코드 앞 글자 (db/032) — 등록창 법인 칸·상세 정보란 첫 칸. */
+  corpName: string | null;
+  corpPrefix: string | null;
   coinCode: string | null;
   /** The sales manager's `staff.id`. Authoritative; `prjMgrName` is the maintained copy. */
   prjMgrId: string | null;
@@ -161,6 +164,8 @@ const projectColumns = (q: string): string => `
   ${q}.prj_code            AS prj_code,
   ${q}.prj_name            AS prj_name,
   ${q}.corp_id             AS corp_id,
+  (SELECT co.corp_name FROM corp co WHERE co.id = ${q}.corp_id)  AS corp_name,
+  (SELECT co.prj_prefix FROM corp co WHERE co.id = ${q}.corp_id) AS corp_prefix,
   ${q}.coin_code           AS coin_code,
   ${q}.prj_mgr_id          AS prj_mgr_id,
   ${q}.prj_mgr_name        AS prj_mgr_name,
@@ -202,6 +207,8 @@ export const toProjectRow = (row: SqlRow): ProjectRow => ({
   prjCode: readText(row, "prj_code") ?? "",
   prjName: readText(row, "prj_name"),
   corpId: readId(row, "corp_id"),
+  corpName: readText(row, "corp_name"),
+  corpPrefix: readText(row, "corp_prefix"),
   coinCode: readText(row, "coin_code"),
   prjMgrId: readId(row, "prj_mgr_id"),
   prjMgrName: readText(row, "prj_mgr_name"),
@@ -561,6 +568,19 @@ const PROJECT_DERIVED: readonly DerivedSpec<ProjectUpdate>[] = [
   },
 ];
 
+/** 법인 앞 글자(PRJ·WPJ…) → corp.id (db/032). 그 법인이 없으면 null. */
+export const CorpIdByPrefixOps: (prefix: string) => SqlOps<string | null> = (prefix) => ({
+  sql: `
+    SELECT c.id AS corp_id
+      FROM corp c
+     WHERE c.prj_prefix = :prefix
+       AND c.deleted = false
+     LIMIT 1
+  `,
+  parameters: [param("prefix", prefix, "text")],
+  mapper: (rows) => (rows.length > 0 ? readId(rows[0]!, "corp_id") : null),
+});
+
 export const ProjectCreateOps: (
   input: ProjectCreate,
   ctx: WriteContext,
@@ -572,7 +592,7 @@ export const ProjectCreateOps: (
       INSERT INTO project (
         prj_code, ${[...fields.columns, ...derived.columns].join(", ")}, created_by, created_ip
       ) VALUES (
-        ${codeExpression(PROJECT_CODE)},
+        ${PROJECT_CODE_BY_CORP},
         ${[...fields.placeholders, ...derived.expressions].join(", ")},
         :created_by, :created_ip
       )

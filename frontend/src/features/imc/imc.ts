@@ -10,10 +10,43 @@
 import type { CodeRow, JobSubtask } from '../../apis/neotms.types'
 import { splitInclusive, vatOf } from '../jobs/vat'
 
+/** PRJCAT 중 이름이 `name` 인 코드(대소문자 무시). 없으면 null. */
+export function fieldCodeByName(codes: readonly CodeRow[] | undefined, name: string): string | null {
+  const want = name.trim().toUpperCase()
+  const row = (codes ?? []).find((r) => r.codeParent === 'PRJCAT' && (r.codeName ?? r.code).trim().toUpperCase() === want)
+  return row?.code ?? null
+}
+
 /** PRJCAT 중 이름이 'IMC' 인 코드. 없으면 null. */
 export function imcFieldCode(codes: readonly CodeRow[] | undefined): string | null {
-  const row = (codes ?? []).find((r) => r.codeParent === 'PRJCAT' && (r.codeName ?? r.code).trim().toUpperCase() === 'IMC')
-  return row?.code ?? null
+  return fieldCodeByName(codes, 'IMC')
+}
+
+/**
+ * 프로젝트 창 모양 (팀장님 2026-12-08) — [번역 ⇄] 토글 탭으로 번역 → IMC → MICE 를 돌아가며 고른다.
+ * MICE 는 아직 전용 창이 없어 IMC 창과 같다(총괄PM 여러 명). 분야 기본값은 같은 이름의 PRJCAT 코드.
+ */
+export type ProjectKind = 'translation' | 'imc' | 'mice'
+export const PROJECT_KINDS: readonly ProjectKind[] = ['translation', 'imc', 'mice']
+export const PROJECT_KIND_LABEL: Record<ProjectKind, string> = { translation: '번역', imc: 'IMC', mice: 'MICE' }
+
+/** 다음 모양 — 번역 → IMC → MICE → 번역. */
+export function nextProjectKind(kind: ProjectKind): ProjectKind {
+  return PROJECT_KINDS[(PROJECT_KINDS.indexOf(kind) + 1) % PROJECT_KINDS.length]!
+}
+
+/** 그 모양의 분야 기본 코드 (PRJCAT 이름 '번역'·'IMC'·'MICE'). 없으면 null. */
+export function kindFieldCode(kind: ProjectKind, codes: readonly CodeRow[] | undefined): string | null {
+  return fieldCodeByName(codes, PROJECT_KIND_LABEL[kind])
+}
+
+/** 저장된 분야로 처음 모양 정하기 — IMC 면 IMC, MICE 면 MICE, 나머지는 번역. */
+export function kindOfField(prjField: string | null | undefined, codes: readonly CodeRow[] | undefined): ProjectKind {
+  const f = (prjField ?? '').trim()
+  if (!f) return 'translation'
+  if (f === kindFieldCode('imc', codes) || f.toUpperCase() === 'IMC') return 'imc'
+  if (f === kindFieldCode('mice', codes) || f.toUpperCase() === 'MICE') return 'mice'
+  return 'translation'
 }
 
 /** 분야가 IMC 인 프로젝트인가 — 견적서 생성·인계 버튼을 숨긴다. */

@@ -35,6 +35,7 @@ import {
   ProjectAcceptanceOps,
   ProjectAcceptanceRecordOps,
   ProjectAcceptanceResetOps,
+  CorpIdByPrefixOps,
   ProjectCreateOps,
   ProjectGetOps,
   ProjectListOps,
@@ -332,8 +333,13 @@ export async function createProject(
   input: ProjectCreate,
   ctx: WriteContext,
 ): Promise<ResponseData<ProjectRow | string>> {
-  const assigned = withDefaultOwner(caller, input);
+  const owned = withDefaultOwner(caller, input);
   return runDb("create project", async () => {
+    // 법인은 반드시 고른다 (팀장님 2026-12-08, db/032) — 프로젝트 코드 앞 글자가 법인에서 나온다.
+    if (!owned.corpPrefix) return { status: 400, body: "법인을 골라 주세요." };
+    const corp = await resolveCorp(owned);
+    if (typeof corp === "string") return { status: 400, body: corp };
+    const assigned = corp;
     const customerName = (await pgQuery(CustomerNameOps(assigned.customerId))).data;
     if (customerName === null) {
       return { status: 400, body: "That customer does not exist or has been deleted" };
@@ -344,6 +350,17 @@ export async function createProject(
     const row = (await pgExecute(ProjectCreateOps(assigned, ctx))).data;
     return row ? created(row) : { status: 500, body: "The project was not created" };
   });
+}
+
+/**
+ * 법인 앞 글자 → corp.id (팀장님 2026-12-08, db/032). 앞 글자가 없으면 그대로 돌려준다.
+ * 그 법인이 DB 에 없으면(db/032 를 적용하지 않은 환경) 안내 글을 돌려준다.
+ */
+async function resolveCorp<T extends { corpPrefix?: string; corpId?: string | null }>(input: T): Promise<T | string> {
+  if (!input.corpPrefix) return input;
+  const corpId = (await pgQuery(CorpIdByPrefixOps(input.corpPrefix))).data;
+  if (!corpId) return `법인 '${input.corpPrefix}' 을 찾을 수 없습니다. 관리자에게 알려 주세요.`;
+  return { ...input, corpId };
 }
 
 /**
@@ -408,6 +425,12 @@ export async function updateProject(
      */
     const existing = (await pgQuery(ProjectGetOps(caller, id))).data;
     if (!existing) return notFound("project");
+
+    // 법인은 비울 수 없다 (db/032). 바꿔도 프로젝트 코드는 그대로.
+    if (input.corpId === null) return { status: 400, body: "법인을 골라 주세요." };
+    const corp = await resolveCorp(input);
+    if (typeof corp === "string") return { status: 400, body: corp };
+    input = corp;
 
     const refusal = await assigneeRefusal(input, {
       prjPmId: existing.prjPmId,
