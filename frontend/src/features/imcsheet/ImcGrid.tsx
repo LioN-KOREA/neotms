@@ -962,6 +962,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         }
       }
       if (m.role === 'register' && r && !isBlankSpend(r)) {
+        cell.buttonOnly = true
         if (r.po) {
           cell.onOpen = () => setEditPoId(r.po!.id)
           cell.openLabel = 'PO 생성됨'

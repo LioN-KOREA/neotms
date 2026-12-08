@@ -98,6 +98,8 @@ export interface SheetCell extends Cell {
   complete?: string[]
   /** 달력 단추 (IMC 시트 지출일자) — 누르면 그 단추를 기준으로 달력을 연다. */
   onCalendar?: (anchor: HTMLElement) => void
+  /** 단추만 있는 칸 — 글자 자리를 두지 않아 단추가 칸 정렬(가운데 등)을 따른다 (IMC 시트 TMS 등록, 팀장님 2026-12-08). */
+  buttonOnly?: boolean
 }
 
 
@@ -169,7 +171,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
     onCellChanged: (cell: Compatible<SheetCell>, commit: boolean) => void,
   ) {
     if (!isInEditMode) {
-      const body = cell.href ? (
+      const body = cell.buttonOnly ? null : cell.href ? (
         <a
           className={css.cellLink}
           href={cell.href}
