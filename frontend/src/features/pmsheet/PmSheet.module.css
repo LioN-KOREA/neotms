@@ -585,3 +585,5 @@
   font-size: 11px; font-weight: 700; line-height: 1; cursor: pointer; vertical-align: middle;
 }
 .prepayChip:hover { background: #0f9d8a; color: #fff; }
+/* › 단추가 없는 시트(IMC) — ▾·달력 단추를 칸 오른쪽 끝에 (팀장님 2026-12-08) */
+.edgeBtns .caretBtn { margin-right: 1px; }

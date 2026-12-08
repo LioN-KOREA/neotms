@@ -20,7 +20,7 @@
 import type { ImcDeduct, ImcSheetJob } from '../../apis/imcSheet.types'
 import type { PmStyle } from '../../apis/pmsheet.types'
 import { DEDUCT_KINDS, centsToText } from '../imc/imc'
-import { afterCents, poStatus, shownMoney, spendCents, summary, topRows, topTotals, type SpendRow } from './imcSheetCalc'
+import { afterCents, poLocked, poStatus, shownMoney, spendCents, summary, topRows, topTotals, type SpendRow } from './imcSheetCalc'
 
 export const COLS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'] as const
 export type ColId = (typeof COLS)[number]
@@ -220,7 +220,8 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
   for (const r of spend) {
     const c = empty()
     const blank = !r.po && !r.subtask.trim() && !r.day.trim() && !r.memo.trim() && !r.amount.trim()
-    const live = mayEdit && !r.po
+    // PO 와 연결된 줄도 미승인이면 바로 고친다 — 고치면 그 PO 가 수정된다 (팀장님 2026-12-08).
+    const live = mayEdit && (!r.po || !poLocked(r.po))
     const amt = spendCents(r)
     const after = afterCents(r)
     spendTotal += amt ?? 0n
@@ -229,7 +230,7 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
     c.A = { text: blank ? '' : String(seq), editable: false, base: CENTER }
     c.B = { text: r.subtask, editable: live, base: {}, role: 'subtask' }
     const dayIso = r.day.trim() ? input.readDay(r.day) : null
-    c.C = { text: r.day, editable: live, base: CENTER, role: 'day', bad: !r.po && !!r.day.trim() && !(r.iso && r.day) && !dayIso }
+    c.C = { text: r.day, editable: live, base: CENTER, role: 'day', bad: !!r.day.trim() && !(r.iso && r.day) && !dayIso }
     c.D = { text: r.memo, editable: live, base: {} }
     const amountOk = !r.amount.trim() || input.readAmount(r.amount) !== null
     c.E = { text: amt !== null ? money(amt) : r.amount, raw: r.amount, editable: live, base: NUM, bad: !amountOk }

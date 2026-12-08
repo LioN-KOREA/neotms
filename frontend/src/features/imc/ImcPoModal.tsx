@@ -31,6 +31,7 @@ import css from '@/features/payment/SettlementBulkModal.module.css'
 import sub from './SubtaskEditor.module.css'
 import { PoJobPicker } from '@/features/purchaseorders/PoPickers'
 import { dayLabel, fillPoLines, lineIso, withDay, type Line } from './poGrid'
+import { imcPoInput } from './imcPoInput'
 import { centsToText, deduct, deductFromRate, DEDUCT_KINDS, toCents, type DeductKind } from './imc'
 
 export type PoKind = 'trans' | 'imc'
@@ -334,29 +335,16 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
       return
     }
     const inputOf = (r: (typeof rows)[number]) => {
-      const job = jobOf(r.line.jobId)
       const orig = origOf(r.line.poId)
-      const after = centsToText(r.c.after)
-      return {
-        poName: (r.line.memo ?? '').trim() || null,
-        poWorkCode: orig?.poWorkCode ?? '기타',
-        poType: 'IMC',
-        poCategory: job?.jobCategory ?? orig?.poCategory ?? null,
-        poSubtask: r.line.subtask.trim() || null,
-        translatorId: orig?.translatorId ?? null,
-        poCoinCode: 'KRW',
-        poCoinRate: null,
-        poPriceSum: after,
-        poPriceKsum: after,
-        poTax: DEDUCT_KINDS.find((d) => d.value === r.line.kind)?.rate ?? '0',
-        poTaxPrice: centsToText(r.c.tax),
-        poTaxSum: centsToText(r.c.amount),
-        poSday: r.day,
-        poEday: r.day,
-        poMoneyDay: r.day,
-        poMoneyState: orig && !moneyTouched ? orig.poMoneyState : moneyState || null,
-        poContent: orig && !memoTouched ? orig.poContent : memo.trim() || null,
-      }
+      return imcPoInput(
+        { memo: r.line.memo, subtask: r.line.subtask, kind: r.line.kind, day: r.day, amount: r.c.amount },
+        {
+          orig,
+          jobCategory: jobOf(r.line.jobId)?.jobCategory,
+          moneyState: orig && !moneyTouched ? orig.poMoneyState : moneyState || null,
+          content: orig && !memoTouched ? orig.poContent : memo.trim() || null,
+        },
+      )
     }
     /** 불러온 PO 중 실제로 바뀐 줄만 고친다. */
     const changed = (r: (typeof rows)[number]) => {

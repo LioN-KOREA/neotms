@@ -10,6 +10,7 @@ import type { ImcDeduct, ImcSheetJob, ImcSheetLine, ImcSheetPo } from '../../api
 import { splitInclusive } from '../jobs/vat'
 import { deduct, deductFromRate, toCents, withVat } from '../imc/imc'
 import { dayLabel } from '../imc/poGrid'
+import { MONEY_STATE_UNPAID } from '../../apis/neotms.codes'
 
 /** 입력한 금액(포함가 여부)을 보기 기준(부·포 또는 공급가)으로. */
 export function shownMoney(text: string | null, enteredIncl: boolean, viewIncl: boolean): bigint | null {
@@ -178,3 +179,7 @@ export function poStatus(po: Pick<ImcSheetPo, 'approved' | 'moneyState'>): strin
 
 /** 화면에만 있는 빈 줄인가 (저장하지 않는다). */
 export const isBlankSpend = (r: SpendRow): boolean => !r.po && !r.subtask.trim() && !r.day.trim() && !r.memo.trim() && !r.amount.trim()
+
+/** 승인됐거나 정산이 진행된 PO — 시트에서 고치거나 지울 수 없다 (팀장님 2026-12-08). */
+export const poLocked = (po: Pick<ImcSheetPo, 'approved' | 'moneyState'>) =>
+  po.approved || ((po.moneyState ?? '') !== '' && po.moneyState !== MONEY_STATE_UNPAID)

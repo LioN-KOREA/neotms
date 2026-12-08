@@ -147,6 +147,9 @@
   display: flex;
   flex-direction: column;
   gap: 0;
+  /* 시트가 화면 아래 끝까지 (팀장님 2026-12-08) */
+  height: 100%;
+  min-height: 0;
   font-family: 'Malgun Gothic', '맑은 고딕', sans-serif;
 }
 .titleRow {

@@ -16,7 +16,9 @@ import { useNavigate } from 'react-router'
 import { ReactGrid, type CellChange, type CellLocation, type CellStyle, type Column, type Id, type Range, type Row } from '@silevis/reactgrid'
 import '@silevis/reactgrid/styles.css'
 import { usePurchaseOrder } from '@/apis/queries/neotms.query'
-import { useDeletePurchaseOrder, useUpdateJob, useUpdateProject } from '@/apis/queries/neotms.mutation'
+import { useDeletePurchaseOrder, useUpdateJob, useUpdateProject, useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
+import { fetchPurchaseOrder } from '@/apis/neotms.api'
+import { imcPoInput } from '@/features/imc/imcPoInput'
 import { codeOptions, IMC_PROJECT_STATES, PROJECT_STATE_IMC_DONE, PROJECT_STATE_IMC_ENDED } from '@/apis/neotms.codes'
 import type { PmStyle } from '@/apis/pmsheet.types'
 import {
@@ -33,7 +35,7 @@ import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { formatMoney } from '@/shared/utils/money'
 import { todayKst } from '@/shared/utils/format'
 import { normalizeAmount, normalizeDay } from '@/features/payment/settlePaste'
-import { DEDUCT_KINDS, isBlankSubtask } from '@/features/imc/imc'
+import { DEDUCT_KINDS, isBlankSubtask, toCents } from '@/features/imc/imc'
 import { ImcPoModal } from '@/features/imc/ImcPoModal'
 import { dayLabel, lineIso, withDay, type Line } from '@/features/imc/poGrid'
 import { SheetCellTemplate, SheetHeaderTemplate, type SheetCell, type SheetHeaderCell } from '@/features/pmsheet/sheetCells'
@@ -44,7 +46,7 @@ import { FreezeMenu, IconMenu } from '@/features/pmsheet/IconMenus'
 import { ALIGN_ICONS, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS } from '@/features/pmsheet/menuIcons'
 import pm from '@/features/pmsheet/PmSheet.module.css'
 import { useImeTyping } from '@/features/pmsheet/imeTyping'
-import { buildSpendRows, isBlankSpend, type SpendRow } from './imcSheetCalc'
+import { buildSpendRows, isBlankSpend, poLocked, type SpendRow } from './imcSheetCalc'
 import { COLS, DEFAULT_WIDTH, buildGrid, fmtKey, type ColId, type GridRowModel } from './imcGridModel'
 import css from './ImcSheetView.module.css'
 
@@ -132,6 +134,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const updateJob = useUpdateJob()
   const updateProject = useUpdateProject()
   const deletePo = useDeletePurchaseOrder()
+  const updatePo = useUpdatePurchaseOrder()
   const data = sheet.data
   const jobs = useMemo(() => data?.jobs ?? [], [data])
   const fallbackJob = jobs[0]?.id ?? ''
@@ -204,6 +207,32 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     if (r.po) return `po:${r.po.id}`
     const id = lineIdOf(r)
     return id ? `line:${id}` : r.key
+  }
+
+  /** PO 줄 저장 — 시트에서 고친 값으로 그 PO 를 수정한다. 같은 PO 는 차례로. */
+  const savePo = (key: string) => {
+    const prev = chains.current.get(key) ?? Promise.resolve()
+    const next = prev
+      .then(async () => {
+        const r = stRef.current?.rows.find((x) => x.key === key)
+        if (!r?.po || poLocked(r.po)) return
+        const day = r.day.trim() ? lineIso(r as Line, readDay) : null
+        const amount = toCents(normalizeAmount(r.amount) ?? '')
+        if (!day || amount === null || amount <= 0n) {
+          setError(new Error(`${r.po.poCode}: 지출일자와 지출금액을 알맞게 넣어야 PO 에 저장됩니다.`))
+          return
+        }
+        const orig = await fetchPurchaseOrder(r.po.id)
+        const input = imcPoInput(
+          { memo: r.memo, subtask: r.subtask, kind: r.kind, day, amount },
+          { orig, moneyState: orig.poMoneyState, content: orig.poContent },
+        )
+        await updatePo.mutateAsync({ id: r.po.id, input })
+        setNotice(`${r.po.poCode} PO를 수정했습니다.`)
+        await writes.refresh()
+      })
+      .catch((err: unknown) => setError(err))
+    chains.current.set(key, next)
   }
 
   /** 줄 저장 — 같은 줄의 저장은 차례로(두 번 만들지 않게). 새로 만든 줄은 꾸밈 열쇠를 줄 id 로 옮긴다. */
@@ -285,6 +314,13 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           .catch((err: unknown) => setError(err)),
       )
     }
+    // PO 와 연결된 줄 — 바뀌었으면 그 PO 를 고친다 (팀장님 2026-12-08).
+    const fromPo = new Map(from.rows.filter((r) => r.po).map((r) => [r.po!.id, r]))
+    for (const r of to.rows) {
+      if (!r.po) continue
+      const f = fromPo.get(r.po.id)
+      if (f && !sameSpend(f, r)) savePo(r.key)
+    }
     for (const jobId of new Set([...Object.keys(from.subs), ...Object.keys(to.subs)])) {
       if (subsKey(from.subs[jobId]) !== subsKey(to.subs[jobId])) saveSubs(jobId)
     }
@@ -338,8 +374,9 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       const id = ident(t)
       const c = byIdent.get(id)
       if (t.po) {
-        if (c) {
-          rows.push(c)
+        if (c?.po) {
+          // 실행 취소 — 그때 값으로 되돌린다 (PO 도 다시 고쳐진다). PO 정보(승인 등)는 지금 것.
+          rows.push(poLocked(c.po) ? c : { ...t, key: c.key, po: c.po, lineId: c.lineId })
           used.add(id)
         }
         continue
@@ -544,7 +581,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     const t = raw.trim()
     if (col === 'B') {
       const hit = subOptions.find((o) => o.minor === t && o.jobId === r.jobId) ?? subOptions.find((o) => o.minor === t)
-      return { ...r, subtask: t, jobId: hit?.jobId ?? r.jobId }
+      // PO 줄은 작업을 바꾸지 않는다 (PO 의 작업은 PO 창에서).
+      return { ...r, subtask: t, jobId: r.po ? r.jobId : (hit?.jobId ?? r.jobId) }
     }
     if (col === 'C') return { ...r, ...withDay(r as Line, t, readDay) }
     if (col === 'D') return { ...r, memo: raw }
@@ -594,7 +632,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         if (!row || !row.cells[e.col].editable) continue
         if (row.spend) {
           const i = d.rows.findIndex((x) => x.key === row.spend!.key)
-          if (i >= 0 && !d.rows[i]!.po) d.rows[i] = applySpend(d.rows[i]!, e.col, e.text)
+          if (i >= 0) d.rows[i] = applySpend(d.rows[i]!, e.col, e.text)
         } else if (row.kind === 'top' || row.kind === 'topNew') {
           const p = applyTop(d, row, e.col, e.text)
           if (p) problems.push(p)
@@ -783,7 +821,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     setMenu(null)
     if (rows[0]?.spend) {
       const pos = rows.map((r) => r.spend!).filter((r) => r.po)
-      const locked = pos.filter((r) => r.po!.approved || (r.po!.moneyState ?? '') !== '')
+      const locked = pos.filter((r) => poLocked(r.po!))
       if (locked.length > 0) {
         await showAlert({ title: 'PO 줄 지우기', message: '승인·지급된 PO는 지울 수 없습니다.', detail: locked.map((r) => r.po!.poCode).join(', '), tone: 'warn' })
         return
@@ -1124,7 +1162,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         }}
       />
 
-      <div ref={gridBox} className={pm.gridWrap} style={{ ['--pm-zoom' as string]: String(z), maxHeight: 'calc(100vh - 140px)' } as CSSProperties}>
+      <div ref={gridBox} className={`${pm.gridWrap} ${pm.edgeBtns}`} style={{ ['--pm-zoom' as string]: String(z), flex: '1 1 0', minHeight: 0, maxHeight: 'none' } as CSSProperties}>
         <ReactGrid
           rows={[lettersRow, ...gridRows]}
           columns={columns}
