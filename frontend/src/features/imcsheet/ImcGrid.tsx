@@ -951,7 +951,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         cell.tooltip = '누르면 프로젝트 상세로'
       }
       if (m.role === 'state') {
-        if (mayEdit) cell.onCaret = (x, y) => setStatePick({ x, y })
+        if (mayEdit) {
+          cell.onCaret = (x, y) => setStatePick({ x, y })
+          cell.caretAlways = true
+        }
         if (mayEdit && state === PROJECT_STATE_IMC_DONE) {
           cell.onOpen = () => setState(PROJECT_STATE_IMC_ENDED, '아카이빙')
           cell.openLabel = '아카이빙'

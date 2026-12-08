@@ -100,6 +100,8 @@ export interface SheetCell extends Cell {
   onCalendar?: (anchor: HTMLElement) => void
   /** 단추만 있는 칸 — 글자 자리를 두지 않아 단추가 칸 정렬(가운데 등)을 따른다 (IMC 시트 TMS 등록, 팀장님 2026-12-08). */
   buttonOnly?: boolean
+  /** 글자는 못 고치는 칸에도 ▾ 를 보인다 (IMC 시트 진행 상태 — 목록으로만 바꾼다). */
+  caretAlways?: boolean
 }
 
 
@@ -347,7 +349,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
               <CalendarGlyph />
             </button>
           ) : null}
-          {cell.onCaret && !cell.nonEditable ? (
+          {cell.onCaret && (!cell.nonEditable || cell.caretAlways) ? (
             <button
               type="button"
               className={css.caretBtn}
