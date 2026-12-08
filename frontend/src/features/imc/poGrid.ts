@@ -5,7 +5,8 @@
 import type { DeductKind } from './imc'
 
 /** day = 칸에 보이는 글(칸을 떠나면 'mm월 dd일'), iso = 그 글이 뜻하는 날짜 YYYY-MM-DD(해를 잃지 않게, 2026-12-08). */
-export type Line = { jobId: string; subtask: string; day: string; iso?: string; amount: string; kind: DeductKind }
+/** poId = 이미 있는 PO 를 불러온 줄(수정), 없으면 새 PO (2026-12-08 여러 PO 한꺼번에 수정). */
+export type Line = { poId?: string; jobId: string; subtask: string; day: string; iso?: string; amount: string; kind: DeductKind }
 
 /** 'YYYY-MM-DD' → 'mm월 dd일' (팀장님 2026-12-08 — 지출일자는 칸을 떠나면 이 모양). */
 export function dayLabel(iso: string): string {

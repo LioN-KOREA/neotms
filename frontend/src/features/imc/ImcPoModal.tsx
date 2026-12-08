@@ -18,6 +18,7 @@ import { useCreatePurchaseOrder, useUpdatePurchaseOrder } from '@/apis/queries/n
 import { useJob, useJobs } from '@/apis/queries/neotms.query'
 import { codeOptions, MONEY_STATE_UNPAID, MONEY_STATES } from '@/apis/neotms.codes'
 import type { JobRow, PurchaseOrderInput, PurchaseOrderRow } from '@/apis/neotms.types'
+import { CalendarGlyph, CalendarPopup } from '@/shared/ui/DateField'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import type { PickerOption } from '@/shared/ui/RecordPicker'
@@ -28,7 +29,7 @@ import { normalizeAmount, normalizeDay, parseClipboard } from '@/features/paymen
 import css from '@/features/payment/SettlementBulkModal.module.css'
 // 표 모양은 세부작업 표와 같게 (팀장님 2026-12-08 — '세부작업 입력창을 준용')
 import sub from './SubtaskEditor.module.css'
-import { PoJobPicker, PoTranslatorPicker } from '@/features/purchaseorders/PoPickers'
+import { PoJobPicker } from '@/features/purchaseorders/PoPickers'
 import { dayLabel, fillPoLines, lineIso, withDay, type Line } from './poGrid'
 import { centsToText, deduct, deductFromRate, DEDUCT_KINDS, toCents, type DeductKind } from './imc'
 
@@ -58,6 +59,19 @@ function thisYear(): number {
 // 공제 분류 기본 = 부가세 공제 (팀장님 2026-12-08)
 const blank = (jobId = ''): Line => ({ jobId, subtask: '', day: '', amount: '', kind: 'vat' })
 const readDay = (t: string) => normalizeDay(t, thisYear())
+/** 공제 분류 칸 색 (팀장님 2026-12-08) — 부가세 공제 #FFC8AA · 3.3% #FFE5A0 · 미공제 #E8EAED. */
+const DEDUCT_BG: Record<DeductKind, string> = { vat: '#FFC8AA', wht: '#FFE5A0', none: '#E8EAED' }
+function lineFromPo(p: PurchaseOrderRow): Line {
+  const iso = p.poMoneyDay ?? p.poSday ?? ''
+  return {
+    poId: p.id,
+    jobId: p.jobId,
+    subtask: p.poSubtask ?? '',
+    ...(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? { day: dayLabel(iso), iso } : { day: iso }),
+    amount: p.poTaxSum ?? p.poPriceSum ?? '',
+    kind: deductFromRate(p.poTax),
+  }
+}
 const COLS = ['작업', '소분류', '지출일자', '지출금액', '공제 분류', '공제 후 금액'] as const
 const isBlank = (l: Line) => !l.subtask.trim() && !l.day.trim() && !l.amount.trim()
 /** 합계 줄의 '합계' 칸이 덮는 열 수 (A·B·C). */
@@ -66,6 +80,8 @@ const SUM_LABEL_COLS = 3
 
 interface Props {
   purchaseOrder: PurchaseOrderRow | null
+  /** 여러 IMC PO 를 표에 채워 한꺼번에 수정 (팀장님 2026-12-08 — 프로젝트 상세 'PO 수정'). */
+  bulkPos?: readonly PurchaseOrderRow[] | null
   fixedJob: PickerOption | null
   jobScopeProjectId: string | null
   /** PO 구분을 바꿀 때 — 지금 고른 프로젝트도 넘겨 번역 PO 창이 그 프로젝트로 이어지게 (팀장님 2026-12-08). */
@@ -74,16 +90,21 @@ interface Props {
   onSaved: (message: string, saved?: { id: string; poCode: string }) => void
 }
 
-export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onKindChange, onClose, onSaved }: Props) {
+export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobScopeProjectId, onKindChange, onClose, onSaved }: Props) {
   const createPo = useCreatePurchaseOrder()
   const updatePo = useUpdatePurchaseOrder()
   const pending = createPo.isPending || updatePo.isPending
   const [error, setError] = useState<string | null>(null)
   const [dirty, setDirty] = useState(false)
 
+  /** 고치는 PO 들 — 'PO 수정'(여러 건) 또는 PO 한 건 수정. 없으면 새로 등록. */
+  const editPos: readonly PurchaseOrderRow[] | null = bulkPos && bulkPos.length > 0 ? bulkPos : po ? [po] : null
+  const first = editPos?.[0] ?? null
+  const origOf = (id: string | undefined) => (id ? editPos?.find((p) => p.id === id) : undefined)
+
   /** 기준 작업 — 이 작업의 프로젝트에 있는 작업들이 표의 '작업' 목록이 된다. */
   const [baseJob, setBaseJob] = useState<PickerOption | null>(
-    po ? { id: po.jobId, title: po.jobName || po.jobCode || po.jobId } : fixedJob,
+    first ? { id: first.jobId, title: first.jobName || first.jobCode || first.jobId } : fixedJob,
   )
   const baseRow = useJob(baseJob?.id ?? null)
   const projectId = jobScopeProjectId ?? baseRow.data?.projectId ?? null
@@ -91,26 +112,17 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
   const jobs: JobRow[] = jobsQuery.data?.pages.flatMap((p) => p.items) ?? []
   const jobOf = (id: string) => jobs.find((j) => j.id === id) ?? (baseRow.data?.id === id ? baseRow.data : undefined)
 
-  const [translator, setTranslator] = useState<PickerOption | null>(
-    po?.translatorId ? { id: po.translatorId, title: po.poTranName ?? po.translatorId } : null,
-  )
-  const [moneyState, setMoneyState] = useState(po?.poMoneyState ?? MONEY_STATE_UNPAID)
-  const [memo, setMemo] = useState(po?.poContent ?? '')
+  /*
+   * 지급·비고 — 새 줄에는 늘 넣고, 불러온 PO 에는 손댔을 때만 덮어쓴다(안 건드리면 PO 마다 원래 값).
+   * 번역가 칸은 IMC PO 창에서 없앴다 (팀장님 2026-12-08) — 불러온 PO 는 원래 번역가를 그대로 둔다.
+   */
+  const sameMoney = editPos && editPos.every((p) => p.poMoneyState === first?.poMoneyState) ? (first?.poMoneyState ?? '') : ''
+  const [moneyState, setMoneyState] = useState(editPos ? sameMoney : MONEY_STATE_UNPAID)
+  const [moneyTouched, setMoneyTouched] = useState(false)
+  const [memo, setMemo] = useState(editPos && editPos.length === 1 ? (first?.poContent ?? '') : '')
+  const [memoTouched, setMemoTouched] = useState(false)
   const [lines, setLines] = useState<Line[]>(() =>
-    po
-      ? [
-          {
-            jobId: po.jobId,
-            subtask: po.poSubtask ?? '',
-            ...(() => {
-              const iso = po.poMoneyDay ?? po.poSday ?? ''
-              return /^\d{4}-\d{2}-\d{2}$/.test(iso) ? { day: dayLabel(iso), iso } : { day: iso }
-            })(),
-            amount: po.poTaxSum ?? po.poPriceSum ?? '',
-            kind: deductFromRate(po.poTax),
-          },
-        ]
-      : Array.from({ length: START_ROWS }, () => blank(fixedJob?.id ?? '')),
+    editPos ? editPos.map(lineFromPo) : Array.from({ length: START_ROWS }, () => blank(fixedJob?.id ?? '')),
   )
   const [active, setActive] = useState<{ r: number; c: number }>({ r: 0, c: 0 })
 
@@ -118,7 +130,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
    * 프로젝트에 작업이 하나뿐이면 작업 칸이 빈 줄을 모두 그 작업으로 (팀장님 2026-12-08).
    * 이펙트 대신 렌더 중에 한 번 맞춘다 — 작업 목록이 처음 하나로 확인됐을 때만.
    */
-  const onlyJobId = !po && !jobsQuery.isFetching && jobs.length === 1 ? jobs[0]!.id : null
+  const onlyJobId = !editPos && !jobsQuery.isFetching && jobs.length === 1 ? jobs[0]!.id : null
   const [seededJob, setSeededJob] = useState<string | null>(null)
   if (onlyJobId && seededJob !== onlyJobId) {
     setSeededJob(onlyJobId)
@@ -155,7 +167,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
     const atEnd = !text || el.selectionStart === el.value.length
     if ((e.key === 'Enter' && !e.shiftKey) || (text && e.key === 'ArrowDown')) {
       e.preventDefault()
-      if (r === lines.length - 1 && !po) edit([...lines, blank(lines[r]?.jobId || (onlyJobId ?? ''))])
+      if (r === lines.length - 1) edit([...lines, blank(lines[r]?.jobId || (onlyJobId ?? ''))])
       setTimeout(() => focusCell(r + 1, c))
     } else if ((e.key === 'Enter' && e.shiftKey) || (text && e.key === 'ArrowUp')) {
       e.preventDefault()
@@ -176,7 +188,6 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
     const next = lines.map((l) => ({ ...l }))
     data.forEach((cells, i) => {
       const row = r + i
-      if (po && row > 0) return
       while (next.length <= row) next.push(blank(next[next.length - 1]?.jobId || (onlyJobId ?? '')))
       cells.forEach((v, k) => {
         const col = c + k
@@ -200,7 +211,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
   /*
    * 행 고르기·우클릭 메뉴·끌어서 복사 (팀장님 2026-12-08 — 세부작업 표와 같은 방식). 수정 창(한 줄)은 줄을 늘리거나 빼지 않는다.
    */
-  const sheetOn = !po && !pending
+  const sheetOn = !pending
   const [selRows, setSelRows] = useState<Set<number>>(new Set())
   const [anchor, setAnchor] = useState<number | null>(null)
   const [dragFrom, setDragFrom] = useState<number | null>(null)
@@ -287,24 +298,11 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
   const tdProps = (r: number, c: number) => ({ 'data-po-pos': `${String(r)}:${String(c)}`, className: inFill(r, c) ? sub.fillRange : undefined })
 
   /*
-   * 지출일자 달력 — 화면에 하나 있는 숨은 <input type="date"> 를 누른 단추 자리로 옮겨 showPicker() 로 연다.
+   * 지출일자 달력 (팀장님 2026-12-08) — 다른 날짜 칸과 같은 아이콘·같은 석 달 달력(CalendarPopup).
+   * 가운데 달이 누른 아이콘 바로 위나 아래에 오게 뜬다.
    */
-  const calRef = useRef<HTMLInputElement>(null)
+  const calAnchor = useRef<HTMLElement | null>(null)
   const [calRow, setCalRow] = useState<number | null>(null)
-  const openCalendar = (r: number, btn: HTMLElement) => {
-    const el = calRef.current
-    if (!el) return
-    const box = btn.getBoundingClientRect()
-    el.style.left = `${String(box.left)}px`
-    el.style.top = `${String(box.bottom)}px`
-    el.value = (lines[r] ? lineIso(lines[r]!, readDay) : null) ?? todayKst()
-    setCalRow(r)
-    try {
-      el.showPicker()
-    } catch {
-      el.focus()
-    }
-  }
 
   /** 검사 — 저장할 줄과 첫 문제. */
   const check = (): { rows: { line: Line; day: string; c: NonNullable<ReturnType<typeof calc>> }[]; problem: string | null } => {
@@ -330,14 +328,15 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
     }
     const inputOf = (r: (typeof rows)[number]) => {
       const job = jobOf(r.line.jobId)
+      const orig = origOf(r.line.poId)
       const after = centsToText(r.c.after)
       return {
-        poName: null,
-        poWorkCode: '기타',
+        poName: orig?.poName ?? null,
+        poWorkCode: orig?.poWorkCode ?? '기타',
         poType: 'IMC',
-        poCategory: job?.jobCategory ?? null,
+        poCategory: job?.jobCategory ?? orig?.poCategory ?? null,
         poSubtask: r.line.subtask.trim() || null,
-        translatorId: translator?.id ?? null,
+        translatorId: orig?.translatorId ?? null,
         poCoinCode: 'KRW',
         poCoinRate: null,
         poPriceSum: after,
@@ -348,33 +347,52 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
         poSday: r.day,
         poEday: r.day,
         poMoneyDay: r.day,
-        poMoneyState: moneyState || null,
-        poContent: memo.trim() || null,
+        poMoneyState: orig && !moneyTouched ? orig.poMoneyState : moneyState || null,
+        poContent: orig && !memoTouched ? orig.poContent : memo.trim() || null,
       }
     }
-    if (po) {
-      const r = rows[0]!
-      await updatePo.mutateAsync({ id: po.id, input: inputOf(r) })
-      onSaved(`${po.poCode} PO를 수정했습니다.`, { id: po.id, poCode: po.poCode })
-      onClose()
-      return
+    /** 불러온 PO 중 실제로 바뀐 줄만 고친다. */
+    const changed = (r: (typeof rows)[number]) => {
+      const orig = origOf(r.line.poId)
+      if (!orig) return true
+      const was = lineFromPo(orig)
+      return (
+        moneyTouched ||
+        memoTouched ||
+        was.subtask !== r.line.subtask ||
+        lineIso(was, readDay) !== r.day ||
+        toCents(normalizeAmount(was.amount) ?? '') !== r.c.amount ||
+        was.kind !== r.line.kind
+      )
     }
+    const updated: string[] = []
     const made: string[] = []
     try {
       for (const r of rows) {
-        const created = await createPo.mutateAsync({ ...inputOf(r), jobId: r.line.jobId } as PurchaseOrderInput)
-        made.push(created.poCode)
+        const orig = origOf(r.line.poId)
+        if (orig) {
+          if (!changed(r)) continue
+          await updatePo.mutateAsync({ id: orig.id, input: inputOf(r) })
+          updated.push(orig.poCode)
+        } else {
+          const created = await createPo.mutateAsync({ ...inputOf(r), jobId: r.line.jobId } as PurchaseOrderInput)
+          made.push(created.poCode)
+        }
       }
     } catch (err) {
-      if (made.length > 0) {
-        // 만든 줄은 표에서 빼고 남은 줄만 둔다 — 다시 저장하면 나머지만 등록된다.
-        let left = made.length
-        setLines(lines.filter((l) => (isBlank(l) ? true : left-- <= 0)))
-        onSaved(`IMC PO ${String(made.length)}건은 등록했습니다 (${made.join(', ')}). 나머지는 저장하지 못했습니다 — 다시 저장해 주세요.`)
+      if (made.length + updated.length > 0) {
+        onSaved(`IMC PO 수정 ${String(updated.length)}건·등록 ${String(made.length)}건까지 저장했습니다. 나머지는 저장하지 못했습니다 — 다시 열어 확인해 주세요.`)
+        onClose()
+        return
       }
       throw err
     }
-    onSaved(`IMC PO ${String(made.length)}건을 등록했습니다. (${made.join(', ')})`)
+    const parts = [
+      updated.length > 0 ? `수정 ${String(updated.length)}건 (${updated.join(', ')})` : '',
+      made.length > 0 ? `등록 ${String(made.length)}건 (${made.join(', ')})` : '',
+    ].filter(Boolean)
+    if (po && !bulkPos && updated.length === 1) onSaved(`${po.poCode} PO를 수정했습니다.`, { id: po.id, poCode: po.poCode })
+    else onSaved(parts.length > 0 ? `IMC PO ${parts.join(' · ')}` : '바뀐 PO가 없습니다.')
     onClose()
   }
 
@@ -382,7 +400,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
 
   return (
     <Modal
-      title={po ? 'PO 수정 (IMC)' : 'PO 등록 (IMC)'}
+      title={editPos ? `PO 수정 (IMC${editPos.length > 1 ? ` · ${String(editPos.length)}건` : ''})` : 'PO 등록 (IMC)'}
       onClose={onClose}
       isDirty={dirty && !pending}
       width={980}
@@ -391,36 +409,37 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
           <button type="button" className={ui.btn} onClick={onClose} disabled={pending}>
             취소
           </button>
-          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => void onSubmit()} disabled={pending || (!projectId && !po)}>
+          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => void onSubmit()} disabled={pending || (!projectId && !editPos)}>
             {pending ? '저장 중…' : '저장'}
           </button>
         </>
       }
     >
       <ErrorNotice error={error ?? createPo.error ?? updatePo.error} />
-      <input
-        ref={calRef}
-        type="date"
-        tabIndex={-1}
-        aria-hidden
-        style={{ position: 'fixed', width: 1, height: 1, opacity: 0, pointerEvents: 'none', border: 0, padding: 0 }}
-        onChange={(e) => {
-          if (calRow !== null && e.target.value) {
-            patch(calRow, { day: dayLabel(e.target.value), iso: e.target.value })
-            focusCell(calRow, 2)
-          }
-        }}
-      />
-      {po ? (
+      {calRow !== null && lines[calRow] ? (
+        <CalendarPopup
+          key={calRow}
+          anchor={calAnchor}
+          value={lineIso(lines[calRow]!, readDay) ?? ''}
+          onPick={(next) => {
+            patch(calRow, { day: dayLabel(next), iso: next })
+            setCalRow(null)
+          }}
+          onClose={() => setCalRow(null)}
+        />
+      ) : null}
+      {editPos ? (
         <p className={ui.hint}>
-          PO 코드 <strong>{po.poCode}</strong> — 코드는 변경할 수 없습니다.
+          PO 코드 <strong>{editPos.map((p) => p.poCode).join(', ')}</strong> — 코드는 변경할 수 없습니다. 바뀐 줄만 저장되고, 새로 넣은 줄은 새 PO로
+          등록됩니다. 표에서 지운 PO는 삭제되지 않습니다.
         </p>
       ) : null}
 
       <div className={ui.formGrid}>
-        <div className={ui.formRow} style={{ gridTemplateColumns: 'auto minmax(0, 1fr)' }}>
-          <PoKindToggle value="imc" onChange={(k) => onKindChange(k, projectId)} disabled={pending || !!po} />
-          {po || fixedJob || jobScopeProjectId ? (
+        {/* PO 구분 · 프로젝트 · 지급 한 줄 (팀장님 2026-12-08), 번역가 칸은 없앰 */}
+        <div className={ui.formRow} style={{ gridTemplateColumns: 'auto minmax(0, 1fr) 180px' }}>
+          <PoKindToggle value="imc" onChange={(k) => onKindChange(k, projectId)} disabled={pending || !!editPos} />
+          {editPos || fixedJob || jobScopeProjectId ? (
             <div className={ui.field}>
               <span className={ui.label}>프로젝트</span>
               <div className={ui.pickerSelected}>
@@ -443,24 +462,21 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
               }}
             />
           )}
-        </div>
-
-        <div className={ui.formRow} style={{ gridTemplateColumns: 'calc(50% - 7px) minmax(0, 1fr)' }}>
-          <div className={ui.field}>
-            <PoTranslatorPicker
-              value={translator}
-              disabled={pending}
-              onChange={(o) => {
-                setTranslator(o)
-                setDirty(true)
-              }}
-            />
-          </div>
           <div className={ui.field}>
             <label className={ui.label} htmlFor="imcpo-money">
               지급
             </label>
-            <select id="imcpo-money" className={ui.select} value={moneyState} onChange={(e) => { setMoneyState(e.target.value); setDirty(true) }}>
+            <select
+              id="imcpo-money"
+              className={ui.select}
+              value={moneyState}
+              onChange={(e) => {
+                setMoneyState(e.target.value)
+                setMoneyTouched(true)
+                setDirty(true)
+              }}
+            >
+              {editPos && !moneyTouched && moneyState === '' ? <option value="">각 PO 그대로</option> : null}
               {codeOptions(MONEY_STATES, moneyState).map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
@@ -477,7 +493,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
             </b>
             <span>엑셀·구글 시트에서 여러 줄을 복사해 붙여넣을 수 있습니다. 한 줄이 PO 한 건으로 등록됩니다. (지출일자 예: 1207, 12/07, 2026-12-07(월)) 칸 오른쪽 아래 네모를 끌면 같은 값 복사 · 행 번호 우클릭으로 행 추가·삭제</span>
             {/* 줄 추가 단추는 위 오른쪽 — 세부작업 표와 같다 */}
-            {po ? null : (
+            {(
               <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                 <span className={ui.hint}>행 추가</span>
                 {[1, 5, 10, 20].map((n) => (
@@ -527,7 +543,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                       <td
                         data-row-head
                         className={sub.rowHead}
-                        title={po ? undefined : '누르면 행 선택 · Shift/Ctrl 로 여러 행 · 우클릭: 행 추가·삭제'}
+                        title={`${l.poId ? `${origOf(l.poId)?.poCode ?? ''} · ` : ''}누르면 행 선택 · Shift/Ctrl 로 여러 행 · 우클릭: 행 추가·삭제`}
                         onMouseDown={(e) => pickRow(e, r)}
                         onMouseEnter={(e) => {
                           if (e.buttons === 1 && dragFrom !== null) setSelRows(rangeSet(dragFrom, r))
@@ -540,7 +556,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                           id={cellId(r, 0)}
                           className={sub.cell}
                           value={l.jobId}
-                          disabled={pending || !!po}
+                          disabled={pending || !!l.poId}
                           onFocus={() => setActive({ r, c: 0 })}
                           onKeyDown={onKey(r, 0)}
                           onChange={(e) => patch(r, { jobId: e.target.value, subtask: '' })}
@@ -578,6 +594,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                       <td {...tdProps(r, 2)}>
                         <input
                           id={cellId(r, 2)}
+                          autoComplete="off"
                           className={`${sub.cell} ${sub.cellWithPick}`}
                           value={l.day}
                           disabled={pending}
@@ -598,15 +615,19 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                         {pending ? null : (
                           <button
                             type="button"
-                            className={sub.pickArrow}
-                            style={{ fontSize: 12, top: 2 }}
+                            className={ui.dateIcon}
+                            style={{ width: 20, height: 20, right: 2 }}
                             tabIndex={-1}
+                            aria-expanded={calRow === r}
                             aria-label={`${String(r + 1)}행 지출일자 달력`}
-                            title="달력에서 고르기"
+                            title="달력"
                             onMouseDown={(e) => e.preventDefault()}
-                            onClick={(e) => openCalendar(r, e.currentTarget)}
+                            onClick={(e) => {
+                              calAnchor.current = e.currentTarget
+                              setCalRow(calRow === r ? null : r)
+                            }}
                           >
-                            📅
+                            <CalendarGlyph />
                           </button>
                         )}
                         {handle(r, 2)}
@@ -614,6 +635,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                       <td {...tdProps(r, 3)}>
                         <input
                           id={cellId(r, 3)}
+                          autoComplete="off"
                           className={`${sub.cell} ${sub.num}`}
                           value={l.amount === '' ? '' : (normalizeAmount(l.amount) ? formatMoney(normalizeAmount(l.amount)) : l.amount)}
                           disabled={pending}
@@ -635,6 +657,7 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
                           onFocus={() => setActive({ r, c: 4 })}
                           onKeyDown={onKey(r, 4)}
                           onChange={(e) => patch(r, { kind: e.target.value as DeductKind })}
+                          style={{ background: DEDUCT_BG[l.kind] }}
                           aria-label={`${String(r + 1)}행 공제 분류`}
                         >
                           {DEDUCT_KINDS.map((d) => (
@@ -717,7 +740,11 @@ export function ImcPoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onK
           <label className={ui.label} htmlFor="imcpo-memo">
             비고
           </label>
-          <textarea id="imcpo-memo" className={ui.textarea} rows={2} value={memo} onChange={(e) => { setMemo(e.target.value); setDirty(true) }} />
+          <textarea id="imcpo-memo" className={ui.textarea} rows={2} value={memo} onChange={(e) => {
+            setMemo(e.target.value)
+            setMemoTouched(true)
+            setDirty(true)
+          }} />
         </div>
       </div>
     </Modal>

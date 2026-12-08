@@ -8,6 +8,7 @@ import { ProjectBillingRequests } from './ProjectBillingRequests'
 import { ProjectSettlements } from './ProjectSettlements'
 import { PM_ROLE } from '@/shared/sheetKinds'
 import { isImcProject } from '@/features/imc/imc'
+import { ImcPoModal } from '@/features/imc/ImcPoModal'
 import { SubtaskTableRow } from '@/features/imc/SubtaskTableRow'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { isPoAction, type PoAction, type PoDraft } from '@/features/purchaseorders/poDraft'
@@ -187,6 +188,8 @@ export function ProjectDetailView() {
    */
   const [editingJob, setEditingJob] = useState<JobRow | null | undefined>(undefined)
   const [editingPo, setEditingPo] = useState<PurchaseOrderRow | null | undefined>(undefined)
+  /** IMC 프로젝트 'PO 수정' — 고른 IMC PO 들(없으면 전부)을 IMC PO 표에 채워 한꺼번에 고친다 (팀장님 2026-12-08). */
+  const [bulkPos, setBulkPos] = useState<PurchaseOrderRow[] | null>(null)
   /** 'PO 추가' 를 누른 작업. PO는 작업에 달리므로 어느 작업인지가 먼저 정해져야 한다. */
   const [poForJob, setPoForJob] = useState<PickerOption | null>(null)
 
@@ -1321,6 +1324,27 @@ export function ProjectDetailView() {
               의뢰메일
             </button>
           ) : null}
+          {mayUpdatePo && project && isImcProject(project.prjField, codesAll) && pos.length > 0 ? (
+            <button
+              type="button"
+              className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+              title="고른 PO(고르지 않으면 이 프로젝트의 IMC PO 전부)를 표에 채워 한꺼번에 수정합니다"
+              onClick={() => {
+                const picked = poSel.selected.length > 0 ? [...poSel.selected] : pos
+                const imcPos = picked.filter((p) => p.poType === 'IMC')
+                if (imcPos.length === 0) {
+                  setNotice('고친 IMC PO가 없습니다 — 번역 PO는 각 줄의 [수정]으로 고쳐 주세요.')
+                  return
+                }
+                if (imcPos.length < picked.length) setNotice(`번역 PO ${String(picked.length - imcPos.length)}건은 빼고 IMC PO ${String(imcPos.length)}건을 엽니다.`)
+                setBulkPos(imcPos)
+              }}
+              disabled={poBusy}
+            >
+              <Icon name="pencil" size={13} />
+              PO 수정
+            </button>
+          ) : null}
           {mayCreatePo ? (
             <button
               type="button"
@@ -1605,6 +1629,21 @@ export function ProjectDetailView() {
             setEditingPo(undefined)
             setPoForJob(null)
             setPoDraft(null)
+          }}
+          onSaved={setNotice}
+        />
+      ) : null}
+
+      {bulkPos ? (
+        <ImcPoModal
+          purchaseOrder={null}
+          bulkPos={bulkPos}
+          fixedJob={null}
+          jobScopeProjectId={id}
+          onKindChange={() => undefined}
+          onClose={() => {
+            setBulkPos(null)
+            poSel.clear()
           }}
           onSaved={setNotice}
         />

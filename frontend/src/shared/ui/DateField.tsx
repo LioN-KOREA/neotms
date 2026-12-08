@@ -356,7 +356,18 @@ export function DateTextInput({
  * (이것은 `Modal` 의 구현에 기댄 것이다. 그쪽이 캡처 단계로 옮기면 여기가 조용히 깨진다 —
  * 그래서 이 문단이 있다.)
  */
-function CalendarPopup({
+/** 달력 아이콘 그림 — 날짜 칸 오른쪽 단추와 IMC PO 지출일자 칸이 같이 쓴다 (2026-12-08). */
+export function CalendarGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="1.5" y="3" width="13" height="11.5" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
+      <path d="M1.5 6.5h13M5 1.5v3M11 1.5v3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+      <path d="M4.5 9h2M9.5 9h2M4.5 11.8h2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+export function CalendarPopup({
   value,
   onPick,
   onClose,
@@ -644,11 +655,7 @@ export function DateField({ value, onChange, id, label, disabled = false, childr
             title="달력"
             onClick={() => setOpen((v) => !v)}
           >
-            <svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true">
-              <rect x="1.5" y="3" width="13" height="11.5" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.3" />
-              <path d="M1.5 6.5h13M5 1.5v3M11 1.5v3" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-              <path d="M4.5 9h2M9.5 9h2M4.5 11.8h2" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
-            </svg>
+            <CalendarGlyph />
           </button>
         </div>
 
