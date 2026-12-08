@@ -259,3 +259,13 @@
   padding: 0 6px !important;
   white-space: nowrap;
 }
+
+/*
+ * '.grid th/td { position: relative }' 가 '.colHead' 등의 sticky 보다 우선해서, 열 이름 줄이 top:17px 만큼
+ * 아래로 밀려 1행을 덮었다 (2026-12-08 브라우저 점검). 고정 칸은 같은 우선순위로 sticky 를 다시 준다.
+ */
+.grid th.corner,
+.grid th.colHead,
+.grid td.rowHead {
+  position: sticky;
+}
