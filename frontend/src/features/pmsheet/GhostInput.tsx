@@ -14,6 +14,7 @@ export function GhostInput(props: {
   const [value, setValue] = useState(props.initial)
   const hint = ghostOf(value, props.options)
   const escaped = useRef(false)
+  const pendingEnter = useRef<{ shift: boolean } | null>(null)
   return (
     <div style={{ position: 'relative', width: '100%', height: '100%' }}>
       <input
@@ -35,7 +36,21 @@ export function GhostInput(props: {
         onCut={(e) => e.stopPropagation()}
         onPaste={(e) => e.stopPropagation()}
         onPointerDown={(e) => e.stopPropagation()}
+        onCompositionEnd={(e) => {
+          if (!pendingEnter.current) return
+          const { shift } = pendingEnter.current
+          pendingEnter.current = null
+          const target = e.currentTarget
+          queueMicrotask(() => {
+            target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, shiftKey: shift, bubbles: true, cancelable: true }))
+          })
+        }}
         onKeyDown={(e) => {
+          if ((e.nativeEvent.isComposing || e.keyCode === 229) && (e.code === 'Enter' || e.code === 'NumpadEnter')) {
+            pendingEnter.current = { shift: e.shiftKey }
+            e.stopPropagation()
+            return
+          }
           if (e.key === 'Tab' && hint) {
             // 회색 자동완성을 받아들인다 (팀장님 2026-12-08).
             e.preventDefault()

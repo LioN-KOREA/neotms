@@ -426,6 +426,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
     }
 
     let escaped = false
+    let pendingEnter: { shift: boolean } | null = null
     const listId = cell.choices ? `pmsheet-dl-${String(++datalistSeq)}` : undefined
     const input = (
         <input
@@ -446,7 +447,21 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           onCut={(e) => e.stopPropagation()}
           onPaste={(e) => e.stopPropagation()}
           onPointerDown={(e) => e.stopPropagation()}
+          onCompositionEnd={(e) => {
+            if (!pendingEnter) return
+            const { shift } = pendingEnter
+            pendingEnter = null
+            const target = e.currentTarget
+            queueMicrotask(() => {
+              target.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, shiftKey: shift, bubbles: true, cancelable: true }))
+            })
+          }}
           onKeyDown={(e) => {
+            if ((e.nativeEvent.isComposing || e.keyCode === 229) && (e.code === 'Enter' || e.code === 'NumpadEnter')) {
+              pendingEnter = { shift: e.shiftKey }
+              e.stopPropagation()
+              return
+            }
             if (isAlphaNumericKey(e.keyCode) || isNavigationKey(e.keyCode)) e.stopPropagation()
             if (e.keyCode === keyCodes.ESCAPE) escaped = true
           }}

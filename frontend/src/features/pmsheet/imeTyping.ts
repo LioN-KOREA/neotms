@@ -35,6 +35,18 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
     let el: HTMLInputElement | null = null
     let savedStyle = ''
     let label: HTMLSpanElement | null = null
+    /** 한글 조합 중 Enter·Tab 을 눌렀을 때 — compositionend 직후 확정하고 바로 칸을 옮긴다 (팀장님 2026-12-08). */
+    let pendingMove: 'down' | 'up' | 'tab' | 'shiftTab' | null = null
+
+    const moveAfterCommit = (input: HTMLInputElement, dir: 'down' | 'up' | 'tab' | 'shiftTab') => {
+      const key = dir === 'up' ? 'ArrowUp' : dir === 'down' ? 'ArrowDown' : 'Tab'
+      const keyCode = dir === 'up' ? 38 : dir === 'down' ? 40 : 9
+      const shiftKey = dir === 'shiftTab'
+      // ReactGrid 가 숨은 입력칸의 keydown 을 받아 바로 다음(아래·위·옆) 칸으로 포커스를 옮긴다.
+      queueMicrotask(() => {
+        input.dispatchEvent(new KeyboardEvent('keydown', { key, code: key, keyCode, which: keyCode, shiftKey, bubbles: true, cancelable: true }))
+      })
+    }
 
     const isHidden = (t: EventTarget | null): t is HTMLInputElement =>
       t instanceof HTMLInputElement && t.classList.contains('rg-hidden-element')
@@ -105,6 +117,7 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
       const input = el
       const text = input.value
       el = null
+      pendingMove = null
       active.current = false
       label?.remove()
       label = null
@@ -122,22 +135,42 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
         return
       }
       el = e.target
+      pendingMove = null
       active.current = true
     }
     // 조합이 끝나도 ReactGrid 가 편집을 시작하지 않게 — 계속 이 칸에서 친다.
+    // 조합 중에 Enter·Tab 을 눌렀다면 조합이 끝나는 즉시 확정하고 아래·옆 칸으로 옮긴다.
     const onEnd = (e: CompositionEvent) => {
-      if (el && e.target === el) e.stopPropagation()
+      if (!el || e.target !== el) return
+      e.stopPropagation()
+      if (pendingMove) {
+        const dir = pendingMove
+        const input = el
+        pendingMove = null
+        queueMicrotask(() => {
+          if (el === input) finish(true)
+          moveAfterCommit(input, dir)
+        })
+      }
     }
     const onKey = (e: KeyboardEvent) => {
       if (!el || e.target !== el) return
+      const isEnter = e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter'
+      const isTab = e.key === 'Tab' || e.code === 'Tab'
       if (e.isComposing || e.keyCode === 229) {
+        // Windows Chrome 한글 조합 중 Enter/Tab: 조합 종료(compositionend) 직후 한 번에 확정 + 이동.
+        if (isEnter) pendingMove = e.shiftKey ? 'up' : 'down'
+        else if (isTab) pendingMove = e.shiftKey ? 'shiftTab' : 'tab'
         e.stopPropagation()
         return
       }
-      if (e.key === 'Enter') {
+      if (isEnter) {
         e.preventDefault()
         e.stopPropagation()
+        const input = el
+        const dir = e.shiftKey ? 'up' : 'down'
         finish(true)
+        moveAfterCommit(input, dir)
         return
       }
       if (e.key === 'Escape') {
