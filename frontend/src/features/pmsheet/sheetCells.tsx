@@ -62,7 +62,7 @@ export interface SheetCell extends Cell {
   onMenu?: (x: number, y: number) => void
   /** 글자 앞의 작은 단추 (통합 행의 'M'). */
   /** `hover` — 마우스를 올렸을 때만 보인다 (라벨 추가 행의 +, 2026-11-30). */
-  badge?: { text: string; title: string; onClick?: (x: number, y: number) => void; hover?: boolean }
+  badge?: { text: string; title: string; onClick?: (x: number, y: number) => void; hover?: boolean; /** 'tag' = 누르는 단추가 아니라 작은 꼬리표 (IMC 소액부징수, 2026-12-09). */ tone?: 'tag' }
   /** 옆 칸을 덮는 칸 수 — ReactGrid 가 모든 칸에서 읽는다 (라벨 시작 행의 ⚙ 칸, 2026-11-30). */
   colspan?: number
   /** 마우스를 올리면 보이는 ‹ › (납품일 하루씩). */
@@ -277,7 +277,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           {cell.badge ? (
             <button
               type="button"
-              className={`${css.badgeBtn} ${cell.badge.hover ? css.badgeHover : ''}`}
+              className={`${css.badgeBtn} ${cell.badge.hover ? css.badgeHover : ''} ${cell.badge.tone === 'tag' ? css.badgeTag : ''}`}
               title={cell.badge.title}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {

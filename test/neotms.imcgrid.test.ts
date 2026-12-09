@@ -282,14 +282,14 @@ describe("3.3% 소액부징수 표시 (팀장님 2026-12-09)", () => {
     readAmount: read,
     readDay: day,
   }).filter((r) => r.kind === "spend");
-  test("소득세 1,000원 미만이면 '3.3% 소액부징수' + 설명, 고칠 때는 '3.3% 공제'", () => {
-    expect(rows[0]!.cells.F.text).toBe("3.3% 소액부징수");
-    expect(rows[0]!.cells.F.raw).toBe("3.3% 공제");
-    expect(rows[0]!.cells.F.tip).toContain("1,000원 미만");
+  test("소득세 1,000원 미만이면 '3.3% 공제' 뒤에 '소액부징수' 꼬리표 + 설명", () => {
+    expect(rows[0]!.cells.F.text).toBe("3.3% 공제");
+    expect(rows[0]!.cells.F.tag?.text).toBe("소액부징수");
+    expect(rows[0]!.cells.F.tag?.title).toContain("1,000원 미만");
     expect(rows[0]!.cells.G.text).toBe("30,000");
   });
   test("떼는 줄은 그대로 '3.3% 공제'", () => {
     expect(rows[1]!.cells.F.text).toBe("3.3% 공제");
-    expect(rows[1]!.cells.F.tip).toBeUndefined();
+    expect(rows[1]!.cells.F.tag).toBeUndefined();
   });
 });

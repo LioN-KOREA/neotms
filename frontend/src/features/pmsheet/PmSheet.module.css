@@ -331,6 +331,11 @@
 .rowHead { justify-content: center; color: #5f6368; font-variant-numeric: tabular-nums; }
 /* 라벨 추가 행 ID 의 + — 마우스를 올렸을 때만 (팀장님 2026-11-30) */
 .badgeHover { display: none; }
+/* 작은 꼬리표 (IMC 시트 '소액부징수', 팀장님 2026-12-09 — 단추 모양, 글씨는 작게) */
+.badgeTag.badgeTag {
+  border-color: #c98a1a; background: #fff8e6; color: #9a6200; border-radius: 8px;
+  font-size: calc(9.5px * var(--pm-zoom, 1)); font-weight: 600; line-height: 1.35; padding: 0 5px; cursor: help; margin-left: 4px;
+}
 .cellInner:hover .badgeHover { display: block; }
 .badgeBtn {
   flex: none; margin-left: 3px; border: 1px solid #1a73e8; background: #e8f0fe; color: #1a73e8; border-radius: 3px;

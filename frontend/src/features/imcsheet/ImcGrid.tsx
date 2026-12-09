@@ -1645,7 +1645,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         inner: innerStyle(s),
         wrap: s.wrap === 'wrap' || s.wrap === 'clip' ? s.wrap : null,
         note: f?.n,
-        tooltip: m.formulaError ?? m.tip,
+        tooltip: m.formulaError ?? m.tip ?? m.tag?.title,
+        ...(m.tag ? { badge: { text: m.tag.text, title: m.tag.title, tone: 'tag' as const } } : {}),
         colspan: span,
         onMenu: (x, y) => openCellMenu(row.id, col, x, y),
       }
