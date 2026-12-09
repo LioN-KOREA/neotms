@@ -152,6 +152,8 @@ import {
   type SlotInfo,
 } from './labels'
 import css from './PmSheet.module.css'
+import { XlsxDownloadButton } from './XlsxDownloadButton'
+import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
 import { SheetPoModal } from './SheetPoModal'
 import { prepayUse, salesArchiveKind } from './settle'
 import { BillingRequestModal } from '@/features/projects/BillingRequestModal'
@@ -2229,428 +2231,437 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
   const today = todayYmd(now)
 
-  /* 별도 관리 프로젝트 라벨 칸 (팀장님 2026-11-30) */
-  const mFrom = columns.findIndex((c) => c.key === LABEL_MERGE_FROM)
-  const mTo = columns.findIndex((c) => c.key === LABEL_MERGE_TO)
-  const mergeOk = mFrom >= 0 && mTo >= mFrom
-  const optionCol = mFrom >= 0 ? mFrom : mTo
-  const spanById = new Map(spans.map((s) => [s.id, s]))
-  /** 라벨 색 — ⚙ 에서 고른 색, 없으면 기본 (팀장님 2026-12-01). */
-  const labelColorOf = (id: string | undefined): string => (id ? spanById.get(id)?.label.color : null) || GROUP_COLOR
-  const whenText = (iso: string) => {
-    const d = new Date(iso)
-    if (Number.isNaN(d.getTime())) return ''
-    return `${formatDate(iso)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
-  }
-  /** 시작 행의 행ID — 추가 행 번호 앞에 붙는다 ('12-01'). */
-  const startNoOf = (span: LabelSpan): string => {
-    const e = entries.find((x): x is DataEntry => x.kind === 'data' && x.row.jobId === span.start)
-    if (e) return String(e.rowNo)
-    const f = entries.find((x): x is FreeEntry => x.kind === 'free' && x.id === span.start)
-    return f?.rowNo !== undefined ? String(f.rowNo) : (freeAt(span.start)?.values.rowNo ?? '')
-  }
-  const itemIdOf = (span: LabelSpan, slot: string) =>
-    `${startNoOf(span)}-${itemNo(span.members.filter((m) => labelOf.get(m)?.role === 'item').indexOf(slot))}`
-
-  /** 라벨 시작 행의 칸 — 상태(대기·진행·완료·취소), 분량 합계, ⚙ 통합 칸. 해당 없는 칸이면 null. */
-  const labelStartCell = (span: LabelSpan, key: string, ci: number): Partial<SheetCell> | null => {
-    const st = labelStateOf.get(span.id)
-    const plain = { person: undefined, onOpen: undefined, openLabel: undefined, openApproved: undefined, step: undefined, placeholder: undefined, choices: undefined, badge: undefined }
-    if (key === 'pmState') {
-      return {
-        ...plain,
-        text: st?.shown ?? '',
-        raw: st?.shown ?? '',
-        nonEditable: true,
-        onQuickPick: (x: number, y: number) => setLabelStateMenu({ id: span.id, x, y }),
-        tooltip: `라벨 진행 상태 — 자동: ${st?.auto ?? ''} (라벨 안 모든 행이 납품 완료면 완료, 아니면 진행). 눌러서 바꾸기`,
-      }
-    }
-    if ((LABEL_SUM_KEYS as readonly string[]).includes(key)) {
-      const t = sumText(span.members.map((m) => slotRaw(m, key)))
-      return { ...plain, text: t, raw: t, nonEditable: true, tooltip: '라벨 안 행들의 합계' }
-    }
-    if (ci === optionCol) {
-      return {
-        ...plain,
-        text: "⚙",
-        muted: labelOptionText(span.label, whenText),
-        inner: { justifyContent: "flex-start", textAlign: "left" },
-        raw: '',
-        nonEditable: true,
-        colspan: mergeOk ? mTo - mFrom + 1 : undefined,
-        onQuickPick: (x: number, y: number) => setLabelOptions({ id: span.id, x, y }),
-        tooltip: '눌러서 라벨 옵션 — 인계 건 배치 · 기존 행 취합 · 월별 정리',
-      }
-    }
-    if (mergeOk && ci > mFrom && ci <= mTo) return { ...plain, text: '', raw: '', nonEditable: true }
-    return null
-  }
-
-  const freeStyleAt = new Map(freeRows.map((f) => [f.pos, f.styles]))
-  /** 글이나 꾸밈이 있는 빈 줄(= 직접 입력한 행)의 자리. */
-  const freeLive = new Set(liveFreeRows(freeRows).map((f) => f.pos))
-  const renderRows: Row<GridCell>[] = entries.map((entry): Row<GridCell> => {
-    if (entry.kind === 'free') {
-      // 빈 줄(직접 입력한 행)도 조건부 서식을 계산한다 — 진행 상태를 바꾸면 다른 열까지 칠해지게 (팀장님 2026-12-03).
-      const freeRead = (key: string) => {
-        if (key === 'rowNo') return { raw: entry.rowNo !== undefined ? String(entry.rowNo) : '', shown: entry.rowNo !== undefined ? String(entry.rowNo) : '' }
-        const given = entry.values[key] ?? ''
-        const spec = columnOf(key)?.spec ?? FIXED_COLUMNS.find((f) => f.key === key)
-        const kind = spec?.kind
-        // 날짜 칸은 어떻게 적었든 mm/dd(ddd) (팀장님 2026-12-03). 추가 열은 저장된 날짜만.
-        const ymd = kind === 'date' ? toYmd(given) : spec?.source === 'custom' && isYmd(given) ? given : null
-        const raw = ymd ?? given
-        const shown = ymd ? formatSheetDate(ymd, now) : kind === 'hour' ? formatHour(raw) || raw : raw
-        return { raw, shown }
-      }
-      const freeDone = isClosedState(entry.values.pmState, stateDefs)
-      const freeCf = (c: (typeof columns)[number]) => {
-        const v = freeRead(c.key)
-        let found: string | null = null
-        if (c.spec.defaultCf === 'date') found = dayState(v.raw, now)
-        else if (c.spec.defaultCf === 'hour') found = hourState(freeRead(c.spec.pairDate ?? '').raw, v.raw, now)
-        else if (c.spec.source === 'custom') found = dayState(v.raw, now)
-        const state = found === 'today' || found === 'past' || found === 'now' ? found : null
-        return conditionalStyle({
-          rules,
-          colKey: c.key,
-          read: freeRead,
-          defaultKind: c.spec.defaultCf ?? (c.spec.source === 'custom' ? 'date' : null),
-          defaultState: freeDone ? null : state,
-          defaults: defaultsOn,
-          now,
-          labels: condLabels,
-        })
-      }
-      return {
-        rowId: entry.id,
-        reorderable: !sort,
-        cells: columns.map(
-          (c, ci): SheetCell => ({
-            type: 'sheet',
-            text: freeRead(c.key).shown,
-            raw: freeRead(c.key).raw,
-            nonEditable: false,
-            person: c.spec.kind === 'picker' ? { jobId: null, which: c.spec.source === 'rv' ? 'rv' : 'tr' } : undefined,
-            // PRCODE 를 적은 행은 [발행]·[보기] — 그 프로젝트의 PO 창, 작업은 창에서 고른다 (팀장님 2026-11-30).
-            ...(c.spec.kind === 'picker' && (entry.values.prjCode ?? '').trim()
-              ? {
-                  onOpen: () => void openFreePo(entry.pos, c.spec.source === 'rv' ? 'rv' : 'tr'),
-                  openLabel: entry.values[`po:${c.spec.source === 'rv' ? 'rv' : 'tr'}`] ? '보기' : '발행',
-                }
-              : {}),
-            onCopyText: c.key === 'path' && (entry.values.path ?? '').trim() ? () => copyText((entry.values.path ?? '').trim()) : undefined,
-            // 진행 상태: 프로젝트 행과 같은 칸 — 한 번 눌러 목록, ‹ › 로 이전·다음, 상태 색 (팀장님 2026-11-30).
-            ...(c.key === 'pmState'
-              ? {
-                  choices: stateNames,
-                  onQuickPick: (x: number, y: number) => setStateMenu({ jobId: entry.id, x, y }),
-                  step: {
-                    title: '진행 상태',
-                    prevTitle: '이전 상태로',
-                    nextTitle: '다음 상태로',
-                    onPrev: () => cycleFreeState(entry.pos, -1),
-                    onNext: () => cycleFreeState(entry.pos, 1),
-                  },
-                  stepShown: cellAt?.rowId === entry.id && cellAt.colKey === 'pmState',
-                }
-              : {}),
-            note: freeRows.find((f) => f.pos === entry.pos)?.notes?.[c.key] || undefined,
-            ...(() => {
-              // 상태 색 위에 칸 꾸밈 — 프로젝트 행과 같은 순서(상태 색이 먼저). 글 없는 줄에도 칠할 수 있다 (2026-11-30).
-              const own = freeStyleAt.get(entry.pos)?.[c.key]
-              // 열 꾸밈(가운데 정렬 등)도 프로젝트 행처럼 — 빠져 있어 진행 상태 칸이 왼쪽으로 붙었다 (팀장님 2026-11-30).
-              const st = mergeStyle(freeCf(c), stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs), own, c.style)
-              const style = toCellStyle(st)
-              // 직접 입력한 행(글·꾸밈이 있는 줄): 오른쪽 끝에 회색 띠 — 프로젝트 행과 구분 (팀장님 2026-11-30).
-              if (ci === columns.length - 1 && freeLive.has(entry.pos)) {
-                ;(style as { border?: unknown }).border = { ...((style as { border?: object }).border ?? {}), right: FREE_BAND }
-              }
-              return Object.keys(st).length > 0 || ci === columns.length - 1 ? { style, inner: innerStyle(st) } : {}
-            })(),
-            // 직접 입력한 행의 PRCODE 도 그 프로젝트 화면으로 (팀장님 2026-11-26) — 누를 때 코드로 찾는다.
-            ...(c.key === 'prjCode' && (entry.values.prjCode ?? '').trim()
-              ? {
-                  href: `/projects?q=${encodeURIComponent((entry.values.prjCode ?? '').trim())}`,
-                  internal: true,
-                  onNavigate: () => void openProjectByCode((entry.values.prjCode ?? '').trim()),
-                }
-              : {}),
-            onMenu: (x: number, y: number) => setColMenu({ key: c.key, x, y, jobId: null }),
-            // 임의 입력 행(업체명을 적은 줄): 행ID 자동 — 프로젝트 행과 한 줄 번호, 업체명을 지우면 사라진다 (팀장님 2026-11-30).
-            ...(c.key === 'rowNo' && entry.rowNo !== undefined
-              ? {
-                  text: String(entry.rowNo),
-                  raw: String(entry.rowNo),
-                  nonEditable: true,
-                  tooltip: '임의 입력 행 — 업체명을 적으면 행ID 가 자동으로 붙습니다',
-                }
-              : {}),
-          }),
-        ),
-      }
-    }
-    if (entry.kind === 'month') {
-      /*
-       * 월별 머리행 (팀장님 2026-12-07): 색은 라벨 ⚙ 에서, 행 통합은 하지 않되 세로 열 줄은 숨긴다(좌우 테두리를 바탕색으로).
-       * 연월 글자는 늘 I열 가운데 — 정렬 명령은 이 행에 닿지 않는다(행 id 'm:' 는 꾸밈 대상이 아니고, 열 꾸밈도 쓰지 않음).
-       */
-      const bg = (entry.labelId ? spanById.get(entry.labelId)?.label.monthColor : null) || MONTH_COLOR
-      const fg = textOn(bg)
-      const hide = { color: bg, width: '1px', style: 'solid' }
-      const at = Math.min(MONTH_LABEL_COL, columns.length - 1)
-      return {
-        rowId: entry.id,
-        reorderable: false,
-        cells: columns.map(
-          (_c, i): SheetCell => ({
-            type: 'sheet',
-            text: i === at ? entry.label : '',
-            nonEditable: true,
-            style: { background: bg, color: fg, border: { left: hide, right: hide } } as CellStyle,
-            inner: { fontWeight: 700, justifyContent: 'center', textAlign: 'center' },
-          }),
-        ),
-      }
-    }
-    const { row } = entry
-    const ctx = { columns, cells, merged: entry.merged, inGroup: entry.inGroup && entry.groupRole !== 'start', rowNo: entry.rowNo, overrides }
-    const doneRow = isClosedState(row.pmState, stateDefs)
-    const read = (key: string) => {
-      const col = columnOf(key) ?? FIXED_COLUMNS.map((s) => ({ key: s.key, label: s.label, width: s.width, spec: s, style: {} })).find((c) => c.key === key)
-      if (!col) return { raw: '', shown: '' }
-      const v = cellValue(row, col, ctx, null)
-      return { raw: v.raw, shown: v.shown }
-    }
-    const isGroupMarker = entry.groupRole !== null
-    const highlighted = flash === row.jobId
-    const changed = changedSet(entry)
-
-    return {
-      rowId: row.jobId,
-      reorderable: !sort,
-      cells: columns.map((column, ci): SheetCell => {
-        const own = cells.get(cellKey(row.jobId, column.key))
-        const manual = mergeStyle(own?.style, row.rowStyle, column.style)
-        const v = cellValue(row, column, ctx, null)
-        let found: string | null = null
-        if (column.spec.defaultCf === 'date') found = dayState(v.raw, now)
-        else if (column.spec.defaultCf === 'hour') found = hourState(read(column.spec.pairDate ?? '').raw, v.raw, now)
-        else if (column.spec.source === 'custom') found = dayState(v.raw, now)
-        const state = found === 'today' || found === 'past' || found === 'now' ? found : null
-        const cf = conditionalStyle({
-          rules,
-          colKey: column.key,
-          read,
-          defaultKind: column.spec.defaultCf ?? (column.spec.source === 'custom' ? 'date' : null),
-          defaultState: doneRow ? null : state,
-          defaults: defaultsOn,
-          now,
-          labels: condLabels,
-        })
-        let style = mergeStyle(cf, stateStyleFor(row.pmState, column.key, columnOrder, stateDefs), manual)
-        const groupColor = labelColorOf(entry.label?.id)
-        if (isGroupMarker) style = mergeStyle({ bg: groupColor, fg: textOn(groupColor), bold: true }, style)
-        const appendable = APPEND_KEYS.has(column.key)
-        const extra = appendable ? extraOf(row.jobId, column.key) : ''
-        const editable = appendable || isEditable(column, row)
-        const po = column.spec.source === 'tr' ? row.tr : column.spec.source === 'rv' ? row.rv : null
-        const cellStyle = toCellStyle(style, {
-          groupEdge: entry.inGroup ? (ci === 0 ? 'l' : ci === columns.length - 1 ? 'r' : null) : null,
-          groupTop: entry.groupRole === 'start',
-          groupBottom: entry.groupRole === 'end',
-          color: groupColor,
-        })
-        if (highlighted) cellStyle.background = '#fff59d'
-        const isChanged = changed.has(column.key)
-        if (isChanged) {
-          cellStyle.background = CHANGED_BG
-          ;(cellStyle as { border?: unknown }).border = { left: CHANGED_BORDER, right: CHANGED_BORDER, top: CHANGED_BORDER, bottom: CHANGED_BORDER }
-        }
-        const baseInner = innerStyle(style)
-        // 프로젝트와 연동된 행: 행ID 글자를 파란색으로 — 직접 입력한 행과 구별 (팀장님 2026-12-01).
-        if (column.key === 'rowNo') baseInner.color = '#1a73e8'
-        const inner = isChanged
-          ? {
-              ...baseInner,
-              fontWeight: 700,
-              textDecoration: 'underline',
-              fontSize: `calc(${String((style.size ?? DEFAULT_SIZE) + 3)}px * var(--pm-zoom, 1))`,
-            }
-          : baseInner
-        return {
-          type: 'sheet',
-          text: v.shown,
-          // 덧붙일 수 있는 열은 입력기에 덧붙인 글만 띄운다 — 원래 글자는 고칠 수 없다.
-          raw: appendable ? extra : v.raw,
-          // 입력할 때 원래 글자를 입력란 앞에 보인다 (팀장님 2026-11-30).
-          prefix: appendable && v.shown ? v.shown : undefined,
-          extra: extra || undefined,
-          onCopyText: column.key === 'path' && v.shown.trim() ? () => copyText(v.shown.trim()) : undefined,
-          // 영업 정산 칸: 선결제 소진이면 '선결제 소진·코드' — 코드를 누르면 장부 (팀장님 2026-12-03).
-          prepay:
-            column.key === 'settle' && row.prepays?.length
-              ? { codes: row.prepays, onOpen: setLedgerOf, partial: prepayUse(row) === 'partial' }
-              : undefined,
-          href: v.href,
-          internal: v.internal,
-          onNavigate: (href) => void navigate(href),
-          note: own?.note ?? undefined,
-          tooltip: isChanged
-            ? '다른 사람이 바꾼 칸입니다 — 눌러서 확인'
-            : appendable
-              ? `${v.shown}${extra ? `\n덧붙인 글(시트에만): ${extra}` : ''}\n(글을 쳐서 덧붙일 수 있습니다 — 프로젝트에는 반영되지 않습니다)`
-              : v.tooltip,
-          nonEditable: !editable,
-          choices:
-            column.key === 'pmState'
-              ? stateNames
-              : column.key === 'jobState'
-                ? JOB_STATES.map((o) => o.value)
-                : column.key === 'prjPmName'
-                  ? pmChoices
-                  : undefined,
-          // 진행 상태·업무는 한 번 눌러 바로 목록을 연다 (팀장님 2026-11-25, 업무 2026-11-26). 업무를 더블클릭하면 직접 입력.
-          onQuickPick:
-            column.key === 'pmState' && editable
-              ? (x: number, y: number) => setStateMenu({ jobId: row.jobId, x, y })
-              : column.key === 'task' && editable
-                ? (x: number, y: number) => setTaskMenu({ jobId: row.jobId, x, y })
-                : column.key === 'settle'
-                  ? () => setBillingOf(row.projectId)
-                  : undefined,
-          placeholder: column.spec.kind === 'picker' && po ? '미지정' : undefined,
-          // 번역가·감수자: 더블클릭하면 찾기 입력기, 오른쪽 단추는 발행 / 보기 / 변경 (팀장님 2026-11-26).
-          person: column.spec.kind === 'picker' ? { jobId: row.jobId, which: column.spec.source === 'rv' ? 'rv' : 'tr' } : undefined,
-          // 청구 칸 오른쪽 [청구] — 프로젝트 상세의 [청구] 와 같은 창 (팀장님 2026-12-04 2차).
-          onOpen:
-            column.spec.kind === 'picker'
-              ? () => openPoFor(row, column.spec.source === 'rv' ? 'rv' : 'tr')
-              : column.key === 'bill' && row.projectId
-                ? () => setRequestOf({ projectId: row.projectId, prjCode: row.prjCode ?? null })
-                : undefined,
-          openLabel:
-            column.spec.kind === 'picker'
-              ? { issue: '발행', change: '변경', view: '보기' }[personAction(row, column.spec.source === 'rv' ? 'rv' : 'tr')]
-              : column.key === 'bill'
-                ? '청구'
-                : undefined,
-          // 승인된 PO 의 [보기] 는 옅은 파랑 (팀장님 2026-12-02).
-          openApproved:
-            column.spec.kind === 'picker' &&
-            personAction(row, column.spec.source === 'rv' ? 'rv' : 'tr') === 'view' &&
-            poOfGroup(row, column.spec.source === 'rv' ? 'rv' : 'tr')?.approved === true,
-          style: cellStyle,
-          inner,
-          wrap: style.wrap === 'wrap' || style.wrap === 'clip' ? style.wrap : null,
-          onMenu: (x: number, y: number) => setColMenu({ key: column.key, x, y, jobId: row.jobId }),
-          // 통합 행: 행ID 숫자 뒤 'M' — 누르면 통합 해제 (팀장님 2026-11-25).
-          badge:
-            column.key === 'rowNo' && entry.merged.length > 0
-              ? {
-                  text: 'M',
-                  title: `통합 행 — ${[row, ...entry.merged].map((r) => r.elang ?? '').filter(Boolean).join('·')} (누르면 통합 해제)`,
-                  onClick: () => void unmergeHeads([row.jobId]),
-                }
-              : undefined,
-          // 납품일: 마우스를 올리면 ‹ › — 실제 작업 납기를 하루씩 옮긴다.
-          step:
-            column.key === 'jobEday' && editable && v.raw
-              ? { title: '납품일', onPrev: () => void shiftDay(row, entry.merged, column, -1), onNext: () => void shiftDay(row, entry.merged, column, 1) }
-              : column.key === 'pmState' && editable
-                ? { title: '진행 상태', prevTitle: '이전 상태로', nextTitle: '다음 상태로', onPrev: () => cycleState(row, -1), onNext: () => cycleState(row, 1) }
-              : (column.key === 'trEday' || column.key === 'rvEday') && editable
-                ? // 번역본·감수본 도착일도 ‹ › (팀장님 2026-11-26). 비어 있으면 오늘을 기준으로 하루 앞·뒤.
-                  { title: column.label, onPrev: () => void shiftDay(row, [], column, -1, today), onNext: () => void shiftDay(row, [], column, 1, today) }
-                : undefined,
-          stepShown: focus?.jobId === row.jobId && focus.colKey === column.key,
-        }
-      }),
-    }
-  })
-
-  /* 자동 줄바꿈 칸이 있는 행은 글자가 다 보이도록 높인다 (글자 폭은 대략 — 한글 12px, 그 밖 7px). */
-  /* 라벨 행 꾸밈 (팀장님 2026-11-30): 테두리, 시작·끝 행 색, 추가 행 ID 와 +, 시작 행의 상태·합계·⚙ 칸. */
-  const labeledRows: Row<GridCell>[] = renderRows.map((r, i) => {
-    const entry = entries[i]
-    const l = entry && (entry.kind === 'data' || entry.kind === 'free') ? entry.label : undefined
-    const span = l ? spanById.get(l.id) : undefined
-    if (!entry || !l || !span) return r
-    const free = entry.kind === 'free'
-    const slot = entry.kind === 'free' ? entry.id : entry.kind === 'data' ? entry.row.jobId : ''
-    return {
-      ...r,
-      cells: r.cells.map((cell, ci) => {
-        let out = cell as SheetCell
-        const key = columns[ci]?.key ?? ''
-        if (free) {
-          // 작업 행은 이미 묶음 테두리·색이 있다 — 직접 입력한 행에만 더한다.
-          const lc = labelColorOf(l.id)
-          out = { ...out, style: withGroupEdges(out.style, { l: ci === 0, r: ci === columns.length - 1, t: l.role === 'start', b: l.role === 'end' }, lc) }
-          if (l.role === 'start' || l.role === 'end') {
-            out = { ...out, style: { ...(out.style ?? {}), background: lc, color: textOn(lc) }, inner: { ...(out.inner ?? {}), fontWeight: 700 } }
-          }
-          if (l.role === 'end') {
-            out = {
-              ...out,
-              // 글 없이 띠만 — 반 높이 경계선 (팀장님 2026-12-01). 이름은 마우스를 올리면.
-              text: '',
-              tooltip: '별도관리 프로젝트(끝)',
-              raw: '',
-              nonEditable: true,
-              person: undefined,
-              onOpen: undefined,
-              openLabel: undefined,
-              step: undefined,
-              onQuickPick: undefined,
-              choices: undefined,
-            }
-          }
-          if (l.role === 'item' && key === 'rowNo') {
-            const id = itemIdOf(span, slot)
-            out = {
-              ...out,
-              text: id,
-              raw: id,
-              nonEditable: true,
-              badge: { text: '+', title: '아래에 행 추가 (이 행을 복사 — 업체명은 작업명)', onClick: () => void addItemBelow(slot), hover: true },
-            }
-          }
-        }
-        if (l.role === 'start') {
-          const o = labelStartCell(span, key, ci)
-          if (o) out = { ...out, ...o }
-          if (ci === 0 && !out.tooltip) out = { ...out, tooltip: '별도관리 프로젝트(시작)' }
-        }
-        return out
-      }),
-    }
-  })
-
   const isLabelEndRow = (rowId: string) => labelOf.get(rowId)?.role === 'end' && isFreeRowId(rowId)
-  const sizedRows: Row<GridCell>[] = labeledRows.map((r) => {
-    let lines = 1
-    r.cells.forEach((cell, ci) => {
-      const c = cell as SheetCell
-      // 여러 줄 칸 (정산 칸은 2026-12-04 2차부터 한 줄 — [선]·정산상태).
-      if (c.multiline) lines = Math.max(lines, c.text ? c.text.split('\n').length : 1)
-      if (c.wrap !== 'wrap' || !c.text) return
-      const width = Math.max(20, (columns[ci]?.width ?? 100) - 12)
-      let total = 0
-      for (const para of c.text.split('\n')) {
-        let w = 0
-        for (const ch of para) w += /[ㄱ-힝]/.test(ch) ? 12.5 : 7
-        total += Math.max(1, Math.ceil(w / width))
+  /**
+   * 칸 만들기 — 보이는 열·행으로 그리고, 엑셀 다운로드(팀장님 2026-12-09)는 숨긴 열까지 모든 열·필터 없는 행으로 한 번 더 부른다.
+   */
+  const paintRows = (columns: typeof visibleColumns, entries: typeof visibleEntries) => {
+    /* 별도 관리 프로젝트 라벨 칸 (팀장님 2026-11-30) */
+    const mFrom = columns.findIndex((c) => c.key === LABEL_MERGE_FROM)
+    const mTo = columns.findIndex((c) => c.key === LABEL_MERGE_TO)
+    const mergeOk = mFrom >= 0 && mTo >= mFrom
+    const optionCol = mFrom >= 0 ? mFrom : mTo
+    const spanById = new Map(spans.map((s) => [s.id, s]))
+    /** 라벨 색 — ⚙ 에서 고른 색, 없으면 기본 (팀장님 2026-12-01). */
+    const labelColorOf = (id: string | undefined): string => (id ? spanById.get(id)?.label.color : null) || GROUP_COLOR
+    const whenText = (iso: string) => {
+      const d = new Date(iso)
+      if (Number.isNaN(d.getTime())) return ''
+      return `${formatDate(iso)} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+    }
+    /** 시작 행의 행ID — 추가 행 번호 앞에 붙는다 ('12-01'). */
+    const startNoOf = (span: LabelSpan): string => {
+      const e = entries.find((x): x is DataEntry => x.kind === 'data' && x.row.jobId === span.start)
+      if (e) return String(e.rowNo)
+      const f = entries.find((x): x is FreeEntry => x.kind === 'free' && x.id === span.start)
+      return f?.rowNo !== undefined ? String(f.rowNo) : (freeAt(span.start)?.values.rowNo ?? '')
+    }
+    const itemIdOf = (span: LabelSpan, slot: string) =>
+      `${startNoOf(span)}-${itemNo(span.members.filter((m) => labelOf.get(m)?.role === 'item').indexOf(slot))}`
+
+    /** 라벨 시작 행의 칸 — 상태(대기·진행·완료·취소), 분량 합계, ⚙ 통합 칸. 해당 없는 칸이면 null. */
+    const labelStartCell = (span: LabelSpan, key: string, ci: number): Partial<SheetCell> | null => {
+      const st = labelStateOf.get(span.id)
+      const plain = { person: undefined, onOpen: undefined, openLabel: undefined, openApproved: undefined, step: undefined, placeholder: undefined, choices: undefined, badge: undefined }
+      if (key === 'pmState') {
+        return {
+          ...plain,
+          text: st?.shown ?? '',
+          raw: st?.shown ?? '',
+          nonEditable: true,
+          onQuickPick: (x: number, y: number) => setLabelStateMenu({ id: span.id, x, y }),
+          tooltip: `라벨 진행 상태 — 자동: ${st?.auto ?? ''} (라벨 안 모든 행이 납품 완료면 완료, 아니면 진행). 눌러서 바꾸기`,
+        }
       }
-      lines = Math.max(lines, total)
+      if ((LABEL_SUM_KEYS as readonly string[]).includes(key)) {
+        const t = sumText(span.members.map((m) => slotRaw(m, key)))
+        return { ...plain, text: t, raw: t, nonEditable: true, tooltip: '라벨 안 행들의 합계' }
+      }
+      if (ci === optionCol) {
+        return {
+          ...plain,
+          text: "⚙",
+          muted: labelOptionText(span.label, whenText),
+          inner: { justifyContent: "flex-start", textAlign: "left" },
+          raw: '',
+          nonEditable: true,
+          colspan: mergeOk ? mTo - mFrom + 1 : undefined,
+          onQuickPick: (x: number, y: number) => setLabelOptions({ id: span.id, x, y }),
+          tooltip: '눌러서 라벨 옵션 — 인계 건 배치 · 기존 행 취합 · 월별 정리',
+        }
+      }
+      if (mergeOk && ci > mFrom && ci <= mTo) return { ...plain, text: '', raw: '', nonEditable: true }
+      return null
+    }
+
+    const freeStyleAt = new Map(freeRows.map((f) => [f.pos, f.styles]))
+    /** 글이나 꾸밈이 있는 빈 줄(= 직접 입력한 행)의 자리. */
+    const freeLive = new Set(liveFreeRows(freeRows).map((f) => f.pos))
+    const renderRows: Row<GridCell>[] = entries.map((entry): Row<GridCell> => {
+      if (entry.kind === 'free') {
+        // 빈 줄(직접 입력한 행)도 조건부 서식을 계산한다 — 진행 상태를 바꾸면 다른 열까지 칠해지게 (팀장님 2026-12-03).
+        const freeRead = (key: string) => {
+          if (key === 'rowNo') return { raw: entry.rowNo !== undefined ? String(entry.rowNo) : '', shown: entry.rowNo !== undefined ? String(entry.rowNo) : '' }
+          const given = entry.values[key] ?? ''
+          const spec = columnOf(key)?.spec ?? FIXED_COLUMNS.find((f) => f.key === key)
+          const kind = spec?.kind
+          // 날짜 칸은 어떻게 적었든 mm/dd(ddd) (팀장님 2026-12-03). 추가 열은 저장된 날짜만.
+          const ymd = kind === 'date' ? toYmd(given) : spec?.source === 'custom' && isYmd(given) ? given : null
+          const raw = ymd ?? given
+          const shown = ymd ? formatSheetDate(ymd, now) : kind === 'hour' ? formatHour(raw) || raw : raw
+          return { raw, shown }
+        }
+        const freeDone = isClosedState(entry.values.pmState, stateDefs)
+        const freeCf = (c: (typeof columns)[number]) => {
+          const v = freeRead(c.key)
+          let found: string | null = null
+          if (c.spec.defaultCf === 'date') found = dayState(v.raw, now)
+          else if (c.spec.defaultCf === 'hour') found = hourState(freeRead(c.spec.pairDate ?? '').raw, v.raw, now)
+          else if (c.spec.source === 'custom') found = dayState(v.raw, now)
+          const state = found === 'today' || found === 'past' || found === 'now' ? found : null
+          return conditionalStyle({
+            rules,
+            colKey: c.key,
+            read: freeRead,
+            defaultKind: c.spec.defaultCf ?? (c.spec.source === 'custom' ? 'date' : null),
+            defaultState: freeDone ? null : state,
+            defaults: defaultsOn,
+            now,
+            labels: condLabels,
+          })
+        }
+        return {
+          rowId: entry.id,
+          reorderable: !sort,
+          cells: columns.map(
+            (c, ci): SheetCell => ({
+              type: 'sheet',
+              text: freeRead(c.key).shown,
+              raw: freeRead(c.key).raw,
+              nonEditable: false,
+              person: c.spec.kind === 'picker' ? { jobId: null, which: c.spec.source === 'rv' ? 'rv' : 'tr' } : undefined,
+              // PRCODE 를 적은 행은 [발행]·[보기] — 그 프로젝트의 PO 창, 작업은 창에서 고른다 (팀장님 2026-11-30).
+              ...(c.spec.kind === 'picker' && (entry.values.prjCode ?? '').trim()
+                ? {
+                    onOpen: () => void openFreePo(entry.pos, c.spec.source === 'rv' ? 'rv' : 'tr'),
+                    openLabel: entry.values[`po:${c.spec.source === 'rv' ? 'rv' : 'tr'}`] ? '보기' : '발행',
+                  }
+                : {}),
+              onCopyText: c.key === 'path' && (entry.values.path ?? '').trim() ? () => copyText((entry.values.path ?? '').trim()) : undefined,
+              // 진행 상태: 프로젝트 행과 같은 칸 — 한 번 눌러 목록, ‹ › 로 이전·다음, 상태 색 (팀장님 2026-11-30).
+              ...(c.key === 'pmState'
+                ? {
+                    choices: stateNames,
+                    onQuickPick: (x: number, y: number) => setStateMenu({ jobId: entry.id, x, y }),
+                    step: {
+                      title: '진행 상태',
+                      prevTitle: '이전 상태로',
+                      nextTitle: '다음 상태로',
+                      onPrev: () => cycleFreeState(entry.pos, -1),
+                      onNext: () => cycleFreeState(entry.pos, 1),
+                    },
+                    stepShown: cellAt?.rowId === entry.id && cellAt.colKey === 'pmState',
+                  }
+                : {}),
+              note: freeRows.find((f) => f.pos === entry.pos)?.notes?.[c.key] || undefined,
+              ...(() => {
+                // 상태 색 위에 칸 꾸밈 — 프로젝트 행과 같은 순서(상태 색이 먼저). 글 없는 줄에도 칠할 수 있다 (2026-11-30).
+                const own = freeStyleAt.get(entry.pos)?.[c.key]
+                // 열 꾸밈(가운데 정렬 등)도 프로젝트 행처럼 — 빠져 있어 진행 상태 칸이 왼쪽으로 붙었다 (팀장님 2026-11-30).
+                const st = mergeStyle(freeCf(c), stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs), own, c.style)
+                const style = toCellStyle(st)
+                // 직접 입력한 행(글·꾸밈이 있는 줄): 오른쪽 끝에 회색 띠 — 프로젝트 행과 구분 (팀장님 2026-11-30).
+                if (ci === columns.length - 1 && freeLive.has(entry.pos)) {
+                  ;(style as { border?: unknown }).border = { ...((style as { border?: object }).border ?? {}), right: FREE_BAND }
+                }
+                return Object.keys(st).length > 0 || ci === columns.length - 1 ? { style, inner: innerStyle(st) } : {}
+              })(),
+              // 직접 입력한 행의 PRCODE 도 그 프로젝트 화면으로 (팀장님 2026-11-26) — 누를 때 코드로 찾는다.
+              ...(c.key === 'prjCode' && (entry.values.prjCode ?? '').trim()
+                ? {
+                    href: `/projects?q=${encodeURIComponent((entry.values.prjCode ?? '').trim())}`,
+                    internal: true,
+                    onNavigate: () => void openProjectByCode((entry.values.prjCode ?? '').trim()),
+                  }
+                : {}),
+              onMenu: (x: number, y: number) => setColMenu({ key: c.key, x, y, jobId: null }),
+              // 임의 입력 행(업체명을 적은 줄): 행ID 자동 — 프로젝트 행과 한 줄 번호, 업체명을 지우면 사라진다 (팀장님 2026-11-30).
+              ...(c.key === 'rowNo' && entry.rowNo !== undefined
+                ? {
+                    text: String(entry.rowNo),
+                    raw: String(entry.rowNo),
+                    nonEditable: true,
+                    tooltip: '임의 입력 행 — 업체명을 적으면 행ID 가 자동으로 붙습니다',
+                  }
+                : {}),
+            }),
+          ),
+        }
+      }
+      if (entry.kind === 'month') {
+        /*
+         * 월별 머리행 (팀장님 2026-12-07): 색은 라벨 ⚙ 에서, 행 통합은 하지 않되 세로 열 줄은 숨긴다(좌우 테두리를 바탕색으로).
+         * 연월 글자는 늘 I열 가운데 — 정렬 명령은 이 행에 닿지 않는다(행 id 'm:' 는 꾸밈 대상이 아니고, 열 꾸밈도 쓰지 않음).
+         */
+        const bg = (entry.labelId ? spanById.get(entry.labelId)?.label.monthColor : null) || MONTH_COLOR
+        const fg = textOn(bg)
+        const hide = { color: bg, width: '1px', style: 'solid' }
+        const at = Math.min(MONTH_LABEL_COL, columns.length - 1)
+        return {
+          rowId: entry.id,
+          reorderable: false,
+          cells: columns.map(
+            (_c, i): SheetCell => ({
+              type: 'sheet',
+              text: i === at ? entry.label : '',
+              nonEditable: true,
+              style: { background: bg, color: fg, border: { left: hide, right: hide } } as CellStyle,
+              inner: { fontWeight: 700, justifyContent: 'center', textAlign: 'center' },
+            }),
+          ),
+        }
+      }
+      const { row } = entry
+      const ctx = { columns, cells, merged: entry.merged, inGroup: entry.inGroup && entry.groupRole !== 'start', rowNo: entry.rowNo, overrides }
+      const doneRow = isClosedState(row.pmState, stateDefs)
+      const read = (key: string) => {
+        const col = columnOf(key) ?? FIXED_COLUMNS.map((s) => ({ key: s.key, label: s.label, width: s.width, spec: s, style: {} })).find((c) => c.key === key)
+        if (!col) return { raw: '', shown: '' }
+        const v = cellValue(row, col, ctx, null)
+        return { raw: v.raw, shown: v.shown }
+      }
+      const isGroupMarker = entry.groupRole !== null
+      const highlighted = flash === row.jobId
+      const changed = changedSet(entry)
+
+      return {
+        rowId: row.jobId,
+        reorderable: !sort,
+        cells: columns.map((column, ci): SheetCell => {
+          const own = cells.get(cellKey(row.jobId, column.key))
+          const manual = mergeStyle(own?.style, row.rowStyle, column.style)
+          const v = cellValue(row, column, ctx, null)
+          let found: string | null = null
+          if (column.spec.defaultCf === 'date') found = dayState(v.raw, now)
+          else if (column.spec.defaultCf === 'hour') found = hourState(read(column.spec.pairDate ?? '').raw, v.raw, now)
+          else if (column.spec.source === 'custom') found = dayState(v.raw, now)
+          const state = found === 'today' || found === 'past' || found === 'now' ? found : null
+          const cf = conditionalStyle({
+            rules,
+            colKey: column.key,
+            read,
+            defaultKind: column.spec.defaultCf ?? (column.spec.source === 'custom' ? 'date' : null),
+            defaultState: doneRow ? null : state,
+            defaults: defaultsOn,
+            now,
+            labels: condLabels,
+          })
+          let style = mergeStyle(cf, stateStyleFor(row.pmState, column.key, columnOrder, stateDefs), manual)
+          const groupColor = labelColorOf(entry.label?.id)
+          if (isGroupMarker) style = mergeStyle({ bg: groupColor, fg: textOn(groupColor), bold: true }, style)
+          const appendable = APPEND_KEYS.has(column.key)
+          const extra = appendable ? extraOf(row.jobId, column.key) : ''
+          const editable = appendable || isEditable(column, row)
+          const po = column.spec.source === 'tr' ? row.tr : column.spec.source === 'rv' ? row.rv : null
+          const cellStyle = toCellStyle(style, {
+            groupEdge: entry.inGroup ? (ci === 0 ? 'l' : ci === columns.length - 1 ? 'r' : null) : null,
+            groupTop: entry.groupRole === 'start',
+            groupBottom: entry.groupRole === 'end',
+            color: groupColor,
+          })
+          if (highlighted) cellStyle.background = '#fff59d'
+          const isChanged = changed.has(column.key)
+          if (isChanged) {
+            cellStyle.background = CHANGED_BG
+            ;(cellStyle as { border?: unknown }).border = { left: CHANGED_BORDER, right: CHANGED_BORDER, top: CHANGED_BORDER, bottom: CHANGED_BORDER }
+          }
+          const baseInner = innerStyle(style)
+          // 프로젝트와 연동된 행: 행ID 글자를 파란색으로 — 직접 입력한 행과 구별 (팀장님 2026-12-01).
+          if (column.key === 'rowNo') baseInner.color = '#1a73e8'
+          const inner = isChanged
+            ? {
+                ...baseInner,
+                fontWeight: 700,
+                textDecoration: 'underline',
+                fontSize: `calc(${String((style.size ?? DEFAULT_SIZE) + 3)}px * var(--pm-zoom, 1))`,
+              }
+            : baseInner
+          return {
+            type: 'sheet',
+            text: v.shown,
+            // 덧붙일 수 있는 열은 입력기에 덧붙인 글만 띄운다 — 원래 글자는 고칠 수 없다.
+            raw: appendable ? extra : v.raw,
+            // 입력할 때 원래 글자를 입력란 앞에 보인다 (팀장님 2026-11-30).
+            prefix: appendable && v.shown ? v.shown : undefined,
+            extra: extra || undefined,
+            onCopyText: column.key === 'path' && v.shown.trim() ? () => copyText(v.shown.trim()) : undefined,
+            // 영업 정산 칸: 선결제 소진이면 '선결제 소진·코드' — 코드를 누르면 장부 (팀장님 2026-12-03).
+            prepay:
+              column.key === 'settle' && row.prepays?.length
+                ? { codes: row.prepays, onOpen: setLedgerOf, partial: prepayUse(row) === 'partial' }
+                : undefined,
+            href: v.href,
+            internal: v.internal,
+            onNavigate: (href) => void navigate(href),
+            note: own?.note ?? undefined,
+            tooltip: isChanged
+              ? '다른 사람이 바꾼 칸입니다 — 눌러서 확인'
+              : appendable
+                ? `${v.shown}${extra ? `\n덧붙인 글(시트에만): ${extra}` : ''}\n(글을 쳐서 덧붙일 수 있습니다 — 프로젝트에는 반영되지 않습니다)`
+                : v.tooltip,
+            nonEditable: !editable,
+            choices:
+              column.key === 'pmState'
+                ? stateNames
+                : column.key === 'jobState'
+                  ? JOB_STATES.map((o) => o.value)
+                  : column.key === 'prjPmName'
+                    ? pmChoices
+                    : undefined,
+            // 진행 상태·업무는 한 번 눌러 바로 목록을 연다 (팀장님 2026-11-25, 업무 2026-11-26). 업무를 더블클릭하면 직접 입력.
+            onQuickPick:
+              column.key === 'pmState' && editable
+                ? (x: number, y: number) => setStateMenu({ jobId: row.jobId, x, y })
+                : column.key === 'task' && editable
+                  ? (x: number, y: number) => setTaskMenu({ jobId: row.jobId, x, y })
+                  : column.key === 'settle'
+                    ? () => setBillingOf(row.projectId)
+                    : undefined,
+            placeholder: column.spec.kind === 'picker' && po ? '미지정' : undefined,
+            // 번역가·감수자: 더블클릭하면 찾기 입력기, 오른쪽 단추는 발행 / 보기 / 변경 (팀장님 2026-11-26).
+            person: column.spec.kind === 'picker' ? { jobId: row.jobId, which: column.spec.source === 'rv' ? 'rv' : 'tr' } : undefined,
+            // 청구 칸 오른쪽 [청구] — 프로젝트 상세의 [청구] 와 같은 창 (팀장님 2026-12-04 2차).
+            onOpen:
+              column.spec.kind === 'picker'
+                ? () => openPoFor(row, column.spec.source === 'rv' ? 'rv' : 'tr')
+                : column.key === 'bill' && row.projectId
+                  ? () => setRequestOf({ projectId: row.projectId, prjCode: row.prjCode ?? null })
+                  : undefined,
+            openLabel:
+              column.spec.kind === 'picker'
+                ? { issue: '발행', change: '변경', view: '보기' }[personAction(row, column.spec.source === 'rv' ? 'rv' : 'tr')]
+                : column.key === 'bill'
+                  ? '청구'
+                  : undefined,
+            // 승인된 PO 의 [보기] 는 옅은 파랑 (팀장님 2026-12-02).
+            openApproved:
+              column.spec.kind === 'picker' &&
+              personAction(row, column.spec.source === 'rv' ? 'rv' : 'tr') === 'view' &&
+              poOfGroup(row, column.spec.source === 'rv' ? 'rv' : 'tr')?.approved === true,
+            style: cellStyle,
+            inner,
+            wrap: style.wrap === 'wrap' || style.wrap === 'clip' ? style.wrap : null,
+            onMenu: (x: number, y: number) => setColMenu({ key: column.key, x, y, jobId: row.jobId }),
+            // 통합 행: 행ID 숫자 뒤 'M' — 누르면 통합 해제 (팀장님 2026-11-25).
+            badge:
+              column.key === 'rowNo' && entry.merged.length > 0
+                ? {
+                    text: 'M',
+                    title: `통합 행 — ${[row, ...entry.merged].map((r) => r.elang ?? '').filter(Boolean).join('·')} (누르면 통합 해제)`,
+                    onClick: () => void unmergeHeads([row.jobId]),
+                  }
+                : undefined,
+            // 납품일: 마우스를 올리면 ‹ › — 실제 작업 납기를 하루씩 옮긴다.
+            step:
+              column.key === 'jobEday' && editable && v.raw
+                ? { title: '납품일', onPrev: () => void shiftDay(row, entry.merged, column, -1), onNext: () => void shiftDay(row, entry.merged, column, 1) }
+                : column.key === 'pmState' && editable
+                  ? { title: '진행 상태', prevTitle: '이전 상태로', nextTitle: '다음 상태로', onPrev: () => cycleState(row, -1), onNext: () => cycleState(row, 1) }
+                : (column.key === 'trEday' || column.key === 'rvEday') && editable
+                  ? // 번역본·감수본 도착일도 ‹ › (팀장님 2026-11-26). 비어 있으면 오늘을 기준으로 하루 앞·뒤.
+                    { title: column.label, onPrev: () => void shiftDay(row, [], column, -1, today), onNext: () => void shiftDay(row, [], column, 1, today) }
+                  : undefined,
+            stepShown: focus?.jobId === row.jobId && focus.colKey === column.key,
+          }
+        }),
+      }
     })
-    const h = lines > 1 ? Math.max(rowH, Math.min(Math.round((lines * LINE_HEIGHT + 9) * z), 400)) : rowH
-    // 별도관리 프로젝트(끝) 줄은 행이 아니라 경계선처럼 — 보통 행의 1/4 높이(반에서 다시 반, 팀장님 2026-12-01), 글 없이 띠만.
-    if (isLabelEndRow(String(r.rowId))) return { ...r, height: Math.max(4, Math.round(rowH / 4)) }
-    // 구분선 줄은 선 높이만큼 높인다 — 선은 그 줄 위 가장자리에 (팀장님 2026-11-30).
-    return { ...r, height: String(r.rowId) === dividerSlot && dividerStyle ? h + Math.round(DIVIDER_H * z) : h }
-  })
+
+    /* 자동 줄바꿈 칸이 있는 행은 글자가 다 보이도록 높인다 (글자 폭은 대략 — 한글 12px, 그 밖 7px). */
+    /* 라벨 행 꾸밈 (팀장님 2026-11-30): 테두리, 시작·끝 행 색, 추가 행 ID 와 +, 시작 행의 상태·합계·⚙ 칸. */
+    const labeledRows: Row<GridCell>[] = renderRows.map((r, i) => {
+      const entry = entries[i]
+      const l = entry && (entry.kind === 'data' || entry.kind === 'free') ? entry.label : undefined
+      const span = l ? spanById.get(l.id) : undefined
+      if (!entry || !l || !span) return r
+      const free = entry.kind === 'free'
+      const slot = entry.kind === 'free' ? entry.id : entry.kind === 'data' ? entry.row.jobId : ''
+      return {
+        ...r,
+        cells: r.cells.map((cell, ci) => {
+          let out = cell as SheetCell
+          const key = columns[ci]?.key ?? ''
+          if (free) {
+            // 작업 행은 이미 묶음 테두리·색이 있다 — 직접 입력한 행에만 더한다.
+            const lc = labelColorOf(l.id)
+            out = { ...out, style: withGroupEdges(out.style, { l: ci === 0, r: ci === columns.length - 1, t: l.role === 'start', b: l.role === 'end' }, lc) }
+            if (l.role === 'start' || l.role === 'end') {
+              out = { ...out, style: { ...(out.style ?? {}), background: lc, color: textOn(lc) }, inner: { ...(out.inner ?? {}), fontWeight: 700 } }
+            }
+            if (l.role === 'end') {
+              out = {
+                ...out,
+                // 글 없이 띠만 — 반 높이 경계선 (팀장님 2026-12-01). 이름은 마우스를 올리면.
+                text: '',
+                tooltip: '별도관리 프로젝트(끝)',
+                raw: '',
+                nonEditable: true,
+                person: undefined,
+                onOpen: undefined,
+                openLabel: undefined,
+                step: undefined,
+                onQuickPick: undefined,
+                choices: undefined,
+              }
+            }
+            if (l.role === 'item' && key === 'rowNo') {
+              const id = itemIdOf(span, slot)
+              out = {
+                ...out,
+                text: id,
+                raw: id,
+                nonEditable: true,
+                badge: { text: '+', title: '아래에 행 추가 (이 행을 복사 — 업체명은 작업명)', onClick: () => void addItemBelow(slot), hover: true },
+              }
+            }
+          }
+          if (l.role === 'start') {
+            const o = labelStartCell(span, key, ci)
+            if (o) out = { ...out, ...o }
+            if (ci === 0 && !out.tooltip) out = { ...out, tooltip: '별도관리 프로젝트(시작)' }
+          }
+          return out
+        }),
+      }
+    })
+
+    const sizedRows: Row<GridCell>[] = labeledRows.map((r) => {
+      let lines = 1
+      r.cells.forEach((cell, ci) => {
+        const c = cell as SheetCell
+        // 여러 줄 칸 (정산 칸은 2026-12-04 2차부터 한 줄 — [선]·정산상태).
+        if (c.multiline) lines = Math.max(lines, c.text ? c.text.split('\n').length : 1)
+        if (c.wrap !== 'wrap' || !c.text) return
+        const width = Math.max(20, (columns[ci]?.width ?? 100) - 12)
+        let total = 0
+        for (const para of c.text.split('\n')) {
+          let w = 0
+          for (const ch of para) w += /[ㄱ-힝]/.test(ch) ? 12.5 : 7
+          total += Math.max(1, Math.ceil(w / width))
+        }
+        lines = Math.max(lines, total)
+      })
+      const h = lines > 1 ? Math.max(rowH, Math.min(Math.round((lines * LINE_HEIGHT + 9) * z), 400)) : rowH
+      // 별도관리 프로젝트(끝) 줄은 행이 아니라 경계선처럼 — 보통 행의 1/4 높이(반에서 다시 반, 팀장님 2026-12-01), 글 없이 띠만.
+      if (isLabelEndRow(String(r.rowId))) return { ...r, height: Math.max(4, Math.round(rowH / 4)) }
+      // 구분선 줄은 선 높이만큼 높인다 — 선은 그 줄 위 가장자리에 (팀장님 2026-11-30).
+      return { ...r, height: String(r.rowId) === dividerSlot && dividerStyle ? h + Math.round(DIVIDER_H * z) : h }
+    })
+    return { renderRows, sizedRows }
+  }
+  const visibleColumns = columns
+  const visibleEntries = entries
+  const { renderRows, sizedRows } = paintRows(columns, entries)
   /** 행 머리 번호 — 끝 경계선 줄은 행이 아니므로 세지 않는다. */
   const headNos: (number | null)[] = (() => {
     let n = 0
@@ -2718,6 +2729,63 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     return { ...r, cells }
   })
   const gridIndex = new Map(gridRows.map((r, i) => [String(r.rowId), i]))
+
+  /**
+   * 엑셀 다운로드 (팀장님 2026-12-09) — 지금 시트 한 장: 숨긴 열·필터로 가린 행까지 모두 넣고 엑셀에서도 숨긴 채로,
+   * 서식·열 폭·행 높이·틀 고정 그대로, 조건부 서식은 칠해진 결과 색. 구분선은 그 행 위 굵은 선으로.
+   */
+  const downloadXlsx = async () => {
+    const { downloadSheetXlsx } = await import('@/shared/sheetXlsx')
+    const allColumns = buildColumns({ ...(prefs.columns ?? {}), hidden: [] }, mode)
+    const hiddenKeys = new Set(columns.length === allColumns.length ? [] : allColumns.filter((c) => !columns.some((v) => v.key === c.key)).map((c) => c.key))
+    const filtering = Object.values(filters).some((v) => v.length > 0)
+    const allEntries = buildEntries({
+      rows: sheet.rows,
+      columns: allColumns,
+      cells,
+      sort,
+      filters: {},
+      overrides,
+      decimalsOf,
+      posOf: layout.posOf,
+      freeRows,
+      blankTail: BLANK_TAIL,
+      labelOf,
+      monthlyLabels,
+      unsorted: zoneSlots,
+    })
+    const shownIds = new Set(sizedRows.map((r) => String(r.rowId)))
+    const painted = paintRows(allColumns, allEntries).sizedRows
+    const head = allColumns.map(
+      (c): SheetHeaderCell => ({
+        type: 'sheetHeader',
+        text: c.label,
+        inner: innerStyle({ ...c.style, size: DEFAULT_SIZE, align: 'center' }),
+        style: { ...toCellStyle(c.style), background: isCustomKey(c.key) ? CUSTOM_HEADER_BG : HEADER_BG },
+      }),
+    )
+    const divider = dividerStyle ? DIVIDER_COLOR[dividerStyle] : null
+    const rows = [
+      { height: rowH, cells: head as XCellIn[] },
+      ...painted.map((r) => {
+        const id = String(r.rowId)
+        let cells = r.cells as XCellIn[]
+        if (divider && id === dividerSlot) {
+          cells = cells.map((c) => ({ ...c, style: { ...(c.style ?? {}), border: { ...((c.style?.border as Record<string, unknown>) ?? {}), top: { color: divider, width: '3px', style: 'solid' } } } }))
+        }
+        return { height: r.height, hidden: filtering && !shownIds.has(id), cells }
+      }),
+    ]
+    await downloadSheetXlsx(xlsxFileName([mode === 'sales' ? '영업 업무 워크시트' : 'PM 업무 워크시트', sheet.staff.name]), {
+      name: sheet.staff.name || (mode === 'sales' ? '영업 업무' : 'PM 업무'),
+      zoom: z,
+      origin: window.location.origin,
+      columns: allColumns.map((c) => ({ width: Math.max(24, Math.round(c.width * z)), hidden: hiddenKeys.has(c.key) })),
+      rows,
+      freezeRows: 1 + Math.min(freezeRows, painted.length),
+      freezeCols: Math.min(prefs.view?.freezeCols ?? 0, allColumns.length - 1),
+    })
+  }
 
   /*
    * 순간이동 버튼 (팀장님 2026-12-03) — 별도관리 프로젝트(라벨)의 시작 행이 화면 위에서 30% 지점(위쪽 70%)에 오게 굴린다.
@@ -3179,6 +3247,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           {Object.values(filters).some((v) => v.length > 0) ? (
             <button type="button" className={css.iconTool} onClick={() => setFilters({})}>{TOOL_ICONS.filterClear}필터 해제</button>
           ) : null}
+        </span>
+        <span className={css.group}>
+          <XlsxDownloadButton make={downloadXlsx} onError={(m) => onError(m)} />
         </span>
         <span className={css.group} title="시트 배율 (5% 단위, 이 시트에 저장)">
           {TOOL_ICONS.zoom}

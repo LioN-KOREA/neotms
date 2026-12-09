@@ -37,6 +37,8 @@ import css from '@/features/imcsheet/ImcSheetView.module.css'
 import { colIndexToLetter, remapFormulaColumns } from '@/features/imcsheet/imcFormula'
 import { DASH_WIDTH, buildDashGrid, dashKey, isDashBaseCol, normalizeDashCols, weekLabel, type DashRowModel } from './imcDashModel'
 import { ImcDashHistoryModal } from './ImcDashHistoryModal'
+import { XlsxDownloadButton } from '@/features/pmsheet/XlsxDownloadButton'
+import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
 
 const RH = 'RH'
 const LETTERS = 'letters'
@@ -817,7 +819,8 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
     height: Math.round(22 * z),
     cells: [headCell('', { style: { background: '#E8EAED' } }), ...sheetCols.map((colId) => headCell(colLetterOf(colId), { onMenu: (x, y) => setColMenu({ colId, x, y }) }))],
   }
-  const gridRows: Row<SheetCell | SheetHeaderCell>[] = model.map((row) => {
+  /** 칸 만들기 — `hs` 숨긴 열 (엑셀 다운로드는 빈 집합으로 모든 열을, 2026-12-09). */
+  const buildRows = (hideSet: Set<string>): Row<SheetCell | SheetHeaderCell>[] => model.map((row) => {
     const n = rowNo.get(row.id) ?? 0
     const cells: (SheetCell | SheetHeaderCell)[] = [headCell(String(n), mayEdit ? { onMenu: (x, y) => setMenu({ rowId: row.id, x, y }) } : {})]
     let skip = 0
@@ -874,6 +877,22 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
     }
     return { rowId: row.id, height: Math.round((row.kind === 'title' ? 34 : 24) * z), cells }
   })
+  const gridRows = buildRows(hideSet)
+
+  /** 엑셀 다운로드 (팀장님 2026-12-09) — 모든 열(숨긴 열은 숨긴 채로)·서식·열 폭·틀 고정 그대로, 조건부 서식은 결과 색. */
+  const downloadXlsx = async () => {
+    const { downloadSheetXlsx } = await import('@/shared/sheetXlsx')
+    const rows = buildRows(new Set())
+    await downloadSheetXlsx(xlsxFileName(['대시보드(IMC)', team, `${String(data.year)}년`]), {
+      name: `${team} 현황`,
+      zoom: z,
+      origin: window.location.origin,
+      columns: fullCols.map((c) => ({ width: Math.round(widthOf(c) * z), hidden: hideSet.has(c) })),
+      rows: rows.map((r) => ({ height: r.height, cells: r.cells.slice(1) as XCellIn[] })),
+      freezeRows: Math.min(view.freezeRows ?? 0, model.length),
+      freezeCols: view.freezeCols ?? 0,
+    })
+  }
 
   const fxCell = focusRow && focus ? focusRow.cells[focus.col] : undefined
   const fxKey = focus ? `${focus.rowId}:${focus.col}` : ''
@@ -977,6 +996,9 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
           <button type="button" className={pm.iconTool} title="같은 팀 사람들이 최근에 바꾼 칸 (최대 100개)" onClick={() => setHist({ key: '', title: '최근 수정' })}>
             🕘 최근 수정
           </button>
+        </span>
+        <span className={pm.group}>
+          <XlsxDownloadButton make={downloadXlsx} onError={setNotice} />
         </span>
         <span className={pm.group} title="시트 배율 (5% 단위, 이 컴퓨터에 저장)">
           {TOOL_ICONS.zoom}

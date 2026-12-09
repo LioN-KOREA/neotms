@@ -61,6 +61,8 @@ import { buildSpendRows, isBlankSpend, poLocked, type SpendRow } from './imcShee
 import { colIndexToLetter, remapFormulaColumns } from './imcFormula'
 import { DEFAULT_WIDTH, EXTRA_COL_WIDTH, buildGrid, fmtKey, isBaseCol, normalizeColOrder, type ColId, type EstField, type GridRowModel } from './imcGridModel'
 import css from './ImcSheetView.module.css'
+import { XlsxDownloadButton } from '@/features/pmsheet/XlsxDownloadButton'
+import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
 
 const RH = 'RH'
 const LETTERS = 'letters'
@@ -1582,7 +1584,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       ),
     ],
   }
-  const gridRows: Row<SheetCell | SheetHeaderCell>[] = model.map((row) => {
+  /** 칸 만들기 — `hideSet` 숨긴 열 (엑셀 다운로드는 빈 집합으로 모든 열을, 2026-12-09). */
+  const buildRows = (hideSet: Set<string>): Row<SheetCell | SheetHeaderCell>[] => model.map((row) => {
     const n = rowNo.get(row.id) ?? 0
     const rowMenu = mayEdit && !onEst ? (x: number, y: number) => setMenu({ rowId: row.id, x, y }) : undefined
     const cells: (SheetCell | SheetHeaderCell)[] = [headCell(String(n), rowMenu ? { onMenu: rowMenu } : {})]
@@ -1723,6 +1726,23 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     }
     return { rowId: row.id, height: Math.round((row.kind === 'title' ? 40 : 24) * z), cells }
   })
+  const gridRows = buildRows(hideSet)
+
+  /** 엑셀 다운로드 (팀장님 2026-12-09) — 지금 보는 탭 하나, 모든 열(숨긴 열은 숨긴 채로)·서식·열 폭·틀 고정 그대로. */
+  const downloadXlsx = async () => {
+    const { downloadSheetXlsx } = await import('@/shared/sheetXlsx')
+    const rows = buildRows(new Set())
+    const code = data?.project.prjCode ?? ''
+    await downloadSheetXlsx(xlsxFileName([onEst ? '산출내역서' : 'IMC 시트', code, data?.project.prjName]), {
+      name: onEst ? '산출내역서' : code || 'IMC 시트',
+      zoom: z,
+      origin: window.location.origin,
+      columns: fullCols.map((c) => ({ width: Math.round(widthOf(c) * z), hidden: hideSet.has(c) })),
+      rows: rows.map((r) => ({ height: r.height, cells: r.cells.slice(1) as XCellIn[] })),
+      freezeRows: Math.min((onEst ? view.estFreezeRows : view.freezeRows) ?? 0, model.length),
+      freezeCols: (onEst ? view.estFreezeCols : view.freezeCols) ?? 0,
+    })
+  }
 
   const fxRow = focusRow
   const fxCell = fxRow && focus ? fxRow.cells[focus.col] : undefined
@@ -1893,6 +1913,9 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           </button>
         </span>
         ) : null}
+        <span className={pm.group}>
+          <XlsxDownloadButton make={downloadXlsx} onError={setNotice} />
+        </span>
         <span className={pm.group} title="시트 배율 (5% 단위, 이 컴퓨터에 저장)">
           {TOOL_ICONS.zoom}
           <Stepper title="시트 배율" value={zoom} min={50} max={200} step={5} suffix="%" wide onChange={(n) => saveView({ ...view, zoom: n })} />
