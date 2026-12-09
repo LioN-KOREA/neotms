@@ -130,6 +130,8 @@ export type ImcSheetFormat = {
   hiddenRows?: string[];
   /** 예산 사용내역 끝 빈 입력 줄 수 — 없으면 기본(작업별 2·아니면 3). */
   blankTail?: number;
+  /** 조건부 서식 (팀장님 2026-12-09) — PM 시트와 같은 규칙 모양(PmCondRule), 시트에 하나. */
+  cf?: { rules: Record<string, unknown>[]; defaults: boolean };
 };
 
 const toProject = (row: SqlRow): ImcSheetProject => ({
@@ -317,6 +319,9 @@ const FormatOps = (projectId: string): SqlOps<ImcSheetFormat> => ({
       ...(rawExtra ? { extraRows: rawExtra } : {}),
       ...(Array.isArray(d["hiddenRows"]) ? { hiddenRows: d["hiddenRows"].filter((x): x is string => typeof x === "string" && x.length > 0) } : {}),
       ...(typeof d["blankTail"] === "number" ? { blankTail: d["blankTail"] } : {}),
+      ...(Array.isArray(asRecord(d["cf"])["rules"])
+        ? { cf: { rules: (asRecord(d["cf"])["rules"] as unknown[]).filter((r): r is Record<string, unknown> => !!r && typeof r === "object" && !Array.isArray(r)), defaults: asRecord(d["cf"])["defaults"] === true } }
+        : {}),
       ...(d["estimate"] && typeof d["estimate"] === "object" && !Array.isArray(d["estimate"]) ? { estimate: readEstimate(d["estimate"]) } : {}),
     };
   },
@@ -521,6 +526,15 @@ export const ImcSheetFormatPatchSchema = v.object({
   hiddenRows: v.optional(v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(80))), v.maxLength(100))),
   /** 끝 빈 입력 줄 수 — null 이면 기본으로. */
   blankTail: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(20)))),
+  /** 조건부 서식 — 있으면 통째로 덮어쓰고, null 이면 지운다 (팀장님 2026-12-09). 규칙 모양은 화면(PM 시트와 같음)이 정한다. */
+  cf: v.optional(
+    v.nullable(
+      v.pipe(
+        v.object({ rules: v.pipe(v.array(v.record(v.string(), v.unknown())), v.maxLength(50)), defaults: v.boolean() }),
+        v.check((x) => JSON.stringify(x).length <= 100_000, "조건부 서식이 너무 큽니다."),
+      ),
+    ),
+  ),
 });
 export type ImcSheetFormatPatch = v.InferOutput<typeof ImcSheetFormatPatchSchema>;
 
@@ -548,6 +562,7 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
     const hasEstimate = input.estimate !== undefined;
     const hasHidden = input.hiddenRows !== undefined;
     const hasTail = input.blankTail !== undefined;
+    const hasCf = input.cf !== undefined;
     await pgExecuteCount({
       sql: `
         INSERT INTO imc_sheet_format (project_id, data, updated_at, updated_by)
@@ -560,7 +575,8 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
             'extraRows', CASE WHEN :hasExtra THEN :extraRows ELSE NULL END,
             'estimate', CASE WHEN :hasEstimate THEN :estimate ELSE NULL END,
             'hiddenRows', CASE WHEN :hasHidden THEN :hiddenRows ELSE NULL END,
-            'blankTail', CASE WHEN :hasTail THEN :blankTail ELSE NULL END
+            'blankTail', CASE WHEN :hasTail THEN :blankTail ELSE NULL END,
+            'cf', CASE WHEN :hasCf THEN :cf ELSE NULL END
           )),
           now(),
           :by
@@ -573,7 +589,8 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
             'extraRows', CASE WHEN :hasExtra THEN :extraRows ELSE imc_sheet_format.data->'extraRows' END,
             'estimate', CASE WHEN :hasEstimate THEN :estimate ELSE imc_sheet_format.data->'estimate' END,
             'hiddenRows', CASE WHEN :hasHidden THEN :hiddenRows ELSE imc_sheet_format.data->'hiddenRows' END,
-            'blankTail', CASE WHEN :hasTail THEN :blankTail ELSE imc_sheet_format.data->'blankTail' END
+            'blankTail', CASE WHEN :hasTail THEN :blankTail ELSE imc_sheet_format.data->'blankTail' END,
+            'cf', CASE WHEN :hasCf THEN :cf ELSE imc_sheet_format.data->'cf' END
           )),
           updated_at = now(),
           updated_by = :by
@@ -594,6 +611,8 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
         param("hiddenRows", input.hiddenRows ?? null, "json"),
         param("hasTail", hasTail),
         param("blankTail", input.blankTail ?? null, "json"),
+        param("hasCf", hasCf),
+        param("cf", input.cf ?? null, "json"),
         param("by", caller.mgrId),
       ],
     });

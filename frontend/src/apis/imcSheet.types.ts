@@ -1,3 +1,4 @@
+import type { PmCondRule } from './pmsheet.types'
 /** IMC 업무 워크시트 모양 (db/033) — 화면 코드를 가져오지 않아 jest·서버 검사가 그대로 읽는다. */
 export interface ImcSheetPerson {
   id: string
@@ -100,6 +101,8 @@ export interface ImcSheetFormat {
   hiddenRows?: string[]
   /** 예산 사용내역 끝 빈 입력 줄 수 — 없으면 기본. */
   blankTail?: number
+  /** 조건부 서식 (2026-12-09) — PM 시트와 같은 규칙. */
+  cf?: { rules: PmCondRule[]; defaults: boolean }
 }
 export interface ImcSheetFormatPatch {
   cells?: Record<string, ImcCellData | null>
@@ -111,6 +114,7 @@ export interface ImcSheetFormatPatch {
   hiddenRows?: string[]
   /** null 이면 기본으로. */
   blankTail?: number | null
+  cf?: { rules: PmCondRule[]; defaults: boolean } | null
 }
 
 /**

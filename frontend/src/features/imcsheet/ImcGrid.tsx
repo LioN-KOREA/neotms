@@ -46,13 +46,17 @@ import { FilterPopover, FormulaBar, Stepper } from '@/features/pmsheet/PmSheet'
 import { ColorPalette } from '@/features/pmsheet/ColorPalette'
 import { BorderMenu, type BorderKind } from '@/features/pmsheet/BorderMenu'
 import { FreezeMenu, IconMenu } from '@/features/pmsheet/IconMenus'
-import { ALIGN_ICONS, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS } from '@/features/pmsheet/menuIcons'
+import { ALIGN_ICONS, MenuGlyph, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS } from '@/features/pmsheet/menuIcons'
+import { DEFAULT_SHORTCUTS, comboOf } from '@/features/pmsheet/shortcuts'
+import { CondFormatModal } from '@/features/pmsheet/PmSheetModals'
+import { conditionalStyle } from '@/features/pmsheet/conditional'
+import type { SheetColumn } from '@/features/pmsheet/sheetColumns'
 import pm from '@/features/pmsheet/PmSheet.module.css'
 import { editLine, estNum, generateEstimate } from './estimateModel'
 import { EST_DEFAULT_WIDTH, EST_PREFIX, ROUND_UNITS, buildEstimateGrid, estimateCols, readRoundUnit } from './estimateGridModel'
 import { useImeTyping } from '@/features/pmsheet/imeTyping'
 import { buildSpendRows, isBlankSpend, poLocked, type SpendRow } from './imcSheetCalc'
-import { colIndexToLetter } from './imcFormula'
+import { colIndexToLetter, remapFormulaColumns } from './imcFormula'
 import { DEFAULT_WIDTH, EXTRA_COL_WIDTH, buildGrid, fmtKey, isBaseCol, normalizeColOrder, type ColId, type EstField, type GridRowModel } from './imcGridModel'
 import css from './ImcSheetView.module.css'
 
@@ -84,6 +88,21 @@ interface Draft {
   hidden: string[]
   /** 예산 사용내역 끝 빈 입력 줄 수 (null = 기본). 빈 줄을 지우면 줄어 다시 생기지 않는다. */
   tail: number | null
+  /** 숨긴 열 (프로젝트 시트) — PM 시트처럼 사람별 보기라 이 컴퓨터에 저장(hiddenColsKey), 실행취소 됨. */
+  hideCols: string[]
+  /** 조건부 서식 (프로젝트 시트, 시트에 저장 — 모두가 같은 모양). */
+  cf: ImcSheetFormat['cf'] | null
+}
+/** 조건부 서식을 칠하는 줄 — 세부작업·예산 사용내역·직접 넣은 줄. */
+const CF_KINDS = new Set<string>(['top', 'spend', 'extra'])
+const hiddenColsKey = (projectId: string) => `neotms.imcSheet.hiddenCols.${projectId}`
+function readHiddenCols(projectId: string): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(hiddenColsKey(projectId)) ?? '[]') as unknown
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
 }
 
 function nextColId(order: readonly string[]): string {
@@ -269,6 +288,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       est: st ? st.est : (data.format.estimate ?? null),
       hidden: st ? st.hidden : [...(data.format.hiddenRows ?? [])],
       tail: tailNow,
+      hideCols: st ? st.hideCols : readHiddenCols(projectId),
+      cf: st ? st.cf : (data.format.cf ?? null),
     }
     setSt(next)
   }
@@ -419,8 +440,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     const estChanged = JSON.stringify(from.est) !== JSON.stringify(to.est)
     const hiddenChanged = JSON.stringify(from.hidden) !== JSON.stringify(to.hidden)
     const tailChanged = from.tail !== to.tail
-    if (Object.keys(cells).length > 0 || Object.keys(cols).length > 0 || orderChanged || extraChanged || estChanged || hiddenChanged || tailChanged) {
+    const cfChanged = JSON.stringify(from.cf) !== JSON.stringify(to.cf)
+    if (Object.keys(cells).length > 0 || Object.keys(cols).length > 0 || orderChanged || extraChanged || estChanged || hiddenChanged || tailChanged || cfChanged) {
       patchImcSheetFormat(projectId, {
+        ...(cfChanged ? { cf: to.cf ?? null } : {}),
         ...(hiddenChanged ? { hiddenRows: to.hidden } : {}),
         ...(tailChanged ? { blankTail: to.tail } : {}),
         ...(estChanged ? { estimate: to.est } : {}),
@@ -430,6 +453,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         ...(extraChanged ? { extraRows: to.extraRows } : {}),
       }).catch((err: unknown) => setError(err))
     }
+    if (JSON.stringify(from.hideCols) !== JSON.stringify(to.hideCols)) localStorage.setItem(hiddenColsKey(projectId), JSON.stringify(to.hideCols))
     if ((from.state ?? '') !== (to.state ?? '') && to.state) {
       updateProject
         .mutateAsync({ id: projectId, input: { prjState: to.state } })
@@ -453,6 +477,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       est: before.est ? { ...before.est, lines: before.est.lines.map((l) => ({ ...l })) } : null,
       hidden: [...before.hidden],
       tail: before.tail,
+      hideCols: [...before.hideCols],
+      cf: before.cf,
     }
     change(d)
     d.rows = withTail(d.rows, labelsOn, d.tail)
@@ -573,6 +599,20 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     return i >= 0 ? colIndexToLetter(i) : colId
   }
 
+  /** 조건부 서식 창의 열 — 기본 열은 예산 사용내역 머리 이름, 추가한 열은 'X열'. */
+  const cfColumns = useMemo((): SheetColumn[] => {
+    const names: Record<string, string> = { A: '순번', B: '소분류', C: '지출일자', D: '지출내역', E: '지출금액', F: '공제 분류', G: '공제 후 금액', H: 'TMS 등록', I: '상태' }
+    const used = new Set<string>()
+    return colOrder.map((c, i) => {
+      let label = names[c] ?? `${colIndexToLetter(i)}열`
+      if (used.has(label)) label = `${label}(${colIndexToLetter(i)})`
+      used.add(label)
+      return { key: c, label, width: 100, style: {}, spec: { key: c, label, width: 100, kind: 'text', source: 'custom' } } as SheetColumn
+    })
+  }, [colOrder])
+  const cfLabels = useMemo(() => new Map(cfColumns.map((c) => [c.label, c.key])), [cfColumns])
+  const [cfOpen, setCfOpen] = useState(false)
+
   const stateNow = st?.state ?? ''
   const archiveActive = mayEdit && (stateNow === PROJECT_STATE_IMC_DONE || stateNow === PROJECT_STATE_IMC_ENDED)
 
@@ -629,7 +669,11 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   /** 지금 보이는 시트 — 산출내역서 탭이면 산출내역서 칸 배치. */
   const onEst = tab === 'estimate' && !!estGrid
   const model = onEst ? estGrid.rows : projectModel
-  const sheetCols: string[] = onEst ? estGrid.cols : colOrder
+  /** 이 시트의 모든 열 (숨긴 열 포함 — 열 글자·수식 주소는 이것으로). */
+  const fullCols: string[] = onEst ? estGrid.cols : colOrder
+  const hideSet = new Set(onEst ? [] : (st?.hideCols ?? []))
+  /** 화면에 그리는 열. */
+  const sheetCols: string[] = hideSet.size > 0 ? fullCols.filter((c) => !hideSet.has(c)) : fullCols
   const rowById = useMemo(() => new Map(model.map((r) => [r.id, r])), [model])
   const rowNo = useMemo(() => new Map(model.map((r, i) => [r.id, i + 1])), [model])
 
@@ -656,7 +700,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const [subPick, setSubPick] = useState<{ key: string; x: number; y: number } | null>(null)
   const calAnchor = useRef<HTMLElement | null>(null)
   const [calKey, setCalKey] = useState<string | null>(null)
-  const [menu, setMenu] = useState<{ rowId: string; x: number; y: number } | null>(null)
+  /** 우클릭 메뉴 — col 이 있으면 칸 우클릭(잘라내기·복사·붙여넣기·메모·서식 + 행), 없으면 행 번호 우클릭. */
+  const [menu, setMenu] = useState<{ rowId: string; x: number; y: number; col?: ColId; inSel?: boolean } | null>(null)
   const [colMenu, setColMenu] = useState<{ colId: ColId; x: number; y: number } | null>(null)
   const [statePick, setStatePick] = useState<{ x: number; y: number } | null>(null)
   const popRef = useRef<HTMLDivElement | null>(null)
@@ -833,7 +878,33 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     const edits = changes
       .filter((c) => String(c.columnId) !== RH)
       .map((c) => ({ rowId: String(c.rowId), col: String(c.columnId) as ColId, text: c.newCell.text ?? '' }))
-    if (edits.length > 0) writeCells(edits.length > 1 ? `칸 ${String(edits.length)}개 고치기` : '칸 고치기', edits)
+    if (edits.length === 0) return
+    const label = edits.length > 1 ? `칸 ${String(edits.length)}개 고치기` : '칸 고치기'
+    /*
+     * 끌어 채우기·붙여넣기로 DB 와 이어진 줄(예산 사용내역 지출 줄·PO 줄·세부작업 줄)이 여러 개 한꺼번에 바뀌면 먼저 묻는다
+     * (PM 시트와 같은 규칙 — 시트 만들기 기본 원칙 1장, 2026-12-09). 자유 칸·산출내역서는 묻지 않는다.
+     */
+    const linked = new Set<string>()
+    for (const e of edits) {
+      const row = rowById.get(e.rowId)
+      const cell = row?.cells[e.col]
+      if (!row || !cell?.editable || cell.free) continue
+      if (row.spend) linked.add(row.spend.po ? `po:${row.spend.po.id}` : row.spend.key)
+      else if (row.kind === 'top' && row.jobId) linked.add(`${row.jobId}:${String(row.index)}`)
+    }
+    if (linked.size <= 1) {
+      writeCells(label, edits)
+      return
+    }
+    void askConfirm({
+      title: '여러 행 바꾸기',
+      message: `${String(linked.size)}개 행이 한꺼번에 바뀝니다. 바꿀까요?`,
+      detail: '세부작업·예산 사용내역(PO 포함)에 바로 저장됩니다. 바꾼 뒤 Ctrl+Z 로 되돌릴 수 있습니다.',
+      confirmLabel: '바꾸기',
+      tone: 'warn',
+    }).then((ok) => {
+      if (ok) writeCells(label, edits)
+    })
   }
 
   /* --- 고른 칸 --- */
@@ -844,7 +915,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const ownerCol = (row: GridRowModel, col: ColId): ColId => {
     let owner: ColId = col
     let span = 0
-    for (const c of sheetCols) {
+    for (const c of fullCols) {
       const m = row.cells[c]
       if (span > 0) {
         span--
@@ -997,6 +1068,56 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       const suffix = `:${colId}`
       for (const k of Object.keys(d.cells)) {
         if (k.endsWith(suffix)) delete d.cells[k]
+      }
+    })
+  }
+  /** 열 머리 메뉴가 다룰 열 — 고른 열 안을 눌렀으면 고른 열 모두, 아니면 그 열. */
+  const menuCols = (colId: ColId): ColId[] => {
+    const picked = [...new Set(ranges.flatMap((r) => (r.rowIds.length >= model.length ? r.cols : [])))]
+    return picked.includes(colId) ? fullCols.filter((c) => picked.includes(c)) : [colId]
+  }
+  /** 열 숨기기 (시트 만들기 기본 원칙 8장, 2026-12-09) — 이 컴퓨터에만, 실행취소 됨. */
+  const hideCols = (colId: ColId) => {
+    setColMenu(null)
+    const cols = menuCols(colId)
+    if (sheetCols.length - cols.length < 1) {
+      setNotice('열을 모두 숨길 수는 없습니다.')
+      return
+    }
+    act(cols.length > 1 ? `열 ${String(cols.length)}개 숨기기` : `${colLetterOf(colId)}열 숨기기`, (d) => {
+      d.hideCols = [...new Set([...d.hideCols, ...cols])]
+    })
+  }
+  const showAllCols = () => {
+    setColMenu(null)
+    act('숨긴 열 모두 보이기', (d) => (d.hideCols = []))
+  }
+  /**
+   * 열 끌어 옮기기 (팀장님 2026-12-09 '시트 원칙 점검' ④) — 열 머리 글자를 눌러 고른 뒤 끌어 놓는다.
+   * 칸 수식의 주소도 엑셀처럼 따라 바뀐다 (C5 를 쓰던 수식은 옮긴 뒤의 그 열 글자로).
+   */
+  const reorderCols = (targetColumnId: Id, columnIds: Id[], dropPosition: string) => {
+    const moving = columnIds.map(String).filter((c) => c !== RH)
+    if (moving.length === 0 || onEst) return
+    act(moving.length > 1 ? `열 ${String(moving.length)}개 옮기기` : '열 옮기기', (d) => {
+      const before = [...d.colOrder]
+      const ordered = before.filter((c) => moving.includes(c))
+      const rest = before.filter((c) => !moving.includes(c))
+      const t = String(targetColumnId)
+      const ti = rest.indexOf(t)
+      const at = t === RH ? 0 : ti < 0 ? rest.length : dropPosition === 'before' ? ti : ti + 1
+      const after = [...rest.slice(0, at), ...ordered, ...rest.slice(at)]
+      if (after.join() === before.join()) return
+      d.colOrder = after
+      const map: Record<string, string> = {}
+      before.forEach((c, i) => {
+        const j = after.indexOf(c)
+        if (j !== i) map[colIndexToLetter(i)] = colIndexToLetter(j)
+      })
+      for (const [k, cell] of Object.entries(d.cells)) {
+        if (k.startsWith(EST_PREFIX) || !cell.v || !cell.v.trimStart().startsWith('=')) continue
+        const v = remapFormulaColumns(cell.v, map)
+        if (v !== cell.v) d.cells[k] = { ...cell, v }
       }
     })
   }
@@ -1203,6 +1324,69 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     }
   }
 
+  /* --- 칸 우클릭: 잘라내기·복사·붙여넣기 (시트 만들기 기본 원칙 7장, 2026-12-09) --- */
+  /** 고른 범위 안을 우클릭했으면 ReactGrid 의 복사(점선 네모·엑셀 호환)를 그대로 쓰고, 바깥이면 그 칸 글만 복사한다. */
+  const menuCopy = (isCut: boolean) => {
+    const m = menu
+    setMenu(null)
+    if (!m?.col) return
+    if (isCut && !mayEdit) return
+    if (m.inSel) {
+      const hidden = gridBox.current?.querySelector<HTMLElement>('.rg-hidden-element')
+      if (hidden) {
+        hidden.focus()
+        if (document.execCommand(isCut ? 'cut' : 'copy')) return
+      }
+    }
+    const row = rowById.get(m.rowId)
+    const cell = row?.cells[m.col]
+    const text = cell ? (cell.raw ?? cell.text) : ''
+    void navigator.clipboard.writeText(text).then(
+      () => {
+        if (isCut && row && cell?.editable) writeCells('잘라내기', [{ rowId: row.id, col: m.col!, text: '' }])
+        else setNotice('복사했습니다.')
+      },
+      () => setNotice('복사하지 못했습니다. 칸을 고르고 Ctrl+C 를 눌러 주세요.'),
+    )
+  }
+  /** 붙여넣기 — 클립보드 글(탭·줄바꿈)을 우클릭한 칸부터 펼친다. 브라우저가 읽기를 막으면 Ctrl+V 안내. */
+  const menuPaste = () => {
+    const m = menu
+    setMenu(null)
+    if (!m?.col || !mayEdit) return
+    navigator.clipboard.readText().then(
+      (raw) => {
+        const lines = raw.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n')
+        const r0 = model.findIndex((r) => r.id === m.rowId)
+        const c0 = sheetCols.indexOf(m.col!)
+        if (r0 < 0 || c0 < 0) return
+        const edits: { rowId: string; col: ColId; text: string }[] = []
+        lines.forEach((line, i) => {
+          const row = model[r0 + i]
+          if (!row) return
+          line.split('\t').forEach((text, j) => {
+            const col = sheetCols[c0 + j]
+            if (col) edits.push({ rowId: row.id, col, text })
+          })
+        })
+        if (edits.length > 0) onCellsChanged(edits.map((e) => ({ rowId: e.rowId, columnId: e.col, newCell: { type: 'sheet', text: e.text } })) as unknown as CellChange<SheetCell>[])
+      },
+      () => setNotice('브라우저가 클립보드 읽기를 막았습니다. 칸을 고르고 Ctrl+V 를 눌러 주세요.'),
+    )
+  }
+  /** 칸 우클릭 — 고른 범위 밖을 눌렀으면 그 칸을 고른 것으로 (엑셀처럼). */
+  const openCellMenu = (rowId: string, col: ColId, x: number, y: number) => {
+    const row = rowById.get(rowId)
+    if (!row) return
+    const own = ownerCol(row, col)
+    const inSel = ranges.some((r) => r.rowIds.includes(rowId) && r.cols.includes(col)) || (focus?.rowId === rowId && focus.col === own)
+    if (!inSel) {
+      setFocus({ rowId, col: own })
+      setRanges([])
+    }
+    setMenu({ rowId, x, y, col: own, inSel })
+  }
+
   /**
    * 수식을 쓰는 중에 다른 칸을 누르면 그 칸의 엑셀 주소(예: `C5`)를 커서 자리에 넣는다 (PM 시트와 같은 UX).
    */
@@ -1256,22 +1440,47 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       }
       return
     }
-    ctrlShortcut(e)
+    runShortcut(e.nativeEvent, () => e.stopPropagation())
   }
-  /** Ctrl 단축키 — 시트 안 키와, 포커스가 빠졌을 때 window 에서 받은 키가 함께 쓴다. */
-  const ctrlShortcut = (e: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; preventDefault(): void; stopPropagation(): void }) => {
-    if (!(e.ctrlKey || e.metaKey)) return
-    const k = e.key.toLowerCase()
-    const run = (f: () => void) => {
-      e.preventDefault()
-      e.stopPropagation()
-      f()
+  /** 오늘 날짜 넣기 (Ctrl+;) — 날짜 칸은 그 칸 모양으로 바뀐다. */
+  const insertToday = () => {
+    if (!mayEdit || !focus || !focusRow) return
+    const m = focusRow.cells[focus.col]
+    if (!m?.editable || m.role === 'kind') return
+    writeCells('오늘 날짜', [{ rowId: focus.rowId, col: focus.col, text: todayKst() }])
+  }
+  /**
+   * 단축키 — PM 시트와 같은 조합(pmsheet/shortcuts.ts 기본값, 2026-12-09 '시트 원칙 점검'). 시트 안 키와,
+   * 포커스가 빠졌을 때 window 에서 받은 키가 함께 쓴다.
+   */
+  const runShortcut = (e: KeyboardEvent, stop: () => void) => {
+    const combo = comboOf(e)
+    if (!combo) return
+    const action = combo === 'Ctrl+Shift+Z' ? 'redo' : Object.keys(DEFAULT_SHORTCUTS).find((k) => DEFAULT_SHORTCUTS[k] === combo)
+    const fn: Record<string, () => void> = {
+      undo,
+      redo,
+      bold: () => toggle('bold', '굵게'),
+      italic: () => toggle('italic', '기울임'),
+      underline: () => toggle('underline', '밑줄'),
+      strike: () => toggle('strike', '취소선'),
+      note: () => void editNote(),
+      today: insertToday,
+      clearFilters: () => {
+        setFilters({})
+        setSort(null)
+        setNotice('필터·정렬을 모두 풀었습니다.')
+      },
+      alignLeft: () => applyStyle({ align: 'left' }, '왼쪽 정렬'),
+      alignCenter: () => applyStyle({ align: 'center' }, '가운데 정렬'),
+      alignRight: () => applyStyle({ align: 'right' }, '오른쪽 정렬'),
+      clearFormat,
     }
-    if (k === 'z' && !e.shiftKey) run(undo)
-    else if (k === 'y' || (k === 'z' && e.shiftKey)) run(redo)
-    else if (k === 'b') run(() => toggle('bold', '굵게'))
-    else if (k === 'i') run(() => toggle('italic', '기울임'))
-    else if (k === 'u') run(() => toggle('underline', '밑줄'))
+    const f = action ? fn[action] : undefined
+    if (!f) return
+    e.preventDefault()
+    stop()
+    f()
   }
   /*
    * 우클릭 메뉴(열 추가 등)를 누르면 메뉴가 사라지며 포커스가 body 로 빠져 Ctrl+Z 가 먹지 않았다
@@ -1280,7 +1489,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const keyRunner = useRef<((e: KeyboardEvent) => void) | null>(null)
   useEffect(() => {
     keyRunner.current = (e) => {
-      if (!imeActive.current) ctrlShortcut(e)
+      if (!imeActive.current) runShortcut(e, () => e.stopPropagation())
     }
   })
   useEffect(() => {
@@ -1317,9 +1526,9 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     height: Math.round(22 * z),
     cells: [
       headCell('', { style: { background: '#E8EAED' } }),
-      ...sheetCols.map((colId, idx) =>
+      ...sheetCols.map((colId) =>
         headCell(
-          colIndexToLetter(idx),
+          colLetterOf(colId),
           mayEdit && !onEst
             ? {
                 onMenu: (x, y) => setColMenu({ colId, x, y }),
@@ -1334,14 +1543,19 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     const rowMenu = mayEdit && !onEst ? (x: number, y: number) => setMenu({ rowId: row.id, x, y }) : undefined
     const cells: (SheetCell | SheetHeaderCell)[] = [headCell(String(n), rowMenu ? { onMenu: rowMenu } : {})]
     let skip = 0
-    for (const col of sheetCols) {
+    for (let ci = 0; ci < fullCols.length; ci++) {
+      const col = fullCols[ci]!
+      const shown = !hideSet.has(col)
       const m = row.cells[col] ?? { text: '', editable: mayEdit, free: true, base: {} }
       if (skip > 0) {
         skip--
-        cells.push({ type: 'sheet', text: '', nonEditable: true })
+        if (shown) cells.push({ type: 'sheet', text: '', nonEditable: true })
         continue
       }
       if (m.colspan && m.colspan > 1) skip = m.colspan - 1
+      if (!shown) continue
+      // 숨긴 열이 합친 칸 안에 있으면 그만큼 좁힌다.
+      const span = m.colspan && m.colspan > 1 && hideSet.size > 0 ? fullCols.slice(ci, ci + m.colspan).filter((c) => !hideSet.has(c)).length : m.colspan
       if (row.kind === 'head2' && isBaseCol(col)) {
         const filtered = (filters[col]?.length ?? 0) > 0
         cells.push({
@@ -1355,7 +1569,26 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         })
         continue
       }
-      const s = styleAt(row, col)
+      let s = styleAt(row, col)
+      if (!onEst && st.cf && st.cf.rules.length > 0 && CF_KINDS.has(row.kind)) {
+        // 조건부 서식은 손으로 칠한 서식보다 앞선다 (PM 시트와 같음).
+        const hit = conditionalStyle({
+          rules: st.cf.rules,
+          colKey: col,
+          read: (k) => {
+            const c = row.cells[k]
+            const shown = c?.text ?? ''
+            if (row.spend && k === 'C') return { raw: row.spend.iso ?? shown, shown }
+            const raw = c?.raw ?? shown
+            return { raw: /^-?[\d,]+(\.\d+)?$/.test(raw.trim()) ? raw.replace(/,/g, '') : raw, shown }
+          },
+          defaultKind: null,
+          defaultState: null,
+          defaults: false,
+          labels: cfLabels,
+        })
+        if (hit) s = { ...s, ...clean(hit) }
+      }
       const f = st.cells[fmtKey(row, col)]
       const grouped =
         row.kind === 'top' && col === 'A' ? { top: !row.groupFirst, bottom: !row.groupLast } : m.joinTop || m.joinBottom ? { top: m.joinTop, bottom: m.joinBottom } : undefined
@@ -1369,8 +1602,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         wrap: s.wrap === 'wrap' || s.wrap === 'clip' ? s.wrap : null,
         note: f?.n,
         tooltip: m.formulaError,
-        colspan: m.colspan,
-        onMenu: rowMenu,
+        colspan: span,
+        onMenu: (x, y) => openCellMenu(row.id, col, x, y),
       }
       const r = row.spend
       if (m.role === 'subtask' && r && m.editable) {
@@ -1495,7 +1728,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
               <button type="button" className={`${pm.tool} ${focusStyle.underline ? pm.toolOn : ''}`} title="밑줄 (Ctrl+U)" onClick={() => toggle('underline', '밑줄')}>
                 <u>U</u>
               </button>
-              <button type="button" className={`${pm.tool} ${focusStyle.strike ? pm.toolOn : ''}`} title="취소선" onClick={() => toggle('strike', '취소선')}>
+              <button type="button" className={`${pm.tool} ${focusStyle.strike ? pm.toolOn : ''}`} title="취소선 (Alt+Shift+5)" onClick={() => toggle('strike', '취소선')}>
                 <s>S</s>
               </button>
             </span>
@@ -1527,15 +1760,20 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
             </span>
             <span className={pm.group}>
               <BorderMenu color={borderColor} weight={borderWeight} onColor={setBorderColor} onWeight={setBorderWeight} onPick={applyBorder} />
-              <IconMenu title="가로 정렬" icons={ALIGN_ICONS} value={focusStyle.align ?? 'left'} onPick={(k) => applyStyle({ align: k }, '가로 정렬')} />
+              <IconMenu title="가로 정렬 (Ctrl+Shift+J·E·R)" icons={ALIGN_ICONS} value={focusStyle.align ?? 'left'} onPick={(k) => applyStyle({ align: k }, '가로 정렬')} />
               <IconMenu title="세로 정렬" icons={VALIGN_ICONS} value={focusStyle.valign ?? 'middle'} onPick={(k) => applyStyle({ valign: k }, '세로 정렬')} />
               <IconMenu title="텍스트 줄바꿈" icons={WRAP_ICONS} value={focusStyle.wrap ?? 'overflow'} onPick={(k) => applyStyle({ wrap: k === 'overflow' ? null : k }, '텍스트 줄바꿈')} />
-              <button type="button" className={pm.iconTool} title="메모" onClick={() => void editNote()}>
+              <button type="button" className={pm.iconTool} title="메모 (Shift+F2)" onClick={() => void editNote()}>
                 {TOOL_ICONS.note}메모
               </button>
-              <button type="button" className={pm.iconTool} title="서식 지우기" onClick={clearFormat}>
+              <button type="button" className={pm.iconTool} title="서식 지우기 (Ctrl+\)" onClick={clearFormat}>
                 {TOOL_ICONS.clearFormat}서식 지우기
               </button>
+              {!onEst ? (
+                <button type="button" className={pm.iconTool} title="조건부 서식 — 값에 따라 칸 색·글자를 자동으로 (세부작업·예산 사용내역 줄)" onClick={() => setCfOpen(true)}>
+                  {TOOL_ICONS.cf}조건부 서식
+                </button>
+              ) : null}
             </span>
           </>
         ) : null}
@@ -1645,6 +1883,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           onCellsChanged={onCellsChanged as unknown as (changes: CellChange[]) => void}
           onFocusLocationChanged={onFocusLocationChanged}
           onSelectionChanged={onSelectionChanged}
+          canReorderColumns={(target) => !onEst && mayEdit && String(target) !== RH}
+          onColumnsReordered={reorderCols}
           onColumnResized={(id: Id, width: number) => {
             if (String(id) === RH || !mayEdit) return
             act('열 폭', (d) => (d.cols[widthKey(String(id))] = Math.max(12, Math.round(width / z))))
@@ -1721,8 +1961,73 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
 
       {menu
         ? createPortal(
-            <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(menu.x, window.innerWidth - 220), top: Math.min(menu.y, window.innerHeight - 180) }} role="menu">
-              {(() => {
+            <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - (menu.col ? 420 : 180)) }} role="menu">
+              {menu.col
+                ? (() => {
+                    const row = rowById.get(menu.rowId)
+                    const cell = row?.cells[menu.col]
+                    const editable = mayEdit && !!cell?.editable
+                    const hasNote = !!(row && st.cells[fmtKey(row, menu.col)]?.n)
+                    return (
+                      <>
+                        <button type="button" role="menuitem" disabled={!editable} onClick={() => menuCopy(true)}>
+                          <MenuGlyph kind="move">✂</MenuGlyph> 잘라내기 <span className={css.ctxKey}>Ctrl+X</span>
+                        </button>
+                        <button type="button" role="menuitem" onClick={() => menuCopy(false)}>
+                          <MenuGlyph kind="reset">⧉</MenuGlyph> 복사 <span className={css.ctxKey}>Ctrl+C</span>
+                        </button>
+                        <button type="button" role="menuitem" disabled={!mayEdit} onClick={menuPaste}>
+                          <MenuGlyph kind="reset">📋</MenuGlyph> 붙여넣기 <span className={css.ctxKey}>Ctrl+V</span>
+                        </button>
+                        {mayEdit ? (
+                          <>
+                            <div className={css.ctxSep} />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenu(null)
+                                void editNote()
+                              }}
+                            >
+                              <MenuGlyph kind="settings">✎</MenuGlyph> {hasNote ? '메모 고치기' : '메모 달기'} <span className={css.ctxKey}>Shift+F2</span>
+                            </button>
+                            {hasNote && row ? (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setMenu(null)
+                                  const k = fmtKey(row, menu.col!)
+                                  act('메모 지우기', (d) => {
+                                    const cur = d.cells[k]
+                                    const next = { ...(cur?.s ? { s: cur.s } : {}), ...(cur?.v !== undefined ? { v: cur.v } : {}) }
+                                    if (Object.keys(next).length === 0) delete d.cells[k]
+                                    else d.cells[k] = next
+                                  })
+                                }}
+                              >
+                                <MenuGlyph kind="remove">✖</MenuGlyph> 메모 지우기
+                              </button>
+                            ) : null}
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenu(null)
+                                clearFormat()
+                              }}
+                            >
+                              <MenuGlyph kind="reset">⌫</MenuGlyph> 서식 지우기 <span className={css.ctxKey}>Ctrl+\</span>
+                            </button>
+                          </>
+                        ) : null}
+                        {mayEdit && !onEst ? <div className={css.ctxSep} /> : null}
+                      </>
+                    )
+                  })()
+                : null}
+              {!mayEdit || onEst ? null : (() => {
                 const rows = menuRows(menu.rowId)
                 const first = rows[0]
                 if (!first) return null
@@ -1771,7 +2076,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
 
       {colMenu
         ? createPortal(
-            <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(colMenu.x, window.innerWidth - 220), top: Math.min(colMenu.y, window.innerHeight - 140) }} role="menu">
+            <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(colMenu.x, window.innerWidth - 220), top: Math.min(colMenu.y, window.innerHeight - 380) }} role="menu">
               <button type="button" role="menuitem" onClick={() => insertCol(colMenu.colId, 'left')}>
                 왼쪽에 열 추가
               </button>
@@ -1782,6 +2087,64 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
                 <button type="button" role="menuitem" className={css.ctxDanger} onClick={() => deleteCol(colMenu.colId)}>
                   {colLetterOf(colMenu.colId)}열 지우기
                 </button>
+              ) : null}
+              <div className={css.ctxSep} />
+              <button type="button" role="menuitem" onClick={() => hideCols(colMenu.colId)}>
+                👁 {menuCols(colMenu.colId).length > 1 ? `열 ${String(menuCols(colMenu.colId).length)}개 숨기기` : `${colLetterOf(colMenu.colId)}열 숨기기`}
+              </button>
+              {(st.hideCols.length ?? 0) > 0 ? (
+                <button type="button" role="menuitem" onClick={showAllCols}>
+                  숨긴 열 모두 보이기 ({String(st.hideCols.length)}개)
+                </button>
+              ) : null}
+              {isBaseCol(colMenu.colId) && colMenu.colId !== 'A' ? (
+                <>
+                  <div className={css.ctxSep} />
+                  <span className={css.ctxEmpty} style={{ padding: '2px 10px' }}>
+                    예산 사용내역 줄
+                  </span>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSort({ col: colMenu.colId, dir: 'asc' })
+                      setColMenu(null)
+                    }}
+                  >
+                    <MenuGlyph kind="sort">▲</MenuGlyph> 오름차순 정렬
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setSort({ col: colMenu.colId, dir: 'desc' })
+                      setColMenu(null)
+                    }}
+                  >
+                    <MenuGlyph kind="sort">▼</MenuGlyph> 내림차순 정렬
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!sort}
+                    onClick={() => {
+                      setSort(null)
+                      setColMenu(null)
+                    }}
+                  >
+                    <MenuGlyph kind="reset">↺</MenuGlyph> 원래 순서로
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setFilterPop({ col: colMenu.colId, x: colMenu.x, y: colMenu.y })
+                      setColMenu(null)
+                    }}
+                  >
+                    필터…
+                  </button>
+                </>
               ) : null}
             </div>,
             document.body,
@@ -1853,6 +2216,20 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         />
       ) : null}
 
+      {cfOpen ? (
+        <CondFormatModal
+          other
+          columns={cfColumns}
+          rules={st.cf?.rules ?? []}
+          defaults={false}
+          onClose={() => setCfOpen(false)}
+          onSave={(rules) => {
+            setCfOpen(false)
+            act('조건부 서식', (d) => (d.cf = rules.length > 0 ? { rules, defaults: false } : null))
+            setNotice('조건부 서식을 저장했습니다.')
+          }}
+        />
+      ) : null}
       {filterPop ? (
         <FilterPopover
           key={filterPop.col}

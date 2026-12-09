@@ -15,6 +15,9 @@ import { DEFAULT_STATES } from './pmStates'
 import css from './PmSheet.module.css'
 import { showAlert } from '@/shared/ui/dialogs'
 
+/** 다른 시트용 — PM 고정 열 없음 (늘 같은 배열이라 useMemo 가 다시 돌지 않는다). */
+const NO_FIXED: readonly { key: string; label: string }[] = []
+
 const newId = () => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`
 
 /* -------------------------------------------------------------------------- */
@@ -38,7 +41,10 @@ export function CondFormatModal(props: {
   defaults: boolean
   onClose: () => void
   onSave: (rules: PmCondRule[], defaults: boolean) => void
+  /** 다른 시트(IMC 시트 등)에서 쓸 때 — PM 시트 고정 열 대신 이 목록, 구글 시트 규칙·기본 규칙(날짜 칸) 줄은 숨긴다. */
+  other?: boolean
 }) {
+  const fixedCols = props.other ? NO_FIXED : fixedColumnsOf(props.mode)
   const [rules, setRules] = useState<PmCondRule[]>(props.rules)
   const [defaults, setDefaults] = useState(props.defaults)
   const [drag, setDrag] = useState<number | null>(null)
@@ -46,17 +52,17 @@ export function CondFormatModal(props: {
 
   const labels = useMemo(() => {
     const m = new Map<string, string>()
-    for (const c of fixedColumnsOf(props.mode)) m.set(c.label, c.key)
+    for (const c of fixedCols) m.set(c.label, c.key)
     for (const c of props.columns) m.set(c.label, c.key)
     return m
-  }, [props.columns, props.mode])
+  }, [props.columns, fixedCols])
   // 맞춤 수식: 저장은 열 키로, 화면은 입력한 모양(열 문자/이름)대로 지금 위치·이름에 맞춰 (팀장님 2026-12-03).
   const formulaCols = useMemo((): FormulaColumns => {
     const names = new Map<string, string>()
-    for (const c of fixedColumnsOf(props.mode)) names.set(c.key, c.label)
+    for (const c of fixedCols) names.set(c.key, c.label)
     for (const c of props.columns) names.set(c.key, c.label)
     return { order: props.columns.map((c) => c.key), labels, names }
-  }, [props.columns, labels, props.mode])
+  }, [props.columns, labels, fixedCols])
   /** 고치는 중인 수식의 화면 글 — 칸을 떠나면 지운다(그 뒤로는 저장 글에서 다시 그림). */
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const shownFormula = (rule: PmCondRule, ci: number) => drafts[`${rule.id}:${String(ci)}`] ?? decodeFormula(rule.clauses[ci]?.value ?? '', formulaCols)
@@ -101,6 +107,7 @@ export function CondFormatModal(props: {
         </>
       }
     >
+      {props.other ? null : (
       <label style={{ display: 'flex', gap: 6, alignItems: 'center', marginBottom: 10 }}>
         <input type="checkbox" checked={defaults} onChange={(e) => setDefaults(e.target.checked)} />
         <span>
@@ -108,10 +115,12 @@ export function CondFormatModal(props: {
           <b style={{ background: '#3271EA', color: '#fff', padding: '0 4px' }}>지난 날/지난 시각</b> 이면 파랑 (납품 완료·홀딩/캔슬 행은 제외)
         </span>
       </label>
+      )}
       <p className={css.small}>
         규칙은 위에서부터 봅니다. 한 칸에 여러 규칙이 걸리면 <b>가장 위의 규칙 서식만</b> 적용됩니다(아래 규칙은 그 칸에서 무시). 순서는 ⠿ 를 끌거나 ▲▼ 로
         바꿉니다. 조건부 서식은 손으로 칠한 서식보다 우선합니다.
       </p>
+      {props.other ? null : (
       <div className={css.clause} style={{ marginBottom: 8 }}>
         <button
           type="button"
@@ -126,6 +135,7 @@ export function CondFormatModal(props: {
         </button>
         <span className={css.small}>지금 목록을 구글 PM 스케줄 시트와 같은 규칙 {googleSheetRules(newId).length}개로 바꿉니다 (기본 규칙은 꺼짐). [저장]을 눌러야 적용되고, [취소]하면 그대로입니다.</span>
       </div>
+      )}
 
       {rules.map((rule, i) => (
         <div

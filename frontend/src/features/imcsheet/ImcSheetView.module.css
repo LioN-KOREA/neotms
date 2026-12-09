@@ -423,6 +423,23 @@
 .ctxDanger {
   color: #c00000;
 }
+.ctxMenu button:disabled {
+  color: #b0b6bf;
+  cursor: default;
+  background: none;
+}
+/* 메뉴 글 뒤 단축키 (시트 만들기 기본 원칙 7장) */
+.ctxKey {
+  float: right;
+  margin-left: 18px;
+  color: #80868b;
+  font-size: 12px;
+}
+.ctxSep {
+  height: 1px;
+  margin: 4px 2px;
+  background: #eceef1;
+}
 .ctxEmpty {
   padding: 8px 10px;
   font-size: 12.5px;

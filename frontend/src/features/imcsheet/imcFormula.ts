@@ -507,3 +507,22 @@ export function evaluateImcFormula(
     return { ok: false, reason: err instanceof Error ? err.message : '수식을 계산할 수 없습니다.' }
   }
 }
+
+/**
+ * 열을 옮긴 뒤 수식의 칸 주소를 따라 바꾼다 (엑셀처럼 — 팀장님 2026-12-09 '열 끌어 옮기기').
+ * `map` = 옛 열 글자 → 새 열 글자. 따옴표 안 글자와 함수 이름은 건드리지 않는다. 수식(`=` 로 시작)이 아니면 그대로.
+ */
+export function remapFormulaColumns(formula: string, map: Readonly<Record<string, string>>): string {
+  if (!formula.trimStart().startsWith('=')) return formula
+  return formula
+    .split(/("(?:[^"]|"")*")/)
+    .map((part, i) =>
+      i % 2 === 1
+        ? part
+        : part.replace(/(?<![A-Za-z_0-9.])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![A-Za-z_0-9(])/g, (all, d1: string, letters: string, d2: string, num: string) => {
+            const to = map[letters.toUpperCase()]
+            return to ? `${d1}${to}${d2}${num}` : all
+          }),
+    )
+    .join('')
+}

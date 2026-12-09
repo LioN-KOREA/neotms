@@ -2,7 +2,7 @@
 import * as fs from "fs";
 import * as path from "path";
 import { buildGrid, fmtKey, formatThousands, normalizeColOrder, spendFmtRow } from "../frontend/src/features/imcsheet/imcGridModel";
-import { colIndexToLetter, evaluateImcFormula, letterToColIndex } from "../frontend/src/features/imcsheet/imcFormula";
+import { colIndexToLetter, evaluateImcFormula, letterToColIndex, remapFormulaColumns } from "../frontend/src/features/imcsheet/imcFormula";
 import { poLocked } from "../frontend/src/features/imcsheet/imcSheetCalc";
 import { imcPoInput } from "../frontend/src/features/imc/imcPoInput";
 import { ghostOf } from "../frontend/src/features/pmsheet/sheetFormat";
@@ -259,5 +259,15 @@ describe("빈 줄 지우기 (팀장님 2026-12-09)", () => {
     const g = buildGrid({ ...base, hiddenRows: ["gap"], extraRows: [{ id: "ex:1", after: "gap" }] });
     expect(g.map((r) => r.id)).not.toContain("gap");
     expect(g.map((r) => r.kind)).toContain("extra");
+  });
+});
+
+describe("열 옮기기 — 수식 주소 따라가기 (2026-12-09)", () => {
+  test("옮긴 열 글자만 바꾸고 함수 이름·따옴표는 그대로", () => {
+    const map = { C: "D", D: "C" };
+    expect(remapFormulaColumns("=SUM(C5:C10)+D2", map)).toBe("=SUM(D5:D10)+C2");
+    expect(remapFormulaColumns("=$C$5*2", map)).toBe("=$D$5*2");
+    expect(remapFormulaColumns('=IF(A1="C5", C5, 0)', map)).toBe('=IF(A1="C5", D5, 0)');
+    expect(remapFormulaColumns("C5", map)).toBe("C5");
   });
 });
