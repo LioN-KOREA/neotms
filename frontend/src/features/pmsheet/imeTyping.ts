@@ -37,6 +37,12 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
     let label: HTMLSpanElement | null = null
     /** 한글 조합 중 Enter·Tab 을 눌렀을 때 — compositionend 직후 확정하고 바로 칸을 옮긴다 (팀장님 2026-12-08). */
     let pendingMove: 'down' | 'up' | 'tab' | 'shiftTab' | null = null
+    /**
+     * 조합 중 Tab·Enter 로 확정+이동을 우리가 한 뒤, 브라우저가 같은 키를 조합 없이 한 번 더 보내는 때가 있다
+     * (Windows Chrome 한글 입력기 — 키 순서가 그때그때 다름). 그 두 번째 키를 시트가 받으면 한 칸 더 간다 —
+     * 'Tab 을 누르면 두 칸 옆으로' (팀장님 2026-12-09). 우리가 옮긴 직후 잠깐 동안 온 진짜 같은 키 하나는 버린다.
+     */
+    let swallow: { key: 'Tab' | 'Enter'; until: number } | null = null
 
     const moveAfterCommit = (input: HTMLInputElement, dir: 'down' | 'up' | 'tab' | 'shiftTab') => {
       const key = dir === 'up' ? 'ArrowUp' : dir === 'down' ? 'ArrowDown' : 'Tab'
@@ -147,6 +153,7 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
         const dir = pendingMove
         const input = el
         pendingMove = null
+        swallow = { key: dir === 'tab' || dir === 'shiftTab' ? 'Tab' : 'Enter', until: performance.now() + 400 }
         queueMicrotask(() => {
           if (el === input) finish(true)
           moveAfterCommit(input, dir)
@@ -154,6 +161,16 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
       }
     }
     const onKey = (e: KeyboardEvent) => {
+      if (swallow && e.isTrusted && !e.isComposing && e.keyCode !== 229) {
+        const s = swallow
+        const same = e.key === s.key || e.code === s.key || (s.key === 'Enter' && e.code === 'NumpadEnter')
+        if (same || performance.now() >= s.until) swallow = null
+        if (same && performance.now() < s.until) {
+          e.preventDefault()
+          e.stopPropagation()
+          return
+        }
+      }
       if (!el || e.target !== el) return
       const isEnter = e.key === 'Enter' || e.code === 'Enter' || e.code === 'NumpadEnter'
       const isTab = e.key === 'Tab' || e.code === 'Tab'
