@@ -736,3 +736,91 @@ export async function deleteImcSheetLine(caller: NeotmsCaller, lineId: string): 
     return { status: 204, body: "" };
   });
 }
+
+/* -------------------------------------------------------------------------- */
+/* 셀 수정 기록 (팀장님 2026-12-09, db/036_imc_cell_history)                    */
+/* -------------------------------------------------------------------------- */
+
+export type ImcCellHistoryEntry = {
+  changedAt: string;
+  changedBy: string | null;
+  changedByName: string | null;
+  addr: string | null;
+  oldValue: string | null;
+  newValue: string | null;
+};
+
+const HistoryText = v.nullable(v.pipe(v.string(), v.maxLength(2000)));
+export const ImcCellHistoryPostSchema = v.object({
+  entries: v.pipe(
+    v.array(
+      v.object({
+        sheet: v.picklist(["project", "estimate"]),
+        key: CELL_KEY,
+        addr: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(20)))),
+        old: HistoryText,
+        new: HistoryText,
+      }),
+    ),
+    v.minLength(1),
+    v.maxLength(500),
+  ),
+});
+export type ImcCellHistoryPost = v.InferOutput<typeof ImcCellHistoryPostSchema>;
+
+/**
+ * POST /api/v0/imc-sheet/projects/:id/history — 화면이 칸 값을 바꾼 뒤 바뀐 칸들을 남긴다.
+ * 이전 값과 새 값이 같으면(빈칸끼리 포함) 남기지 않는다. 기록은 덤이라 화면은 실패해도 저장을 되돌리지 않는다.
+ */
+export async function postImcCellHistory(caller: NeotmsCaller, projectId: string, input: ImcCellHistoryPost): Promise<ResponseData<string>> {
+  if (!canUseImcSheet(caller)) return FORBIDDEN_VIEW;
+  return runDb("imc cell history", async () => {
+    const right = await editRight(caller, projectId);
+    if (!right) return notFound("IMC project");
+    if (!right.may) return FORBIDDEN_EDIT;
+    await pgExecuteCount({
+      sql: `
+        INSERT INTO imc_cell_history (project_id, sheet, cell_key, cell_addr, old_value, new_value, changed_by)
+        SELECT :pid, x.sheet, x.key, x.addr, NULLIF(x.old, ''), NULLIF(x.new, ''), :actor
+          FROM jsonb_to_recordset(:entries) AS x(sheet text, key text, addr text, old text, new text)
+         WHERE NULLIF(x.old, '') IS DISTINCT FROM NULLIF(x.new, '')
+      `,
+      parameters: [param("pid", projectId, "id"), param("entries", input.entries, "json"), param("actor", caller.mgrId, "text")],
+    });
+    return { status: 204, body: "" };
+  });
+}
+
+/** GET /api/v0/imc-sheet/projects/:id/history?sheet=&key= — 한 칸의 기록, 최근 것부터 (최대 200). */
+export async function listImcCellHistory(caller: NeotmsCaller, projectId: string, request: RequestData): Promise<ResponseData<{ items: ImcCellHistoryEntry[] } | string>> {
+  if (!canUseImcSheet(caller)) return FORBIDDEN_VIEW;
+  const sheet = request.queryParams["sheet"] === "estimate" ? "estimate" : "project";
+  const key = (request.queryParams["key"] ?? "").trim();
+  if (!key || key.length > 300) return badRequest("key 가 올바르지 않습니다.");
+  return runDb("imc cell history list", async () => {
+    const right = await editRight(caller, projectId);
+    if (!right) return notFound("IMC project");
+    const rows = await pgQuery({
+      sql: `
+        SELECT to_char(h.changed_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') AS changed_at,
+               h.changed_by, s.mgr_name AS changed_by_name, h.cell_addr, h.old_value, h.new_value
+          FROM imc_cell_history h
+          LEFT JOIN staff s ON s.mgr_id = h.changed_by AND s.deleted = false
+         WHERE h.project_id = :pid AND h.sheet = :sheet AND h.cell_key = :key
+         ORDER BY h.changed_at DESC, h.id DESC
+         LIMIT 200
+      `,
+      parameters: [param("pid", projectId, "id"), param("sheet", sheet, "text"), param("key", key, "text")],
+      mapper: (rs: SqlRow[]) =>
+        rs.map((row) => ({
+          changedAt: readText(row, "changed_at") ?? "",
+          changedBy: readText(row, "changed_by"),
+          changedByName: readText(row, "changed_by_name"),
+          addr: readText(row, "cell_addr"),
+          oldValue: readText(row, "old_value"),
+          newValue: readText(row, "new_value"),
+        })),
+    });
+    return ok({ items: rows.data });
+  });
+}

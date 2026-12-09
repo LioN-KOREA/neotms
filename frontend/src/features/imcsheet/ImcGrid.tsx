@@ -24,6 +24,7 @@ import { codeOptions, IMC_PROJECT_STATES, PROJECT_STATE_IMC_DONE, PROJECT_STATE_
 import type { PmStyle } from '@/apis/pmsheet.types'
 import {
   patchImcSheetFormat,
+  postImcCellHistory,
   useImcSheet,
   useImcSheetLineWrites,
   type ImcEstimate,
@@ -55,6 +56,7 @@ import pm from '@/features/pmsheet/PmSheet.module.css'
 import { editLine, estNum, generateEstimate } from './estimateModel'
 import { EST_DEFAULT_WIDTH, EST_PREFIX, ROUND_UNITS, buildEstimateGrid, estimateCols, readRoundUnit } from './estimateGridModel'
 import { useImeTyping } from '@/features/pmsheet/imeTyping'
+import { ImcCellHistoryModal } from './ImcCellHistoryModal'
 import { buildSpendRows, isBlankSpend, poLocked, type SpendRow } from './imcSheetCalc'
 import { colIndexToLetter, remapFormulaColumns } from './imcFormula'
 import { DEFAULT_WIDTH, EXTRA_COL_WIDTH, buildGrid, fmtKey, isBaseCol, normalizeColOrder, type ColId, type EstField, type GridRowModel } from './imcGridModel'
@@ -222,6 +224,9 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const jobChains = useRef(new Map<string, Promise<void>>())
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([])
   const [redoStack, setRedoStack] = useState<UndoEntry[]>([])
+  /** 다음에 그린 칸과 앞 칸을 견주어 바뀐 값을 수정 기록(db/036)에 남길지 — 동작·실행취소·재실행 때만. */
+  const recordNext = useRef(false)
+  const lastCells = useRef<{ sheet: 'project' | 'estimate'; map: Map<string, { v: string; addr: string }> } | null>(null)
 
   const [view, setView] = useState<ViewPref>(() => {
     try {
@@ -484,6 +489,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     d.rows = withTail(d.rows, labelsOn, d.tail)
     setAll(d)
     persist(before, d)
+    recordNext.current = true
     setUndoStack((u) => [...u.slice(-99), { label, before, after: d }])
     setRedoStack([])
     setError(null)
@@ -516,6 +522,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     const next: Draft = { ...target, rows: withTail(rows, labelsOn, target.tail) }
     setAll(next)
     persist(cur, next)
+    recordNext.current = true
   }
   const undo = () => {
     const e = undoStack[undoStack.length - 1]
@@ -676,6 +683,43 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const sheetCols: string[] = hideSet.size > 0 ? fullCols.filter((c) => !hideSet.has(c)) : fullCols
   const rowById = useMemo(() => new Map(model.map((r) => [r.id, r])), [model])
   const rowNo = useMemo(() => new Map(model.map((r, i) => [r.id, i + 1])), [model])
+
+  /*
+   * 셀 수정 기록 (팀장님 2026-12-09, db/036) — 동작·실행취소·재실행으로 고칠 수 있는 칸의 값이 바뀌면 남긴다.
+   * 보기만 바뀐 것(필터·정렬·공급가/부·포)은 동작이 아니라 남지 않는다. 새로 만든 줄은 저장이 끝난 뒤 줄 id 열쇠로 바꿔 보낸다.
+   */
+  useEffect(() => {
+    const sheetName = onEst ? 'estimate' : 'project'
+    const map = new Map<string, { v: string; addr: string }>()
+    model.forEach((row, i) => {
+      for (const c of fullCols) {
+        const cell = row.cells[c]
+        if (!cell?.editable) continue
+        map.set(fmtKey(row, c), { v: cell.raw ?? cell.text, addr: `${colIndexToLetter(fullCols.indexOf(c))}${String(i + 1)}` })
+      }
+    })
+    const prev = lastCells.current
+    lastCells.current = { sheet: sheetName, map }
+    const want = recordNext.current
+    recordNext.current = false
+    if (!want || !prev || prev.sheet !== sheetName || !mayEdit) return
+    const out: { sheet: 'project' | 'estimate'; key: string; addr: string; old: string; new: string }[] = []
+    for (const [k, now] of map) {
+      const was = prev.map.get(k)?.v ?? ''
+      if (was !== now.v) out.push({ sheet: sheetName, key: k, addr: now.addr, old: was, new: now.v })
+    }
+    if (out.length === 0 || out.length > 500) return
+    void (async () => {
+      await Promise.all([...chains.current.values()])
+      const fixed = out.map((it) => {
+        const m = /^(new:\d+):(.+)$/.exec(it.key)
+        const id = m ? idByKey.current.get(m[1]!) : undefined
+        return id ? { ...it, key: `line:${id}:${m![2]!}` } : it
+      })
+      await postImcCellHistory(projectId, fixed)
+    })().catch(() => undefined)
+  }, [model, fullCols, onEst, mayEdit, projectId])
+  const [histCell, setHistCell] = useState<{ sheet: 'project' | 'estimate'; key: string; title: string } | null>(null)
 
   const styleAt = (row: GridRowModel, col: ColId): PmStyle => {
     const m = row.cells[col]
@@ -1601,7 +1645,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         inner: innerStyle(s),
         wrap: s.wrap === 'wrap' || s.wrap === 'clip' ? s.wrap : null,
         note: f?.n,
-        tooltip: m.formulaError,
+        tooltip: m.formulaError ?? m.tip,
         colspan: span,
         onMenu: (x, y) => openCellMenu(row.id, col, x, y),
       }
@@ -1979,6 +2023,23 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
                         <button type="button" role="menuitem" disabled={!mayEdit} onClick={menuPaste}>
                           <MenuGlyph kind="reset">📋</MenuGlyph> 붙여넣기 <span className={css.ctxKey}>Ctrl+V</span>
                         </button>
+                        {row && cell?.editable ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            title="이 칸의 값이 언제·누가·어떻게 바뀌었는지"
+                            onClick={() => {
+                              setMenu(null)
+                              setHistCell({
+                                sheet: onEst ? 'estimate' : 'project',
+                                key: fmtKey(row, menu.col!),
+                                title: `${onEst ? '산출내역서 ' : ''}${colLetterOf(menu.col!)}${String(rowNo.get(row.id) ?? '')} 칸`,
+                              })
+                            }}
+                          >
+                            <MenuGlyph kind="settings">🕘</MenuGlyph> 수정 기록 보기
+                          </button>
+                        ) : null}
                         {mayEdit ? (
                           <>
                             <div className={css.ctxSep} />
@@ -2216,6 +2277,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         />
       ) : null}
 
+      {histCell ? <ImcCellHistoryModal projectId={projectId} sheet={histCell.sheet} cellKey={histCell.key} title={histCell.title} onClose={() => setHistCell(null)} /> : null}
       {cfOpen ? (
         <CondFormatModal
           other

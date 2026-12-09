@@ -94,6 +94,8 @@ export interface GridCellModel {
   bad?: boolean
   /** 수식 오류 이유 (칸 툴팁으로 보인다). */
   formulaError?: string
+  /** 마우스를 올리면 보이는 설명 (예: 소액부징수). */
+  tip?: string
   /** 산출내역서 칸 — 고치면 산출내역서 값으로 간다. */
   est?: EstField
   /** 위·아래 칸과 합친 것처럼 (사이 가로선을 칸 색으로 덮는다). */
@@ -464,7 +466,16 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
     c.D = { text: r.memo, editable: live, base: {} }
     const amountOk = !r.amount.trim() || input.readAmount(r.amount) !== null
     c.E = { text: amt !== null ? money(amt) : r.amount, raw: r.amount, editable: live, base: NUM, bad: !amountOk }
-    c.F = { text: blank ? '' : deductLabel(r.kind), editable: live, base: { ...CENTER, ...(blank ? {} : { bg: DEDUCT_BG[r.kind] }) }, role: 'kind' }
+    // 3.3% 인데 소득세가 1,000원 미만이라 떼지 않은 줄 = 소액부징수 (팀장님 2026-12-09 — 칸에 표시, 마우스를 올리면 설명).
+    const exempt = !blank && r.kind === 'wht' && amt !== null && amt > 0n && after === amt
+    c.F = {
+      text: blank ? '' : exempt ? '3.3% 소액부징수' : deductLabel(r.kind),
+      raw: blank ? '' : deductLabel(r.kind),
+      editable: live,
+      base: { ...CENTER, ...(blank ? {} : { bg: DEDUCT_BG[r.kind] }) },
+      role: 'kind',
+      ...(exempt ? { tip: '소액부징수 — 소득세가 1,000원 미만이면 소득세(지방소득세 포함)를 공제하지 않습니다' } : {}),
+    }
     c.G = { text: blank ? '' : money(after), editable: false, base: NUM }
     c.H = { text: '', editable: false, base: CENTER, role: blank && !mayEdit ? undefined : 'register' }
     c.I = { text: r.po ? poStatus(r.po) : '', editable: false, base: CENTER }

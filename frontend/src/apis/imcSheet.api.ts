@@ -51,6 +51,35 @@ export const updateImcSheetLine = (id: string, input: ImcSheetLineInput) =>
 /** 서식 고치기 (db/034) — 열쇠마다 덮어쓰고, null 은 지운다. */
 export const patchImcSheetFormat = (projectId: string, patch: ImcSheetFormatPatch) =>
   neotmsApi<ImcSheetFormat>(`${BASE}/projects/${encodeURIComponent(projectId)}/format`, { method: 'PATCH', body: patch })
+/** 셀 수정 기록 (팀장님 2026-12-09, db/036) — 바뀐 칸들을 남긴다. 기록은 덤이라 실패해도 저장은 그대로. */
+export interface ImcCellHistoryItem {
+  sheet: 'project' | 'estimate'
+  key: string
+  addr?: string | null
+  old: string | null
+  new: string | null
+}
+export interface ImcCellHistoryEntry {
+  changedAt: string
+  changedBy: string | null
+  changedByName: string | null
+  addr: string | null
+  oldValue: string | null
+  newValue: string | null
+}
+export const postImcCellHistory = (projectId: string, entries: ImcCellHistoryItem[]) =>
+  neotmsApi<void>(`${BASE}/projects/${encodeURIComponent(projectId)}/history`, { method: 'POST', body: { entries } })
+export function useImcCellHistory(projectId: string, sheet: 'project' | 'estimate', key: string) {
+  return useQuery({
+    queryKey: ['imc-sheet', 'history', projectId, sheet, key] as const,
+    queryFn: ({ signal }) =>
+      neotmsApi<{ items: ImcCellHistoryEntry[] }>(
+        `${BASE}/projects/${encodeURIComponent(projectId)}/history?sheet=${sheet}&key=${encodeURIComponent(key)}`,
+        { signal },
+      ),
+    staleTime: 0,
+  })
+}
 export const deleteImcSheetLine = (id: string) => neotmsApi<void>(`${BASE}/lines/${encodeURIComponent(id)}`, { method: 'DELETE' })
 
 /**

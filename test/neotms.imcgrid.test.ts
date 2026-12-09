@@ -271,3 +271,25 @@ describe("열 옮기기 — 수식 주소 따라가기 (2026-12-09)", () => {
     expect(remapFormulaColumns("C5", map)).toBe("C5");
   });
 });
+
+describe("3.3% 소액부징수 표시 (팀장님 2026-12-09)", () => {
+  const rows = buildGrid({
+    title: "행사",
+    jobs: [job("1", [["식음", "케이터링", "1000000"]])],
+    spend: [spend("line:1", "30000", { lineId: "1", kind: "wht" }), spend("line:2", "40000", { lineId: "2", kind: "wht" })],
+    viewIncl: false,
+    mayEdit: true,
+    readAmount: read,
+    readDay: day,
+  }).filter((r) => r.kind === "spend");
+  test("소득세 1,000원 미만이면 '3.3% 소액부징수' + 설명, 고칠 때는 '3.3% 공제'", () => {
+    expect(rows[0]!.cells.F.text).toBe("3.3% 소액부징수");
+    expect(rows[0]!.cells.F.raw).toBe("3.3% 공제");
+    expect(rows[0]!.cells.F.tip).toContain("1,000원 미만");
+    expect(rows[0]!.cells.G.text).toBe("30,000");
+  });
+  test("떼는 줄은 그대로 '3.3% 공제'", () => {
+    expect(rows[1]!.cells.F.text).toBe("3.3% 공제");
+    expect(rows[1]!.cells.F.tip).toBeUndefined();
+  });
+});

@@ -246,6 +246,9 @@ import {
   createImcSheetLine,
   deleteImcSheetLine,
   ImcSheetFormatPatchSchema,
+  ImcCellHistoryPostSchema,
+  postImcCellHistory,
+  listImcCellHistory,
   ImcSheetLineSchema,
   listImcSheetPeople,
   patchImcSheetFormat,
@@ -997,6 +1000,17 @@ const handlePatchImcSheetFormat: RRHandler = async (request) => {
   const parsed = parseBody(ImcSheetFormatPatchSchema, request.body);
   return parsed.ok ? patchImcSheetFormat(callerOf(request), id, parsed.value) : parsed.response;
 };
+// IMC 시트 셀 수정 기록 (팀장님 2026-12-09, db/036).
+const handlePostImcCellHistory: RRHandler = async (request) => {
+  const id = recordId(request);
+  if (!id) return NOT_A_RECORD_ID;
+  const parsed = parseBody(ImcCellHistoryPostSchema, request.body);
+  return parsed.ok ? postImcCellHistory(callerOf(request), id, parsed.value) : parsed.response;
+};
+const handleListImcCellHistory: RRHandler = async (request) => {
+  const id = recordId(request);
+  return id ? listImcCellHistory(callerOf(request), id, request) : NOT_A_RECORD_ID;
+};
 // 인보이스 확인·제출 (팀장님 2026-12-07, db/029). 누가 무엇을 할 수 있는지는 매니저가 줄마다 거른다.
 const INVOICE_SUBMISSIONS = "/api/v0/invoice-submissions";
 const handleMatchInvoicePos: RRHandler = async (request) => {
@@ -1664,6 +1678,8 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${IMC_SHEET}/lines/:id`, method: "PATCH", handler: handleUpdateImcSheetLine, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: `${IMC_SHEET}/lines/:id`, method: "DELETE", handler: handleDeleteImcSheetLine, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: `${IMC_SHEET}/projects/:id/format`, method: "PATCH", handler: handlePatchImcSheetFormat, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${IMC_SHEET}/projects/:id/history`, method: "POST", handler: handlePostImcCellHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${IMC_SHEET}/projects/:id/history`, method: "GET", handler: handleListImcCellHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: INVOICE_SUBMISSIONS, method: "GET", handler: handleListInvoiceSubmissions, anyStaff: true },
   { path: INVOICE_SUBMISSIONS, method: "POST", handler: handleCreateInvoiceSubmission, permission: NEOTMS_PERMISSION_PO_READ },
   { path: `${INVOICE_SUBMISSIONS}/:id`, method: "PATCH", handler: handleActOnInvoiceSubmission, anyStaff: true },
