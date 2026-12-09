@@ -471,7 +471,9 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
     // 3.3% 인데 소득세가 1,000원 미만이라 떼지 않은 줄 = 소액부징수 (팀장님 2026-12-09 — 칸에 표시, 마우스를 올리면 설명).
     const exempt = !blank && r.kind === 'wht' && amt !== null && amt > 0n && after === amt
     c.F = {
-      text: blank ? '' : deductLabel(r.kind),
+      // 꼬리표가 붙으면 '3.3%' 만 — 좁은 칸에서 '3.3% 공제' 가 '3.3%…' 로 잘렸다 (2026-12-09 브라우저 점검). 고칠 때는 '3.3% 공제'.
+      text: blank ? '' : exempt ? '3.3%' : deductLabel(r.kind),
+      raw: blank ? '' : deductLabel(r.kind),
       editable: live,
       base: { ...CENTER, ...(blank ? {} : { bg: DEDUCT_BG[r.kind] }) },
       role: 'kind',
