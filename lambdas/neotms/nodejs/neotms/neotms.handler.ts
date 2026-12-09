@@ -281,7 +281,7 @@ import {
   updateCode,
 } from "./codes/NeotmsCodeManager.js";
 import { listFxRates } from "./fx/NeotmsFxRateManager.js";
-import { listRoles, listStaff, updateStaff } from "./staff/NeotmsStaffAdminManager.js";
+import { listRoles, listStaff, listStaffHistory, updateStaff } from "./staff/NeotmsStaffAdminManager.js";
 import { listAssignableStaff } from "./staff/NeotmsAssignableManager.js";
 import { createUpload, resolveDownload } from "./attachments/NeotmsAttachmentManager.js";
 import { sendPoRequestMail } from "./purchase-orders/NeotmsPoRequestMailManager.js";
@@ -1147,6 +1147,12 @@ const handleListStaff: RRHandler = async () => listStaff();
 const handleListAssignableStaff: RRHandler = async (request) => listAssignableStaff(request);
 const handleListRoles: RRHandler = async () => listRoles();
 
+/** 사용자 정보 수정 기록 (팀장님 2026-12-09, db/038). */
+const handleStaffHistory: RRHandler = async (request) => {
+  const id = recordId(request);
+  return id ? listStaffHistory(id) : NOT_A_RECORD_ID;
+};
+
 const handleUpdateStaff: RRHandler = async (request) => {
   const id = recordId(request);
   if (!id) return NOT_A_RECORD_ID;
@@ -1738,6 +1744,7 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: "/api/v0/staff/assignable", method: "GET", handler: handleListAssignableStaff, anyStaff: true },
   { path: ADMIN_STAFF, method: "GET", handler: handleListStaff, permission: NEOTMS_PERMISSION_STAFF_READ },
   { path: `${ADMIN_STAFF}/:id`, method: "PATCH", handler: handleUpdateStaff, permission: NEOTMS_PERMISSION_STAFF_UPDATE },
+  { path: `${ADMIN_STAFF}/:id/history`, method: "GET", handler: handleStaffHistory, permission: NEOTMS_PERMISSION_STAFF_READ },
   { path: ADMIN_ROLES, method: "GET", handler: handleListRoles, permission: NEOTMS_PERMISSION_STAFF_READ },
 
   // -- The PO request mail, and its attachments ------------------------------

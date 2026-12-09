@@ -12,6 +12,8 @@ import { ActiveChip } from '@/shared/ui/StatusChip'
 import ui from '@/shared/ui/ui.module.css'
 import { StaffAttributesModal } from './StaffAttributesModal'
 import { StaffRoleModal } from './StaffRoleModal'
+import { StaffEditModal } from './StaffEditModal'
+import { isSheetAdmin } from '@/shared/sheetKinds'
 
 /**
  * 사용자 관리 — 직원 목록과 역할 배정.
@@ -46,6 +48,9 @@ export function StaffView() {
   const staffQuery = useStaff()
   const [editing, setEditing] = useState<StaffRow | null>(null)
   const [attributesFor, setAttributesFor] = useState<StaffRow | null>(null)
+  // 정보 수정 (팀장님 2026-12-09) — 시스템관리자만.
+  const [infoFor, setInfoFor] = useState<StaffRow | null>(null)
+  const mayEditInfo = isSheetAdmin(profile)
   const [notice, setNotice] = useState<string | null>(null)
 
   const mayUpdate = may(profile, NEOTMS_PERMISSION_STAFF_UPDATE)
@@ -93,8 +98,12 @@ export function StaffView() {
             <thead>
               <tr>
                 <th>이름</th>
+                <th>영문 이름</th>
                 <th>사번</th>
-                <th>연락처</th>
+                <th>팀</th>
+                <th>직위</th>
+                <th>이메일</th>
+                <th>전화</th>
                 <th>역할</th>
                 <th>직무</th>
                 <th>상태</th>
@@ -107,7 +116,7 @@ export function StaffView() {
                 error={staffQuery.error}
                 isEmpty={items.length === 0}
                 emptyText="직원이 없습니다. db/006_bootstrap.sql 의 staff_bootstrap_superuser() 로 첫 관리자를 만들 수 있습니다."
-                colSpan={7}
+                colSpan={11}
               />
               {items.map((row) => {
                 const self = row.id === profile?.staffId
@@ -116,15 +125,15 @@ export function StaffView() {
                     <td>
                       {row.name || '(이름 없음)'}
                       {self ? <span className={ui.badge}>나</span> : null}
-                      {/* 팀 · 직위 (팀장님 2026-12-08) */}
-                      {row.team || row.position ? (
-                        <div className={ui.cellMuted}>{[row.team, row.position].filter(Boolean).join(' · ')}</div>
-                      ) : null}
                     </td>
+                    {/* 팀·직위·연락처 열 (팀장님 2026-12-09) */}
+                    <td className={ui.cellMuted}>{row.nameEng || '-'}</td>
                     <td className={ui.cellMono}>{row.mgrId}</td>
+                    <td>{row.team || '-'}</td>
+                    <td>{row.position || '-'}</td>
+                    <td className={ui.cellMuted}>{row.email || '-'}</td>
                     <td className={ui.cellMuted}>
-                      {row.email || '-'}
-                      {row.phone ? <div>{row.phone}</div> : null}
+                      {row.phone || '-'}
                       {/*
                        * LPX 신원이 안 붙은 행은 ETL 로 들어왔고 아직 아무도 그 계정으로 로그인한
                        * 적이 없다는 뜻이다. 그래서 역할은 있는데 연락처가 비어 있을 수 있고, 그게
@@ -181,6 +190,11 @@ export function StaffView() {
                     </td>
                     <td>
                       <div className={ui.rowActions}>
+                        {mayEditInfo ? (
+                          <button type="button" className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`} onClick={() => setInfoFor(row)}>
+                            수정
+                          </button>
+                        ) : null}
                         {mayUpdate ? (
                           <button
                             type="button"
@@ -221,6 +235,8 @@ export function StaffView() {
           onSaved={setNotice}
         />
       ) : null}
+
+      {infoFor ? <StaffEditModal staff={infoFor} onClose={() => setInfoFor(null)} onSaved={setNotice} /> : null}
 
       {attributesFor ? (
         <StaffAttributesModal

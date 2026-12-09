@@ -136,6 +136,11 @@ export interface ProfileView {
   mgrId?: string
   name?: string
   email?: string
+  /** 내 정보 (팀장님 2026-12-09) — 팀·직위는 시스템관리자가 사용자 관리에서 정한다. */
+  nameEng?: string | null
+  phone?: string | null
+  team?: string | null
+  position?: string | null
   corpCode?: string | null
   roleCode?: string | null
   roleName?: string | null
@@ -633,6 +638,11 @@ export interface StaffUpdateInput {
   team?: string | null
   /** 직위 — STAFF_POSITIONS 중 하나. IMC 시트의 '팀장 이상' 권한을 정하므로 관리자만 바꾼다. */
   position?: string | null
+  /** 이름·영문 이름·이메일·전화 — 시스템관리자만 (팀장님 2026-12-09, 사용자 관리 [수정]). */
+  name?: string
+  nameEng?: string | null
+  email?: string | null
+  phone?: string | null
 }
 
 /** 직위 — 낮은 것부터 (팀장님 2026-12-08). 서버 neotms.schemas.ts 의 STAFF_POSITIONS 와 같다. */

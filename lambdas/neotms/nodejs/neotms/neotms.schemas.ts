@@ -987,6 +987,14 @@ export const StaffAdminUpdateSchema = v.partial(
      * 정하므로 관리자만 바꾼다(본인 정보 화면에는 없다).
      */
     position: settable(v.picklist(STAFF_POSITIONS)),
+    /*
+     * 이름·영문 이름·이메일·전화 (팀장님 2026-12-09) — 시스템관리자만 남의 것을 고친다(매니저가 막음).
+     * 위 주석의 '관리자는 남의 연락처를 고치지 않는다' 는 이 날 바뀌었다: 사용자 관리 [수정] 창.
+     */
+    name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(300)),
+    nameEng: settable(text(300)),
+    email: settable(text(300)),
+    phone: settable(text(100)),
   }),
 );
 

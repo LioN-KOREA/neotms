@@ -27,7 +27,7 @@
 // lets it answer "you are not registered yet" as a 200 the UI can act on instead of a 403 it can
 // only display.
 
-import { pgQuery } from "../../utils/PostgresUtils.js";
+import { param, pgQuery, readText, type SqlOps } from "../../utils/PostgresUtils.js";
 import {
   actAsTarget,
   holdsBootstrapAuthority,
@@ -106,6 +106,11 @@ export type ProfileView = {
   mgrId?: string;
   name?: string;
   email?: string;
+  /** 내 정보 화면 (팀장님 2026-12-09) — 영문 이름·전화·팀·직위. 팀·직위는 시스템관리자가 사용자 관리에서 정한다. */
+  nameEng?: string | null;
+  phone?: string | null;
+  team?: string | null;
+  position?: string | null;
   corpCode?: string | null;
   roleCode?: string | null;
   roleName?: string | null;
@@ -233,6 +238,7 @@ export async function getProfile(
       else actAsRefused = typeof acted.response.body === "string" ? acted.response.body : "계정 전환이 거절됐습니다.";
     }
     const approved = caller.roleId !== null;
+    const more = caller.staffId ? (await pgQuery(ProfileMoreOps(caller.staffId))).data : null;
     return ok<ProfileView>({
       registration: approved ? "active" : "pending",
       prefill,
@@ -241,6 +247,7 @@ export async function getProfile(
       mgrId: caller.mgrId,
       name: caller.name,
       email: caller.email,
+      ...(more ?? {}),
       corpCode: caller.corpCode,
       roleCode: caller.roleCode,
       roleName: caller.roleName,
@@ -262,3 +269,18 @@ export async function getProfile(
     });
   });
 }
+
+/** 내 정보의 영문 이름·전화·팀·직위 (팀장님 2026-12-09). */
+const ProfileMoreOps = (staffId: string): SqlOps<{ nameEng: string | null; phone: string | null; team: string | null; position: string | null } | null> => ({
+  sql: `SELECT mgr_name_eng, mgr_phone, btrim(mgr_team) AS mgr_team, mgr_position FROM staff WHERE id = :staff_id`,
+  parameters: [param("staff_id", staffId, "id")],
+  mapper: (rows) =>
+    rows[0]
+      ? {
+          nameEng: readText(rows[0], "mgr_name_eng"),
+          phone: readText(rows[0], "mgr_phone"),
+          team: readText(rows[0], "mgr_team") || null,
+          position: readText(rows[0], "mgr_position"),
+        }
+      : null,
+});

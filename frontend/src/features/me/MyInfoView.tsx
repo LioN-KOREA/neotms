@@ -112,6 +112,19 @@ export function MyInfoView() {
               <span className={ui.detailValue}>{profile?.email ?? '-'}</span>
             </div>
             <div className={ui.detailItem}>
+              <span className={ui.detailLabel}>전화</span>
+              <span className={ui.detailValue}>{profile?.phone || '-'}</span>
+            </div>
+            {/* 팀·직위 (팀장님 2026-12-09) — 시스템관리자가 사용자 관리에서 정한다. */}
+            <div className={ui.detailItem}>
+              <span className={ui.detailLabel}>팀</span>
+              <span className={ui.detailValue}>{profile?.team || '-'}</span>
+            </div>
+            <div className={ui.detailItem}>
+              <span className={ui.detailLabel}>직위</span>
+              <span className={ui.detailValue}>{profile?.position || '-'}</span>
+            </div>
+            <div className={ui.detailItem}>
               <span className={ui.detailLabel}>역할</span>
               <span className={ui.detailValue}>{profile?.roleName ?? '-'}</span>
             </div>

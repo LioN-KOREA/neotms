@@ -152,3 +152,20 @@ describe("IMC·MICE 프로젝트 창 총괄PM·담당PM (팀장님 2026-12-09)",
     expect(withLead([a, c], a, null)).toEqual([c]);
   });
 });
+
+import { staffChanges } from "../lambdas/neotms/nodejs/neotms/staff/NeotmsStaffAdminManager";
+
+describe("사용자 정보 수정 기록 (팀장님 2026-12-09, db/038)", () => {
+  const base = { name: "김하연", nameEng: null, email: "a@x.com", phone: null, team: null, position: "매니저", roleName: "PM", roleId: "3", active: true };
+  it("바뀐 칸만, 보이는 값으로", () => {
+    expect(staffChanges(base, { ...base })).toEqual([]);
+    expect(staffChanges(base, { ...base, team: " IMC 2팀 ", phone: "", position: "팀장" })).toEqual([
+      { field: "팀", old: null, new: "IMC 2팀" },
+      { field: "직위", old: "매니저", new: "팀장" },
+    ]);
+    expect(staffChanges(base, { ...base, roleId: null, roleName: null, active: false })).toEqual([
+      { field: "역할", old: "PM", new: "(없음)" },
+      { field: "사용 여부", old: "사용 중", new: "사용 중지" },
+    ]);
+  });
+});

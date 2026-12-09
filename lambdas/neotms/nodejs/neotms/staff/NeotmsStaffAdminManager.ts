@@ -54,13 +54,17 @@
 
 import { pgExecute, pgQuery, sqlState } from "../../utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
+import { isSheetAdmin } from "../pmsheet/NeotmsSheetAccess.js";
 import type { ResponseData } from "../../reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { StaffAdminUpdate } from "../neotms.schemas.js";
 import {
   RoleListOps,
+  StaffAdminGetOps,
   StaffAdminListOps,
   StaffAdminUpdateOps,
+  StaffHistoryInsertOps,
+  StaffHistoryListOps,
   type RoleOption,
   type StaffAdminRow,
 } from "./NeotmsStaffAdmin.dbops.js";
@@ -115,10 +119,18 @@ export async function updateStaff(
 ): Promise<ResponseData<StaffAdminRow | string>> {
   if (Object.keys(input).length === 0) {
     return badRequest(
-      "No editable field was supplied. This endpoint writes only `roleId`, `viewScope` and " +
-        "`active`; a person's name, email and phone are maintained by that person on their own " +
-        "profile.",
+      "No editable field was supplied. This endpoint writes `roleId`, `active`, `team`, " +
+        "`position`, and - for a system administrator only - `name`, `nameEng`, `email` and `phone`.",
     );
+  }
+
+  /*
+   * 이름·연락처 (팀장님 2026-12-09) — 시스템관리자만. '역할 배정' 권한만 있는 관리자는 지금처럼
+   * 역할·사용 여부·팀·직위만 고친다.
+   */
+  const personal = ["name", "nameEng", "email", "phone"] as const;
+  if (personal.some((k) => input[k] !== undefined) && !isSheetAdmin(caller)) {
+    return { status: 403, body: "이름·영문 이름·이메일·전화는 시스템관리자만 고칠 수 있습니다." };
   }
 
   /*
@@ -155,7 +167,13 @@ export async function updateStaff(
 
   return runDb("update staff", async () => {
     try {
+      const before = (await pgQuery(StaffAdminGetOps(id))).data;
       const row = (await pgExecute(StaffAdminUpdateOps(id, input))).data;
+      if (row && before) {
+        // 수정 기록 (db/038) — 바뀐 칸만.
+        const changes = staffChanges(before, row);
+        if (changes.length > 0) await pgExecute(StaffHistoryInsertOps(id, changes, caller.mgrId));
+      }
       return row ? ok(row) : notFound("staff member");
     } catch (err) {
       /*
@@ -173,5 +191,43 @@ export async function updateStaff(
       }
       throw err;
     }
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* 사용자 정보 수정 기록 (팀장님 2026-12-09, db/038)                            */
+/* -------------------------------------------------------------------------- */
+
+export type StaffChange = { field: string; old: string | null; new: string | null };
+
+type StaffSnapshot = Pick<StaffAdminRow, "name" | "nameEng" | "email" | "phone" | "team" | "position" | "roleName" | "roleId" | "active">;
+
+/** 고치기 전·뒤 줄에서 바뀐 칸만 — 보이는 값으로 (역할 = 역할 이름, 사용 여부 = 사용 중/사용 중지). */
+export function staffChanges(before: StaffSnapshot, after: StaffSnapshot): StaffChange[] {
+  const t = (v: string | null | undefined) => (v ?? "").trim() || null;
+  const out: StaffChange[] = [];
+  const add = (field: string, a: string | null | undefined, b: string | null | undefined) => {
+    if (t(a) !== t(b)) out.push({ field, old: t(a), new: t(b) });
+  };
+  add("이름", before.name, after.name);
+  add("영문 이름", before.nameEng, after.nameEng);
+  add("이메일", before.email, after.email);
+  add("전화", before.phone, after.phone);
+  add("팀", before.team, after.team);
+  add("직위", before.position, after.position);
+  if ((before.roleId ?? null) !== (after.roleId ?? null)) {
+    out.push({ field: "역할", old: before.roleId ? t(before.roleName) ?? before.roleId : "(없음)", new: after.roleId ? t(after.roleName) ?? after.roleId : "(없음)" });
+  }
+  if (before.active !== after.active) out.push({ field: "사용 여부", old: before.active ? "사용 중" : "사용 중지", new: after.active ? "사용 중" : "사용 중지" });
+  return out;
+}
+
+export type StaffHistoryEntry = { changedAt: string; changedBy: string | null; changedByName: string | null; field: string; oldValue: string | null; newValue: string | null };
+
+/** GET /api/v0/admin/staff/:id/history — 최근 것부터 200건. */
+export async function listStaffHistory(id: string): Promise<ResponseData<{ items: StaffHistoryEntry[] } | string>> {
+  return runDb("staff history list", async () => {
+    const rows = await pgQuery(StaffHistoryListOps(id));
+    return ok({ items: rows.data });
   });
 }

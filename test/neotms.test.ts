@@ -1742,7 +1742,8 @@ describe("사용자 관리 route gating", () => {
     expect(methods).not.toContain("POST");
     expect(methods).not.toContain("DELETE");
     // GET the directory, PATCH a person's role/active, PATCH their attribute set.
-    expect(methods).toEqual(["GET", "PATCH", "PATCH"]);
+    // + GET a person's edit history (db/038, 팀장님 2026-12-09) - read-only.
+    expect(methods).toEqual(["GET", "GET", "PATCH", "PATCH"]);
   });
 
   test("the admin-writable staff columns are exactly role and active", () => {
@@ -1769,10 +1770,17 @@ describe("사용자 관리 route gating", () => {
     // 팀·직위 추가 (팀장님 2026-12-08, db/033) — 직위가 IMC 시트의 '팀장 이상' 권한을 정해서 관리자만 쓴다.
     expect([...block.matchAll(/column: "(\w+)"/g)].map((m) => m[1]).sort()).toEqual([
       "active",
+      "mgr_email",
+      "mgr_name",
+      "mgr_name_eng",
+      "mgr_phone",
       "mgr_position",
       "mgr_team",
       "role_id",
     ]);
+    // 이름·영문 이름·이메일·전화 (팀장님 2026-12-09) — 시스템관리자만, 매니저가 막는다.
+    const manager = lambdaSource("staff/NeotmsStaffAdminManager.ts");
+    expect(manager).toMatch(/personal\.some\([\s\S]*?!isSheetAdmin\(caller\)/);
     for (const forbidden of ["mgr_id", "lpx_sub", "corp_code", "view_scope"]) {
       expect(block).not.toContain(forbidden);
     }

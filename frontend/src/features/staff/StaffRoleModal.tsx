@@ -4,6 +4,7 @@ import { useRoles, useStaff } from '@/apis/queries/neotms.query'
 import { STAFF_POSITIONS, type StaffRow, type StaffUpdateInput } from '@/apis/neotms.types'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
+import { StaffHistoryModal } from './StaffHistoryModal'
 import ui from '@/shared/ui/ui.module.css'
 
 interface Props {
@@ -46,6 +47,7 @@ interface Props {
 export function StaffRoleModal({ staff, isSelf, onClose, onSaved }: Props) {
   const rolesQuery = useRoles()
   const updateStaff = useUpdateStaff()
+  const [showHistory, setShowHistory] = useState(false)
   const pending = updateStaff.isPending
 
   const [roleId, setRoleId] = useState<string>(staff.roleId ?? '')
@@ -100,6 +102,10 @@ export function StaffRoleModal({ staff, isSelf, onClose, onSaved }: Props) {
       width={560}
       footer={
         <>
+          {/* 수정 기록 (팀장님 2026-12-09, db/038) */}
+          <button type="button" className={`${ui.btn} ${ui.btnGhost}`} style={{ marginRight: 'auto' }} onClick={() => setShowHistory(true)}>
+            수정 기록
+          </button>
           <button type="button" className={ui.btn} onClick={onClose} disabled={pending}>
             취소
           </button>
@@ -243,6 +249,7 @@ export function StaffRoleModal({ staff, isSelf, onClose, onSaved }: Props) {
           </label>
         </div>
       </div>
+      {showHistory ? <StaffHistoryModal staffId={staff.id} title={label} onClose={() => setShowHistory(false)} /> : null}
     </Modal>
   )
 }

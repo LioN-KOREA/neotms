@@ -284,6 +284,11 @@ const STAFF_ADMIN_FIELDS: readonly FieldSpec<StaffAdminUpdate>[] = [
   // 팀·직위 (db/033, 팀장님 2026-12-08) — 직위가 IMC 시트의 '팀장 이상' 권한을 정하므로 관리자 쪽에 둔다.
   { column: "mgr_team", kind: "text", read: (i) => (i.team === undefined ? undefined : i.team || null) },
   { column: "mgr_position", kind: "text", read: (i) => i.position },
+  // 이름·영문 이름·이메일·전화 (팀장님 2026-12-09) — 시스템관리자만 (NeotmsStaffAdminManager 가 막음).
+  { column: "mgr_name", kind: "text", read: (i) => i.name },
+  { column: "mgr_name_eng", kind: "text", read: (i) => (i.nameEng === undefined ? undefined : i.nameEng || null) },
+  { column: "mgr_email", kind: "text", read: (i) => (i.email === undefined ? undefined : i.email || null) },
+  { column: "mgr_phone", kind: "text", read: (i) => (i.phone === undefined ? undefined : i.phone || null) },
 ];
 
 /**
@@ -337,3 +342,43 @@ export const StaffAdminUpdateOps: (
     mapper: (rows) => (rows.length > 0 ? toStaffAdminRow(rows[0]!) : null),
   };
 };
+
+/** 수정 기록 넣기 (db/038, 팀장님 2026-12-09). */
+export const StaffHistoryInsertOps = (
+  staffId: string,
+  changes: readonly { field: string; old: string | null; new: string | null }[],
+  actor: string | null,
+): SqlOps<number> => ({
+  sql: `
+    INSERT INTO staff_change_history (staff_id, field, old_value, new_value, changed_by)
+    SELECT :staff_id, x.field, x.old, x.new, :actor
+      FROM jsonb_to_recordset(:changes) AS x(field text, old text, new text)
+  `,
+  parameters: [param("staff_id", staffId, "id"), param("changes", changes, "json"), param("actor", actor, "text")],
+  mapper: (rows) => rows.length,
+});
+
+/** 한 사람의 수정 기록, 최근 것부터 200건. */
+export const StaffHistoryListOps = (
+  staffId: string,
+): SqlOps<{ changedAt: string; changedBy: string | null; changedByName: string | null; field: string; oldValue: string | null; newValue: string | null }[]> => ({
+  sql: `
+    SELECT to_char(h.changed_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') AS changed_at,
+           h.changed_by, s.mgr_name AS changed_by_name, h.field, h.old_value, h.new_value
+      FROM staff_change_history h
+      LEFT JOIN staff s ON s.mgr_id = h.changed_by AND s.deleted = false
+     WHERE h.staff_id = :staff_id
+     ORDER BY h.changed_at DESC, h.id DESC
+     LIMIT 200
+  `,
+  parameters: [param("staff_id", staffId, "id")],
+  mapper: (rows) =>
+    rows.map((row) => ({
+      changedAt: readText(row, "changed_at") ?? "",
+      changedBy: readText(row, "changed_by"),
+      changedByName: readText(row, "changed_by_name"),
+      field: readText(row, "field") ?? "",
+      oldValue: readText(row, "old_value"),
+      newValue: readText(row, "new_value"),
+    })),
+});
