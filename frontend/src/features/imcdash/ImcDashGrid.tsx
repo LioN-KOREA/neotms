@@ -1,0 +1,1196 @@
+/**
+ * 대시보드(IMC) 시트 — 팀 프로젝트 관리 현황 한 장 (팀장님 2026-12-09). IMC 업무 워크시트(ImcGrid)와 같은 ReactGrid 칸·도구모음.
+ *
+ *   * 칸 배치는 imcDashModel.ts. 프로젝트에서 온 칸은 보기 전용(기관명 → IMC 시트, 코드 → 프로젝트 상세).
+ *   * 사람이 적는 칸(비고·메모·휴가·빈 칸·추가한 열/행)과 꾸밈·메모·열 폭·조건부 서식은 팀 문서(db/037)에 — 팀 모두가 같은 것을 본다.
+ *   * 같은 팀 사람이 고친 것은 30초마다(창으로 돌아올 때도) 다시 읽어 보인다. 내가 저장하는 중이 아닐 때만 받아들이고,
+ *     남이 고친 것을 받으면 실행 취소 목록을 비운다 (되돌리기가 남의 글을 지우지 않게).
+ *   * 실행 취소: 모든 동작은 '바꾸기 전 → 바꾼 뒤' 로 기억하고, 되돌릴 때는 그 차이만큼 서버에 다시 쓴다.
+ *   * 셀 수정 기록(db/037 imc_dash_history): 값이 바뀐 칸을 남기고, 우클릭 [수정 기록 보기]·도구모음 [최근 수정] 으로 본다.
+ */
+import { CopyMarquee } from '../pmsheet/CopyMarquee'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
+import { useNavigate } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { ReactGrid, type CellChange, type CellLocation, type CellStyle, type Column, type Id, type Range, type Row } from '@silevis/reactgrid'
+import '@silevis/reactgrid/styles.css'
+import type { PmStyle } from '@/apis/pmsheet.types'
+import type { ImcExtraRow, ImcSheetFormat } from '@/apis/imcSheet.api'
+import { imcDashKeys, patchImcDashFormat, postImcDashHistory, type ImcDashView } from '@/apis/imcDashboard.api'
+import { askConfirm, askText } from '@/shared/ui/dialogs'
+import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
+import { todayKst } from '@/shared/utils/format'
+import { SheetCellTemplate, SheetHeaderTemplate, type SheetCell, type SheetHeaderCell } from '@/features/pmsheet/sheetCells'
+import { FormulaBar, Stepper } from '@/features/pmsheet/PmSheet'
+import { ColorPalette } from '@/features/pmsheet/ColorPalette'
+import { BorderMenu, type BorderKind } from '@/features/pmsheet/BorderMenu'
+import { FreezeMenu, IconMenu } from '@/features/pmsheet/IconMenus'
+import { ALIGN_ICONS, MenuGlyph, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS } from '@/features/pmsheet/menuIcons'
+import { DEFAULT_SHORTCUTS, comboOf } from '@/features/pmsheet/shortcuts'
+import { CondFormatModal } from '@/features/pmsheet/PmSheetModals'
+import { conditionalStyle } from '@/features/pmsheet/conditional'
+import type { SheetColumn } from '@/features/pmsheet/sheetColumns'
+import { useImeTyping } from '@/features/pmsheet/imeTyping'
+import pm from '@/features/pmsheet/PmSheet.module.css'
+import css from '@/features/imcsheet/ImcSheetView.module.css'
+import { colIndexToLetter, remapFormulaColumns } from '@/features/imcsheet/imcFormula'
+import { DASH_WIDTH, buildDashGrid, dashKey, isDashBaseCol, normalizeDashCols, weekLabel, type DashRowModel } from './imcDashModel'
+import { ImcDashHistoryModal } from './ImcDashHistoryModal'
+
+const RH = 'RH'
+const LETTERS = 'letters'
+const EXTRA_COL_WIDTH = 110
+const VIEW_KEY = 'neotms.imcDash.view'
+/** 우클릭 '행 지우기' 로 숨길 수 있는 줄 — 빈 줄. */
+const BLANK_KINDS = new Set<string>(['gap'])
+/** 조건부 서식을 칠하는 줄 — 프로젝트·참여인력·메모·추가 행. */
+const CF_KINDS = new Set<string>(['proj', 'work', 'memo', 'extra'])
+
+type Cells = ImcSheetFormat['cells']
+interface Draft {
+  cells: Cells
+  cols: Record<string, number>
+  colOrder: string[]
+  extraRows: ImcExtraRow[]
+  hidden: string[]
+  cf: ImcSheetFormat['cf'] | null
+  /** 숨긴 열 — 사람별 보기(이 컴퓨터), 실행취소 됨. */
+  hideCols: string[]
+}
+interface UndoEntry {
+  label: string
+  before: Draft
+  after: Draft
+}
+interface ViewPref {
+  zoom?: number
+  freezeRows?: number
+  freezeCols?: number
+}
+
+const hiddenColsKey = (team: string) => `neotms.imcDash.hiddenCols.${team}`
+function readHiddenCols(team: string): string[] {
+  try {
+    const v = JSON.parse(localStorage.getItem(hiddenColsKey(team)) ?? '[]') as unknown
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
+  } catch {
+    return []
+  }
+}
+const clean = (s: PmStyle): PmStyle => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== null && v !== undefined && v !== false)) as PmStyle
+const fromServer = (f: ImcSheetFormat, team: string): Draft => ({
+  cells: { ...(f.cells ?? {}) },
+  cols: { ...(f.cols ?? {}) },
+  colOrder: normalizeDashCols(f.colOrder),
+  extraRows: [...(f.extraRows ?? [])],
+  hidden: [...(f.hiddenRows ?? [])],
+  cf: f.cf ?? null,
+  hideCols: readHiddenCols(team),
+})
+/** 서버와 견줄 몫 — 사람별 보기(숨긴 열)는 빼고. */
+const sharedOf = (d: Draft) => JSON.stringify([d.cells, d.cols, d.colOrder, d.extraRows, d.hidden, d.cf])
+function nextColId(order: readonly string[]): string {
+  let n = 1
+  const set = new Set(order)
+  while (set.has(`x${String(n)}`)) n++
+  return `x${String(n)}`
+}
+function nextExtraRowId(extras: readonly ImcExtraRow[]): string {
+  let n = 1
+  const set = new Set(extras.map((e) => e.id))
+  while (set.has(`ex:${String(n)}`)) n++
+  return `ex:${String(n)}`
+}
+
+function toCellStyle(st: PmStyle): CellStyle {
+  const out: Record<string, unknown> = {}
+  if (st.bg) out.background = st.bg
+  if (st.fg) out.color = st.fg
+  if (st.border && st.border !== 'none' && st.borderSides) {
+    const b = { color: st.borderColor ?? '#000000', width: st.border === 'thick' ? '2px' : '1px', style: 'solid' }
+    const border: Record<string, unknown> = {}
+    if (st.borderSides.includes('t')) border.top = b
+    if (st.borderSides.includes('b')) border.bottom = b
+    if (st.borderSides.includes('l')) border.left = b
+    if (st.borderSides.includes('r')) border.right = b
+    out.border = border
+  }
+  return out as CellStyle
+}
+function innerStyle(st: PmStyle): CSSProperties {
+  const out: CSSProperties = {}
+  if (st.bold) out.fontWeight = 700
+  if (st.italic) out.fontStyle = 'italic'
+  const deco = [st.underline ? 'underline' : '', st.strike ? 'line-through' : ''].filter(Boolean).join(' ')
+  if (deco) out.textDecoration = deco
+  if (st.size) out.fontSize = `calc(${String(st.size)}px * var(--pm-zoom, 1))`
+  if (st.align) {
+    out.justifyContent = st.align === 'left' ? 'flex-start' : st.align === 'center' ? 'center' : 'flex-end'
+    out.textAlign = st.align
+  }
+  if (st.valign) out.alignItems = st.valign === 'top' ? 'flex-start' : st.valign === 'middle' ? 'center' : 'flex-end'
+  return out
+}
+
+export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; dataUpdatedAt: number; incl: boolean }) {
+  const navigate = useNavigate()
+  const qc = useQueryClient()
+  const team = data.team
+  const mayEdit = data.mayEdit
+  const [error, setError] = useState<unknown>(null)
+  const [notice, setNotice] = useState<string | null>(null)
+  useEffect(() => {
+    if (!notice) return
+    const t = window.setTimeout(() => setNotice(null), 3000)
+    return () => window.clearTimeout(t)
+  }, [notice])
+
+  const [st, setSt] = useState<Draft>(() => fromServer(data.format, team))
+  const stRef = useRef<Draft>(st)
+  const setAll = (next: Draft) => {
+    stRef.current = next
+    setSt(next)
+  }
+  const [undoStack, setUndoStack] = useState<UndoEntry[]>([])
+  const [redoStack, setRedoStack] = useState<UndoEntry[]>([])
+  /** 저장 중인 요청 수 — 0 일 때만 서버에서 새로 읽은 것을 받아들인다. */
+  const pending = useRef(0)
+  /** 마지막 저장이 끝난 때 — 이보다 먼저 읽은 서버 값은 내 저장 전 것이라 받지 않는다. */
+  const savedAt = useRef(0)
+  /** 마지막으로 서버와 맞춘 공유 몫 — 새로 읽은 것이 이것과 다르면 다른 사람이 고친 것. */
+  const lastShared = useRef(sharedOf(st))
+  const recordNext = useRef(false)
+  const lastCells = useRef<Map<string, { v: string; addr: string }> | null>(null)
+
+  // 같은 팀 사람이 고친 것 받기 (팀장님 2026-12-09 '다른 사람의 수정도 내가 볼 수 있게').
+  // 내가 저장하는 중이면 잠깐 뒤에 다시 본다 — 저장 중인 칸을 옛 값으로 덮지 않게.
+  const [syncTick, setSyncTick] = useState(0)
+  useEffect(() => {
+    if (pending.current > 0) {
+      const t = window.setTimeout(() => setSyncTick((n) => n + 1), 1500)
+      return () => window.clearTimeout(t)
+    }
+    // 내 저장 전에 읽은 값 — 저장 뒤 새로 읽을 때까지 기다린다.
+    if (dataUpdatedAt < savedAt.current) return
+    const server = fromServer(data.format, team)
+    const shared = sharedOf(server)
+    if (shared === lastShared.current) return
+    lastShared.current = shared
+    if (shared === sharedOf(stRef.current)) return
+    const next = { ...server, hideCols: stRef.current.hideCols }
+    stRef.current = next
+    setSt(next)
+    setUndoStack([])
+    setRedoStack([])
+    setNotice(`${data.updatedByName ?? '팀원'} 님이 고친 내용을 받았습니다${data.updatedAt ? ` (${data.updatedAt.slice(5, 16)})` : ''}.`)
+    // dataUpdatedAt 이 바뀔 때(새로 읽음)와 저장 뒤 다시 볼 때만.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [dataUpdatedAt, syncTick])
+
+  const [view, setView] = useState<ViewPref>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as ViewPref
+    } catch {
+      return {}
+    }
+  })
+  const saveView = (v: ViewPref) => {
+    setView(v)
+    localStorage.setItem(VIEW_KEY, JSON.stringify(v))
+  }
+  const zoom = view.zoom ?? 100
+  const z = zoom / 100
+
+  /* --- 저장 --- */
+  const persist = (from: Draft, to: Draft) => {
+    const cells: Record<string, Cells[string] | null> = {}
+    for (const k of new Set([...Object.keys(from.cells), ...Object.keys(to.cells)])) {
+      if (JSON.stringify(from.cells[k] ?? null) !== JSON.stringify(to.cells[k] ?? null)) cells[k] = to.cells[k] ?? null
+    }
+    const cols: Record<string, number | null> = {}
+    for (const k of new Set([...Object.keys(from.cols), ...Object.keys(to.cols)])) if (from.cols[k] !== to.cols[k]) cols[k] = to.cols[k] ?? null
+    const orderChanged = JSON.stringify(from.colOrder) !== JSON.stringify(to.colOrder)
+    const extraChanged = JSON.stringify(from.extraRows) !== JSON.stringify(to.extraRows)
+    const hiddenChanged = JSON.stringify(from.hidden) !== JSON.stringify(to.hidden)
+    const cfChanged = JSON.stringify(from.cf) !== JSON.stringify(to.cf)
+    if (JSON.stringify(from.hideCols) !== JSON.stringify(to.hideCols)) localStorage.setItem(hiddenColsKey(team), JSON.stringify(to.hideCols))
+    if (Object.keys(cells).length === 0 && Object.keys(cols).length === 0 && !orderChanged && !extraChanged && !hiddenChanged && !cfChanged) return
+    lastShared.current = sharedOf(to)
+    pending.current += 1
+    patchImcDashFormat(team, {
+      ...(Object.keys(cells).length > 0 ? { cells: cells as Record<string, { s?: Record<string, string | number | boolean | null>; n?: string; v?: string } | null> } : {}),
+      ...(Object.keys(cols).length > 0 ? { cols } : {}),
+      ...(orderChanged ? { colOrder: to.colOrder } : {}),
+      ...(extraChanged ? { extraRows: to.extraRows } : {}),
+      ...(hiddenChanged ? { hiddenRows: to.hidden } : {}),
+      ...(cfChanged ? { cf: to.cf ?? null } : {}),
+    })
+      .catch((err: unknown) => setError(err))
+      .finally(() => {
+        pending.current -= 1
+        if (pending.current === 0) {
+          savedAt.current = Date.now()
+          void qc.invalidateQueries({ queryKey: imcDashKeys.all })
+        }
+      })
+  }
+  const copyDraft = (d: Draft): Draft => ({
+    cells: { ...d.cells },
+    cols: { ...d.cols },
+    colOrder: [...d.colOrder],
+    extraRows: d.extraRows.map((x) => ({ ...x })),
+    hidden: [...d.hidden],
+    cf: d.cf,
+    hideCols: [...d.hideCols],
+  })
+  const act = (label: string, change: (d: Draft) => void) => {
+    if (!mayEdit) return
+    const before = stRef.current
+    const d = copyDraft(before)
+    change(d)
+    setAll(d)
+    persist(before, d)
+    recordNext.current = true
+    setUndoStack((u) => [...u.slice(-99), { label, before, after: d }])
+    setRedoStack([])
+    setError(null)
+  }
+  const restore = (target: Draft) => {
+    const cur = stRef.current
+    setAll(target)
+    persist(cur, target)
+    recordNext.current = true
+  }
+  const undo = () => {
+    const e = undoStack[undoStack.length - 1]
+    if (!e) return
+    restore(e.before)
+    setUndoStack(undoStack.slice(0, -1))
+    setRedoStack([...redoStack, e])
+    setNotice(`실행 취소: ${e.label}`)
+  }
+  const redo = () => {
+    const e = redoStack[redoStack.length - 1]
+    if (!e) return
+    restore(e.after)
+    setRedoStack(redoStack.slice(0, -1))
+    setUndoStack([...undoStack, e])
+    setNotice(`다시 실행: ${e.label}`)
+  }
+
+  /* --- 칸 배치 --- */
+  const values = useMemo(() => {
+    const out: Record<string, string> = {}
+    for (const [k, c] of Object.entries(st.cells)) if (c.v !== undefined && c.v !== '') out[k] = c.v
+    return out
+  }, [st.cells])
+  const model = useMemo(
+    () =>
+      buildDashGrid({
+        team,
+        when: weekLabel(todayKst()),
+        projects: data.projects,
+        members: data.members,
+        incl,
+        mayEdit,
+        colOrder: st.colOrder,
+        extraRows: st.extraRows,
+        hiddenRows: st.hidden,
+        values,
+      }),
+    [team, data.projects, data.members, incl, mayEdit, st.colOrder, st.extraRows, st.hidden, values],
+  )
+  const fullCols = st.colOrder
+  const hideSet = new Set(st.hideCols)
+  const sheetCols = hideSet.size > 0 ? fullCols.filter((c) => !hideSet.has(c)) : fullCols
+  const rowById = useMemo(() => new Map(model.map((r) => [r.id, r])), [model])
+  const rowNo = useMemo(() => new Map(model.map((r, i) => [r.id, i + 1])), [model])
+  const colLetterOf = (c: string) => {
+    const i = fullCols.indexOf(c)
+    return i >= 0 ? colIndexToLetter(i) : c
+  }
+
+  // 셀 수정 기록 — 동작·실행취소·재실행으로 값이 바뀐 칸만 (db/037 imc_dash_history).
+  useEffect(() => {
+    const map = new Map<string, { v: string; addr: string }>()
+    model.forEach((row, i) => {
+      for (const c of fullCols) {
+        const cell = row.cells[c]
+        if (!cell?.editable) continue
+        map.set(dashKey(row, c), { v: cell.raw ?? cell.text, addr: `${colIndexToLetter(fullCols.indexOf(c))}${String(i + 1)}` })
+      }
+    })
+    const prev = lastCells.current
+    lastCells.current = map
+    const want = recordNext.current
+    recordNext.current = false
+    if (!want || !prev || !mayEdit) return
+    const out: { key: string; addr: string; old: string; new: string }[] = []
+    for (const [k, now] of map) {
+      const was = prev.get(k)?.v ?? ''
+      if (was !== now.v) out.push({ key: k, addr: now.addr, old: was, new: now.v })
+    }
+    if (out.length === 0 || out.length > 500) return
+    void postImcDashHistory(team, out).catch(() => undefined)
+  }, [model, fullCols, mayEdit, team])
+
+  const styleAt = (row: DashRowModel, col: string): PmStyle => {
+    const m = row.cells[col]
+    const own = (st.cells[dashKey(row, col)]?.s ?? {}) as PmStyle
+    const out: PmStyle = { ...(m?.base ?? {}), ...clean(own) }
+    if (m?.bad && !own.fg) out.fg = '#C00000'
+    return out
+  }
+
+  /* --- 고른 칸 --- */
+  const [focus, setFocus] = useState<{ rowId: string; col: string } | null>(null)
+  const [ranges, setRanges] = useState<{ rowIds: string[]; cols: string[] }[]>([])
+  const [fxDraft, setFxDraft] = useState<{ key: string; text: string } | null>(null)
+  const ownerCol = (row: DashRowModel, col: string): string => {
+    let owner = col
+    let span = 0
+    for (const c of fullCols) {
+      const m = row.cells[c]
+      if (span > 0) {
+        span--
+        if (c === col) return owner
+        continue
+      }
+      owner = c
+      span = (m?.colspan ?? 1) - 1
+      if (c === col) return c
+    }
+    return col
+  }
+  const onFocusLocationChanged = (loc: CellLocation) => {
+    const rowId = String(loc.rowId)
+    const col = String(loc.columnId)
+    setFxDraft(null)
+    if (col === RH || rowId === LETTERS || !rowById.has(rowId)) {
+      setFocus(null)
+      return
+    }
+    setFocus({ rowId, col: ownerCol(rowById.get(rowId)!, col) })
+  }
+  const onSelectionChanged = (rs: Range[]) => {
+    setRanges(
+      rs.map((r) => ({
+        rowIds: r.rows.map((x) => String(x.rowId)).filter((id) => rowById.has(id)),
+        cols: r.columns.some((c) => String(c.columnId) === RH) ? [...sheetCols] : r.columns.map((c) => String(c.columnId)).filter((c) => c !== RH),
+      })),
+    )
+  }
+  const targets = () => {
+    const out: { row: DashRowModel; col: string; t: boolean; b: boolean; l: boolean; r: boolean }[] = []
+    const seen = new Set<string>()
+    const list = ranges.length > 0 ? ranges : focus ? [{ rowIds: [focus.rowId], cols: [focus.col] }] : []
+    for (const rg of list) {
+      rg.rowIds.forEach((rid, ri) => {
+        const row = rowById.get(rid)
+        if (!row) return
+        rg.cols.forEach((raw, ci) => {
+          const col = ownerCol(row, raw)
+          const k = dashKey(row, col)
+          if (seen.has(k)) return
+          seen.add(k)
+          out.push({ row, col, t: ri === 0, b: ri === rg.rowIds.length - 1, l: ci === 0, r: ci === rg.cols.length - 1 })
+        })
+      })
+    }
+    return out
+  }
+  const focusRow = focus ? rowById.get(focus.rowId) : undefined
+  const focusStyle: PmStyle = focusRow && focus ? styleAt(focusRow, focus.col) : {}
+
+  /* --- 칸 값 --- */
+  const writeCells = (label: string, edits: { rowId: string; col: string; text: string }[]) => {
+    act(label, (d) => {
+      for (const e of edits) {
+        const row = rowById.get(e.rowId)
+        const cell = row?.cells[e.col]
+        if (!row || !cell?.editable || !cell.free) continue
+        const k = dashKey(row, e.col)
+        const old = d.cells[k] ?? {}
+        const next = { ...(old.s ? { s: old.s } : {}), ...(old.n ? { n: old.n } : {}), ...(e.text !== '' ? { v: e.text } : {}) }
+        if (Object.keys(next).length === 0) delete d.cells[k]
+        else d.cells[k] = next
+      }
+    })
+  }
+  const onCellsChanged = (changes: CellChange<SheetCell>[]) => {
+    const edits = changes.filter((c) => String(c.columnId) !== RH).map((c) => ({ rowId: String(c.rowId), col: String(c.columnId), text: c.newCell.text ?? '' }))
+    if (edits.length > 0) writeCells(edits.length > 1 ? `칸 ${String(edits.length)}개 고치기` : '칸 고치기', edits)
+  }
+
+  /* --- 꾸밈 --- */
+  const applyStyle = (patch: PmStyle | ((t: ReturnType<typeof targets>[number], own: PmStyle) => PmStyle), label: string) => {
+    const ts = targets()
+    if (ts.length === 0) return
+    act(label, (d) => {
+      for (const t of ts) {
+        const k = dashKey(t.row, t.col)
+        const old = d.cells[k] ?? {}
+        const own = (old.s ?? {}) as PmStyle
+        const s = clean({ ...own, ...(typeof patch === 'function' ? patch(t, own) : patch) })
+        const next = {
+          ...(Object.keys(s).length > 0 ? { s: s as Record<string, string | number | boolean | null> } : {}),
+          ...(old.n ? { n: old.n } : {}),
+          ...(old.v !== undefined ? { v: old.v } : {}),
+        }
+        if (Object.keys(next).length === 0) delete d.cells[k]
+        else d.cells[k] = next
+      }
+    })
+  }
+  const toggle = (k: 'bold' | 'italic' | 'underline' | 'strike', label: string) => applyStyle({ [k]: !focusStyle[k] }, label)
+  const [borderColor, setBorderColor] = useState('#000000')
+  const [borderWeight, setBorderWeight] = useState<'thin' | 'thick'>('thin')
+  const applyBorder = (kind: BorderKind) => {
+    if (kind === 'clear') {
+      applyStyle({ border: null, borderSides: null, borderColor: null }, '테두리 지우기')
+      return
+    }
+    const label = { all: '모든 테두리', inner: '안쪽 테두리', hInner: '가로 안쪽 테두리', vInner: '세로 안쪽 테두리', outer: '바깥 테두리', left: '왼쪽 테두리', top: '위쪽 테두리', right: '오른쪽 테두리', bottom: '아래쪽 테두리' }[kind]
+    applyStyle((p, own) => {
+      const pick = (sides: [boolean, string][]) => sides.filter(([on]) => on).map(([, s]) => s).join('')
+      let sides: string
+      if (kind === 'all') sides = 'tblr'
+      else if (kind === 'inner') sides = pick([[!p.t, 't'], [!p.b, 'b'], [!p.l, 'l'], [!p.r, 'r']])
+      else if (kind === 'hInner') sides = pick([[!p.t, 't'], [!p.b, 'b']])
+      else if (kind === 'vInner') sides = pick([[!p.l, 'l'], [!p.r, 'r']])
+      else if (kind === 'outer') sides = pick([[p.t, 't'], [p.b, 'b'], [p.l, 'l'], [p.r, 'r']])
+      else {
+        const edge = { left: p.l, top: p.t, right: p.r, bottom: p.b }[kind]
+        if (!edge) return {}
+        const side = { left: 'l', top: 't', right: 'r', bottom: 'b' }[kind]
+        return { border: borderWeight, borderColor, borderSides: [...new Set(((own.borderSides ?? '') + side).split(''))].join('') }
+      }
+      return sides ? { border: borderWeight, borderColor, borderSides: sides } : { border: null, borderColor: null, borderSides: null }
+    }, label)
+  }
+  const clearFormat = () => {
+    const ts = targets()
+    act('서식 지우기', (d) => {
+      for (const t of ts) {
+        const k = dashKey(t.row, t.col)
+        const old = d.cells[k]
+        const next = { ...(old?.n ? { n: old.n } : {}), ...(old?.v !== undefined ? { v: old.v } : {}) }
+        if (Object.keys(next).length > 0) d.cells[k] = next
+        else delete d.cells[k]
+      }
+    })
+  }
+  const editNote = async () => {
+    if (!mayEdit || !focus || !focusRow) return
+    const k = dashKey(focusRow, focus.col)
+    const old = st.cells[k]
+    const text = await askText({ title: '메모', message: `${colLetterOf(focus.col)}${String(rowNo.get(focus.rowId) ?? '')} 칸 메모 — 비우면 지웁니다.`, initial: old?.n ?? '', confirmLabel: '저장' })
+    if (text === null) return
+    act(text.trim() ? '메모' : '메모 지우기', (d) => {
+      const cur = d.cells[k]
+      const next = { ...(cur?.s ? { s: cur.s } : {}), ...(text.trim() ? { n: text.trim() } : {}), ...(cur?.v !== undefined ? { v: cur.v } : {}) }
+      if (Object.keys(next).length === 0) delete d.cells[k]
+      else d.cells[k] = next
+    })
+  }
+  const clearValues = (): boolean => {
+    const ts = targets().filter((t) => t.row.cells[t.col]?.editable)
+    if (ts.length === 0) return false
+    writeCells('지우기', ts.map((t) => ({ rowId: t.row.id, col: t.col, text: '' })))
+    return true
+  }
+  const insertToday = () => {
+    if (!focus || !focusRow?.cells[focus.col]?.editable) return
+    writeCells('오늘 날짜', [{ rowId: focus.rowId, col: focus.col, text: todayKst() }])
+  }
+
+  /* --- 행·열 --- */
+  const [menu, setMenu] = useState<{ rowId: string; x: number; y: number; col?: string; inSel?: boolean } | null>(null)
+  const [colMenu, setColMenu] = useState<{ colId: string; x: number; y: number } | null>(null)
+  const popRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    if (!menu && !colMenu) return
+    const onDown = (e: PointerEvent) => {
+      if (popRef.current && popRef.current.contains(e.target as Node)) return
+      setMenu(null)
+      setColMenu(null)
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMenu(null)
+        setColMenu(null)
+      }
+    }
+    window.addEventListener('pointerdown', onDown, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', onDown, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [menu, colMenu])
+  const insertCol = (colId: string, where: 'left' | 'right') => {
+    setColMenu(null)
+    act(where === 'left' ? '왼쪽에 열 추가' : '오른쪽에 열 추가', (d) => {
+      const idx = d.colOrder.indexOf(colId)
+      if (idx >= 0) d.colOrder.splice(where === 'left' ? idx : idx + 1, 0, nextColId(d.colOrder))
+    })
+  }
+  const deleteCol = (colId: string) => {
+    setColMenu(null)
+    if (isDashBaseCol(colId)) return
+    act('열 지우기', (d) => {
+      d.colOrder = d.colOrder.filter((c) => c !== colId)
+      delete d.cols[colId]
+      for (const k of Object.keys(d.cells)) if (k.endsWith(`:${colId}`)) delete d.cells[k]
+    })
+  }
+  const menuCols = (colId: string): string[] => {
+    const picked = [...new Set(ranges.flatMap((r) => (r.rowIds.length >= model.length ? r.cols : [])))]
+    return picked.includes(colId) ? fullCols.filter((c) => picked.includes(c)) : [colId]
+  }
+  const hideCols = (colId: string) => {
+    setColMenu(null)
+    const cs = menuCols(colId)
+    if (sheetCols.length - cs.length < 1) {
+      setNotice('열을 모두 숨길 수는 없습니다.')
+      return
+    }
+    // 숨긴 열은 사람별 보기 — 고칠 수 없는 사람도 숨길 수 있게 act 를 거치지 않고 따로 기억한다.
+    const before = stRef.current
+    const after = { ...copyDraft(before), hideCols: [...new Set([...before.hideCols, ...cs])] }
+    setAll(after)
+    persist(before, after)
+    setUndoStack((u) => [...u.slice(-99), { label: cs.length > 1 ? `열 ${String(cs.length)}개 숨기기` : `${colLetterOf(colId)}열 숨기기`, before, after }])
+    setRedoStack([])
+  }
+  const showAllCols = () => {
+    setColMenu(null)
+    const before = stRef.current
+    const after = { ...copyDraft(before), hideCols: [] }
+    setAll(after)
+    persist(before, after)
+    setUndoStack((u) => [...u.slice(-99), { label: '숨긴 열 모두 보이기', before, after }])
+    setRedoStack([])
+  }
+  const reorderCols = (targetColumnId: Id, columnIds: Id[], dropPosition: string) => {
+    const moving = columnIds.map(String).filter((c) => c !== RH)
+    if (moving.length === 0) return
+    act(moving.length > 1 ? `열 ${String(moving.length)}개 옮기기` : '열 옮기기', (d) => {
+      const before = [...d.colOrder]
+      const ordered = before.filter((c) => moving.includes(c))
+      const rest = before.filter((c) => !moving.includes(c))
+      const t = String(targetColumnId)
+      const ti = rest.indexOf(t)
+      const at = t === RH ? 0 : ti < 0 ? rest.length : dropPosition === 'before' ? ti : ti + 1
+      const after = [...rest.slice(0, at), ...ordered, ...rest.slice(at)]
+      if (after.join() === before.join()) return
+      d.colOrder = after
+      const map: Record<string, string> = {}
+      before.forEach((c, i) => {
+        const j = after.indexOf(c)
+        if (j !== i) map[colIndexToLetter(i)] = colIndexToLetter(j)
+      })
+      for (const [k, cell] of Object.entries(d.cells)) {
+        if (!cell.v || !cell.v.trimStart().startsWith('=')) continue
+        const v = remapFormulaColumns(cell.v, map)
+        if (v !== cell.v) d.cells[k] = { ...cell, v }
+      }
+    })
+  }
+  const menuRows = (rowId: string): DashRowModel[] => {
+    const clicked = rowById.get(rowId)
+    if (!clicked) return []
+    const picked = new Set(ranges.flatMap((r) => r.rowIds))
+    const list = picked.has(rowId) ? model.filter((r) => picked.has(r.id)) : [clicked]
+    return list.length > 0 ? list : [clicked]
+  }
+  const insertRows = (rowId: string, where: 'above' | 'below') => {
+    const rows = menuRows(rowId)
+    const first = rows[0]
+    const last = rows[rows.length - 1]
+    if (!first || !last) return
+    setMenu(null)
+    const firstIdx = model.findIndex((r) => r.id === first.id)
+    const anchor = where === 'above' ? (firstIdx > 0 ? model[firstIdx - 1]!.id : null) : last.id
+    if (!anchor) return
+    act(`행 ${String(rows.length)}개 넣기`, (d) => {
+      let prev = anchor
+      const created: ImcExtraRow[] = []
+      for (let i = 0; i < rows.length; i++) {
+        const id = nextExtraRowId([...d.extraRows, ...created])
+        created.push({ id, after: prev })
+        prev = id
+      }
+      for (const ex of d.extraRows) if (ex.after === anchor) ex.after = prev
+      d.extraRows.push(...created)
+    })
+  }
+  const deleteRows = (rowId: string) => {
+    const rows = menuRows(rowId)
+    setMenu(null)
+    const blanks = rows.filter((r) => BLANK_KINDS.has(r.kind))
+    const extras = rows.filter((r) => r.kind === 'extra')
+    if (blanks.length + extras.length === 0) return
+    act(`행 ${String(blanks.length + extras.length)}개 지우기`, (d) => {
+      d.hidden = [...new Set([...d.hidden, ...blanks.map((r) => r.id)])]
+      for (const ex of extras) {
+        const found = d.extraRows.find((x) => x.id === ex.id)
+        if (!found) continue
+        for (const other of d.extraRows) if (other.after === ex.id) other.after = found.after
+        d.extraRows = d.extraRows.filter((x) => x.id !== ex.id)
+        for (const k of Object.keys(d.cells)) if (k.startsWith(`${ex.id}:`)) delete d.cells[k]
+      }
+    })
+  }
+
+  /* --- 칸 우클릭: 잘라내기·복사·붙여넣기 --- */
+  const gridBox = useRef<HTMLDivElement | null>(null)
+  const menuCopy = (isCut: boolean) => {
+    const m = menu
+    setMenu(null)
+    if (!m?.col) return
+    if (m.inSel) {
+      const hidden = gridBox.current?.querySelector<HTMLElement>('.rg-hidden-element')
+      if (hidden) {
+        hidden.focus()
+        if (document.execCommand(isCut ? 'cut' : 'copy')) return
+      }
+    }
+    const row = rowById.get(m.rowId)
+    const cell = row?.cells[m.col]
+    void navigator.clipboard.writeText(cell ? (cell.raw ?? cell.text) : '').then(
+      () => {
+        if (isCut && row && cell?.editable) writeCells('잘라내기', [{ rowId: row.id, col: m.col!, text: '' }])
+        else setNotice('복사했습니다.')
+      },
+      () => setNotice('복사하지 못했습니다. 칸을 고르고 Ctrl+C 를 눌러 주세요.'),
+    )
+  }
+  const menuPaste = () => {
+    const m = menu
+    setMenu(null)
+    if (!m?.col || !mayEdit) return
+    navigator.clipboard.readText().then(
+      (raw) => {
+        const lines = raw.replace(/\r\n?/g, '\n').replace(/\n$/, '').split('\n')
+        const r0 = model.findIndex((r) => r.id === m.rowId)
+        const c0 = sheetCols.indexOf(m.col!)
+        if (r0 < 0 || c0 < 0) return
+        const edits: { rowId: string; col: string; text: string }[] = []
+        lines.forEach((line, i) => {
+          const row = model[r0 + i]
+          if (!row) return
+          line.split('\t').forEach((text, j) => {
+            const col = sheetCols[c0 + j]
+            if (col) edits.push({ rowId: row.id, col, text })
+          })
+        })
+        if (edits.length > 0) writeCells(edits.length > 1 ? `칸 ${String(edits.length)}개 붙여넣기` : '붙여넣기', edits)
+      },
+      () => setNotice('브라우저가 클립보드 읽기를 막았습니다. 칸을 고르고 Ctrl+V 를 눌러 주세요.'),
+    )
+  }
+  const openCellMenu = (rowId: string, col: string, x: number, y: number) => {
+    const row = rowById.get(rowId)
+    if (!row) return
+    const own = ownerCol(row, col)
+    const inSel = ranges.some((r) => r.rowIds.includes(rowId) && r.cols.includes(col)) || (focus?.rowId === rowId && focus.col === own)
+    if (!inSel) {
+      setFocus({ rowId, col: own })
+      setRanges([])
+    }
+    setMenu({ rowId, x, y, col: own, inSel })
+  }
+
+  /* --- 수식 중 칸 누르기 = 주소 넣기 --- */
+  const insertFormulaRef = (e: ReactPointerEvent<HTMLDivElement> | ReactMouseEvent<HTMLDivElement>) => {
+    const active = document.activeElement
+    if (!(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) return
+    if (!active.value.trimStart().startsWith('=')) return
+    const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-cell-colidx]')
+    if (!cell || cell.contains(active)) return
+    const colIdx = Number(cell.dataset.cellColidx)
+    const rowIdx = Number(cell.dataset.cellRowidx)
+    if (!Number.isInteger(colIdx) || !Number.isInteger(rowIdx) || colIdx < 1 || rowIdx < 1) return
+    const row = model[rowIdx - 1]
+    const rawCol = sheetCols[colIdx - 1]
+    if (!row || !rawCol) return
+    const addr = `${colLetterOf(ownerCol(row, rawCol))}${String(rowIdx)}`
+    e.preventDefault()
+    e.stopPropagation()
+    if (e.type !== 'pointerdown') return
+    const start = active.selectionStart ?? active.value.length
+    const end = active.selectionEnd ?? start
+    active.setRangeText(addr, start, end, 'end')
+    active.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  /* --- 한글 바로 치기 · 단축키 --- */
+  const imeActive = useImeTyping(gridBox, {
+    canStart: () => {
+      if (!mayEdit || !focus) return false
+      return !!rowById.get(focus.rowId)?.cells[focus.col]?.editable
+    },
+    commit: (text) => {
+      if (focus) writeCells('칸 고치기', [{ rowId: focus.rowId, col: focus.col, text }])
+    },
+  })
+  const runShortcut = (e: KeyboardEvent, stop: () => void) => {
+    const combo = comboOf(e)
+    if (!combo) return
+    const action = combo === 'Ctrl+Shift+Z' ? 'redo' : Object.keys(DEFAULT_SHORTCUTS).find((k) => DEFAULT_SHORTCUTS[k] === combo)
+    const fn: Record<string, () => void> = {
+      undo,
+      redo,
+      bold: () => toggle('bold', '굵게'),
+      italic: () => toggle('italic', '기울임'),
+      underline: () => toggle('underline', '밑줄'),
+      strike: () => toggle('strike', '취소선'),
+      note: () => void editNote(),
+      today: insertToday,
+      alignLeft: () => applyStyle({ align: 'left' }, '왼쪽 정렬'),
+      alignCenter: () => applyStyle({ align: 'center' }, '가운데 정렬'),
+      alignRight: () => applyStyle({ align: 'right' }, '오른쪽 정렬'),
+      clearFormat,
+    }
+    const f = action ? fn[action] : undefined
+    if (!f) return
+    e.preventDefault()
+    stop()
+    f()
+  }
+  const onKeyDownCapture = (e: React.KeyboardEvent) => {
+    if (imeActive.current) return
+    const t = e.target as HTMLElement
+    const hidden = t.classList.contains('rg-hidden-element')
+    if ((t.tagName === 'INPUT' && !hidden) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT') return
+    if ((e.key === 'Delete' || e.key === 'Backspace') && !e.ctrlKey && !e.altKey && hidden && mayEdit) {
+      if (clearValues()) {
+        e.preventDefault()
+        e.stopPropagation()
+      }
+      return
+    }
+    runShortcut(e.nativeEvent, () => e.stopPropagation())
+  }
+  const keyRunner = useRef<((e: KeyboardEvent) => void) | null>(null)
+  useEffect(() => {
+    keyRunner.current = (e) => {
+      if (!imeActive.current) runShortcut(e, () => e.stopPropagation())
+    }
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (document.activeElement && document.activeElement !== document.body) return
+      if (document.querySelector('[role="dialog"]')) return
+      keyRunner.current?.(e)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
+
+  /* --- 조건부 서식 --- */
+  const cfColumns = useMemo((): SheetColumn[] => {
+    const names: Record<string, string> = { A: '순번', B: '운영 PM', C: '최종 확인일자', D: '기관명', E: '수익률', F: '시작일', G: '종료일', H: '수주 금액', I: '원가', J: '이익', K: '프로젝트 코드' }
+    return fullCols.map((c, i) => {
+      const label = names[c] ?? `${colIndexToLetter(i)}열`
+      return { key: c, label, width: 100, style: {}, spec: { key: c, label, width: 100, kind: 'text', source: 'custom' } } as SheetColumn
+    })
+  }, [fullCols])
+  const cfLabels = useMemo(() => new Map(cfColumns.map((c) => [c.label, c.key])), [cfColumns])
+  const [cfOpen, setCfOpen] = useState(false)
+  const [hist, setHist] = useState<{ key: string; title: string } | null>(null)
+
+  /* --- ReactGrid --- */
+  const widthOf = (c: string) => st.cols[c] ?? DASH_WIDTH[c] ?? EXTRA_COL_WIDTH
+  const columns: Column[] = [{ columnId: RH, width: Math.round(44 * z) }, ...sheetCols.map((c) => ({ columnId: c, width: Math.round(widthOf(c) * z), resizable: true }))]
+  const headCell = (text: string, extra: Partial<SheetHeaderCell> = {}): SheetHeaderCell => ({
+    type: 'sheetHeader',
+    text,
+    inner: { justifyContent: 'center', textAlign: 'center', color: '#5F6368' },
+    style: { background: '#F1F3F4' },
+    ...extra,
+  })
+  const lettersRow: Row<SheetCell | SheetHeaderCell> = {
+    rowId: LETTERS,
+    height: Math.round(22 * z),
+    cells: [headCell('', { style: { background: '#E8EAED' } }), ...sheetCols.map((colId) => headCell(colLetterOf(colId), { onMenu: (x, y) => setColMenu({ colId, x, y }) }))],
+  }
+  const gridRows: Row<SheetCell | SheetHeaderCell>[] = model.map((row) => {
+    const n = rowNo.get(row.id) ?? 0
+    const cells: (SheetCell | SheetHeaderCell)[] = [headCell(String(n), mayEdit ? { onMenu: (x, y) => setMenu({ rowId: row.id, x, y }) } : {})]
+    let skip = 0
+    for (let ci = 0; ci < fullCols.length; ci++) {
+      const col = fullCols[ci]!
+      const shown = !hideSet.has(col)
+      const m = row.cells[col] ?? { text: '', editable: mayEdit, free: true, base: {} }
+      if (skip > 0) {
+        skip--
+        if (shown) cells.push({ type: 'sheet', text: '', nonEditable: true })
+        continue
+      }
+      if (m.colspan && m.colspan > 1) skip = m.colspan - 1
+      if (!shown) continue
+      const span = m.colspan && m.colspan > 1 && hideSet.size > 0 ? fullCols.slice(ci, ci + m.colspan).filter((c) => !hideSet.has(c)).length : m.colspan
+      let s = styleAt(row, col)
+      if (st.cf && st.cf.rules.length > 0 && CF_KINDS.has(row.kind)) {
+        const hit = conditionalStyle({
+          rules: st.cf.rules,
+          colKey: col,
+          read: (k) => {
+            const c = row.cells[k]
+            const shownText = c?.text ?? ''
+            const raw = c?.raw ?? shownText
+            return { raw: /^-?[\d,]+(\.\d+)?%?$/.test(raw.trim()) ? raw.replace(/[,%]/g, '') : raw, shown: shownText }
+          },
+          defaultKind: null,
+          defaultState: null,
+          defaults: false,
+          labels: cfLabels,
+        })
+        if (hit) s = { ...s, ...clean(hit) }
+      }
+      const f = st.cells[dashKey(row, col)]
+      const cell: SheetCell = {
+        type: 'sheet',
+        text: m.text,
+        raw: m.raw,
+        nonEditable: !m.editable,
+        style: toCellStyle(s),
+        inner: innerStyle(s),
+        wrap: s.wrap === 'wrap' || s.wrap === 'clip' ? s.wrap : null,
+        note: f?.n,
+        tooltip: m.formulaError ?? m.tip,
+        colspan: span,
+        onMenu: (x, y) => openCellMenu(row.id, col, x, y),
+      }
+      if (m.href) {
+        cell.href = m.href
+        cell.internal = true
+        cell.onNavigate = (href) => void navigate(href)
+      }
+      cells.push(cell)
+    }
+    return { rowId: row.id, height: Math.round((row.kind === 'title' ? 34 : 24) * z), cells }
+  })
+
+  const fxCell = focusRow && focus ? focusRow.cells[focus.col] : undefined
+  const fxKey = focus ? `${focus.rowId}:${focus.col}` : ''
+
+  return (
+    <div className={css.sheetWrap} onKeyDownCapture={onKeyDownCapture} style={{ minHeight: 0 }}>
+      {notice || error ? (
+        <div className={css.toast}>
+          {notice ? (
+            <div role="status" onClick={() => setNotice(null)} title="눌러서 닫기">
+              <SuccessNotice>{notice}</SuccessNotice>
+            </div>
+          ) : null}
+          {error ? (
+            <div onClick={() => setError(null)} title="눌러서 닫기">
+              <ErrorNotice error={error} />
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      <div className={pm.toolbar}>
+        <span className={pm.group}>
+          <button type="button" className={pm.tool} disabled={undoStack.length === 0} title={`실행취소 (Ctrl+Z)${undoStack.length ? ` — ${undoStack[undoStack.length - 1]!.label}` : ''}`} onClick={undo}>
+            ↶
+          </button>
+          <button type="button" className={pm.tool} disabled={redoStack.length === 0} title={`재실행 (Ctrl+Y)${redoStack.length ? ` — ${redoStack[redoStack.length - 1]!.label}` : ''}`} onClick={redo}>
+            ↷
+          </button>
+        </span>
+        {mayEdit ? (
+          <>
+            <span className={pm.group}>
+              <Stepper title="글자 크기" value={focusStyle.size ?? 12} min={6} max={40} step={1} onChange={(v) => applyStyle({ size: v }, '글자 크기')} />
+              <button type="button" className={`${pm.tool} ${focusStyle.bold ? pm.toolOn : ''}`} title="굵게 (Ctrl+B)" onClick={() => toggle('bold', '굵게')}>
+                <b>B</b>
+              </button>
+              <button type="button" className={`${pm.tool} ${focusStyle.italic ? pm.toolOn : ''}`} title="기울임 (Ctrl+I)" onClick={() => toggle('italic', '기울임')}>
+                <i>I</i>
+              </button>
+              <button type="button" className={`${pm.tool} ${focusStyle.underline ? pm.toolOn : ''}`} title="밑줄 (Ctrl+U)" onClick={() => toggle('underline', '밑줄')}>
+                <u>U</u>
+              </button>
+              <button type="button" className={`${pm.tool} ${focusStyle.strike ? pm.toolOn : ''}`} title="취소선 (Alt+Shift+5)" onClick={() => toggle('strike', '취소선')}>
+                <s>S</s>
+              </button>
+            </span>
+            <span className={pm.group}>
+              <ColorPalette
+                title="글자색"
+                value={focusStyle.fg}
+                noneLabel="자동 (색 지우기)"
+                button={
+                  <span className={pm.inkBar}>
+                    <b>가</b>
+                    <i style={{ background: focusStyle.fg ?? '#000000' }} />
+                  </span>
+                }
+                onPick={(c) => applyStyle({ fg: c }, c ? '글자색' : '글자색 지우기')}
+              />
+              <ColorPalette
+                title="칸 색"
+                value={focusStyle.bg}
+                noneLabel="채우기 없음"
+                button={
+                  <span className={pm.inkBar}>
+                    <span aria-hidden="true">🪣</span>
+                    <i style={{ background: focusStyle.bg ?? '#FFFFFF', border: '1px solid #d0d0d0' }} />
+                  </span>
+                }
+                onPick={(c) => applyStyle({ bg: c }, c ? '칸 색' : '칸 색 지우기')}
+              />
+            </span>
+            <span className={pm.group}>
+              <BorderMenu color={borderColor} weight={borderWeight} onColor={setBorderColor} onWeight={setBorderWeight} onPick={applyBorder} />
+              <IconMenu title="가로 정렬 (Ctrl+Shift+J·E·R)" icons={ALIGN_ICONS} value={focusStyle.align ?? 'left'} onPick={(k) => applyStyle({ align: k }, '가로 정렬')} />
+              <IconMenu title="세로 정렬" icons={VALIGN_ICONS} value={focusStyle.valign ?? 'middle'} onPick={(k) => applyStyle({ valign: k }, '세로 정렬')} />
+              <IconMenu title="텍스트 줄바꿈" icons={WRAP_ICONS} value={focusStyle.wrap ?? 'overflow'} onPick={(k) => applyStyle({ wrap: k === 'overflow' ? null : k }, '텍스트 줄바꿈')} />
+              <button type="button" className={pm.iconTool} title="메모 (Shift+F2)" onClick={() => void editNote()}>
+                {TOOL_ICONS.note}메모
+              </button>
+              <button type="button" className={pm.iconTool} title="서식 지우기 (Ctrl+\)" onClick={clearFormat}>
+                {TOOL_ICONS.clearFormat}서식 지우기
+              </button>
+              <button type="button" className={pm.iconTool} title="조건부 서식 — 값에 따라 칸 색·글자를 자동으로" onClick={() => setCfOpen(true)}>
+                {TOOL_ICONS.cf}조건부 서식
+              </button>
+            </span>
+          </>
+        ) : null}
+        <span className={pm.group}>
+          <FreezeMenu
+            icon={TOOL_ICONS.freeze}
+            cols={view.freezeCols ?? 0}
+            rows={view.freezeRows ?? 0}
+            onCols={(v) => saveView({ ...view, freezeCols: v })}
+            onRows={(v) => saveView({ ...view, freezeRows: v })}
+          />
+        </span>
+        <span className={pm.group}>
+          <button type="button" className={pm.iconTool} title="같은 팀 사람들이 최근에 바꾼 칸 (최대 100개)" onClick={() => setHist({ key: '', title: '최근 수정' })}>
+            🕘 최근 수정
+          </button>
+        </span>
+        <span className={pm.group} title="시트 배율 (5% 단위, 이 컴퓨터에 저장)">
+          {TOOL_ICONS.zoom}
+          <Stepper title="시트 배율" value={zoom} min={50} max={200} step={5} suffix="%" wide onChange={(v) => saveView({ ...view, zoom: v })} />
+        </span>
+        {data.updatedAt ? (
+          <span className={pm.group} style={{ color: '#80868b', fontSize: 12 }} title="팀 문서를 마지막으로 고친 사람·때 — 30초마다 새로 읽습니다">
+            마지막 수정 {data.updatedByName ?? ''} {data.updatedAt.slice(5, 16)}
+          </span>
+        ) : null}
+        {!mayEdit ? (
+          <span className={pm.group} style={{ color: '#80868b', fontSize: 12 }}>
+            보기 전용 — 이 팀 사람과 시스템관리자만 고칠 수 있습니다
+          </span>
+        ) : null}
+      </div>
+
+      <FormulaBar
+        address={focus ? `${colLetterOf(focus.col)}${String(rowNo.get(focus.rowId) ?? '')}` : ''}
+        value={fxCell ? (fxCell.raw ?? fxCell.text) : ''}
+        editable={!!fxCell?.editable && mayEdit}
+        draft={fxDraft && fxDraft.key === fxKey ? fxDraft.text : null}
+        onDraft={(text) => setFxDraft({ key: fxKey, text })}
+        onCancel={() => setFxDraft(null)}
+        onCommit={(text) => {
+          setFxDraft(null)
+          if (focus) writeCells('칸 고치기', [{ rowId: focus.rowId, col: focus.col, text }])
+        }}
+      />
+
+      <div
+        ref={gridBox}
+        className={`${pm.gridWrap} ${pm.edgeBtns}`}
+        style={{ ['--pm-zoom' as string]: String(z), flex: '1 1 0', minHeight: 320, maxHeight: 'none' } as CSSProperties}
+        onPointerDownCapture={insertFormulaRef}
+        onMouseDownCapture={insertFormulaRef}
+      >
+        <ReactGrid
+          rows={[lettersRow, ...gridRows]}
+          columns={columns}
+          minRowHeight={4}
+          customCellTemplates={{ sheet: new SheetCellTemplate(), sheetHeader: new SheetHeaderTemplate() }}
+          onCellsChanged={onCellsChanged as unknown as (changes: CellChange[]) => void}
+          onFocusLocationChanged={onFocusLocationChanged}
+          onSelectionChanged={onSelectionChanged}
+          canReorderColumns={(target) => mayEdit && String(target) !== RH}
+          onColumnsReordered={reorderCols}
+          onColumnResized={(id: Id, width: number) => {
+            if (String(id) === RH) return
+            act('열 폭', (d) => (d.cols[String(id)] = Math.max(12, Math.round(width / z))))
+          }}
+          stickyTopRows={1 + Math.min(view.freezeRows ?? 0, model.length)}
+          stickyLeftColumns={1 + (view.freezeCols ?? 0)}
+          enableRangeSelection
+          enableRowSelection
+          enableColumnSelection
+          enableFillHandle
+          enableColumnResizeOnAllHeaders
+        />
+        <CopyMarquee />
+      </div>
+
+      {menu
+        ? createPortal(
+            <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - (menu.col ? 380 : 160)) }} role="menu">
+              {menu.col
+                ? (() => {
+                    const row = rowById.get(menu.rowId)
+                    const cell = row?.cells[menu.col]
+                    const editable = mayEdit && !!cell?.editable
+                    const hasNote = !!(row && st.cells[dashKey(row, menu.col)]?.n)
+                    return (
+                      <>
+                        <button type="button" role="menuitem" disabled={!editable} onClick={() => menuCopy(true)}>
+                          <MenuGlyph kind="move">✂</MenuGlyph> 잘라내기 <span className={css.ctxKey}>Ctrl+X</span>
+                        </button>
+                        <button type="button" role="menuitem" onClick={() => menuCopy(false)}>
+                          <MenuGlyph kind="reset">⧉</MenuGlyph> 복사 <span className={css.ctxKey}>Ctrl+C</span>
+                        </button>
+                        <button type="button" role="menuitem" disabled={!mayEdit} onClick={menuPaste}>
+                          <MenuGlyph kind="reset">📋</MenuGlyph> 붙여넣기 <span className={css.ctxKey}>Ctrl+V</span>
+                        </button>
+                        {row && cell?.editable ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            title="이 칸의 값이 언제·누가·어떻게 바뀌었는지"
+                            onClick={() => {
+                              setMenu(null)
+                              setHist({ key: dashKey(row, menu.col!), title: `${colLetterOf(menu.col!)}${String(rowNo.get(row.id) ?? '')} 칸` })
+                            }}
+                          >
+                            <MenuGlyph kind="settings">🕘</MenuGlyph> 수정 기록 보기
+                          </button>
+                        ) : null}
+                        {mayEdit ? (
+                          <>
+                            <div className={css.ctxSep} />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenu(null)
+                                void editNote()
+                              }}
+                            >
+                              <MenuGlyph kind="settings">✎</MenuGlyph> {hasNote ? '메모 고치기' : '메모 달기'} <span className={css.ctxKey}>Shift+F2</span>
+                            </button>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setMenu(null)
+                                clearFormat()
+                              }}
+                            >
+                              <MenuGlyph kind="reset">⌫</MenuGlyph> 서식 지우기 <span className={css.ctxKey}>Ctrl+\</span>
+                            </button>
+                            <div className={css.ctxSep} />
+                          </>
+                        ) : null}
+                      </>
+                    )
+                  })()
+                : null}
+              {mayEdit
+                ? (() => {
+                    const rows = menuRows(menu.rowId)
+                    const first = rows[0]
+                    if (!first) return null
+                    const firstIdx = model.findIndex((r) => r.id === first.id)
+                    const deletable = rows.some((r) => r.kind === 'extra' || BLANK_KINDS.has(r.kind))
+                    return (
+                      <>
+                        {firstIdx > 0 ? (
+                          <button type="button" role="menuitem" onClick={() => insertRows(menu.rowId, 'above')}>
+                            위에 행 {rows.length}개 넣기
+                          </button>
+                        ) : null}
+                        <button type="button" role="menuitem" onClick={() => insertRows(menu.rowId, 'below')}>
+                          아래에 행 {rows.length}개 넣기
+                        </button>
+                        {deletable ? (
+                          <button type="button" role="menuitem" className={css.ctxDanger} onClick={() => deleteRows(menu.rowId)}>
+                            {rows.length === 1 ? `${String(rowNo.get(first.id) ?? '')}행` : `${String(rows.length)}개 행`} 지우기
+                          </button>
+                        ) : null}
+                      </>
+                    )
+                  })()
+                : null}
+            </div>,
+            document.body,
+          )
+        : null}
+
+      {colMenu
+        ? createPortal(
+            <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(colMenu.x, window.innerWidth - 220), top: Math.min(colMenu.y, window.innerHeight - 220) }} role="menu">
+              {mayEdit ? (
+                <>
+                  <button type="button" role="menuitem" onClick={() => insertCol(colMenu.colId, 'left')}>
+                    왼쪽에 열 추가
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => insertCol(colMenu.colId, 'right')}>
+                    오른쪽에 열 추가
+                  </button>
+                  {!isDashBaseCol(colMenu.colId) ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={css.ctxDanger}
+                      onClick={() => {
+                        const col = colMenu.colId
+                        setColMenu(null)
+                        void askConfirm({ title: '열 지우기', message: `${colLetterOf(col)}열을 지울까요?`, detail: '그 열에 적은 값도 지워집니다. Ctrl+Z 로 되돌릴 수 있습니다.', confirmLabel: '지우기', tone: 'danger' }).then((yes) => {
+                          if (yes) deleteCol(col)
+                        })
+                      }}
+                    >
+                      {colLetterOf(colMenu.colId)}열 지우기
+                    </button>
+                  ) : null}
+                  <div className={css.ctxSep} />
+                </>
+              ) : null}
+              <button type="button" role="menuitem" onClick={() => hideCols(colMenu.colId)}>
+                👁 {menuCols(colMenu.colId).length > 1 ? `열 ${String(menuCols(colMenu.colId).length)}개 숨기기` : `${colLetterOf(colMenu.colId)}열 숨기기`}
+              </button>
+              {st.hideCols.length > 0 ? (
+                <button type="button" role="menuitem" onClick={showAllCols}>
+                  숨긴 열 모두 보이기 ({String(st.hideCols.length)}개)
+                </button>
+              ) : null}
+            </div>,
+            document.body,
+          )
+        : null}
+
+      {hist ? <ImcDashHistoryModal team={team} cellKey={hist.key} title={hist.title} onClose={() => setHist(null)} /> : null}
+      {cfOpen ? (
+        <CondFormatModal
+          other
+          columns={cfColumns}
+          rules={st.cf?.rules ?? []}
+          defaults={false}
+          onClose={() => setCfOpen(false)}
+          onSave={(rules) => {
+            setCfOpen(false)
+            act('조건부 서식', (d) => (d.cf = rules.length > 0 ? { rules, defaults: false } : null))
+            setNotice('조건부 서식을 저장했습니다.')
+          }}
+        />
+      ) : null}
+    </div>
+  )
+}

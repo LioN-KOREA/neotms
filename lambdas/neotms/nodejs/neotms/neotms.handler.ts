@@ -256,6 +256,7 @@ import {
   readImcSheet,
   updateImcSheetLine,
 } from "./imcsheet/NeotmsImcSheet.js";
+import { ImcDashHistoryPostSchema, listImcDashHistory, patchImcDashFormat, postImcDashHistory, readImcDashboard } from "./imcsheet/NeotmsImcDashboard.js";
 import {
   PmCellsSchema,
   PmHandoverAnswerSchema,
@@ -1011,6 +1012,18 @@ const handleListImcCellHistory: RRHandler = async (request) => {
   const id = recordId(request);
   return id ? listImcCellHistory(callerOf(request), id, request) : NOT_A_RECORD_ID;
 };
+// 대시보드(IMC) (팀장님 2026-12-09, db/037). 팀·권한은 매니저가 본다 (IMC 속성, 팀 사람·관리자만 고침).
+const IMC_DASHBOARD = "/api/v0/imc-dashboard";
+const handleReadImcDashboard: RRHandler = async (request) => readImcDashboard(callerOf(request), request);
+const handlePatchImcDashFormat: RRHandler = async (request) => {
+  const parsed = parseBody(ImcSheetFormatPatchSchema, request.body);
+  return parsed.ok ? patchImcDashFormat(callerOf(request), request, parsed.value) : parsed.response;
+};
+const handlePostImcDashHistory: RRHandler = async (request) => {
+  const parsed = parseBody(ImcDashHistoryPostSchema, request.body);
+  return parsed.ok ? postImcDashHistory(callerOf(request), request, parsed.value) : parsed.response;
+};
+const handleListImcDashHistory: RRHandler = async (request) => listImcDashHistory(callerOf(request), request);
 // 인보이스 확인·제출 (팀장님 2026-12-07, db/029). 누가 무엇을 할 수 있는지는 매니저가 줄마다 거른다.
 const INVOICE_SUBMISSIONS = "/api/v0/invoice-submissions";
 const handleMatchInvoicePos: RRHandler = async (request) => {
@@ -1680,6 +1693,10 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${IMC_SHEET}/projects/:id/format`, method: "PATCH", handler: handlePatchImcSheetFormat, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: `${IMC_SHEET}/projects/:id/history`, method: "POST", handler: handlePostImcCellHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: `${IMC_SHEET}/projects/:id/history`, method: "GET", handler: handleListImcCellHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: IMC_DASHBOARD, method: "GET", handler: handleReadImcDashboard, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${IMC_DASHBOARD}/format`, method: "PATCH", handler: handlePatchImcDashFormat, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${IMC_DASHBOARD}/history`, method: "POST", handler: handlePostImcDashHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${IMC_DASHBOARD}/history`, method: "GET", handler: handleListImcDashHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: INVOICE_SUBMISSIONS, method: "GET", handler: handleListInvoiceSubmissions, anyStaff: true },
   { path: INVOICE_SUBMISSIONS, method: "POST", handler: handleCreateInvoiceSubmission, permission: NEOTMS_PERMISSION_PO_READ },
   { path: `${INVOICE_SUBMISSIONS}/:id`, method: "PATCH", handler: handleActOnInvoiceSubmission, anyStaff: true },

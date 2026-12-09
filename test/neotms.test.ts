@@ -4064,7 +4064,8 @@ describe("the 대시보드 aggregate", () => {
     const inGroup = [...nav.matchAll(/path: '([^']+)',[\s\S]{0,160}?group: 'dashboard'/g)].map(
       (m) => m[1],
     );
-    expect(inGroup).toEqual(["/dashboard/sales", "/dashboard/pm"]);
+    // 대시보드(IMC) (팀장님 2026-12-09) — IMC 사용자·관리자에게만, 영업·PM 뒤라 첫 화면은 그대로.
+    expect(inGroup).toEqual(["/dashboard/sales", "/dashboard/pm", "/dashboard/imc"]);
   });
 
   test("the client's menu ids are the server's", () => {

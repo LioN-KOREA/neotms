@@ -25,6 +25,7 @@ import { CustomersView } from '@/features/customers/CustomersView'
 import { DashboardView } from '@/features/dashboard/DashboardView'
 import { PmSheetView } from '@/features/pmsheet/PmSheetView'
 import { ImcSheetView } from '@/features/imcsheet/ImcSheetView'
+import { ImcDashboardView } from '@/features/imcdash/ImcDashboardView'
 import { JobsView } from '@/features/jobs/JobsView'
 import { MaintenanceView } from '@/features/maintenance/MaintenanceView'
 import { MyInfoView } from '@/features/me/MyInfoView'
@@ -267,6 +268,15 @@ export const neotmsRouter = createBrowserRouter([
         element: (
           <RequireMenu permission={NEOTMS_PERMISSION_DASHBOARD_PM_READ}>
             <DashboardView role="pm" />
+          </RequireMenu>
+        ),
+      },
+      {
+        // 대시보드(IMC) (팀장님 2026-12-09, db/037) — IMC 속성·관리자 (서버가 한 번 더 본다).
+        path: 'dashboard/imc',
+        element: (
+          <RequireMenu permission={NEOTMS_PERMISSION_WORKSPACE_READ}>
+            <ImcDashboardView />
           </RequireMenu>
         ),
       },

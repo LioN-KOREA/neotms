@@ -21,7 +21,7 @@ import {
   NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
 } from '@/apis/neotms.authorities'
 import { NeotmsMenuId, type NeotmsMenuIdValue } from '@/shared/config'
-import { sheetKindsFor } from '@/shared/sheetKinds'
+import { isSheetAdmin, sheetKindsFor } from '@/shared/sheetKinds'
 import type { IconName } from '@/shared/ui/Icon'
 
 /**
@@ -102,6 +102,8 @@ export interface NeotmsNavItem {
   hideForPmUser?: true
   /** IMC 매니저 속성 보유자에게는 숨김 (시스템관리자 역할은 보임) — 인보이스 확인·제출 (팀장님 2026-12-08). */
   hideForImcUser?: true
+  /** IMC 매니저 속성 보유자와 시스템관리자에게만 — 대시보드(IMC) (팀장님 2026-12-09). */
+  imcOnly?: true
   /** 경영지원부·시스템관리자에게만 (청구요청, 팀장님 2026-12-04 — shared/billingAccess). */
   financeOnly?: true
   /** 업무 워크시트 — 쓸 수 있는 시트 종류가 하나라도 있는 사람에게만 (팀장님 2026-12-03, shared/sheetKinds). */
@@ -232,6 +234,20 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
     path: '/dashboard/pm',
     label: '대시보드(PM)',
     hint: 'PM용 대시보드',
+    group: 'dashboard',
+  },
+  {
+    /*
+     * 대시보드(IMC) (팀장님 2026-12-09, db/037) — IMC 사용자의 팀 대시보드. 같은 팀이 함께 보고 고치는 현황판 시트.
+     * 서버 경로가 IMC 업무 워크시트와 같은 권한(WORKSPACE_READ)·같은 판단(IMC 속성 또는 관리자)이라 메뉴도 그렇게.
+     * 영업·PM 대시보드 뒤에 둔다 — 관리자의 로그인 첫 화면이 바뀌지 않게.
+     */
+    menuId: NeotmsMenuId.WORKSPACE,
+    readPermission: NEOTMS_PERMISSION_WORKSPACE_READ,
+    imcOnly: true,
+    path: '/dashboard/imc',
+    label: '대시보드(IMC)',
+    hint: '팀 IMC 프로젝트 관리 현황',
     group: 'dashboard',
   },
   /*
@@ -499,6 +515,7 @@ export function readableNav(profile: ProfileView | undefined): readonly NeotmsNa
       (!item.superuserOnly || hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER)) &&
       (!item.hideForPmUser || !isPmUser(profile)) &&
       (!item.hideForImcUser || !isImcUser(profile) || profile?.roleCode === SYSADMIN_ROLE_CODE) &&
+      (!item.imcOnly || isImcUser(profile) || isSheetAdmin(profile)) &&
       (!item.financeOnly || mayProcessBilling(profile)) &&
       (!item.workSheet || sheetKindsFor(profile).length > 0),
   )

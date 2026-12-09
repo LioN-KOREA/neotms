@@ -1,0 +1,122 @@
+/**
+ * 대시보드 > 대시보드(IMC) (팀장님 2026-12-09, db/037) — IMC 사용자의 팀 대시보드.
+ *
+ *   1. 전체 프로젝트 현황 — 총 수주금액 · 발생 금액(세금계산서 발행) · 원가 · 수익 · 수익률 (고른 해·팀 프로젝트 전체).
+ *   2. IMC 전체 프로젝트 현황판 — 엑셀 모양 시트 한 장(ImcDashGrid), 같은 팀이 함께 보고 고친다.
+ *
+ * 맨 위 = 공급가/부·포 토글(두 곳 금액 모두), 연도(기본 올해), 관리자는 팀 고르기.
+ */
+import { useState } from 'react'
+import { useSearchParams } from 'react-router'
+import { useImcDashboard } from '@/apis/imcDashboard.api'
+import { ErrorNotice } from '@/shared/ui/Feedback'
+import { formatMoney } from '@/shared/utils/money'
+import { centsToText } from '@/features/imc/imc'
+import ui from '@/shared/ui/ui.module.css'
+import pm from '@/features/pmsheet/PmSheet.module.css'
+import { dashTotals } from './imcDashModel'
+import { ImcDashGrid } from './ImcDashGrid'
+
+const INCL_KEY = 'neotms.imcDash.incl'
+const won = (c: bigint) => formatMoney(centsToText(c))
+
+export function ImcDashboardView() {
+  const [params, setParams] = useSearchParams()
+  const team = params.get('team') ?? ''
+  const year = Number(params.get('year') ?? '') || null
+  const q = useImcDashboard(team, year)
+  const data = q.data
+  const [incl, setInclState] = useState(() => localStorage.getItem(INCL_KEY) !== '0')
+  const setIncl = (v: boolean) => {
+    setInclState(v)
+    localStorage.setItem(INCL_KEY, v ? '1' : '0')
+  }
+  const setParam = (k: string, v: string) => {
+    const next = new URLSearchParams(params)
+    if (v) next.set(k, v)
+    else next.delete(k)
+    setParams(next, { replace: true })
+  }
+  const t = data ? dashTotals(data.projects, incl) : null
+  const basis = incl ? '부·포' : '공급가'
+
+  return (
+    <div className={ui.page} style={{ display: 'flex', flexDirection: 'column', minHeight: 'calc(100vh - 80px)' }}>
+      <div className={ui.card}>
+        <div className={ui.cardHeader} style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+          <h2 style={{ margin: 0 }}>대시보드(IMC)</h2>
+          <span className={ui.hint}>{data?.team ? `${data.team} — 팀 IMC 프로젝트 (보류·취소 제외)` : '팀 IMC 프로젝트'}</span>
+          <span style={{ flex: 1 }} />
+          {data && data.teams.length > 0 ? (
+            <label className={ui.hint} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              팀
+              <select className={ui.select} value={data.team} onChange={(e) => setParam('team', e.target.value)}>
+                {data.team ? null : <option value="">팀을 고르세요</option>}
+                {data.teams.map((x) => (
+                  <option key={x} value={x}>
+                    {x}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          {data ? (
+            <label className={ui.hint} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              연도
+              <select className={ui.select} value={String(data.year)} onChange={(e) => setParam('year', e.target.value)}>
+                {data.years.map((y) => (
+                  <option key={y} value={String(y)}>
+                    {y}년
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : null}
+          <span className={pm.group} title="금액 보기 기준 — 위 숫자 칸과 아래 시트 모두">
+            <button type="button" className={`${pm.tool} ${incl ? '' : pm.toolOn}`} style={{ width: 'auto', padding: '0 10px' }} aria-pressed={!incl} onClick={() => setIncl(false)}>
+              공급가
+            </button>
+            <button type="button" className={`${pm.tool} ${incl ? pm.toolOn : ''}`} style={{ width: 'auto', padding: '0 10px' }} aria-pressed={incl} onClick={() => setIncl(true)}>
+              부·포
+            </button>
+          </span>
+        </div>
+        <div className={ui.cardBody}>
+          <ErrorNotice error={q.error} sticky />
+          {q.isLoading ? <p className={ui.hint}>불러오는 중…</p> : null}
+          {t ? (
+            <div className={ui.statGrid} style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
+              <div className={ui.stat}>
+                <span className={ui.statLabel}>총 수주금액 ({basis})</span>
+                <span className={ui.statValue}>{won(t.sales)}</span>
+              </div>
+              <div className={`${ui.stat} ${ui.statInfo}`} title="청구 확인에 기록된 세금계산서 발행 금액">
+                <span className={ui.statLabel}>발생 금액 — 세금계산서 발행 ({basis})</span>
+                <span className={ui.statValue}>{won(t.issued)}</span>
+              </div>
+              <div className={ui.stat} title="프로젝트별 PO 발행 금액 (미승인 포함)">
+                <span className={ui.statLabel}>원가 ({basis})</span>
+                <span className={ui.statValue}>{won(t.cost)}</span>
+              </div>
+              <div className={`${ui.stat} ${ui.statOk}`}>
+                <span className={ui.statLabel}>수익 ({basis})</span>
+                <span className={`${ui.statValue} ${t.profit < 0n ? ui.statValueWarn : ''}`}>{won(t.profit)}</span>
+              </div>
+              <div className={`${ui.stat} ${ui.statWarn}`}>
+                <span className={ui.statLabel}>수익률</span>
+                <span className={ui.statValue}>{t.rate || '-'}</span>
+              </div>
+            </div>
+          ) : null}
+        </div>
+      </div>
+      {data && data.team ? (
+        <div className={ui.card} style={{ flex: '1 1 auto', display: 'flex', flexDirection: 'column', minHeight: 520 }}>
+          <ImcDashGrid key={`${data.team}|${String(data.year)}`} data={data} dataUpdatedAt={q.dataUpdatedAt} incl={incl} />
+        </div>
+      ) : data ? (
+        <p className={ui.hint}>위에서 팀을 고르면 그 팀의 현황판이 보입니다.</p>
+      ) : null}
+    </div>
+  )
+}
