@@ -1663,8 +1663,15 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       onError('모든 열을 숨길 수는 없습니다.')
       return
     }
-    const hidden = [...new Set([...(prefs.columns?.hidden ?? []), ...keys])]
-    await savePref('columns', { ...(prefs.columns ?? {}), hidden })
+    const pref = prefs.columns ?? {}
+    const next = { ...pref, hidden: [...new Set([...(pref.hidden ?? []), ...keys])] }
+    await savePref('columns', next)
+    // 열 숨기기도 실행취소 (팀장님 2026-12-09). 되돌릴 때는 최신 savePref 로(`latest`).
+    pushHistory({
+      label: keys.length > 1 ? `열 ${String(keys.length)}개 숨기기` : '열 숨기기',
+      undo: async () => latest.current?.savePref('columns', pref),
+      redo: async () => latest.current?.savePref('columns', next),
+    })
     onNotice(`열 ${String(keys.length)}개를 숨겼습니다. 다시 보려면 열 머리를 우클릭해 '숨긴 열 모두 보이기' 를 누르세요.`)
   }
 
@@ -1758,10 +1765,17 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       return
     }
     const pref = prefs.columns ?? {}
-    await savePref('columns', {
+    const next = {
       ...pref,
       custom: (pref.custom ?? []).filter((c) => !removable.includes(`c:${c.id}`)),
       order: (pref.order ?? []).filter((k) => !removable.includes(k)),
+    }
+    await savePref('columns', next)
+    // 열 삭제도 실행취소 (팀장님 2026-12-09) — 칸 값은 열 키로 남아 있어 열 정의만 되돌리면 그대로 보인다.
+    pushHistory({
+      label: removable.length > 1 ? `열 ${String(removable.length)}개 삭제` : '열 삭제',
+      undo: async () => latest.current?.savePref('columns', pref),
+      redo: async () => latest.current?.savePref('columns', next),
     })
     const skipped = keys.length - removable.length
     onNotice(`열 ${String(removable.length)}개를 삭제했습니다.${skipped > 0 ? ` 기본 열 ${String(skipped)}개는 삭제할 수 없어 그대로 두었습니다.` : ''}`)
@@ -3532,7 +3546,15 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             setColMenu(null)
           }}
           onShowHidden={() => {
-            void savePref('columns', { ...(prefs.columns ?? {}), hidden: [] })
+            const pref = prefs.columns ?? {}
+            const next = { ...pref, hidden: [] }
+            void savePref('columns', next).then(() =>
+              pushHistory({
+                label: '숨긴 열 모두 보이기',
+                undo: async () => latest.current?.savePref('columns', pref),
+                redo: async () => latest.current?.savePref('columns', next),
+              }),
+            )
             setColMenu(null)
           }}
         />

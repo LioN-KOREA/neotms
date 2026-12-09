@@ -1056,6 +1056,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       }
       return
     }
+    ctrlShortcut(e)
+  }
+  /** Ctrl 단축키 — 시트 안 키와, 포커스가 빠졌을 때 window 에서 받은 키가 함께 쓴다. */
+  const ctrlShortcut = (e: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; preventDefault(): void; stopPropagation(): void }) => {
     if (!(e.ctrlKey || e.metaKey)) return
     const k = e.key.toLowerCase()
     const run = (f: () => void) => {
@@ -1069,6 +1073,25 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     else if (k === 'i') run(() => toggle('italic', '기울임'))
     else if (k === 'u') run(() => toggle('underline', '밑줄'))
   }
+  /*
+   * 우클릭 메뉴(열 추가 등)를 누르면 메뉴가 사라지며 포커스가 body 로 빠져 Ctrl+Z 가 먹지 않았다
+   * (2026-12-09 점검). PM 시트처럼 포커스가 아무 데도 없을 때만 window 에서 받아 시트 단축키로 쓴다.
+   */
+  const keyRunner = useRef<((e: KeyboardEvent) => void) | null>(null)
+  useEffect(() => {
+    keyRunner.current = (e) => {
+      if (!imeActive.current) ctrlShortcut(e)
+    }
+  })
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (document.activeElement && document.activeElement !== document.body) return
+      if (document.querySelector('[role="dialog"]')) return
+      keyRunner.current?.(e)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   if (sheet.isLoading || (data && !st)) return <p className={css.empty}>시트를 불러오는 중…</p>
   if (!data || !st) return <ErrorNotice error={sheet.error} sticky />
