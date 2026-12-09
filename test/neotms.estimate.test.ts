@@ -76,7 +76,7 @@ describe("산출내역서 시트 칸 배치 (estimateGridModel — 진짜 시트
     const h1 = grid.rows[0]!;
     expect(h1.cells.A!.text).toBe("○ 발행일 :");
     expect(h1.cells.B).toMatchObject({ est: "issued", raw: "2026-12-09", editable: true });
-    expect(h1.cells.I!.text).toBe("등록번호 :");
+    expect(h1.cells.H).toMatchObject({ text: "등록번호 :", colspan: 2 });
     expect(h1.cells.J).toMatchObject({ text: "150-81-01259", colspan: 2 });
     expect(grid.rows[3]!.cells.B!.text).toBe("₩24,800,000");
   });
@@ -84,7 +84,7 @@ describe("산출내역서 시트 칸 배치 (estimateGridModel — 진짜 시트
     expect(grid.cols).toEqual(["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M", "N"]);
     expect(estimateCols({ showMid: false, showQty2: false })).toEqual(["A", "B", "D", "E", "F", "G", "J", "K", "L", "M", "N"]);
     const g2 = buildEstimateGrid({ est: { ...est, showQty2: false }, title: "", customer: "", salesText: "0", mayEdit: true });
-    expect(g2.rows[0]!.cells.G!.text).toBe("등록번호 :");
+    expect(g2.rows[0]!.cells.F!.text).toBe("등록번호 :");
   });
   test("줄 칸은 산출내역서 값으로, 대분류 이름은 묶음 마지막 줄, 소계·합계·소요예산", () => {
     const lines = grid.rows.filter((r) => r.estIndex !== undefined);

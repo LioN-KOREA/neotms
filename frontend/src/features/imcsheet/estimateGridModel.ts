@@ -91,8 +91,9 @@ export function buildEstimateGrid(input: EstimateGridInput): { cols: string[]; r
   const push = (id: string, cells: Record<string, GridCellModel>, extra: Partial<GridRowModel> = {}) =>
     rows.push({ id: `${EST_PREFIX}${id}`, kind: 'est', fmtRow: `${EST_PREFIX}${id}`, cells, ...extra })
 
-  /** 오른쪽 회사 정보의 이름 칸 = J 바로 앞 열. */
-  const rightLabel = cols[cols.indexOf('J') - 1]!
+  /** 오른쪽 회사 정보의 이름 칸 = J 앞 두 열을 합친 칸 (한 열은 좁아 '등록번호 :' 가 잘렸다 — 2026-12-09 점검). */
+  const rightLabel = cols[cols.indexOf('J') - 2]!
+  const RIGHT_LABEL_SPAN = 2
   const leftVal = spanBetween(cols, 'B', rightLabel) - 1
   const bold: PmStyle = { bold: true }
 
@@ -101,7 +102,7 @@ export function buildEstimateGrid(input: EstimateGridInput): { cols: string[]; r
     const c = empty()
     c.A = fixed(label, bold)
     c.B = { ...value, colspan: leftVal }
-    c[rightLabel] = fixed(rLabel, { bold: true, align: 'right' })
+    c[rightLabel] = fixed(rLabel, { bold: true, align: 'right' }, { colspan: RIGHT_LABEL_SPAN })
     c.J = fixed(rValue, bold, { colspan: 2 })
     push(`h${String(no)}`, c)
   }
@@ -114,7 +115,7 @@ export function buildEstimateGrid(input: EstimateGridInput): { cols: string[]; r
     c.A = fixed('○ 금 액 :', bold)
     c.B = fixed(`₩${input.salesText || '0'}`, bold, { colspan: amountSpan })
     c.D = fixed('(VAT 포함)', bold)
-    c[rightLabel] = fixed('주소 :', { bold: true, align: 'right' })
+    c[rightLabel] = fixed('주소 :', { bold: true, align: 'right' }, { colspan: RIGHT_LABEL_SPAN })
     push('h4', c)
   }
   {
