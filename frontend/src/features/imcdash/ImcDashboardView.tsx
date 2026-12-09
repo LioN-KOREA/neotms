@@ -84,7 +84,12 @@ export function ImcDashboardView() {
         <div className={ui.cardBody}>
           <ErrorNotice error={q.error} sticky />
           {q.isLoading ? <p className={ui.hint}>불러오는 중…</p> : null}
-          {t ? (
+          {data && !data.team && data.teams.length === 0 ? (
+            <div className={`${ui.alert} ${ui.alertInfo}`} role="status">
+              내 정보에 팀이 지정되어 있지 않아 팀 현황을 보여 드릴 수 없습니다. 시스템관리자에게 사용자 관리 [수정]에서 팀을 넣어 달라고 해 주세요.
+            </div>
+          ) : null}
+          {t && data?.team ? (
             <div className={ui.statGrid} style={{ gridTemplateColumns: 'repeat(5, minmax(0, 1fr))' }}>
               <div className={ui.stat}>
                 <span className={ui.statLabel}>총 수주금액 ({basis})</span>
@@ -114,7 +119,7 @@ export function ImcDashboardView() {
         <div className={ui.card} style={{ flex: '1 1 auto', display: 'flex', flexDirection: 'column', minHeight: 520 }}>
           <ImcDashGrid key={`${data.team}|${String(data.year)}`} data={data} dataUpdatedAt={q.dataUpdatedAt} incl={incl} />
         </div>
-      ) : data ? (
+      ) : data && data.teams.length > 0 ? (
         <p className={ui.hint}>위에서 팀을 고르면 그 팀의 현황판이 보입니다.</p>
       ) : null}
     </div>

@@ -38,9 +38,10 @@ import {
 
 const FORBIDDEN_VIEW: ResponseData<string> = { status: 403, body: "대시보드(IMC)는 IMC 직원과 시스템관리자만 볼 수 있습니다." };
 const FORBIDDEN_EDIT: ResponseData<string> = { status: 403, body: "이 팀의 대시보드는 그 팀 사람과 시스템관리자만 고칠 수 있습니다." };
+// 400 — 화면이 서버 글을 그대로 보인다 (409 는 '이미 사용 중인 값' 으로 바뀌어 보였다, 2026-12-09).
 const NO_TEAM: ResponseData<string> = {
-  status: 409,
-  body: "내 정보에 팀이 없어 대시보드(IMC)를 열 수 없습니다 — 시스템관리자에게 '권한·팀·직위' 에서 팀을 넣어 달라고 해 주세요.",
+  status: 400,
+  body: "내 정보에 팀이 없어 대시보드(IMC)를 고칠 수 없습니다 — 시스템관리자에게 사용자 관리 [수정]에서 팀을 넣어 달라고 해 주세요.",
 };
 
 /** 프로젝트 분야가 IMC 인가 — NeotmsImcSheet.ts 와 같은 기준. */
@@ -306,9 +307,8 @@ export async function readImcDashboard(caller: NeotmsCaller, request: RequestDat
   return runDb("imc dashboard read", async () => {
     const who = await resolve(caller, request);
     if (!who) {
-      if (!isSheetAdmin(caller)) return NO_TEAM;
-      // 팀이 없는 관리자 — 팀 목록만 주고 고르게 한다.
-      const teams = (await pgQuery(TeamsOps())).data;
+      // 팀이 없는 사람 — 빈 화면(화면이 '팀 없음' 안내). 관리자는 팀 목록을 받아 고른다.
+      const teams = isSheetAdmin(caller) ? (await pgQuery(TeamsOps())).data : [];
       return ok({ team: "", teams, year, years: [year], mayEdit: false, projects: [], members: [], format: { cells: {}, cols: {} }, updatedAt: null, updatedByName: null });
     }
     const [teams, years, projects, members, format] = await Promise.all([
