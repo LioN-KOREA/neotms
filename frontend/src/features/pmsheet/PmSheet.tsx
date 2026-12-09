@@ -12,6 +12,7 @@
  * 2단계: 진행 상태, 서식 확장(테두리·세로정렬·소수 자리·메모), 조건부 서식, 필터 즐겨찾기,
  * 단축키 사용자 지정, 별도 관리 묶음·월별 머리행, 행 통합.
  */
+import { CopyMarquee } from './CopyMarquee'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -3288,6 +3289,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           enableColumnResizeOnAllHeaders
           moveRightOnEnter
         />
+        <CopyMarquee />
       </div>
       <PortalJump targets={portalTargets} onJump={jumpToLabel} />
       </div>

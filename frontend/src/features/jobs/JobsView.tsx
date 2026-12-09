@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState, type FormEvent } from 'react'
-import { SubtaskRows } from '@/features/imc/SubtaskRows'
+import { SubtaskTableRow } from '@/features/imc/SubtaskTableRow'
 import { Link } from 'react-router'
 import { useCodeNames, useJobs, useProfile } from '@/apis/queries/neotms.query'
 import { useDeleteJob } from '@/apis/queries/neotms.mutation'
@@ -102,6 +102,15 @@ export function JobsView() {
     elang: filters.elang,
   })
   const [editing, setEditing] = useState<JobRow | null | undefined>(undefined)
+  /** 세부작업을 펼친 작업들 — 기본은 모두 접힘 (팀장님 2026-12-09). */
+  const [openSubs, setOpenSubs] = useState<Set<string>>(() => new Set())
+  const toggleSubs = (id: string) =>
+    setOpenSubs((prev) => {
+      const next = new Set(prev)
+      if (next.has(id)) next.delete(id)
+      else next.add(id)
+      return next
+    })
   /*
    * 업무 구분을 바꾸는 중인 작업. 서식(`editing`)과 따로 두는 이유는 두 대화상자가 **다른 것을
    * 저장**하기 때문이다 — 서식은 작업의 모든 칸을, 이쪽은 구분과 그에 딸린 값만 보낸다. 하나로
@@ -400,7 +409,24 @@ export function JobsView() {
                 <Fragment key={row.id}>
                 <tr>
                   <td className={ui.cellMono}>{row.jobCode}</td>
-                  <td>{row.jobName || '(이름 없음)'}</td>
+                  <td>
+                    {/* 세부작업 접기·펴기 (팀장님 2026-12-09) — 작업명 오른쪽, 기본은 접힘. */}
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                      {row.jobName || '(이름 없음)'}
+                      {(row.jobSubtasks?.length ?? 0) > 0 ? (
+                        <button
+                          type="button"
+                          className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+                          style={{ padding: '0 6px', minHeight: 20, fontSize: 11.5, whiteSpace: 'nowrap' }}
+                          aria-expanded={openSubs.has(row.id)}
+                          title={openSubs.has(row.id) ? '세부작업 접기' : '세부작업 펼치기'}
+                          onClick={() => toggleSubs(row.id)}
+                        >
+                          {openSubs.has(row.id) ? '▴' : '▾'} 세부작업 {row.jobSubtasks!.length}
+                        </button>
+                      ) : null}
+                    </span>
+                  </td>
                   <td>
                     <Link className={ui.btnLink} to={`/projects/${row.projectId}`} title={row.prjCode ?? undefined}>
                       {row.prjName || row.prjCode || '프로젝트'}
@@ -473,8 +499,8 @@ export function JobsView() {
                     </div>
                   </td>
                 </tr>
-                {/* IMC 세부작업 — 그 작업 아래 'ㄴ' 줄 (팀장님 2026-12-07). */}
-                <SubtaskRows job={row} lead={1} span={10} trail={1} />
+                {/* IMC 세부작업 — 펼치면 그 작업 아래 별도 표, 프로젝트 상세와 같은 모양 (팀장님 2026-12-09). */}
+                {openSubs.has(row.id) ? <SubtaskTableRow job={row} lead={1} span={11} /> : null}
                 </Fragment>
               ))}
             </tbody>

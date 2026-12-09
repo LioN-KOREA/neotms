@@ -316,6 +316,20 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
     if (job?.jobGroup) all.add(job.jobGroup)
     return [...all].sort((a, b) => groupNumber(a) - groupNumber(b))
   }, [projectJobs.data, job])
+  /** 같은 프로젝트 다른 작업의 세부작업 대분류·소분류 — 세부작업 ▾ 목록에 함께 (팀장님 2026-12-09). 삭제된 작업은 목록 API 가 뺀다. */
+  const projectSubNames = useMemo(() => {
+    const majors = new Set<string>()
+    const minors = new Set<string>()
+    for (const p of projectJobs.data?.pages ?? [])
+      for (const r of p.items) {
+        if (job && r.id === job.id) continue
+        for (const s of r.jobSubtasks ?? []) {
+          if (s.major.trim()) majors.add(s.major.trim())
+          if (s.minor.trim()) minors.add(s.minor.trim())
+        }
+      }
+    return { majors: [...majors], minors: [...minors] }
+  }, [projectJobs.data, job])
 
   /*
    * 언어별 설정 (팀장님 2026-11-25). 등록 창은 도착어마다 한 줄 → 저장하면 줄마다 작업 하나.
@@ -1517,8 +1531,9 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
               ))}
             </select>
           </div>
-          {isKrw ? (
+          {isKrw && imcForm ? null : isKrw ? (
             // 원화면 환율 칸 대신 '부가세 포함금액 세팅' (팀장님 2026-11-30).
+            // IMC 작업 창에는 두지 않는다 — 매출액 칸의 부·포 토글로 충분 (팀장님 2026-12-09).
             <div className={ui.field}>
               {/* 제목 오른쪽 끝에 절사 [백][천][만] (팀장님 2026-12-01). */}
               <div className={ui.inclLabelRow}>
@@ -1705,6 +1720,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
             realDefault={!job && (imcVatPref?.real ?? true)}
             diffDefault={imcVatPref?.diff ?? true}
             onPref={rememberImcVat}
+            moreMajors={projectSubNames.majors}
+            moreMinors={projectSubNames.minors}
           />
         ) : null}
 

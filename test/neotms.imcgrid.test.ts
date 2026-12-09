@@ -91,8 +91,10 @@ describe("IMC 시트 1·2행 (2026-12-08)", () => {
     });
     expect(g.slice(0, 3).map((r) => r.kind)).toEqual(["title", "meta", "band1"]);
     expect(g[0]!.cells.A.colspan).toBe(6);
-    expect(g[0]!.cells.G.text).toContain("1,100,000");
+    expect(g[0]!.cells.G).toMatchObject({ text: "매출액 합계 (부가세 포함)", colspan: 2 });
     expect(g[0]!.cells.G.base.align).toBe("right");
+    expect(g[0]!.cells.I.text).toBe("1,100,000");
+    expect(g[0]!.cells.I.base.align).toBe("right");
     expect(g[1]!.cells.A).toMatchObject({ text: "WPJ_000001", role: "code" });
     expect(g[1]!.cells.A.base.fg).toBe("#7F7F7F");
     expect(g[1]!.cells.H.text).toBe("진행 상태");
@@ -219,5 +221,33 @@ describe("IMC 시트 — 중간 열 추가·자유 행·빈 셀 입력·수식 (
     expect(evaluateImcFormula("=COUNT(A1:C2)", r)).toEqual({ ok: true, value: 4 });
     expect(evaluateImcFormula("=IFERROR(1/0, \"대체\")", r)).toEqual({ ok: true, value: "대체" });
     expect(evaluateImcFormula("=ROUND(10/3, 2)", r)).toEqual({ ok: true, value: 3.33 });
+  });
+});
+
+describe("작업별 라벨링 (2026-12-09)", () => {
+  const base = {
+    title: "행사",
+    jobs: [job("1", [["식음", "케이터링", "1000"]]), job("2", [["홍보", "SNS", "500"]])],
+    spend: [spend("a", "100", { jobId: "2" }), spend("b", "200", { jobId: "1" }), spend("c", "300", { jobId: "9" })],
+    viewIncl: false,
+    mayEdit: true,
+    readAmount: read,
+    readDay: day,
+  };
+  test("켜면 위·아래 모두 작업 제목 줄 아래로 묶고, 없는 작업 줄은 '작업 미지정'", () => {
+    const g = buildGrid({ ...base, jobLabels: true });
+    const tail = g.slice(g.findIndex((r) => r.kind === "head2") + 1).filter((r) => r.kind === "spendJob" || r.kind === "spend");
+    expect(tail.map((r) => (r.kind === "spendJob" ? r.cells.A.text : r.spend!.key))).toEqual(["작업 작업1", "b", "작업 작업2", "a", "작업 미지정", "c"]);
+    expect(tail.filter((r) => r.kind === "spend").map((r) => r.cells.A.text)).toEqual(["1", "2", "3"]);
+    expect(g.filter((r) => r.kind === "job")).toHaveLength(2);
+  });
+  test("끄면 제목 줄 없이 섞어서", () => {
+    const g = buildGrid({ ...base, jobLabels: false });
+    expect(g.some((r) => r.kind === "job" || r.kind === "spendJob")).toBe(false);
+    expect(g.filter((r) => r.kind === "spend").map((r) => r.spend!.key)).toEqual(["a", "b", "c"]);
+  });
+  test("주지 않으면 작업이 둘 이상일 때만 켬", () => {
+    expect(buildGrid(base).some((r) => r.kind === "spendJob")).toBe(true);
+    expect(buildGrid({ ...base, jobs: [base.jobs[0]!] }).some((r) => r.kind === "spendJob" || r.kind === "job")).toBe(false);
   });
 });

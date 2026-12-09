@@ -8,7 +8,6 @@
 .side {
   flex: none;
   width: 250px;
-  border-right: 1px solid #e3e6ea;
   padding: 14px 12px;
   overflow: auto;
   display: flex;
@@ -27,6 +26,22 @@
   flex: none;
   width: 0;
   z-index: 40;
+}
+/* 경계 겹선 — 목록을 접고 펼 수 있다는 표시, 눌러도 접고 펼친다 (팀장님 2026-12-09). */
+.foldRail::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  box-sizing: border-box;
+  border-left: 3px double #b9c0c9;
+  margin-left: 1px;
+  cursor: pointer;
+}
+.foldRail:hover::before {
+  border-left-color: #ec9820;
 }
 .foldHandle {
   position: absolute;

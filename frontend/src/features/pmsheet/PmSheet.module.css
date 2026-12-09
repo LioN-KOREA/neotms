@@ -587,3 +587,22 @@
 .prepayChip:hover { background: #0f9d8a; color: #fff; }
 /* › 단추가 없는 시트(IMC) — ▾·달력 단추를 칸 오른쪽 끝에 (팀장님 2026-12-08) */
 .edgeBtns .caretBtn { margin-right: 1px; }
+
+/* 복사·잘라내기한 범위 — 움직이는 점선 네모 (팀장님 2026-12-09, CopyMarquee.tsx) */
+.copyMarquee {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  z-index: 6;
+  background:
+    linear-gradient(90deg, #217346 50%, transparent 50%) 0 0 / 8px 2px repeat-x,
+    linear-gradient(90deg, #217346 50%, transparent 50%) 0 100% / 8px 2px repeat-x,
+    linear-gradient(0deg, #217346 50%, transparent 50%) 0 0 / 2px 8px repeat-y,
+    linear-gradient(0deg, #217346 50%, transparent 50%) 100% 0 / 2px 8px repeat-y;
+  animation: copyMarqueeAnts 0.6s linear infinite;
+}
+@keyframes copyMarqueeAnts {
+  to {
+    background-position: 8px 0, -8px 100%, 0 -8px, 100% 8px;
+  }
+}

@@ -259,6 +259,12 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
   const picked = [...selRows].sort((a, b) => a - b)
   const pickedLabel = picked.length === 1 ? `${String(picked[0]! + 1)}행` : `${String(picked.length)}개 행`
   const defaultJob = () => onlyJobId ?? baseJob?.id ?? lines[0]?.jobId ?? ''
+  /** 위 '작업' 칸의 값 — 고칠 수 있는 줄(등록 안 된 줄)이 모두 같은 작업이면 그 작업, 아니면 ''. */
+  const headJob = (() => {
+    const free = lines.filter((l) => !l.poId)
+    const ids = new Set((free.length > 0 ? free : lines).map((l) => l.jobId))
+    return ids.size === 1 ? [...ids][0]! : ''
+  })()
   const doInsert = (where: 'above' | 'below') => {
     const at = where === 'above' ? picked[0]! : picked[picked.length - 1]! + 1
     const add = Array.from({ length: picked.length }, () => blank(defaultJob()))
@@ -437,18 +443,39 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
       ) : null}
 
       <div className={ui.formGrid}>
-        {/* PO 구분 · 프로젝트 · 지급 한 줄 (팀장님 2026-12-08), 번역가 칸은 없앰 */}
+        {/* PO 구분 · 작업(프로젝트 안에서 열면) 또는 프로젝트·작업 찾기 · 지급 한 줄 (팀장님 2026-12-08·12-09), 번역가 칸은 없앰 */}
         <div className={ui.formRow} style={{ gridTemplateColumns: 'auto minmax(0, 1fr) 180px' }}>
           <PoKindToggle value="imc" onChange={(k) => onKindChange(k, projectId)} disabled={pending || !!editPos || !!seed} />
           {editPos || fixedJob || jobScopeProjectId ? (
+            /*
+             * 프로젝트 칸 대신 작업 고르기 (팀장님 2026-12-09) — 이 창은 늘 그 프로젝트의 PO 라 프로젝트 칸은 필요 없다.
+             * 고르면 표의 모든 줄(이미 등록된 PO 줄은 빼고)이 그 작업으로. 작업이 하나면 그 작업이 기본.
+             * 줄마다 작업이 다르면 '줄마다 다름'.
+             */
             <div className={ui.field}>
-              <span className={ui.label}>프로젝트</span>
-              <div className={ui.pickerSelected}>
-                <span className={ui.pickerSelectedText}>
-                  <span className={ui.pickerItemTitle}>{baseRow.data?.prjName ?? jobs[0]?.prjName ?? baseJob?.title ?? '-'}</span>
-                  <span className={ui.pickerItemSub}>{baseRow.data?.prjCode ?? jobs[0]?.prjCode ?? ''}</span>
-                </span>
-              </div>
+              <label className={ui.label} htmlFor="imcpo-job">
+                작업
+              </label>
+              <select
+                id="imcpo-job"
+                className={ui.select}
+                value={headJob}
+                disabled={pending || lines.every((l) => !!l.poId)}
+                onChange={(e) => {
+                  const id = e.target.value
+                  if (!id) return
+                  const j = jobOf(id)
+                  setBaseJob({ id, title: j?.jobName || j?.jobCode || id })
+                  edit(lines.map((l) => (l.poId || l.jobId === id ? l : { ...l, jobId: id, subtask: '' })))
+                }}
+              >
+                {headJob === '' ? <option value="">{jobs.length === 0 ? '작업 읽는 중…' : lines.some((l) => l.jobId) ? '줄마다 다름' : '작업 선택'}</option> : null}
+                {(headJob && !jobs.some((j) => j.id === headJob) && jobOf(headJob) ? [jobOf(headJob)!, ...jobs] : jobs).map((j) => (
+                  <option key={j.id} value={j.id}>
+                    {j.jobName || j.jobCode} ({j.jobCode})
+                  </option>
+                ))}
+              </select>
             </div>
           ) : (
             <PoJobPicker

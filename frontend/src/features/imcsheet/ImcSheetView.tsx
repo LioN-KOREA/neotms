@@ -134,7 +134,14 @@ export function ImcSheetView() {
        * 접고 펴는 손잡이 — 목록과 시트의 경계, 세로 가운데보다 조금 아래 (팀장님 2026-12-08: 관리자 시트 종류 손잡이와
        * 나란히 붙지 않게). 모양은 그 손잡이와 같다.
        */}
-      <div className={css.foldRail}>
+      <div
+        className={css.foldRail}
+        title={folded ? '프로젝트 목록 펼치기' : '프로젝트 목록 접기'}
+        // 겹선을 눌러도 접고 펼친다 (팀장님 2026-12-09) — 손잡이 누르기는 손잡이가 처리한다.
+        onClick={(e) => {
+          if (e.target === e.currentTarget) fold(!folded)
+        }}
+      >
         <button
           type="button"
           className={css.foldHandle}

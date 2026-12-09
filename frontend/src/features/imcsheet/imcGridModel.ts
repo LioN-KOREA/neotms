@@ -3,7 +3,7 @@
  *
  * 팀장님이 쓰던 엑셀과 같은 배치 (기본 열 A~I + 중간 열 추가·행 추가·빈 셀 자유 입력·수식 지원):
  *
- *   1  제목 (프로젝트명, A~F) + 매출액 합계 (G~I)
+ *   1  제목 (프로젝트명, A~F) + '매출액 합계 (부가세 포함)' (G~H, 오른쪽 정렬) + 액수 (I, 오른쪽 정렬)
  *   2  프로젝트 코드 (A) · 기간 · 총괄PM (B~F) | 빈 셀 (G) | 진행 상태 (H) | 상태 (I)
  *   3  [프로젝트 수익 관리 현황 (A~E)]                         F 총 예산        G 값   H~I 빈 셀(완료/종료 시 I 아카이빙)
  *   4  대분류 | 소분류 | 액면 예산 | 실 예산 | 잔액              F 누적 사용 금액 G 값   H~I 빈 셀
@@ -73,7 +73,7 @@ const SUM: PmStyle = { bg: '#F2F2F2', bold: true }
 const NUM: PmStyle = { align: 'right' }
 const CENTER: PmStyle = { align: 'center' }
 
-export type RowKind = 'title' | 'meta' | 'band1' | 'head1' | 'job' | 'top' | 'topEmpty' | 'tsum' | 'gap' | 'band2' | 'head2' | 'spend' | 'ssum' | 'extra'
+export type RowKind = 'title' | 'meta' | 'band1' | 'head1' | 'job' | 'top' | 'topEmpty' | 'tsum' | 'gap' | 'band2' | 'head2' | 'spendJob' | 'spend' | 'ssum' | 'extra'
 
 export interface GridCellModel {
   text: string
@@ -130,6 +130,11 @@ export interface BuildInput {
   meta?: { code: string; rest: string; state: string; archiveActive?: boolean }
   /** 1행 오른쪽 — 작업 매출액 합계(부가세 포함). */
   salesText?: string
+  /**
+   * 작업별 라벨링 (팀장님 2026-12-09, 도구모음 토글) — 켜면 세부작업과 예산 사용내역 모두 작업마다 하늘색 '작업 ○○○'
+   * 줄 아래로 묶는다. 끄면 제목 줄 없이 섞어서. 주지 않으면 작업이 둘 이상일 때 켠 것으로 본다.
+   */
+  jobLabels?: boolean
   jobs: readonly ImcSheetJob[]
   spend: readonly SpendRow[]
   /** 요약(누적 사용·잔여)에 쓰는 모든 줄 — 필터로 숨긴 줄도 센다. 없으면 spend. */
@@ -315,7 +320,9 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
   const title = empty()
   if (input.salesText !== undefined) {
     title.A = { text: input.title, editable: false, base: { bold: true, size: 18, align: 'center' }, colspan: spanBetween(cols, 'A', 'F') }
-    title.G = { text: `매출액 합계 (부가세 포함)  ${input.salesText}`, editable: false, base: { bold: true, align: 'right' }, colspan: spanBetween(cols, 'G', 'I') }
+    // 글은 H1 오른쪽 정렬로 G 까지 넘쳐 보이게(G~H 병합), 액수는 I1 오른쪽 정렬 (팀장님 2026-12-09).
+    title.G = { text: '매출액 합계 (부가세 포함)', editable: false, base: { bold: true, align: 'right' }, colspan: spanBetween(cols, 'G', 'H') }
+    title.I = { text: input.salesText, editable: false, base: { bold: true, align: 'right' } }
   } else {
     title.A = { text: input.title, editable: false, base: { bold: true, size: 18, align: 'center' }, colspan: spanBetween(cols, 'A', 'I') }
   }
@@ -365,8 +372,9 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
     cells.F = { text: '잔여 금액', editable: false, base: BAND }
     cells.G = { text: money(sum.left), editable: false, base: { ...NUM, bold: true }, bad: sum.left < 0n }
   }
+  const labels = input.jobLabels ?? jobs.length > 1
   for (const j of jobs) {
-    if (jobs.length > 1) {
+    if (labels) {
       const c = empty()
       c.A = { text: `작업 ${j.jobName || j.jobCode || ''}`, editable: false, base: { bold: true, bg: '#DBE9F7' }, colspan: spanBetween(cols, 'A', 'E') }
       withLeft(c)
@@ -425,7 +433,7 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
   let seq = 0
   let spendTotal = 0n
   let afterTotal = 0n
-  for (const r of spend) {
+  const pushSpend = (r: SpendRow) => {
     const c = empty()
     const blank = !r.po && !r.subtask.trim() && !r.day.trim() && !r.memo.trim() && !r.amount.trim()
     // PO 와 연결된 줄도 미승인이면 바로 고친다 — 고치면 그 PO 가 수정된다 (팀장님 2026-12-08).
@@ -447,6 +455,20 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
     c.H = { text: '', editable: false, base: CENTER, role: blank && !mayEdit ? undefined : 'register' }
     c.I = { text: r.po ? poStatus(r.po) : '', editable: false, base: CENTER }
     rows.push({ id: `s:${r.key}`, kind: 'spend', fmtRow: spendFmtRow(r), cells: c, spend: r })
+  }
+  if (labels && jobs.length > 0) {
+    // 작업마다 하늘색 제목 줄 + 그 작업의 지출 줄 (보이는 순서 그대로). 어느 작업에도 없는 줄은 '작업 미지정' 아래.
+    const known = new Set(jobs.map((j) => j.id))
+    const groups: { id: string; title: string }[] = jobs.map((j) => ({ id: j.id, title: `작업 ${j.jobName || j.jobCode || ''}` }))
+    if (spend.some((r) => !known.has(r.jobId))) groups.push({ id: '', title: '작업 미지정' })
+    for (const g of groups) {
+      const head = empty()
+      head.A = { text: g.title, editable: false, base: { bold: true, bg: '#DBE9F7' }, colspan: spanBetween(cols, 'A', 'I') }
+      rows.push({ id: `sj:${g.id}`, kind: 'spendJob', fmtRow: `sj:${g.id}`, cells: head, ...(g.id ? { jobId: g.id } : {}) })
+      for (const r of spend) if (g.id ? r.jobId === g.id : !known.has(r.jobId)) pushSpend(r)
+    }
+  } else {
+    for (const r of spend) pushSpend(r)
   }
   const ssum = empty()
   ssum.A = { text: '합계', editable: false, base: { ...SUM, align: 'center' }, colspan: spanBetween(cols, 'A', 'D') }

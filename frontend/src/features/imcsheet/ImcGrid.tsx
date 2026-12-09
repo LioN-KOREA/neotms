@@ -9,6 +9,7 @@
  *   * 실행 취소: 모든 동작은 '바꾸기 전 상태 → 바꾼 뒤 상태' 로 기록되고, 되돌릴 때는 그 차이만큼 서버에 다시 쓴다.
  *     PO 삭제만은 되돌릴 수 없다 (지울 때 안내창에 적는다).
  */
+import { CopyMarquee } from '../pmsheet/CopyMarquee'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -55,6 +56,8 @@ import css from './ImcSheetView.module.css'
 const RH = 'RH'
 const LETTERS = 'letters'
 const BLANK_TAIL = 3
+/** 작업별 라벨링이 켜졌을 때 작업마다 두는 빈 줄 수. */
+const BLANK_TAIL_JOB = 2
 const VIEW_KEY = 'neotms.imcSheet.view'
 let seq = 0
 const newKey = () => `new:${String(++seq)}`
@@ -91,6 +94,8 @@ interface UndoEntry {
   after: Draft
 }
 interface ViewPref {
+  /** 작업별 라벨링 (팀장님 2026-12-09) — 없으면 작업이 둘 이상일 때 켠 것으로. */
+  jobLabels?: boolean
   zoom?: number
   freezeRows?: number
   freezeCols?: number
@@ -177,10 +182,39 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([])
   const [redoStack, setRedoStack] = useState<UndoEntry[]>([])
 
-  const withTail = (rows: SpendRow[]): SpendRow[] => {
+  const [view, setView] = useState<ViewPref>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as ViewPref
+    } catch {
+      return {}
+    }
+  })
+  const saveView = (v: ViewPref) => {
+    setView(v)
+    localStorage.setItem(VIEW_KEY, JSON.stringify(v))
+  }
+  const labelsOn = view.jobLabels ?? jobs.length > 1
+
+  /**
+   * 끝의 빈 입력 줄을 맞춘다. 작업별 라벨링이 켜져 있으면 작업마다 그 작업의 빈 줄을 둔다 —
+   * 작업 묶음 안에서 바로 적을 수 있게 (팀장님 2026-12-09).
+   */
+  const withTail = (rows: SpendRow[], labels = labelsOn): SpendRow[] => {
     if (!mayEdit) return rows
-    let tail = 0
-    for (let i = rows.length - 1; i >= 0 && !rows[i]!.po && isBlankSpend(rows[i]!); i--) tail++
+    const trailing = (list: SpendRow[]) => {
+      let n = 0
+      for (let i = list.length - 1; i >= 0 && !list[i]!.po && isBlankSpend(list[i]!); i--) n++
+      return n
+    }
+    if (labels && jobs.length > 0) {
+      const add: SpendRow[] = []
+      for (const j of jobs) {
+        const n = trailing(rows.filter((r) => r.jobId === j.id))
+        if (n < BLANK_TAIL_JOB) add.push(...Array.from({ length: BLANK_TAIL_JOB - n }, () => blankRow(j.id)))
+      }
+      return add.length > 0 ? [...rows, ...add] : rows
+    }
+    const tail = trailing(rows)
     return tail >= BLANK_TAIL ? rows : [...rows, ...Array.from({ length: BLANK_TAIL - tail }, () => blankRow(fallbackJob))]
   }
   const setAll = (next: Draft) => {
@@ -198,7 +232,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     const built = buildSpendRows(data.lines, data.pos, fallbackJob)
     const local = (st?.rows ?? []).filter((r) => !r.po && !r.lineId && !isBlankSpend(r))
     const rows = [...built, ...local]
-    const tailed = data.mayEdit ? [...rows, ...Array.from({ length: BLANK_TAIL }, () => blankRow(fallbackJob))] : rows
+    const tailed = data.mayEdit ? withTail([...rows, ...Array.from({ length: BLANK_TAIL }, () => blankRow(fallbackJob))]) : rows
     const next: Draft = {
       rows: tailed,
       subs: Object.fromEntries(data.jobs.map((j) => [j.id, j.subtasks.map((s) => ({ ...s }))])),
@@ -441,17 +475,6 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   /* 보기 (배율 · 틀 고정 · 필터 · 정렬)                                         */
   /* ----------------------------------------------------------------------- */
 
-  const [view, setView] = useState<ViewPref>(() => {
-    try {
-      return JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as ViewPref
-    } catch {
-      return {}
-    }
-  })
-  const saveView = (v: ViewPref) => {
-    setView(v)
-    localStorage.setItem(VIEW_KEY, JSON.stringify(v))
-  }
   const zoom = view.zoom ?? 100
   const z = zoom / 100
   const [filters, setFilters] = useState<Partial<Record<ColId, string[]>>>({})
@@ -534,6 +557,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
             }
           : undefined,
         salesText: data?.salesIncl ? formatMoney(data.salesIncl) : '0',
+        jobLabels: labelsOn,
         jobs: jobsView,
         spend: spendShown,
         allSpend: allRows,
@@ -545,7 +569,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         extraRows,
         freeValues,
       }),
-    [data, stateNow, archiveActive, jobsView, spendShown, allRows, viewIncl, mayEdit, thisYear, colOrder, extraRows, freeValues],
+    [data, stateNow, archiveActive, labelsOn, jobsView, spendShown, allRows, viewIncl, mayEdit, thisYear, colOrder, extraRows, freeValues],
   )
   const rowById = useMemo(() => new Map(model.map((r) => [r.id, r])), [model])
   const rowNo = useMemo(() => new Map(model.map((r, i) => [r.id, i + 1])), [model])
@@ -884,6 +908,21 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       const list = d.subs[jobId] ?? []
       list.push(blankSub(viewIncl))
       d.subs[jobId] = list
+    })
+  }
+  /** 작업별 라벨링 — 그 작업 묶음 끝(그 작업의 빈 줄 앞)에 지출 줄 하나. */
+  const addSpendRow = (jobId: string) => {
+    setMenu(null)
+    act('지출 행 추가', (d) => {
+      let at = -1
+      for (let i = d.rows.length - 1; i >= 0; i--) {
+        const r = d.rows[i]!
+        if (r.jobId !== jobId) continue
+        if (!r.po && isBlankSpend(r)) at = i
+        else break
+      }
+      if (at < 0) d.rows.push(blankRow(jobId))
+      else d.rows.splice(at, 0, blankRow(jobId))
     })
   }
   const menuRows = (rowId: string): GridRowModel[] => {
@@ -1337,6 +1376,31 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
             </button>
           ) : null}
         </span>
+        {/* 작업별 라벨링 켜고 끄기 (팀장님 2026-12-09) — 켜면 초록, 끄면 회색. 이 컴퓨터에 기억. */}
+        <span className={pm.group}>
+          <button
+            type="button"
+            className={pm.tool}
+            aria-pressed={labelsOn}
+            title={`작업별 라벨링 ${labelsOn ? '켜짐' : '꺼짐'} — 세부작업·예산 사용내역을 작업마다 묶어 보입니다 · 누르면 ${labelsOn ? '끕니다' : '켭니다'}`}
+            style={
+              labelsOn
+                ? { width: 'auto', padding: '0 8px', gap: 4, background: '#e6f4ea', borderColor: '#217346', color: '#217346', fontWeight: 600 }
+                : { width: 'auto', padding: '0 8px', gap: 4, color: '#80868b' }
+            }
+            onClick={() => {
+              const on = !labelsOn
+              saveView({ ...view, jobLabels: on })
+              if (on && st) setAll({ ...st, rows: withTail(st.rows, true) })
+            }}
+          >
+            <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2 2.5h6.2l5.6 5.6-5.7 5.7L2.5 8.2V2.5z" fill={labelsOn ? '#217346' : 'none'} fillOpacity={labelsOn ? 0.18 : 0} stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" />
+              <circle cx="5.3" cy="5.6" r="1.2" fill="currentColor" />
+            </svg>
+            작업별
+          </button>
+        </span>
         <span className={pm.group} title="금액 보기 기준">
           <button type="button" className={`${pm.tool} ${viewIncl ? '' : pm.toolOn}`} style={{ width: 'auto', padding: '0 8px' }} onClick={() => setViewIncl(false)}>
             공급가
@@ -1391,6 +1455,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           enableFillHandle
           enableColumnResizeOnAllHeaders
         />
+        <CopyMarquee />
       </div>
 
       {menu
@@ -1405,6 +1470,16 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
                 const deletable = rows.some((r) => r.spend || r.kind === 'top' || r.kind === 'extra')
                 const canAbove = first.spend || first.kind === 'top' || firstIdx > 0
                 const subJobId = first.kind === 'job' ? first.jobId : (first.kind === 'head1' || first.kind === 'tsum') && fallbackJob ? fallbackJob : undefined
+                if (first.kind === 'spendJob') {
+                  // 예산 사용내역의 작업 제목 줄 — 그 작업에 지출 줄 추가만 (팀장님 2026-12-09)
+                  return first.jobId ? (
+                    <button type="button" role="menuitem" onClick={() => addSpendRow(first.jobId!)}>
+                      지출 행 추가
+                    </button>
+                  ) : (
+                    <div className={css.ctxEmpty}>작업이 정해지지 않은 줄입니다</div>
+                  )
+                }
                 return (
                   <>
                     {subJobId ? (
