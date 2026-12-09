@@ -422,7 +422,7 @@ export function JobsView() {
                           title={openSubs.has(row.id) ? '세부작업 접기' : '세부작업 펼치기'}
                           onClick={() => toggleSubs(row.id)}
                         >
-                          {openSubs.has(row.id) ? '▴' : '▾'} 세부작업 {row.jobSubtasks!.length}
+                          {openSubs.has(row.id) ? '▴' : '▾'} 세부작업 ({row.jobSubtasks!.length})
                         </button>
                       ) : null}
                     </span>
