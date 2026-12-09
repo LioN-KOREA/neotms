@@ -786,7 +786,13 @@ export function ProjectDetailView() {
             <div className={ui.detailItem}>
               <span className={ui.detailLabel}>영업담당 / 총괄PM</span>
               <span className={ui.detailValue}>
-                {[project.prjMgrName, [project.prjPmName, ...(project.prjPmExtraNames ?? [])].filter(Boolean).join(', ')].filter(Boolean).join(' / ') || '-'}
+                {[project.prjMgrName, project.prjPmName].filter(Boolean).join(' / ') || '-'}
+                {/* IMC·MICE 담당PM (팀장님 2026-12-09) — 총괄PM 포함 */}
+                {(project.prjPmExtraNames ?? []).length > 0 ? (
+                  <span className={ui.hint} style={{ display: 'block' }}>
+                    담당PM {[project.prjPmName, ...(project.prjPmExtraNames ?? [])].filter(Boolean).join(', ')}
+                  </span>
+                ) : null}
               </span>
             </div>
             {/* 고객사/담당자 한 칸 (팀장님 2026-12-07) */}

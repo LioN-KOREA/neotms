@@ -22,6 +22,7 @@ import {
   type ProjectKind,
 } from '@/features/imc/imc'
 import { MultiStaffPicker } from '@/features/staff/MultiStaffPicker'
+import { withLead } from './leadPm'
 import { CodeSelect } from '@/shared/ui/CodeSelect'
 import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
@@ -151,7 +152,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
    * 창 모양 [번역 ⇄] 토글 탭 (팀장님 2026-12-08) — 누를 때마다 번역 → IMC → MICE.
    * 기본: 새 프로젝트는 IMC 매니저 → IMC, MICE 매니저 → MICE, 나머지(영업담당·PM 등) → 번역.
    * 수정은 저장된 분야로 (IMC → IMC, MICE → MICE, 나머지 → 번역).
-   * IMC·MICE 는 총괄PM 여러 명 (db/031) — 첫 번째가 대표 PM(prjPmId), 나머지는 prjPmExtra, 권한·수락은 모두 같다.
+   * IMC·MICE 는 총괄PM 한 명 + 담당PM 여러 명 (팀장님 2026-12-09) — 총괄PM 을 고르면 담당PM 맨 앞에 자동으로 들어가고,
+   * 저장은 총괄PM = prjPmId, 나머지 담당PM = prjPmExtra (db/031 칸 그대로). 권한·수락·시트는 총괄PM 과 담당PM 이 같다.
    * MICE 전용 칸은 아직 없어 IMC 창과 같다. 작업·PO 창은 지금처럼 사람(속성) 기준.
    */
   const codeItems = useCodes().data?.items
@@ -173,6 +175,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
   const [corpPrefix, setCorpPrefix] = useState<string>(
     () => project?.corpPrefix ?? (project ? '' : defaultCorpPrefix(isImcUser(profile) || isMiceUser(profile))),
   )
+  /** 담당PM (IMC·MICE) — 총괄PM 이 늘 맨 앞에 있다. */
   const [pms, setPms] = useState<PickerOption[]>(() => {
     if (!project?.prjPmId) return []
     const names = project.prjPmExtraNames ?? []
@@ -226,7 +229,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
     setDirty(true)
     setForm((prev) => ({ ...prev, [key]: value }))
   }
-  /** [번역 ⇄] 탭을 다시 누르면 다음 모양으로 — 분야도 그 이름으로 바꾸고(나중에 바꿀 수 있음), 총괄PM 은 한 명 ↔ 여러 명으로 옮긴다. */
+  /** [번역 ⇄] 탭을 다시 누르면 다음 모양으로 — 분야도 그 이름으로 바꾸고(나중에 바꿀 수 있음), IMC·MICE 면 담당PM 칸이 생긴다. */
   const switchKind = () => {
     const next = nextProjectKind(kind)
     setKindChoice(next)
@@ -236,11 +239,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
       if (next !== 'translation') set('prjSdayTime', '')
       else if (!form.prjSdayTime) set('prjSdayTime', nowTimeKst())
     }
-    if (next === 'translation') {
-      if (pms[0]) setPm(pms[0])
-    } else if (!multiPm) {
-      setPms(pm ? [pm, ...pms.slice(1).filter((o) => o.id !== pm.id)] : pms)
-    }
+    // 총괄PM 은 어느 모양이든 한 명(팀장님 2026-12-09) — IMC·MICE 로 가면 담당PM 맨 앞에 넣는다.
+    if (next !== 'translation') setPms((list) => withLead(list, pm, pm))
   }
 
   /**
@@ -381,8 +381,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
        */
       prjPmId: pm?.id ?? null,
       prjMgrId: salesManager?.id ?? null,
-      // IMC·MICE 창은 여러 명 — 첫 사람이 대표, 나머지는 추가 PM.
-      ...(multiPm ? { prjPmId: pms[0]?.id ?? null, prjPmExtra: pms.slice(1).map((o) => o.id) } : {}),
+      // IMC·MICE 창 — 총괄PM 한 명 + 담당PM(총괄PM 빼고)을 추가 PM 으로 (팀장님 2026-12-09).
+      ...(multiPm ? { prjPmId: pm?.id ?? null, prjPmExtra: pms.filter((o) => o.id !== pm?.id).map((o) => o.id) } : {}),
     }
 
     if (project) {
@@ -660,34 +660,39 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
         ) : null}
 
         <div className={ui.field}>
-          {multiPm ? (
+          <StaffPicker
+            attribute={PM_ATTRIBUTE}
+            id="prj-pm"
+            label="총괄PM"
+            suggest
+            value={pm}
+            onChange={(option) => {
+              setDirty(true)
+              setPm(option)
+              // IMC·MICE — 총괄PM 은 담당PM 맨 앞에 자동으로 (바꾸면 옛 총괄PM 자리를 새 사람으로).
+              if (multiPm) setPms((list) => withLead(list, pm, option))
+            }}
+            disabled={pending}
+          />
+        </div>
+
+        {multiPm ? (
+          <div className={ui.field}>
             <MultiStaffPicker
               attribute={PM_ATTRIBUTE}
-              id="prj-pm"
-              label="총괄PM"
-              labelNote="*단일 또는 다수 선택 가능"
-              value={pms}
+              id="prj-pm-members"
+              label="담당PM"
+              labelNote="*단일 또는 다수 선택 가능 · 총괄PM 은 자동으로 들어갑니다"
+              value={pm && !pms.some((o) => o.id === pm.id) ? [pm, ...pms] : pms}
               onChange={(next) => {
                 setDirty(true)
-                setPms(next)
+                // 총괄PM 은 뺄 수 없다 — 담당PM 에 늘 들어 있다.
+                setPms(pm && !next.some((o) => o.id === pm.id) ? [pm, ...next] : next)
               }}
               disabled={pending}
             />
-          ) : (
-            <StaffPicker
-              attribute={PM_ATTRIBUTE}
-              id="prj-pm"
-              label="총괄PM"
-              suggest
-              value={pm}
-              onChange={(option) => {
-                setDirty(true)
-                setPm(option)
-              }}
-              disabled={pending}
-            />
-          )}
-        </div>
+          </div>
+        ) : null}
 
         <div className={ui.field}>
           <StaffPicker
