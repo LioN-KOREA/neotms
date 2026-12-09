@@ -1,0 +1,200 @@
+/* IMC 산출내역서 (팀장님 2026-12-09) — 예시 엑셀 모양: 파란 머리, 회색 소계, 아래 합계 연파랑·진파랑. */
+.wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 0;
+  min-height: 0;
+}
+.scroll {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  background: #fff;
+  border-top: 1px solid #d4d4d4;
+}
+.page {
+  padding: 14px 16px 28px;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+  font-family: 'Malgun Gothic', '맑은 고딕', sans-serif;
+  font-size: 12.5px;
+  color: #222;
+}
+.head {
+  display: flex;
+  justify-content: space-between;
+  gap: 40px;
+  margin-bottom: 14px;
+}
+.headLeft,
+.headRight {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 8px;
+  row-gap: 5px;
+  margin: 0;
+  align-items: center;
+}
+.headLeft dt,
+.headRight dt {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.headRight dt {
+  text-align: right;
+}
+.headLeft dd,
+.headRight dd {
+  margin: 0;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.vatNote {
+  margin-left: 60px;
+  font-weight: 700;
+}
+.calBtn {
+  border: 0;
+  background: none;
+  padding: 0 2px;
+  cursor: pointer;
+  color: #5f6368;
+  display: inline-flex;
+}
+.calBtn:hover {
+  color: #217346;
+}
+.table {
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.table th,
+.table td {
+  border: 1px solid #000;
+  height: 24px;
+  padding: 0 4px;
+  position: relative;
+}
+.table thead th {
+  background: #dce9f7;
+  font-weight: 700;
+  text-align: center;
+}
+.table thead .letters th {
+  background: #f3f3f3;
+  color: #888;
+  font-weight: 400;
+  font-size: 11px;
+  height: 16px;
+  border-color: #d4d4d4;
+}
+.major {
+  text-align: center;
+  font-weight: 700;
+  vertical-align: middle;
+}
+.mid {
+  text-align: center;
+}
+/* 중분류가 위 줄과 같으면 합친 것처럼 — 사이 선과 반복 글을 숨긴다 (칸을 누르면 보인다) */
+.joinUp {
+  border-top-color: transparent !important;
+}
+.joinDown {
+  border-bottom-color: transparent !important;
+}
+.repeat:not(:focus) {
+  color: transparent;
+}
+.minor {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.input {
+  width: 100%;
+  height: 22px;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  padding: 0;
+  box-sizing: border-box;
+}
+.input:focus {
+  box-shadow: inset 0 0 0 2px #217346;
+  background: #fff;
+}
+.input:disabled {
+  color: inherit;
+}
+.num {
+  text-align: right;
+  white-space: nowrap;
+}
+.center {
+  text-align: center;
+}
+.subtotal td {
+  background: #efefef;
+  font-weight: 700;
+}
+.subtotal td:first-child {
+  text-align: center;
+}
+.sumA td {
+  background: #dce9f7;
+  font-weight: 700;
+}
+.sumB td {
+  font-weight: 700;
+}
+.sumC td {
+  background: #0b5394;
+  color: #fff;
+  font-weight: 700;
+}
+.sumA td:first-child,
+.sumB td:first-child,
+.sumC td:first-child {
+  text-align: center;
+}
+.rate {
+  width: 34px;
+  border: 0;
+  border-bottom: 1px dashed #888;
+  background: transparent;
+  font: inherit;
+  font-weight: 700;
+  text-align: center;
+  color: inherit;
+}
+.unitSelect {
+  font: inherit;
+  font-size: 12px;
+  margin: 0 4px;
+  padding: 0 2px;
+  height: 20px;
+}
+.budgetRow td {
+  border: 0;
+}
+.budgetLabel {
+  text-align: right;
+  font-weight: 700;
+  font-size: 13.5px;
+}
+.budget {
+  font-size: 13.5px;
+  font-weight: 700;
+  border-bottom: 1px solid #000;
+}
+.empty {
+  text-align: center;
+  color: #888;
+  padding: 18px !important;
+}

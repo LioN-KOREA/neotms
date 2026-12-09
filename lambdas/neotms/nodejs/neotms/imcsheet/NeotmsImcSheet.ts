@@ -124,6 +124,8 @@ export type ImcSheetFormat = {
   cols: Record<string, number>;
   colOrder?: string[];
   extraRows?: ImcExtraRow[];
+  /** 산출내역서 시트 (팀장님 2026-12-09) — 만들기 전에는 없다. 모양은 EstimateSchema. */
+  estimate?: ImcEstimate;
 };
 
 const toProject = (row: SqlRow): ImcSheetProject => ({
@@ -309,6 +311,7 @@ const FormatOps = (projectId: string): SqlOps<ImcSheetFormat> => ({
       cols,
       ...(rawOrder && rawOrder.length > 0 ? { colOrder: rawOrder } : {}),
       ...(rawExtra ? { extraRows: rawExtra } : {}),
+      ...(d["estimate"] && typeof d["estimate"] === "object" && !Array.isArray(d["estimate"]) ? { estimate: readEstimate(d["estimate"]) } : {}),
     };
   },
 });
@@ -418,6 +421,70 @@ const ExtraRowSchema = v.object({
   id: v.pipe(v.string(), v.minLength(1), v.maxLength(40)),
   after: v.pipe(v.string(), v.minLength(1), v.maxLength(80)),
 });
+/*
+ * 산출내역서 (팀장님 2026-12-09) — imc_sheet_format.data.estimate (jsonb, 표 구조 변경 없음).
+ * 줄: 세부작업에서 가져온 대분류·소분류·금액(액면 예산 공급가) + 사람이 넣는 중분류·단가·수량·단위·2차 수량·단위·비고.
+ * 값은 모두 글자(빈 값은 '') — jsonb_strip_nulls 가 null 을 지우므로 null 을 쓰지 않는다.
+ */
+const EstText = (max: number) => v.pipe(v.string(), v.maxLength(max));
+const EstimateLineSchema = v.object({
+  key: EstText(80),
+  jobId: EstText(40),
+  major: EstText(200),
+  minor: EstText(200),
+  mid: EstText(200),
+  amount: EstText(40),
+  price: EstText(40),
+  qty: EstText(40),
+  unit: EstText(20),
+  qty2: EstText(40),
+  unit2: EstText(20),
+  note: EstText(500),
+});
+const EstimateSchema = v.object({
+  issued: EstText(20),
+  showMid: v.boolean(),
+  showQty2: v.boolean(),
+  adminRate: EstText(10),
+  profitRate: EstText(10),
+  roundUnit: EstText(12),
+  budget: EstText(40),
+  lines: v.pipe(v.array(EstimateLineSchema), v.maxLength(1000)),
+});
+export type ImcEstimate = v.InferOutput<typeof EstimateSchema>;
+/** 저장된 산출내역서를 읽는다 — 모양이 어긋난 값은 빈 값으로. */
+function readEstimate(raw: unknown): ImcEstimate {
+  const d = asRecord(raw);
+  const t = (x: unknown) => (typeof x === "string" ? x : "");
+  const lines = Array.isArray(d["lines"]) ? d["lines"] : [];
+  return {
+    issued: t(d["issued"]),
+    showMid: d["showMid"] !== false,
+    showQty2: d["showQty2"] !== false,
+    adminRate: t(d["adminRate"]),
+    profitRate: t(d["profitRate"]),
+    roundUnit: t(d["roundUnit"]),
+    budget: t(d["budget"]),
+    lines: lines.map((x) => {
+      const l = asRecord(x);
+      return {
+        key: t(l["key"]),
+        jobId: t(l["jobId"]),
+        major: t(l["major"]),
+        minor: t(l["minor"]),
+        mid: t(l["mid"]),
+        amount: t(l["amount"]),
+        price: t(l["price"]),
+        qty: t(l["qty"]),
+        unit: t(l["unit"]),
+        qty2: t(l["qty2"]),
+        unit2: t(l["unit2"]),
+        note: t(l["note"]),
+      };
+    }),
+  };
+}
+
 export const ImcSheetFormatPatchSchema = v.object({
   /** 칸 서식·메모·미연동 자유 셀 값 — null 이면 그 칸 서식을 지운다. */
   cells: v.optional(
@@ -441,6 +508,8 @@ export const ImcSheetFormatPatchSchema = v.object({
   colOrder: v.optional(v.pipe(v.array(ColKey), v.maxLength(60))),
   /** 미연동 자유 행 목록 — 있으면 덮어쓴다. */
   extraRows: v.optional(v.pipe(v.array(ExtraRowSchema), v.maxLength(200))),
+  /** 산출내역서 — 있으면 통째로 덮어쓰고, null 이면 지운다 (팀장님 2026-12-09). */
+  estimate: v.optional(v.nullable(EstimateSchema)),
 });
 export type ImcSheetFormatPatch = v.InferOutput<typeof ImcSheetFormatPatchSchema>;
 
@@ -465,6 +534,7 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
     const cols = splitPatch(input.cols);
     const hasOrder = input.colOrder !== undefined;
     const hasExtra = input.extraRows !== undefined;
+    const hasEstimate = input.estimate !== undefined;
     await pgExecuteCount({
       sql: `
         INSERT INTO imc_sheet_format (project_id, data, updated_at, updated_by)
@@ -474,7 +544,8 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
             'cells', :cset,
             'cols', :colset,
             'colOrder', CASE WHEN :hasOrder THEN :colOrder ELSE NULL END,
-            'extraRows', CASE WHEN :hasExtra THEN :extraRows ELSE NULL END
+            'extraRows', CASE WHEN :hasExtra THEN :extraRows ELSE NULL END,
+            'estimate', CASE WHEN :hasEstimate THEN :estimate ELSE NULL END
           )),
           now(),
           :by
@@ -484,7 +555,8 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
             'cells', (COALESCE(imc_sheet_format.data->'cells', '{}'::jsonb) || :cset) - :cdel,
             'cols',  (COALESCE(imc_sheet_format.data->'cols',  '{}'::jsonb) || :colset) - :coldel,
             'colOrder', CASE WHEN :hasOrder THEN :colOrder ELSE imc_sheet_format.data->'colOrder' END,
-            'extraRows', CASE WHEN :hasExtra THEN :extraRows ELSE imc_sheet_format.data->'extraRows' END
+            'extraRows', CASE WHEN :hasExtra THEN :extraRows ELSE imc_sheet_format.data->'extraRows' END,
+            'estimate', CASE WHEN :hasEstimate THEN :estimate ELSE imc_sheet_format.data->'estimate' END
           )),
           updated_at = now(),
           updated_by = :by
@@ -499,6 +571,8 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
         param("colOrder", input.colOrder ?? null, "json"),
         param("hasExtra", hasExtra),
         param("extraRows", input.extraRows ?? null, "json"),
+        param("hasEstimate", hasEstimate),
+        param("estimate", input.estimate ?? null, "json"),
         param("by", caller.mgrId),
       ],
     });

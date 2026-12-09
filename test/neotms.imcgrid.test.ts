@@ -90,7 +90,8 @@ describe("IMC 시트 1·2행 (2026-12-08)", () => {
       readDay: day,
     });
     expect(g.slice(0, 3).map((r) => r.kind)).toEqual(["title", "meta", "band1"]);
-    expect(g[0]!.cells.A.colspan).toBe(6);
+    expect(g[0]!.cells.A.colspan).toBe(5);
+    expect(g[0]!.cells.F.role).toBe("estimate");
     expect(g[0]!.cells.G).toMatchObject({ text: "매출액 합계 (부가세 포함)", colspan: 2 });
     expect(g[0]!.cells.G.base.align).toBe("right");
     expect(g[0]!.cells.I.text).toBe("1,100,000");

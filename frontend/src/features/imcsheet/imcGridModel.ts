@@ -3,7 +3,7 @@
  *
  * 팀장님이 쓰던 엑셀과 같은 배치 (기본 열 A~I + 중간 열 추가·행 추가·빈 셀 자유 입력·수식 지원):
  *
- *   1  제목 (프로젝트명, A~F) + '매출액 합계 (부가세 포함)' (G~H, 오른쪽 정렬) + 액수 (I, 오른쪽 정렬)
+ *   1  제목 (프로젝트명, A~E) + [산출내역서 생성] (F) + '매출액 합계 (부가세 포함)' (G~H, 오른쪽 정렬) + 액수 (I, 오른쪽 정렬)
  *   2  프로젝트 코드 (A) · 기간 · 총괄PM (B~F) | 빈 셀 (G) | 진행 상태 (H) | 상태 (I)
  *   3  [프로젝트 수익 관리 현황 (A~E)]                         F 총 예산        G 값   H~I 빈 셀(완료/종료 시 I 아카이빙)
  *   4  대분류 | 소분류 | 액면 예산 | 실 예산 | 잔액              F 누적 사용 금액 G 값   H~I 빈 셀
@@ -86,7 +86,7 @@ export interface GridCellModel {
   base: PmStyle
   colspan?: number
   /** 이 칸의 할 일 (화면이 붙인다). */
-  role?: 'subtask' | 'day' | 'kind' | 'register' | 'major' | 'minor' | 'code' | 'state' | 'archive'
+  role?: 'subtask' | 'day' | 'kind' | 'register' | 'major' | 'minor' | 'code' | 'state' | 'archive' | 'estimate'
   /** 빨간 글씨 (못 읽은 날짜·금액, 마이너스 잔액, 수식 오류). */
   bad?: boolean
   /** 수식 오류 이유 (칸 툴팁으로 보인다). */
@@ -319,7 +319,9 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
 
   const title = empty()
   if (input.salesText !== undefined) {
-    title.A = { text: input.title, editable: false, base: { bold: true, size: 18, align: 'center' }, colspan: spanBetween(cols, 'A', 'F') }
+    title.A = { text: input.title, editable: false, base: { bold: true, size: 18, align: 'center' }, colspan: spanBetween(cols, 'A', 'E') }
+    // F1 — [산출내역서 생성] 단추 (팀장님 2026-12-09)
+    title.F = { text: '', editable: false, base: { align: 'center' }, role: 'estimate' }
     // 글은 H1 오른쪽 정렬로 G 까지 넘쳐 보이게(G~H 병합), 액수는 I1 오른쪽 정렬 (팀장님 2026-12-09).
     title.G = { text: '매출액 합계 (부가세 포함)', editable: false, base: { bold: true, align: 'right' }, colspan: spanBetween(cols, 'G', 'H') }
     title.I = { text: input.salesText, editable: false, base: { bold: true, align: 'right' } }

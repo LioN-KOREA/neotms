@@ -16,7 +16,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
 import { ReactGrid, type CellChange, type CellLocation, type CellStyle, type Column, type Id, type Range, type Row } from '@silevis/reactgrid'
 import '@silevis/reactgrid/styles.css'
-import { usePurchaseOrder } from '@/apis/queries/neotms.query'
+import { usePurchaseOrder, useProject } from '@/apis/queries/neotms.query'
 import { useDeletePurchaseOrder, useUpdateJob, useUpdateProject, useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import { fetchPurchaseOrder } from '@/apis/neotms.api'
 import { imcPoInput } from '@/features/imc/imcPoInput'
@@ -26,6 +26,7 @@ import {
   patchImcSheetFormat,
   useImcSheet,
   useImcSheetLineWrites,
+  type ImcEstimate,
   type ImcExtraRow,
   type ImcSheetFormat,
   type ImcSheetLineInput,
@@ -47,6 +48,8 @@ import { BorderMenu, type BorderKind } from '@/features/pmsheet/BorderMenu'
 import { FreezeMenu, IconMenu } from '@/features/pmsheet/IconMenus'
 import { ALIGN_ICONS, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS } from '@/features/pmsheet/menuIcons'
 import pm from '@/features/pmsheet/PmSheet.module.css'
+import { EstimateSheet } from './EstimateSheet'
+import { generateEstimate } from './estimateModel'
 import { useImeTyping } from '@/features/pmsheet/imeTyping'
 import { buildSpendRows, isBlankSpend, poLocked, type SpendRow } from './imcSheetCalc'
 import { colIndexToLetter } from './imcFormula'
@@ -162,12 +165,46 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const jobs = useMemo(() => data?.jobs ?? [], [data])
   const fallbackJob = jobs[0]?.id ?? ''
   const mayEdit = data?.mayEdit === true
+  const projectRow = useProject(projectId)
+
   const thisYear = Number(todayKst().slice(0, 4))
   const readDay = (t: string) => normalizeDay(t, thisYear)
 
   const [viewIncl, setViewIncl] = useState(true)
   const [error, setError] = useState<unknown>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  /*
+   * 시트 탭 (팀장님 2026-12-09) — 아래 [프로젝트 시트] [산출내역서]. 산출내역서는 [산출내역서 생성] 뒤에 생기고,
+   * imc_sheet_format.data.estimate 에 저장한다(고친 뒤 0.6초 쉬면 저장).
+   */
+  const [tab, setTab] = useState<'project' | 'estimate'>('project')
+  const tabRef = useRef(tab)
+  useEffect(() => {
+    tabRef.current = tab
+  }, [tab])
+  const [estimate, setEstimate] = useState<ImcEstimate | null | undefined>(undefined)
+  if (data && estimate === undefined) setEstimate(data.format.estimate ?? null)
+  const estTimer = useRef<number | null>(null)
+  const estPending = useRef<ImcEstimate | null>(null)
+  const flushEstimate = () => {
+    if (estTimer.current !== null) window.clearTimeout(estTimer.current)
+    estTimer.current = null
+    const next = estPending.current
+    estPending.current = null
+    if (next) void patchImcSheetFormat(projectId, { estimate: next }).catch((err: unknown) => setError(err))
+  }
+  const flushRef = useRef(flushEstimate)
+  useEffect(() => {
+    flushRef.current = flushEstimate
+  })
+  useEffect(() => () => flushRef.current(), [])
+  const saveEstimate = (next: ImcEstimate, now = false) => {
+    setEstimate(next)
+    estPending.current = next
+    if (estTimer.current !== null) window.clearTimeout(estTimer.current)
+    estTimer.current = now ? null : window.setTimeout(() => flushRef.current(), 600)
+    if (now) flushEstimate()
+  }
   useEffect(() => {
     if (!notice) return
     const t = window.setTimeout(() => setNotice(null), 3000)
@@ -910,6 +947,32 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       d.subs[jobId] = list
     })
   }
+  /** [산출내역서 생성·새로고침] (팀장님 2026-12-09) — 지금 시트의 세부작업으로, 입력값은 살린다. */
+  const makeEstimate = () => {
+    const cur = stRef.current
+    const withSubs = jobs.map((j) => ({ ...j, subtasks: cur?.subs[j.id] ?? j.subtasks }))
+    const had = !!estimate
+    saveEstimate(generateEstimate(withSubs, estimate ?? null, todayKst()), true)
+    setTab('estimate')
+    setNotice(had ? '세부작업을 다시 가져와 산출내역서를 고쳤습니다.' : "산출내역서를 만들었습니다 — 아래 '산출내역서' 시트입니다.")
+  }
+  const deleteEstimate = async () => {
+    const ok = await askConfirm({
+      title: '산출내역서 시트 삭제',
+      message: "'산출내역서' 시트를 지울까요?",
+      detail: '넣어 둔 중분류·단가·수량·단위·비고도 함께 지워집니다. 되돌릴 수 없습니다.',
+      confirmLabel: '지우기',
+      tone: 'danger',
+    })
+    if (!ok) return
+    estPending.current = null
+    if (estTimer.current !== null) window.clearTimeout(estTimer.current)
+    estTimer.current = null
+    setEstimate(null)
+    setTab('project')
+    patchImcSheetFormat(projectId, { estimate: null }).catch((err: unknown) => setError(err))
+  }
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number } | null>(null)
   /** 작업별 라벨링 — 그 작업 묶음 끝(그 작업의 빈 줄 앞)에 지출 줄 하나. */
   const addSpendRow = (jobId: string) => {
     setMenu(null)
@@ -1083,7 +1146,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
 
   /* --- 단축키 --- */
   const onKeyDownCapture = (e: React.KeyboardEvent) => {
-    if (imeActive.current) return
+    if (imeActive.current || tabRef.current !== 'project') return
     const t = e.target as HTMLElement
     const hidden = t.classList.contains('rg-hidden-element')
     const typing = (t.tagName === 'INPUT' && !hidden) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'
@@ -1126,6 +1189,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     const onKey = (e: KeyboardEvent) => {
       if (document.activeElement && document.activeElement !== document.body) return
       if (document.querySelector('[role="dialog"]')) return
+      if (tabRef.current !== 'project') return
       keyRunner.current?.(e)
     }
     window.addEventListener('keydown', onKey)
@@ -1235,6 +1299,19 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           cell.caretAlways = true
         }
       }
+      if (m.role === 'estimate') {
+        cell.buttonOnly = true
+        if (mayEdit) {
+          cell.onOpen = makeEstimate
+          cell.openLabel = estimate ? '산출내역서 새로고침' : '산출내역서 생성'
+          cell.tooltip = estimate
+            ? "세부작업을 다시 가져와 '산출내역서' 시트를 새로 고칩니다 — 넣어 둔 중분류·단가·수량·단위·비고는 그대로"
+            : "세부작업으로 '산출내역서' 시트를 만듭니다 (아래 시트 탭)"
+        } else if (estimate) {
+          cell.onOpen = () => setTab('estimate')
+          cell.openLabel = '산출내역서 보기'
+        }
+      }
       if (m.role === 'archive' && archiveActive) {
         cell.buttonOnly = true
         if (mayEdit && state === PROJECT_STATE_IMC_DONE) {
@@ -1288,6 +1365,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         </div>
       ) : null}
 
+      {/* 프로젝트 시트 — 산출내역서 탭일 때는 숨긴다(지우지 않아 칸 상태가 남는다) */}
+      <div style={{ display: tab === 'project' ? 'contents' : 'none' }}>
       {/* 도구모음 — PM 시트와 같은 것 중 이 시트에 맞는 것 */}
       <div className={pm.toolbar}>
         <span className={pm.group}>
@@ -1457,6 +1536,64 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         />
         <CopyMarquee />
       </div>
+      </div>
+
+      {tab === 'estimate' && estimate ? (
+        <EstimateSheet
+          est={estimate}
+          onChange={(next) => saveEstimate(next)}
+          mayEdit={mayEdit}
+          title={data?.project.prjName || data?.project.prjCode || ''}
+          customer={projectRow.data?.cusCodeName ?? ''}
+          salesIncl={data?.salesIncl ?? null}
+          onRefresh={makeEstimate}
+        />
+      ) : null}
+
+      {/* 시트 탭 — 구글 스프레드시트처럼 아래 (팀장님 2026-12-09). 산출내역서 탭 우클릭: 삭제. */}
+      <div className={css.sheetTabs} role="tablist">
+        <button type="button" role="tab" aria-selected={tab === 'project'} className={`${css.sheetTab} ${tab === 'project' ? css.sheetTabOn : ''}`} onClick={() => setTab('project')}>
+          프로젝트 시트
+        </button>
+        {estimate ? (
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'estimate'}
+            className={`${css.sheetTab} ${tab === 'estimate' ? css.sheetTabOn : ''}`}
+            onClick={() => setTab('estimate')}
+            onContextMenu={(e) => {
+              if (!mayEdit) return
+              e.preventDefault()
+              setTabMenu({ x: e.clientX, y: e.clientY })
+            }}
+            title={mayEdit ? '우클릭: 시트 삭제' : undefined}
+          >
+            산출내역서
+          </button>
+        ) : null}
+      </div>
+      {tabMenu
+        ? createPortal(
+            <>
+              <div style={{ position: 'fixed', inset: 0, zIndex: 1199 }} onMouseDown={() => setTabMenu(null)} onContextMenu={(e) => { e.preventDefault(); setTabMenu(null) }} />
+              <div className={css.ctxMenu} style={{ left: tabMenu.x, top: Math.max(8, tabMenu.y - 50), zIndex: 1200 }} role="menu">
+                <button
+                  type="button"
+                  role="menuitem"
+                  className={css.ctxDanger}
+                  onClick={() => {
+                    setTabMenu(null)
+                    void deleteEstimate()
+                  }}
+                >
+                  산출내역서 시트 삭제
+                </button>
+              </div>
+            </>,
+            document.body,
+          )
+        : null}
 
       {menu
         ? createPortal(

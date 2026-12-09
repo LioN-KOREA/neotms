@@ -94,12 +94,62 @@ export interface ImcSheetFormat {
   cols: Record<string, number>
   colOrder?: string[]
   extraRows?: ImcExtraRow[]
+  /** 산출내역서 시트 (팀장님 2026-12-09) — 만들기 전에는 없다. */
+  estimate?: ImcEstimate
 }
 export interface ImcSheetFormatPatch {
   cells?: Record<string, ImcCellData | null>
   cols?: Record<string, number | null>
   colOrder?: string[]
   extraRows?: ImcExtraRow[]
+  /** 통째로 덮어쓰기, null 이면 지우기. */
+  estimate?: ImcEstimate | null
+}
+
+/**
+ * 산출내역서 한 줄 (팀장님 2026-12-09) — 세부작업 하나.
+ * 대분류·소분류·금액(액면 예산 공급가)은 세부작업에서, 나머지는 사람이 넣는다. 값은 모두 글자(빈 값 '').
+ * 숫자 칸(amount·price·qty·qty2)은 쉼표 없는 숫자 글.
+ */
+export interface ImcEstimateLine {
+  /** 다시 생성할 때 같은 줄을 찾는 열쇠 — 작업·대분류·소분류·같은 이름 순번. */
+  key: string
+  jobId: string
+  major: string
+  minor: string
+  /** 중분류 (C열) — 사람이 넣는다. */
+  mid: string
+  /** 금액 (J열) — 액면 예산 공급가, 원. */
+  amount: string
+  /** 단가 (E열). */
+  price: string
+  /** 수량 (F열). */
+  qty: string
+  /** 단위 (G열). */
+  unit: string
+  /** 2차 수량 (H열). */
+  qty2: string
+  /** 2차 단위 (I열). */
+  unit2: string
+  /** 비고 (K열). */
+  note: string
+}
+export interface ImcEstimate {
+  /** 발행일 yyyy-mm-dd. */
+  issued: string
+  /** 중분류 열(C) 보이기. */
+  showMid: boolean
+  /** 2차 수량 열(H·I) 보이기. */
+  showQty2: boolean
+  /** 일반관리비 %(기본 5). */
+  adminRate: string
+  /** 이윤 %(기본 10). */
+  profitRate: string
+  /** 최종 총계 절사 단위(원, 기본 100000). */
+  roundUnit: string
+  /** 소요예산 (사람이 넣는다). */
+  budget: string
+  lines: ImcEstimateLine[]
 }
 
 export interface ImcSheetLineInput {
