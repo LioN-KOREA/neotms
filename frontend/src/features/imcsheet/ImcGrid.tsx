@@ -48,12 +48,12 @@ import { BorderMenu, type BorderKind } from '@/features/pmsheet/BorderMenu'
 import { FreezeMenu, IconMenu } from '@/features/pmsheet/IconMenus'
 import { ALIGN_ICONS, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS } from '@/features/pmsheet/menuIcons'
 import pm from '@/features/pmsheet/PmSheet.module.css'
-import { EstimateSheet } from './EstimateSheet'
-import { generateEstimate } from './estimateModel'
+import { editLine, estNum, generateEstimate } from './estimateModel'
+import { EST_DEFAULT_WIDTH, EST_PREFIX, ROUND_UNITS, buildEstimateGrid, estimateCols, readRoundUnit } from './estimateGridModel'
 import { useImeTyping } from '@/features/pmsheet/imeTyping'
 import { buildSpendRows, isBlankSpend, poLocked, type SpendRow } from './imcSheetCalc'
 import { colIndexToLetter } from './imcFormula'
-import { DEFAULT_WIDTH, EXTRA_COL_WIDTH, buildGrid, fmtKey, isBaseCol, normalizeColOrder, type ColId, type GridRowModel } from './imcGridModel'
+import { DEFAULT_WIDTH, EXTRA_COL_WIDTH, buildGrid, fmtKey, isBaseCol, normalizeColOrder, type ColId, type EstField, type GridRowModel } from './imcGridModel'
 import css from './ImcSheetView.module.css'
 
 const RH = 'RH'
@@ -62,6 +62,8 @@ const BLANK_TAIL = 3
 /** 작업별 라벨링이 켜졌을 때 작업마다 두는 빈 줄 수. */
 const BLANK_TAIL_JOB = 2
 const VIEW_KEY = 'neotms.imcSheet.view'
+/** 우클릭 '행 지우기' 로 숨길 수 있는 빈 줄 (표 사이 빈 줄, 작업 없음 안내 줄). */
+const BLANK_KINDS = new Set<string>(['gap', 'topEmpty'])
 let seq = 0
 const newKey = () => `new:${String(++seq)}`
 const blankRow = (jobId: string): SpendRow => ({ key: newKey(), jobId, subtask: '', day: '', memo: '', amount: '', kind: 'vat' })
@@ -76,6 +78,12 @@ interface Draft {
   colOrder: string[]
   extraRows: ImcExtraRow[]
   state: string | null
+  /** 산출내역서 시트 (없으면 null). */
+  est: ImcEstimate | null
+  /** 지운 빈 줄 (표 사이 빈 줄 등 행 id). */
+  hidden: string[]
+  /** 예산 사용내역 끝 빈 입력 줄 수 (null = 기본). 빈 줄을 지우면 줄어 다시 생기지 않는다. */
+  tail: number | null
 }
 
 function nextColId(order: readonly string[]): string {
@@ -102,6 +110,9 @@ interface ViewPref {
   zoom?: number
   freezeRows?: number
   freezeCols?: number
+  /** 산출내역서 시트의 틀 고정. */
+  estFreezeRows?: number
+  estFreezeCols?: number
 }
 
 const clean = (s: PmStyle): PmStyle => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== null && v !== undefined && v !== false)) as PmStyle
@@ -175,36 +186,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const [notice, setNotice] = useState<string | null>(null)
   /*
    * 시트 탭 (팀장님 2026-12-09) — 아래 [프로젝트 시트] [산출내역서]. 산출내역서는 [산출내역서 생성] 뒤에 생기고,
-   * imc_sheet_format.data.estimate 에 저장한다(고친 뒤 0.6초 쉬면 저장).
+   * imc_sheet_format.data.estimate 에 저장한다. 산출내역서도 같은 ReactGrid·도구모음·서식·실행취소·수식을 쓴다
+   * (팀장님 2026-12-09 '시트를 만들어 달라면 시트를' — estimateGridModel.ts). 실행취소는 두 시트가 한 줄로(엑셀 통합 문서처럼).
    */
   const [tab, setTab] = useState<'project' | 'estimate'>('project')
-  const tabRef = useRef(tab)
-  useEffect(() => {
-    tabRef.current = tab
-  }, [tab])
-  const [estimate, setEstimate] = useState<ImcEstimate | null | undefined>(undefined)
-  if (data && estimate === undefined) setEstimate(data.format.estimate ?? null)
-  const estTimer = useRef<number | null>(null)
-  const estPending = useRef<ImcEstimate | null>(null)
-  const flushEstimate = () => {
-    if (estTimer.current !== null) window.clearTimeout(estTimer.current)
-    estTimer.current = null
-    const next = estPending.current
-    estPending.current = null
-    if (next) void patchImcSheetFormat(projectId, { estimate: next }).catch((err: unknown) => setError(err))
-  }
-  const flushRef = useRef(flushEstimate)
-  useEffect(() => {
-    flushRef.current = flushEstimate
-  })
-  useEffect(() => () => flushRef.current(), [])
-  const saveEstimate = (next: ImcEstimate, now = false) => {
-    setEstimate(next)
-    estPending.current = next
-    if (estTimer.current !== null) window.clearTimeout(estTimer.current)
-    estTimer.current = now ? null : window.setTimeout(() => flushRef.current(), 600)
-    if (now) flushEstimate()
-  }
   useEffect(() => {
     if (!notice) return
     const t = window.setTimeout(() => setNotice(null), 3000)
@@ -236,8 +221,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
    * 끝의 빈 입력 줄을 맞춘다. 작업별 라벨링이 켜져 있으면 작업마다 그 작업의 빈 줄을 둔다 —
    * 작업 묶음 안에서 바로 적을 수 있게 (팀장님 2026-12-09).
    */
-  const withTail = (rows: SpendRow[], labels = labelsOn): SpendRow[] => {
+  const withTail = (rows: SpendRow[], labels = labelsOn, tail: number | null = st?.tail ?? null): SpendRow[] => {
     if (!mayEdit) return rows
+    const perJob = tail ?? BLANK_TAIL_JOB
+    const whole = tail ?? BLANK_TAIL
     const trailing = (list: SpendRow[]) => {
       let n = 0
       for (let i = list.length - 1; i >= 0 && !list[i]!.po && isBlankSpend(list[i]!); i--) n++
@@ -247,12 +234,12 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       const add: SpendRow[] = []
       for (const j of jobs) {
         const n = trailing(rows.filter((r) => r.jobId === j.id))
-        if (n < BLANK_TAIL_JOB) add.push(...Array.from({ length: BLANK_TAIL_JOB - n }, () => blankRow(j.id)))
+        if (n < perJob) add.push(...Array.from({ length: perJob - n }, () => blankRow(j.id)))
       }
       return add.length > 0 ? [...rows, ...add] : rows
     }
-    const tail = trailing(rows)
-    return tail >= BLANK_TAIL ? rows : [...rows, ...Array.from({ length: BLANK_TAIL - tail }, () => blankRow(fallbackJob))]
+    const have = trailing(rows)
+    return have >= whole ? rows : [...rows, ...Array.from({ length: whole - have }, () => blankRow(fallbackJob))]
   }
   const setAll = (next: Draft) => {
     stRef.current = next
@@ -269,7 +256,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     const built = buildSpendRows(data.lines, data.pos, fallbackJob)
     const local = (st?.rows ?? []).filter((r) => !r.po && !r.lineId && !isBlankSpend(r))
     const rows = [...built, ...local]
-    const tailed = data.mayEdit ? withTail([...rows, ...Array.from({ length: BLANK_TAIL }, () => blankRow(fallbackJob))]) : rows
+    const tailNow = st ? st.tail : (data.format.blankTail ?? null)
+    const tailed = data.mayEdit ? withTail(rows, labelsOn, tailNow) : rows
     const next: Draft = {
       rows: tailed,
       subs: Object.fromEntries(data.jobs.map((j) => [j.id, j.subtasks.map((s) => ({ ...s }))])),
@@ -278,6 +266,9 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       colOrder: st?.colOrder ?? normalizeColOrder(data.format.colOrder),
       extraRows: st?.extraRows ?? [...(data.format.extraRows ?? [])],
       state: data.project.prjState,
+      est: st ? st.est : (data.format.estimate ?? null),
+      hidden: st ? st.hidden : [...(data.format.hiddenRows ?? [])],
+      tail: tailNow,
     }
     setSt(next)
   }
@@ -425,8 +416,14 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     }
     const orderChanged = JSON.stringify(from.colOrder) !== JSON.stringify(to.colOrder)
     const extraChanged = JSON.stringify(from.extraRows) !== JSON.stringify(to.extraRows)
-    if (Object.keys(cells).length > 0 || Object.keys(cols).length > 0 || orderChanged || extraChanged) {
+    const estChanged = JSON.stringify(from.est) !== JSON.stringify(to.est)
+    const hiddenChanged = JSON.stringify(from.hidden) !== JSON.stringify(to.hidden)
+    const tailChanged = from.tail !== to.tail
+    if (Object.keys(cells).length > 0 || Object.keys(cols).length > 0 || orderChanged || extraChanged || estChanged || hiddenChanged || tailChanged) {
       patchImcSheetFormat(projectId, {
+        ...(hiddenChanged ? { hiddenRows: to.hidden } : {}),
+        ...(tailChanged ? { blankTail: to.tail } : {}),
+        ...(estChanged ? { estimate: to.est } : {}),
         ...(Object.keys(cells).length > 0 ? { cells } : {}),
         ...(Object.keys(cols).length > 0 ? { cols } : {}),
         ...(orderChanged ? { colOrder: to.colOrder } : {}),
@@ -453,9 +450,12 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       colOrder: [...before.colOrder],
       extraRows: before.extraRows.map((x) => ({ ...x })),
       state: before.state,
+      est: before.est ? { ...before.est, lines: before.est.lines.map((l) => ({ ...l })) } : null,
+      hidden: [...before.hidden],
+      tail: before.tail,
     }
     change(d)
-    d.rows = withTail(d.rows)
+    d.rows = withTail(d.rows, labelsOn, d.tail)
     setAll(d)
     persist(before, d)
     setUndoStack((u) => [...u.slice(-99), { label, before, after: d }])
@@ -487,7 +487,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       } else rows.push({ ...t, key: newKey(), lineId: undefined })
     }
     for (const c of cur.rows) if (c.po && !used.has(ident(c))) rows.push(c)
-    const next: Draft = { ...target, rows: withTail(rows) }
+    const next: Draft = { ...target, rows: withTail(rows, labelsOn, target.tail) }
     setAll(next)
     persist(cur, next)
   }
@@ -558,6 +558,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
 
   const colOrder = useMemo(() => normalizeColOrder(st?.colOrder), [st?.colOrder])
   const extraRows = useMemo(() => st?.extraRows ?? [], [st?.extraRows])
+  const hiddenRows = useMemo(() => st?.hidden ?? [], [st?.hidden])
   const stCells = st?.cells
   const freeValues = useMemo(() => {
     const out: Record<string, string> = {}
@@ -568,14 +569,14 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     return out
   }, [stCells])
   const colLetterOf = (colId: ColId) => {
-    const i = colOrder.indexOf(colId)
+    const i = (tab === 'estimate' && st?.est ? estimateCols(st.est) : colOrder).indexOf(colId)
     return i >= 0 ? colIndexToLetter(i) : colId
   }
 
   const stateNow = st?.state ?? ''
   const archiveActive = mayEdit && (stateNow === PROJECT_STATE_IMC_DONE || stateNow === PROJECT_STATE_IMC_ENDED)
 
-  const model = useMemo(
+  const projectModel = useMemo(
     () =>
       buildGrid({
         title: data?.project.prjName || data?.project.prjCode || '',
@@ -605,9 +606,30 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         colOrder,
         extraRows,
         freeValues,
+        hiddenRows: hiddenRows,
       }),
-    [data, stateNow, archiveActive, labelsOn, jobsView, spendShown, allRows, viewIncl, mayEdit, thisYear, colOrder, extraRows, freeValues],
+    [data, stateNow, archiveActive, labelsOn, jobsView, spendShown, allRows, viewIncl, mayEdit, thisYear, colOrder, extraRows, freeValues, hiddenRows],
   )
+  const stEst = st?.est ?? null
+  const customerName = projectRow.data?.cusCodeName ?? ''
+  const estGrid = useMemo(
+    () =>
+      stEst
+        ? buildEstimateGrid({
+            est: stEst,
+            title: data?.project.prjName || data?.project.prjCode || '',
+            customer: customerName,
+            salesText: data?.salesIncl ? formatMoney(data.salesIncl) : '0',
+            mayEdit,
+            freeValues,
+          })
+        : null,
+    [stEst, data, customerName, mayEdit, freeValues],
+  )
+  /** 지금 보이는 시트 — 산출내역서 탭이면 산출내역서 칸 배치. */
+  const onEst = tab === 'estimate' && !!estGrid
+  const model = onEst ? estGrid.rows : projectModel
+  const sheetCols: string[] = onEst ? estGrid.cols : colOrder
   const rowById = useMemo(() => new Map(model.map((r) => [r.id, r])), [model])
   const rowNo = useMemo(() => new Map(model.map((r, i) => [r.id, i + 1])), [model])
 
@@ -740,6 +762,42 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     d.subs[jobId] = list
     return null
   }
+  /** 산출내역서 칸 고치기 — 단가·수량은 금액에 맞춰 서로 계산 (estimateModel.editLine). */
+  const applyEst = (d: Draft, row: GridRowModel, field: EstField, raw: string): string | null => {
+    const est = d.est
+    if (!est) return null
+    const t = raw.trim()
+    const num = (x: string) => x.replace(/[,\s원₩%]/g, '')
+    const badNum = (x: string) => num(x) !== '' && estNum(num(x)) === null
+    if (field === 'issued') {
+      if (!t) return null
+      const iso = readDay(t)
+      if (!iso) return `'${t}' 은(는) 날짜로 읽을 수 없습니다.`
+      est.issued = iso
+      return null
+    }
+    if (field === 'adminRate' || field === 'profitRate' || field === 'budget') {
+      if (badNum(t)) return `'${t}' 은(는) 숫자로 읽을 수 없습니다.`
+      est[field] = num(t) || (field === 'budget' ? '' : '0')
+      return null
+    }
+    if (field === 'roundUnit') {
+      const v = readRoundUnit(t)
+      if (!v) return `절사 단위는 ${ROUND_UNITS.map(([, l]) => l).join(' · ')} 중에서 고르세요.`
+      est.roundUnit = v
+      return null
+    }
+    const i = row.estIndex
+    if (i === undefined || !est.lines[i]) return null
+    const line = est.lines[i]
+    if (field === 'price' || field === 'qty' || field === 'qty2') {
+      if (badNum(t)) return `'${t}' 은(는) 숫자로 읽을 수 없습니다.`
+      est.lines[i] = editLine(line, field, num(t), est.showQty2)
+      return null
+    }
+    est.lines[i] = { ...line, [field]: field === 'note' ? raw : t }
+    return null
+  }
   const writeCells = (label: string, edits: { rowId: string; col: ColId; text: string }[]) => {
     const problems: string[] = []
     act(label, (d) => {
@@ -763,6 +821,9 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         } else if (row.kind === 'top') {
           const p = applyTop(d, row, e.col, e.text)
           if (p) problems.push(p)
+        } else if (row.kind === 'est' && cell.est) {
+          const p = applyEst(d, row, cell.est, e.text)
+          if (p) problems.push(p)
         }
       }
     })
@@ -783,7 +844,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const ownerCol = (row: GridRowModel, col: ColId): ColId => {
     let owner: ColId = col
     let span = 0
-    for (const c of colOrder) {
+    for (const c of sheetCols) {
       const m = row.cells[c]
       if (span > 0) {
         span--
@@ -810,7 +871,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     setRanges(
       rs.map((r) => ({
         rowIds: r.rows.map((x) => String(x.rowId)).filter((id) => rowById.has(id)),
-        cols: (r.columns.some((c) => String(c.columnId) === RH) ? [...colOrder] : r.columns.map((c) => String(c.columnId)).filter((c) => c !== RH)) as ColId[],
+        cols: (r.columns.some((c) => String(c.columnId) === RH) ? [...sheetCols] : r.columns.map((c) => String(c.columnId)).filter((c) => c !== RH)) as ColId[],
       })),
     )
   }
@@ -939,6 +1000,16 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       }
     })
   }
+  /** 끝 빈 입력 줄 수 — 작업별이면 작업마다 센 것 중 가장 적은 수. */
+  const trailingBlanks = (rows: SpendRow[]): number => {
+    const count = (list: SpendRow[]) => {
+      let n = 0
+      for (let i = list.length - 1; i >= 0 && !list[i]!.po && isBlankSpend(list[i]!); i--) n++
+      return n
+    }
+    if (labelsOn && jobs.length > 0) return Math.min(...jobs.map((j) => count(rows.filter((r) => r.jobId === j.id))))
+    return count(rows)
+  }
   const addSubtaskRow = (jobId: string) => {
     setMenu(null)
     act('세부작업 행 추가', (d) => {
@@ -951,8 +1022,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const makeEstimate = () => {
     const cur = stRef.current
     const withSubs = jobs.map((j) => ({ ...j, subtasks: cur?.subs[j.id] ?? j.subtasks }))
-    const had = !!estimate
-    saveEstimate(generateEstimate(withSubs, estimate ?? null, todayKst()), true)
+    const had = !!cur?.est
+    act(had ? '산출내역서 새로고침' : '산출내역서 생성', (d) => (d.est = generateEstimate(withSubs, d.est, todayKst())))
     setTab('estimate')
     setNotice(had ? '세부작업을 다시 가져와 산출내역서를 고쳤습니다.' : "산출내역서를 만들었습니다 — 아래 '산출내역서' 시트입니다.")
   }
@@ -960,18 +1031,32 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     const ok = await askConfirm({
       title: '산출내역서 시트 삭제',
       message: "'산출내역서' 시트를 지울까요?",
-      detail: '넣어 둔 중분류·단가·수량·단위·비고도 함께 지워집니다. 되돌릴 수 없습니다.',
+      detail: '넣어 둔 중분류·단가·수량·단위·비고도 함께 지워집니다. 실행취소(Ctrl+Z)로 되돌릴 수 있습니다.',
       confirmLabel: '지우기',
       tone: 'danger',
     })
     if (!ok) return
-    estPending.current = null
-    if (estTimer.current !== null) window.clearTimeout(estTimer.current)
-    estTimer.current = null
-    setEstimate(null)
     setTab('project')
-    patchImcSheetFormat(projectId, { estimate: null }).catch((err: unknown) => setError(err))
+    act('산출내역서 시트 삭제', (d) => (d.est = null))
   }
+  /** 산출내역서 열 넣고 빼기 — 2차 수량 열을 빼면 2차 수량은 1 로 보고 수량을 다시 계산한다. */
+  const toggleEstCol = (which: 'mid' | 'qty2') => {
+    const cur = stRef.current?.est
+    if (!cur) return
+    if (which === 'mid') {
+      act(cur.showMid ? '중분류 열 빼기' : '중분류 열 넣기', (d) => {
+        if (d.est) d.est.showMid = !d.est.showMid
+      })
+      return
+    }
+    act(cur.showQty2 ? '2차 수량 열 빼기' : '2차 수량 열 넣기', (d) => {
+      if (!d.est) return
+      const on = !d.est.showQty2
+      d.est.showQty2 = on
+      d.est.lines = d.est.lines.map((l) => (estNum(l.price) ? editLine(l, 'price', l.price, on) : l))
+    })
+  }
+  const [estCal, setEstCal] = useState(false)
   const [tabMenu, setTabMenu] = useState<{ x: number; y: number } | null>(null)
   /** 작업별 라벨링 — 그 작업 묶음 끝(그 작업의 빈 줄 앞)에 지출 줄 하나. */
   const addSpendRow = (jobId: string) => {
@@ -1061,7 +1146,12 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       }
       const keys = new Set(rows.map((r) => r.spend!.key))
       const drafts = rows.filter((r) => !r.spend!.po)
-      if (drafts.length > 0) act(`행 ${String(drafts.length)}개 지우기`, (d) => (d.rows = d.rows.filter((r) => r.po || !keys.has(r.key))))
+      if (drafts.length > 0)
+        act(`행 ${String(drafts.length)}개 지우기`, (d) => {
+          d.rows = d.rows.filter((r) => r.po || !keys.has(r.key))
+          // 끝의 빈 입력 줄을 지웠으면 그 수를 기억한다 — 자동으로 다시 생기지 않게 (팀장님 2026-12-09)
+          if (drafts.some((r) => isBlankSpend(r.spend!))) d.tail = trailingBlanks(d.rows)
+        })
       if (pos.length > 0) {
         try {
           for (const r of pos) {
@@ -1083,6 +1173,14 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         for (const jobId of new Set(top.map((r) => r.jobId!))) {
           d.subs[jobId] = (d.subs[jobId] ?? []).filter((_, i) => !drop.has(`${jobId}:${String(i)}`))
         }
+      })
+      return
+    }
+    // 표 사이 빈 줄 등 — 숨겨 둔다 (팀장님 2026-12-09 '공백행 지울 수 있게'), 실행취소로 되살림
+    const blanks = rows.filter((r) => BLANK_KINDS.has(r.kind))
+    if (blanks.length > 0) {
+      act(`빈 행 ${String(blanks.length)}개 지우기`, (d) => {
+        d.hidden = [...new Set([...d.hidden, ...blanks.map((r) => r.id)])]
       })
       return
     }
@@ -1118,7 +1216,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     const rowIdx = Number(cell.dataset.cellRowidx)
     if (!Number.isInteger(colIdx) || !Number.isInteger(rowIdx) || colIdx < 1 || rowIdx < 1) return
     const row = model[rowIdx - 1]
-    const rawCol = colOrder[colIdx - 1]
+    const rawCol = sheetCols[colIdx - 1]
     if (!row || !rawCol) return
     const col = ownerCol(row, rawCol)
     const addr = `${colLetterOf(col)}${String(rowIdx)}`
@@ -1146,7 +1244,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
 
   /* --- 단축키 --- */
   const onKeyDownCapture = (e: React.KeyboardEvent) => {
-    if (imeActive.current || tabRef.current !== 'project') return
+    if (imeActive.current) return
     const t = e.target as HTMLElement
     const hidden = t.classList.contains('rg-hidden-element')
     const typing = (t.tagName === 'INPUT' && !hidden) || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT'
@@ -1189,7 +1287,6 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     const onKey = (e: KeyboardEvent) => {
       if (document.activeElement && document.activeElement !== document.body) return
       if (document.querySelector('[role="dialog"]')) return
-      if (tabRef.current !== 'project') return
       keyRunner.current?.(e)
     }
     window.addEventListener('keydown', onKey)
@@ -1204,8 +1301,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const setState = (next: string, label: string) => act(label, (d) => (d.state = next))
 
   /* --- ReactGrid 행·열 --- */
-  const widthOf = (c: ColId) => st.cols[c] ?? DEFAULT_WIDTH[c] ?? EXTRA_COL_WIDTH
-  const columns: Column[] = [{ columnId: RH, width: Math.round(44 * z) }, ...colOrder.map((c) => ({ columnId: c, width: Math.round(widthOf(c) * z), resizable: true }))]
+  /** 산출내역서 열 폭은 'e:A' 처럼 따로 저장한다. */
+  const widthKey = (c: ColId) => (onEst ? `${EST_PREFIX}${c}` : c)
+  const widthOf = (c: ColId) => st.cols[widthKey(c)] ?? (onEst ? EST_DEFAULT_WIDTH[c] : DEFAULT_WIDTH[c]) ?? EXTRA_COL_WIDTH
+  const columns: Column[] = [{ columnId: RH, width: Math.round(44 * z) }, ...sheetCols.map((c) => ({ columnId: c, width: Math.round(widthOf(c) * z), resizable: true }))]
   const headCell = (text: string, extra: Partial<SheetHeaderCell> = {}): SheetHeaderCell => ({
     type: 'sheetHeader',
     text,
@@ -1218,10 +1317,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     height: Math.round(22 * z),
     cells: [
       headCell('', { style: { background: '#E8EAED' } }),
-      ...colOrder.map((colId, idx) =>
+      ...sheetCols.map((colId, idx) =>
         headCell(
           colIndexToLetter(idx),
-          mayEdit
+          mayEdit && !onEst
             ? {
                 onMenu: (x, y) => setColMenu({ colId, x, y }),
               }
@@ -1232,10 +1331,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   }
   const gridRows: Row<SheetCell | SheetHeaderCell>[] = model.map((row) => {
     const n = rowNo.get(row.id) ?? 0
-    const rowMenu = mayEdit ? (x: number, y: number) => setMenu({ rowId: row.id, x, y }) : undefined
+    const rowMenu = mayEdit && !onEst ? (x: number, y: number) => setMenu({ rowId: row.id, x, y }) : undefined
     const cells: (SheetCell | SheetHeaderCell)[] = [headCell(String(n), rowMenu ? { onMenu: rowMenu } : {})]
     let skip = 0
-    for (const col of colOrder) {
+    for (const col of sheetCols) {
       const m = row.cells[col] ?? { text: '', editable: mayEdit, free: true, base: {} }
       if (skip > 0) {
         skip--
@@ -1258,7 +1357,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       }
       const s = styleAt(row, col)
       const f = st.cells[fmtKey(row, col)]
-      const grouped = row.kind === 'top' && col === 'A' ? { top: !row.groupFirst, bottom: !row.groupLast } : undefined
+      const grouped =
+        row.kind === 'top' && col === 'A' ? { top: !row.groupFirst, bottom: !row.groupLast } : m.joinTop || m.joinBottom ? { top: m.joinTop, bottom: m.joinBottom } : undefined
       const cell: SheetCell = {
         type: 'sheet',
         text: m.text,
@@ -1299,15 +1399,22 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           cell.caretAlways = true
         }
       }
+      if (m.est === 'issued' && m.editable) {
+        cell.onCalendar = (el) => {
+          calAnchor.current = el
+          setEstCal((v) => !v)
+        }
+      }
+      if (m.est === 'roundUnit' && m.editable) cell.choices = ROUND_UNITS.map(([, l]) => l)
       if (m.role === 'estimate') {
         cell.buttonOnly = true
         if (mayEdit) {
           cell.onOpen = makeEstimate
-          cell.openLabel = estimate ? '산출내역서 새로고침' : '산출내역서 생성'
-          cell.tooltip = estimate
+          cell.openLabel = st.est ? '산출내역서 새로고침' : '산출내역서 생성'
+          cell.tooltip = st.est
             ? "세부작업을 다시 가져와 '산출내역서' 시트를 새로 고칩니다 — 넣어 둔 중분류·단가·수량·단위·비고는 그대로"
             : "세부작업으로 '산출내역서' 시트를 만듭니다 (아래 시트 탭)"
-        } else if (estimate) {
+        } else if (st.est) {
           cell.onOpen = () => setTab('estimate')
           cell.openLabel = '산출내역서 보기'
         }
@@ -1365,8 +1472,6 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         </div>
       ) : null}
 
-      {/* 프로젝트 시트 — 산출내역서 탭일 때는 숨긴다(지우지 않아 칸 상태가 남는다) */}
-      <div style={{ display: tab === 'project' ? 'contents' : 'none' }}>
       {/* 도구모음 — PM 시트와 같은 것 중 이 시트에 맞는 것 */}
       <div className={pm.toolbar}>
         <span className={pm.group}>
@@ -1437,12 +1542,12 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         <span className={pm.group}>
           <FreezeMenu
             icon={TOOL_ICONS.freeze}
-            cols={view.freezeCols ?? 0}
-            rows={view.freezeRows ?? 0}
-            onCols={(n) => saveView({ ...view, freezeCols: n })}
-            onRows={(n) => saveView({ ...view, freezeRows: n })}
+            cols={(onEst ? view.estFreezeCols : view.freezeCols) ?? 0}
+            rows={(onEst ? view.estFreezeRows : view.freezeRows) ?? 0}
+            onCols={(n) => saveView(onEst ? { ...view, estFreezeCols: n } : { ...view, freezeCols: n })}
+            onRows={(n) => saveView(onEst ? { ...view, estFreezeRows: n } : { ...view, freezeRows: n })}
           />
-          {Object.values(filters).some((v) => v && v.length > 0) || sort ? (
+          {!onEst && (Object.values(filters).some((v) => v && v.length > 0) || sort) ? (
             <button
               type="button"
               className={pm.iconTool}
@@ -1455,7 +1560,21 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
             </button>
           ) : null}
         </span>
+        {onEst && st.est ? (
+          <span className={pm.group}>
+            <button type="button" className={pm.tool} style={{ width: 'auto', padding: '0 8px' }} disabled={!mayEdit} onClick={makeEstimate} title="세부작업의 대분류·소분류·금액을 다시 가져옵니다 — 넣어 둔 중분류·단가·수량·단위·비고는 그대로">
+              ⟳ 세부작업 다시 가져오기
+            </button>
+            <button type="button" className={`${pm.tool} ${st.est.showMid ? pm.toolOn : ''}`} style={{ width: 'auto', padding: '0 8px' }} disabled={!mayEdit} aria-pressed={st.est.showMid} title={st.est.showMid ? '중분류 열(C) 빼기 — 넣어 둔 중분류는 지우지 않습니다' : '중분류 열(C) 넣기'} onClick={() => toggleEstCol('mid')}>
+              {st.est.showMid ? '− 중분류 열' : '+ 중분류 열'}
+            </button>
+            <button type="button" className={`${pm.tool} ${st.est.showQty2 ? pm.toolOn : ''}`} style={{ width: 'auto', padding: '0 8px' }} disabled={!mayEdit} aria-pressed={st.est.showQty2} title={st.est.showQty2 ? '2차 수량 열(H·I) 빼기 — 빼면 2차 수량은 1 로 보고 수량을 다시 계산합니다' : '2차 수량 열(H·I) 넣기'} onClick={() => toggleEstCol('qty2')}>
+              {st.est.showQty2 ? '− 2차 수량 열' : '+ 2차 수량 열'}
+            </button>
+          </span>
+        ) : null}
         {/* 작업별 라벨링 켜고 끄기 (팀장님 2026-12-09) — 켜면 초록, 끄면 회색. 이 컴퓨터에 기억. */}
+        {!onEst ? (
         <span className={pm.group}>
           <button
             type="button"
@@ -1480,6 +1599,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
             작업별
           </button>
         </span>
+        ) : null}
+        {!onEst ? (
         <span className={pm.group} title="금액 보기 기준">
           <button type="button" className={`${pm.tool} ${viewIncl ? '' : pm.toolOn}`} style={{ width: 'auto', padding: '0 8px' }} onClick={() => setViewIncl(false)}>
             공급가
@@ -1488,6 +1609,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
             부·포
           </button>
         </span>
+        ) : null}
         <span className={pm.group} title="시트 배율 (5% 단위, 이 컴퓨터에 저장)">
           {TOOL_ICONS.zoom}
           <Stepper title="시트 배율" value={zoom} min={50} max={200} step={5} suffix="%" wide onChange={(n) => saveView({ ...view, zoom: n })} />
@@ -1515,6 +1637,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         onMouseDownCapture={insertFormulaRef}
       >
         <ReactGrid
+          key={onEst ? 'estimate' : 'project'}
           rows={[lettersRow, ...gridRows]}
           columns={columns}
           minRowHeight={4}
@@ -1524,10 +1647,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           onSelectionChanged={onSelectionChanged}
           onColumnResized={(id: Id, width: number) => {
             if (String(id) === RH || !mayEdit) return
-            act('열 폭', (d) => (d.cols[String(id)] = Math.max(12, Math.round(width / z))))
+            act('열 폭', (d) => (d.cols[widthKey(String(id))] = Math.max(12, Math.round(width / z))))
           }}
-          stickyTopRows={1 + Math.min(view.freezeRows ?? 0, model.length)}
-          stickyLeftColumns={1 + (view.freezeCols ?? 0)}
+          stickyTopRows={1 + Math.min((onEst ? view.estFreezeRows : view.freezeRows) ?? 0, model.length)}
+          stickyLeftColumns={1 + ((onEst ? view.estFreezeCols : view.freezeCols) ?? 0)}
           enableRangeSelection
           enableRowSelection
           enableColumnSelection
@@ -1536,26 +1659,27 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         />
         <CopyMarquee />
       </div>
-      </div>
 
-      {tab === 'estimate' && estimate ? (
-        <EstimateSheet
-          est={estimate}
-          onChange={(next) => saveEstimate(next)}
-          mayEdit={mayEdit}
-          title={data?.project.prjName || data?.project.prjCode || ''}
-          customer={projectRow.data?.cusCodeName ?? ''}
-          salesIncl={data?.salesIncl ?? null}
-          onRefresh={makeEstimate}
+      {estCal && st.est ? (
+        <CalendarPopup
+          anchor={calAnchor}
+          value={st.est.issued}
+          onPick={(v) => {
+            setEstCal(false)
+            act('발행일', (d) => {
+              if (d.est) d.est.issued = v
+            })
+          }}
+          onClose={() => setEstCal(false)}
         />
       ) : null}
 
       {/* 시트 탭 — 구글 스프레드시트처럼 아래 (팀장님 2026-12-09). 산출내역서 탭 우클릭: 삭제. */}
       <div className={css.sheetTabs} role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'project'} className={`${css.sheetTab} ${tab === 'project' ? css.sheetTabOn : ''}`} onClick={() => setTab('project')}>
+        <button type="button" role="tab" aria-selected={!onEst} className={`${css.sheetTab} ${!onEst ? css.sheetTabOn : ''}`} onClick={() => setTab('project')}>
           프로젝트 시트
         </button>
-        {estimate ? (
+        {st.est ? (
           <button
             type="button"
             role="tab"
@@ -1604,7 +1728,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
                 if (!first) return null
                 const firstIdx = model.findIndex((r) => r.id === first.id)
                 const label = rows.length === 1 ? `${String(rowNo.get(first.id) ?? '')}행` : `${String(rows.length)}개 행`
-                const deletable = rows.some((r) => r.spend || r.kind === 'top' || r.kind === 'extra')
+                const deletable = rows.some((r) => r.spend || r.kind === 'top' || r.kind === 'extra' || BLANK_KINDS.has(r.kind))
                 const canAbove = first.spend || first.kind === 'top' || firstIdx > 0
                 const subJobId = first.kind === 'job' ? first.jobId : (first.kind === 'head1' || first.kind === 'tsum') && fallbackJob ? fallbackJob : undefined
                 if (first.kind === 'spendJob') {

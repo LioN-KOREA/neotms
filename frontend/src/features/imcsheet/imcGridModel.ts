@@ -52,7 +52,7 @@ export function normalizeColOrder(colOrder?: readonly string[]): string[] {
 }
 
 /** 두 열 사이의 물리 칸 수 (중간에 추가된 열이 있으면 합친 칸이 자연스럽게 늘어난다). */
-function spanBetween(cols: readonly string[], start: string, end: string): number {
+export function spanBetween(cols: readonly string[], start: string, end: string): number {
   const a = cols.indexOf(start)
   const b = cols.indexOf(end)
   if (a < 0 || b < a) return 1
@@ -73,7 +73,10 @@ const SUM: PmStyle = { bg: '#F2F2F2', bold: true }
 const NUM: PmStyle = { align: 'right' }
 const CENTER: PmStyle = { align: 'center' }
 
-export type RowKind = 'title' | 'meta' | 'band1' | 'head1' | 'job' | 'top' | 'topEmpty' | 'tsum' | 'gap' | 'band2' | 'head2' | 'spendJob' | 'spend' | 'ssum' | 'extra'
+export type RowKind = 'title' | 'meta' | 'band1' | 'head1' | 'job' | 'top' | 'topEmpty' | 'tsum' | 'gap' | 'band2' | 'head2' | 'spendJob' | 'spend' | 'ssum' | 'extra' | 'est'
+
+/** 산출내역서 시트(estimateGridModel.ts)의 사람이 고치는 칸 — 무엇을 고치는지. */
+export type EstField = 'mid' | 'price' | 'qty' | 'unit' | 'qty2' | 'unit2' | 'note' | 'issued' | 'adminRate' | 'profitRate' | 'roundUnit' | 'budget'
 
 export interface GridCellModel {
   text: string
@@ -91,6 +94,11 @@ export interface GridCellModel {
   bad?: boolean
   /** 수식 오류 이유 (칸 툴팁으로 보인다). */
   formulaError?: string
+  /** 산출내역서 칸 — 고치면 산출내역서 값으로 간다. */
+  est?: EstField
+  /** 위·아래 칸과 합친 것처럼 (사이 가로선을 칸 색으로 덮는다). */
+  joinTop?: boolean
+  joinBottom?: boolean
 }
 
 export interface GridRowModel {
@@ -108,6 +116,8 @@ export interface GridRowModel {
   /** 같은 대분류 묶음의 첫 줄·마지막 줄 — 안쪽 가로선을 지워 합친 것처럼 보인다. */
   groupFirst?: boolean
   groupLast?: boolean
+  /** 산출내역서 줄 — est.lines 안 순서. */
+  estIndex?: number
 }
 
 export const money = (c: bigint | null) => (c === null ? '' : formatThousands(centsToText(c)))
@@ -121,7 +131,7 @@ export function formatThousands(t: string): string {
   return `${m[1]!}${int}${frac ? `.${frac}` : ''}`
 }
 
-const makeEmpty = (cols: readonly string[], mayEdit: boolean): Record<ColId, GridCellModel> =>
+export const makeEmpty = (cols: readonly string[], mayEdit: boolean): Record<ColId, GridCellModel> =>
   Object.fromEntries(cols.map((c) => [c, { text: '', editable: mayEdit, free: true, base: {} }])) as Record<ColId, GridCellModel>
 
 export interface BuildInput {
@@ -151,6 +161,8 @@ export interface BuildInput {
   freeValues?: Readonly<Record<string, string | undefined>>
   /** 수식 TODAY/NOW 기준 시각 (테스트용). */
   now?: Date
+  /** 지운 빈 줄 행 id (표 사이 빈 줄 'gap' 등, 팀장님 2026-12-09). */
+  hiddenRows?: readonly string[]
 }
 
 /** 화면 줄 열쇠 → 서식 행 열쇠 (저장된 줄·PO 는 id 로). */
@@ -189,7 +201,7 @@ function coveredCols(row: GridRowModel, cols: readonly string[]): Set<string> {
 }
 
 /** 자유 셀에 저장된 값과 '=' 수식을 적용한다 (순환 참조 방지·메모이제이션). */
-function applyFreeValuesAndFormulas(
+export function applyFreeValuesAndFormulas(
   rows: GridRowModel[],
   cols: readonly string[],
   freeValues: Readonly<Record<string, string | undefined>> | undefined,
@@ -484,7 +496,8 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
   }
   rows.push({ id: 'ssum', kind: 'ssum', fmtRow: 'ssum', cells: ssum })
 
-  const all = spliceExtraRows(rows, input.extraRows ?? [], cols, mayEdit)
+  const hidden = new Set(input.hiddenRows ?? [])
+  const all = spliceExtraRows(rows, input.extraRows ?? [], cols, mayEdit).filter((r) => !hidden.has(r.id))
   applyFreeValuesAndFormulas(all, cols, input.freeValues, input.now ?? new Date())
   return all
 }

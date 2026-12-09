@@ -252,3 +252,12 @@ describe("작업별 라벨링 (2026-12-09)", () => {
     expect(buildGrid({ ...base, jobs: [base.jobs[0]!] }).some((r) => r.kind === "spendJob" || r.kind === "job")).toBe(false);
   });
 });
+
+describe("빈 줄 지우기 (팀장님 2026-12-09)", () => {
+  const base = { title: "행사", jobs: [job("1", [["식음", "케이터링", "1000000"]])], spend: [], viewIncl: false, mayEdit: true, readAmount: read, readDay: day };
+  test("지운 빈 줄(표 사이 'gap')은 그리지 않고, 그 아래 자유 행은 그대로", () => {
+    const g = buildGrid({ ...base, hiddenRows: ["gap"], extraRows: [{ id: "ex:1", after: "gap" }] });
+    expect(g.map((r) => r.id)).not.toContain("gap");
+    expect(g.map((r) => r.kind)).toContain("extra");
+  });
+});

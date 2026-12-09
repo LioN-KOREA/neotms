@@ -96,6 +96,10 @@ export interface ImcSheetFormat {
   extraRows?: ImcExtraRow[]
   /** 산출내역서 시트 (팀장님 2026-12-09) — 만들기 전에는 없다. */
   estimate?: ImcEstimate
+  /** 지운 빈 줄 행 id (팀장님 2026-12-09). */
+  hiddenRows?: string[]
+  /** 예산 사용내역 끝 빈 입력 줄 수 — 없으면 기본. */
+  blankTail?: number
 }
 export interface ImcSheetFormatPatch {
   cells?: Record<string, ImcCellData | null>
@@ -104,6 +108,9 @@ export interface ImcSheetFormatPatch {
   extraRows?: ImcExtraRow[]
   /** 통째로 덮어쓰기, null 이면 지우기. */
   estimate?: ImcEstimate | null
+  hiddenRows?: string[]
+  /** null 이면 기본으로. */
+  blankTail?: number | null
 }
 
 /**

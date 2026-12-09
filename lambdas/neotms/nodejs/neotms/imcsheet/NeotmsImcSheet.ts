@@ -126,6 +126,10 @@ export type ImcSheetFormat = {
   extraRows?: ImcExtraRow[];
   /** 산출내역서 시트 (팀장님 2026-12-09) — 만들기 전에는 없다. 모양은 EstimateSchema. */
   estimate?: ImcEstimate;
+  /** 지운 빈 줄 (표 사이 빈 줄 등 행 id, 팀장님 2026-12-09). */
+  hiddenRows?: string[];
+  /** 예산 사용내역 끝 빈 입력 줄 수 — 없으면 기본(작업별 2·아니면 3). */
+  blankTail?: number;
 };
 
 const toProject = (row: SqlRow): ImcSheetProject => ({
@@ -311,6 +315,8 @@ const FormatOps = (projectId: string): SqlOps<ImcSheetFormat> => ({
       cols,
       ...(rawOrder && rawOrder.length > 0 ? { colOrder: rawOrder } : {}),
       ...(rawExtra ? { extraRows: rawExtra } : {}),
+      ...(Array.isArray(d["hiddenRows"]) ? { hiddenRows: d["hiddenRows"].filter((x): x is string => typeof x === "string" && x.length > 0) } : {}),
+      ...(typeof d["blankTail"] === "number" ? { blankTail: d["blankTail"] } : {}),
       ...(d["estimate"] && typeof d["estimate"] === "object" && !Array.isArray(d["estimate"]) ? { estimate: readEstimate(d["estimate"]) } : {}),
     };
   },
@@ -414,7 +420,8 @@ export async function readImcSheet(caller: NeotmsCaller, projectId: string): Pro
 /* 서식 (db/034, 팀장님 2026-12-08)                                             */
 /* -------------------------------------------------------------------------- */
 
-const CELL_KEY = v.pipe(v.string(), v.minLength(1), v.maxLength(120));
+// 산출내역서 칸 열쇠는 줄 열쇠(작업 id·대분류·소분류)를 품어 길다 — 300 까지 (2026-12-09).
+const CELL_KEY = v.pipe(v.string(), v.minLength(1), v.maxLength(300));
 const StyleValue = v.union([v.string(), v.number(), v.boolean(), v.null()]);
 const ColKey = v.pipe(v.string(), v.minLength(1), v.maxLength(16));
 const ExtraRowSchema = v.object({
@@ -510,6 +517,10 @@ export const ImcSheetFormatPatchSchema = v.object({
   extraRows: v.optional(v.pipe(v.array(ExtraRowSchema), v.maxLength(200))),
   /** 산출내역서 — 있으면 통째로 덮어쓰고, null 이면 지운다 (팀장님 2026-12-09). */
   estimate: v.optional(v.nullable(EstimateSchema)),
+  /** 지운 빈 줄 목록 — 있으면 덮어쓴다 (팀장님 2026-12-09). */
+  hiddenRows: v.optional(v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(80))), v.maxLength(100))),
+  /** 끝 빈 입력 줄 수 — null 이면 기본으로. */
+  blankTail: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(20)))),
 });
 export type ImcSheetFormatPatch = v.InferOutput<typeof ImcSheetFormatPatchSchema>;
 
@@ -535,6 +546,8 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
     const hasOrder = input.colOrder !== undefined;
     const hasExtra = input.extraRows !== undefined;
     const hasEstimate = input.estimate !== undefined;
+    const hasHidden = input.hiddenRows !== undefined;
+    const hasTail = input.blankTail !== undefined;
     await pgExecuteCount({
       sql: `
         INSERT INTO imc_sheet_format (project_id, data, updated_at, updated_by)
@@ -545,7 +558,9 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
             'cols', :colset,
             'colOrder', CASE WHEN :hasOrder THEN :colOrder ELSE NULL END,
             'extraRows', CASE WHEN :hasExtra THEN :extraRows ELSE NULL END,
-            'estimate', CASE WHEN :hasEstimate THEN :estimate ELSE NULL END
+            'estimate', CASE WHEN :hasEstimate THEN :estimate ELSE NULL END,
+            'hiddenRows', CASE WHEN :hasHidden THEN :hiddenRows ELSE NULL END,
+            'blankTail', CASE WHEN :hasTail THEN :blankTail ELSE NULL END
           )),
           now(),
           :by
@@ -556,7 +571,9 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
             'cols',  (COALESCE(imc_sheet_format.data->'cols',  '{}'::jsonb) || :colset) - :coldel,
             'colOrder', CASE WHEN :hasOrder THEN :colOrder ELSE imc_sheet_format.data->'colOrder' END,
             'extraRows', CASE WHEN :hasExtra THEN :extraRows ELSE imc_sheet_format.data->'extraRows' END,
-            'estimate', CASE WHEN :hasEstimate THEN :estimate ELSE imc_sheet_format.data->'estimate' END
+            'estimate', CASE WHEN :hasEstimate THEN :estimate ELSE imc_sheet_format.data->'estimate' END,
+            'hiddenRows', CASE WHEN :hasHidden THEN :hiddenRows ELSE imc_sheet_format.data->'hiddenRows' END,
+            'blankTail', CASE WHEN :hasTail THEN :blankTail ELSE imc_sheet_format.data->'blankTail' END
           )),
           updated_at = now(),
           updated_by = :by
@@ -573,6 +590,10 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
         param("extraRows", input.extraRows ?? null, "json"),
         param("hasEstimate", hasEstimate),
         param("estimate", input.estimate ?? null, "json"),
+        param("hasHidden", hasHidden),
+        param("hiddenRows", input.hiddenRows ?? null, "json"),
+        param("hasTail", hasTail),
+        param("blankTail", input.blankTail ?? null, "json"),
         param("by", caller.mgrId),
       ],
     });
