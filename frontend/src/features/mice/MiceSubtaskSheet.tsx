@@ -164,7 +164,7 @@ export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, 
     />
   )
   const removeBtn = (label: string, onClick: () => void) => (
-    <button type="button" className={css.del} style={{ marginLeft: 8 }} aria-label={`${label} 빼기`} title={`${label} 빼기`} disabled={disabled} onClick={onClick}>
+    <button type="button" className={css.del} style={{ marginLeft: 8, width: 'auto', height: 20, padding: '0 4px', verticalAlign: 'middle' }} aria-label={`${label} 빼기`} title={`${label} 빼기`} disabled={disabled} onClick={onClick}>
       ✕
     </button>
   )
