@@ -8,7 +8,13 @@
  *
  * 서명은 의뢰메일 국문 양식(requestMail.ko.html)의 서명 표를 그대로 잘라 쓴다 — 양식 글을 인자로 받는다.
  */
-import { deadlineKo } from '../purchaseorders/requestMailTemplate'
+
+/** '2026-12-14' → '2026-12-14(월)'. 날짜에는 시간대가 없어 UTC 로 요일을 구한다 (의뢰메일 deadlineKo 와 같은 모양). */
+const dayWithWeekday = (day: string): string => {
+  const [y, m, d] = day.split('-').map(Number)
+  if (!y || !m || !d) return day
+  return `${day}(${'일월화수목금토'[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] ?? ''})`
+}
 
 
 export interface BillingMailSender {
@@ -95,7 +101,7 @@ export function billingMailBody(f: BillingMailFacts, signature: string): string 
     bullet(v.amountWord, withVat(f.amount, f.amountVat)),
   ]
   // 발행·결제 요청일은 요일까지 — '2026-12-14(월)' (팀장님 2026-12-10, 의뢰메일 납기와 같은 모양)
-  if (f.dueDay) lines.push(bullet(v.dayWord, deadlineKo(f.dueDay, null)))
+  if (f.dueDay) lines.push(bullet(v.dayWord, dayWithWeekday(f.dueDay)))
   const memo = f.memo?.trim()
   if (memo) lines.push(bullet('비고', memo))
   lines.push(
