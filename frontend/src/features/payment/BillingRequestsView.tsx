@@ -8,6 +8,7 @@
  *   발행·입금은 프로젝트 청구·정산 탭의 줄로 남고, 프로젝트 청구상태·정산상태가 저절로 바뀐다.
  * 열 (팀장님 2026-12-07): 청구요청일 / 발행요청일 / 상태 / 청구방식 / PRCODE / 업체명 / 프로젝트명 / 고객담당자(이름) /
  *   청구요청액(공급가, 일부면 전체 매출도) / 요청자 / 메모([보기]) / 처리내용 / 관리([발행 완료]·[반려]). 엑셀은 예전 열 그대로.
+ * 발행 처리 (팀장님 2026-12-10): 맨 왼쪽 '선택' 체크박스(요청 상태만)로 여러 건을 고르고 조회 옆 [발행 처리] → BulkIssueModal.
  */
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
@@ -23,6 +24,7 @@ import { downloadXlsx } from '@/shared/utils/downloadXlsx'
 import type { XlsxSheet } from '@/shared/utils/xlsx'
 import { billStateText, resultText, settleStateText } from '@/features/projects/billingRequestMath'
 import { ActDialog, MemoButton, RequestAmount, RowButtons, type Act } from './BillingRequestParts'
+import { BulkIssueModal } from './BulkIssueModal'
 
 const total = (r: BillingRequest) => Number(r.amount) + Number(r.vat)
 
@@ -37,6 +39,18 @@ export function BillingRequestsView() {
   const rows = states.length > 0 ? (list.data?.items ?? []) : []
   const [act, setAct] = useState<Act | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [bulk, setBulk] = useState<BillingRequest[] | null>(null)
+  const pickable = rows.filter((r) => r.state === '요청')
+  const pickedRows = pickable.filter((r) => picked.has(r.id))
+  const allPicked = pickable.length > 0 && pickedRows.length === pickable.length
+  const togglePick = (id: string) =>
+    setPicked((p) => {
+      const n = new Set(p)
+      if (n.has(id)) n.delete(id)
+      else n.add(id)
+      return n
+    })
 
   if (profile && !allowed) {
     return (
@@ -145,6 +159,15 @@ export function BillingRequestsView() {
               <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
                 조회
               </button>
+              <button
+                type="button"
+                className={`${ui.btn} ${ui.btnBilling}`}
+                disabled={pickedRows.length === 0}
+                onClick={() => setBulk(pickedRows)}
+                title={pickedRows.length === 0 ? "맨 왼쪽 '선택' 칸에서 요청 건을 골라 주세요" : '고른 요청 건을 한 번에 발행 처리'}
+              >
+                발행 처리{pickedRows.length > 0 ? ` (${String(pickedRows.length)})` : ''}
+              </button>
               <button type="button" className={ui.btn} disabled={rows.length === 0} onClick={onDownload} title="지금 조건의 표를 엑셀로">
                 다운로드
               </button>
@@ -156,6 +179,16 @@ export function BillingRequestsView() {
           <table className={ui.table}>
             <thead>
               <tr>
+                <th style={{ width: 44, textAlign: 'center' }}>
+                  <input
+                    type="checkbox"
+                    aria-label="요청 건 모두 선택"
+                    title="요청 상태인 건 모두 선택·해제"
+                    checked={allPicked}
+                    disabled={pickable.length === 0}
+                    onChange={() => setPicked(allPicked ? new Set() : new Set(pickable.map((r) => r.id)))}
+                  />
+                </th>
                 <th>청구요청일</th>
                 <th>발행요청일</th>
                 <th>상태</th>
@@ -177,10 +210,20 @@ export function BillingRequestsView() {
                 error={list.error}
                 isEmpty={rows.length === 0}
                 emptyText={states.length === 0 ? '상태(요청·발행·입금·반려)를 하나 이상 켜 주세요.' : '조건에 맞는 청구 요청이 없습니다.'}
-                colSpan={13}
+                colSpan={14}
               />
               {rows.map((r) => (
                 <tr key={r.id}>
+                  <td style={{ textAlign: 'center' }}>
+                    <input
+                      type="checkbox"
+                      aria-label={`${r.prjCode ?? ''} 선택`}
+                      title={r.state === '요청' ? '발행 처리할 건 고르기' : '요청 상태인 건만 고를 수 있습니다'}
+                      disabled={r.state !== '요청'}
+                      checked={r.state === '요청' && picked.has(r.id)}
+                      onChange={() => togglePick(r.id)}
+                    />
+                  </td>
                   <td style={{ whiteSpace: 'nowrap' }}>{r.requestedAt}</td>
                   <td style={{ whiteSpace: 'nowrap' }}>{r.dueDay || <span className={ui.cellMuted}>-</span>}</td>
                   <td>
@@ -216,6 +259,16 @@ export function BillingRequestsView() {
         </div>
       </div>
 
+      {bulk ? (
+        <BulkIssueModal
+          rows={bulk}
+          onClose={() => setBulk(null)}
+          onDone={(m) => {
+            setNotice(m)
+            setPicked(new Set())
+          }}
+        />
+      ) : null}
       {act ? <ActDialog act={act} onClose={() => setAct(null)} onDone={setNotice} /> : null}
     </div>
   )
