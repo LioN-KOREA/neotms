@@ -1,0 +1,90 @@
+// MICE PO 등록 (팀장님 2026-12-10, db/042).
+import { readFileSync } from "fs";
+import path from "path";
+import {
+  blankMiceLine,
+  checkMiceLines,
+  isBlankMiceLine,
+  micePoInput,
+  payFromText,
+  readMiceDay,
+  withMiceDay,
+} from "../frontend/src/features/mice/micePo";
+
+const W = (won: number) => BigInt(won) * 100n;
+const line = (p: Partial<ReturnType<typeof blankMiceLine>>) => ({ ...blankMiceLine("김재윤"), ...p });
+
+describe("MICE PO 줄", () => {
+  it("기본: 공제방식 부가세 공제, 결제방식 비어 있음, 지출자명 = 작성자", () => {
+    const l = blankMiceLine("김재윤");
+    expect(l.kind).toBe("vat");
+    expect(l.pay).toBe("");
+    expect(l.spender).toBe("김재윤");
+    expect(isBlankMiceLine(l)).toBe(true);
+  });
+  it("지출일자는 어떤 모양이든 읽고 yyyy.mm.dd 로", () => {
+    expect(withMiceDay(line({}), "20261210").day).toBe("2026.12.10");
+    expect(withMiceDay(line({}), "2026-12-10(목)").day).toBe("2026.12.10");
+    expect(readMiceDay("2026.12.10")).toBe("2026-12-10");
+    expect(readMiceDay("12/10", 2026)).toBe("2026-12-10");
+    expect(withMiceDay(line({}), "아무거나").iso).toBeUndefined();
+  });
+  it("결제방식: 목록 값 또는 직접 입력, '세금계산' 은 세금계산서", () => {
+    expect(payFromText("법인카드")).toEqual({ pay: "법인카드", payCustom: false });
+    expect(payFromText("세금계산")).toEqual({ pay: "세금계산서", payCustom: false });
+    expect(payFromText("상품권")).toEqual({ pay: "상품권", payCustom: true });
+  });
+  it("결제방식이 빈 줄은 저장 안 됨 (빨간 표시 줄 번호)", () => {
+    const res = checkMiceLines([line({ day: "2026.12.10", amount: "110000" }), blankMiceLine("x")]);
+    expect(res.problem).toContain("결제방식");
+    expect(res.noPay).toEqual([0]);
+    const ok = checkMiceLines([line({ day: "2026.12.10", amount: "110000", pay: "계좌이체" })]);
+    expect(ok.problem).toBeNull();
+    expect(ok.rows).toHaveLength(1);
+  });
+  it("저장 내용: po_type MICE, 부가세 공제면 공제 후 = 공급가, 새 칸 넷", () => {
+    const i = micePoInput(
+      line({ major: "숙박", minor: "호텔", vendor: "OO호텔", memo: "객실", pay: "법인카드" }),
+      "2026-12-10",
+      W(110_000),
+      { jobCategory: "mice_event", moneyState: "미지급", content: null },
+    );
+    expect(i).toMatchObject({
+      poType: "MICE",
+      poMajor: "숙박",
+      poSubtask: "호텔",
+      poVendor: "OO호텔",
+      poPayMethod: "법인카드",
+      poSpender: "김재윤",
+      poTax: "10",
+      poTaxSum: "110000",
+      poPriceSum: "100000",
+      poTaxPrice: "10000",
+      poSday: "2026-12-10",
+      poMoneyDay: "2026-12-10",
+    });
+  });
+});
+
+describe("MICE PO 창 연결·DB", () => {
+  const src = (f: string) => readFileSync(path.join(__dirname, "..", f), "utf8");
+  it("db/042 는 PO 에 칸 넷, 서버가 읽고 쓴다", () => {
+    const sql = src("db/042_mice_po_fields.sql");
+    for (const c of ["po_major", "po_vendor", "po_pay_method", "po_spender"]) {
+      expect(sql).toContain(`ADD COLUMN IF NOT EXISTS ${c}`);
+      expect(src("lambdas/neotms/nodejs/neotms/purchase-orders/NeotmsPurchaseOrder.dbops.ts")).toContain(`column: "${c}"`);
+    }
+  });
+  it("MICE 사람·MICE 프로젝트·MICE PO 수정이면 MICE PO 창", () => {
+    const m = src("frontend/src/features/purchaseorders/PurchaseOrderFormModal.tsx");
+    expect(m).toContain("projectKind === 'mice'");
+    expect(m).toContain("<MicePoModal");
+    expect(src("frontend/src/features/projects/ProjectDetailView.tsx")).toContain("projectKind={project ? kindOfField(project.prjField, codesAll) : undefined}");
+  });
+  it("시트 공통 규칙 — 실행취소·행 우클릭·쓰는 칸 보이기", () => {
+    const m = src("frontend/src/features/mice/MicePoModal.tsx");
+    expect(m).toContain("useSheetUndo<MiceLine[]>");
+    expect(m).toContain("useSheetRowMenu(");
+    expect(m).toContain("revealCell(e.target)");
+  });
+});

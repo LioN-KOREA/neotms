@@ -8,6 +8,7 @@ import {
   codeOptions,
   COIN_CODES,
   isLinguistic,
+  JOB_STATE_IN_PROGRESS,
   JOB_STATE_WAITING,
   JOB_STATES,
   JOB_TYPE_LINGUISTIC,
@@ -320,7 +321,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
     jobSdayTime: job ? (job.jobSdayTime ?? '') : imc || miceStart ? '' : nowTimeKst(),
     jobEday: toDateInputValue(job?.jobEday),
     jobEdayTime: job?.jobEdayTime ?? '',
-    jobState: job?.jobState ?? JOB_STATE_WAITING,
+    // IMC·MICE 작업은 '진행' 으로 시작 (팀장님 2026-12-10 — 인계 흐름이 없는 작업), 번역 작업은 '대기'(인계 때 진행).
+    jobState: job?.jobState ?? (imc || miceStart ? JOB_STATE_IN_PROGRESS : JOB_STATE_WAITING),
     jobMemo: job?.jobMemo ?? '',
   })
   /** 처음 연 때의 값 — 그룹 수정은 **바꾼 공통 칸만** 보낸다(작업마다 다른 작업명·날짜를 첫 작업 값으로 덮지 않게). */
@@ -481,7 +483,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   if (!job && !imc && fetchedKind === 'mice' && projectRow.data && kindSeeded !== projectRow.data.id && kindSeeded !== 'touched') {
     setKindSeeded(projectRow.data.id)
     if (form.jobType !== 'MICE' && isLinguistic(form.jobType)) {
-      setForm((prev) => ({ ...prev, jobType: 'MICE', workCode: '기타', jobSdayTime: '' }))
+      setForm((prev) => ({ ...prev, jobType: 'MICE', workCode: '기타', jobSdayTime: '', jobState: prev.jobState === JOB_STATE_WAITING ? JOB_STATE_IN_PROGRESS : prev.jobState }))
     }
   }
   /** MICE 작업 창 — MICE 사람이거나, 업무 구분이 MICE 인 작업 (MICE 프로젝트의 새 작업·기존 MICE 작업 포함). */

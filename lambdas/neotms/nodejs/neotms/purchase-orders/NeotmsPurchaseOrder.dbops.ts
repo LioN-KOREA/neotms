@@ -194,6 +194,11 @@ export type PurchaseOrderRow = {
   poContent: string | null;
   /** IMC PO 소분류 (db/031) — 작업 세부작업의 소분류. */
   poSubtask?: string | null;
+  /** MICE PO (db/042). */
+  poMajor?: string | null;
+  poVendor?: string | null;
+  poPayMethod?: string | null;
+  poSpender?: string | null;
   poState: string | null;
   /** When the state last changed. Written by the server, not by the client. */
   poStateDt: string | null;
@@ -270,6 +275,10 @@ const poColumns = (q: string): string => `
   ${q}.po_lang          AS po_lang,
   ${q}.po_content       AS po_content,
   ${q}.po_subtask       AS po_subtask,
+  ${q}.po_major         AS po_major,
+  ${q}.po_vendor        AS po_vendor,
+  ${q}.po_pay_method    AS po_pay_method,
+  ${q}.po_spender       AS po_spender,
   ${q}.po_state         AS po_state,
   ${q}.po_state_dt      AS po_state_dt,
   ${q}.po_approved      AS po_approved,
@@ -394,6 +403,10 @@ export const toPurchaseOrderRow = (row: SqlRow): PurchaseOrderRow => ({
   poLang: readText(row, "po_lang"),
   poContent: readText(row, "po_content"),
   poSubtask: readText(row, "po_subtask"),
+  poMajor: readText(row, "po_major"),
+  poVendor: readText(row, "po_vendor"),
+  poPayMethod: readText(row, "po_pay_method"),
+  poSpender: readText(row, "po_spender"),
   poState: readText(row, "po_state"),
   poStateDt: readText(row, "po_state_dt"),
   // `?? false` rather than `?? null`: the column is NOT NULL, so the only way this reads undefined
@@ -767,6 +780,10 @@ const PO_FIELDS: readonly FieldSpec<PurchaseOrderUpdate & { jobId?: string }>[] 
   { column: "po_lang", kind: "text", read: (i) => i.poLang },
   { column: "po_content", kind: "text", read: (i) => i.poContent },
   { column: "po_subtask", kind: "text", read: (i) => i.poSubtask },
+  { column: "po_major", kind: "text", read: (i) => i.poMajor },
+  { column: "po_vendor", kind: "text", read: (i) => i.poVendor },
+  { column: "po_pay_method", kind: "text", read: (i) => i.poPayMethod },
+  { column: "po_spender", kind: "text", read: (i) => i.poSpender },
   { column: "po_state", kind: "text", read: (i) => i.poState },
   { column: "po_invoice_state", kind: "text", read: (i) => i.poInvoiceState },
   { column: "po_money_state", kind: "text", read: (i) => i.poMoneyState },

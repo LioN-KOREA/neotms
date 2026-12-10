@@ -38,17 +38,28 @@ import { dayLabel, fillPoLines, lineIso, withDay, type Line } from './poGrid'
 import { imcPoInput } from './imcPoInput'
 import { centsToText, deduct, deductFromRate, DEDUCT_KINDS, toCents, type DeductKind } from './imc'
 
-export type PoKind = 'trans' | 'imc'
+export type PoKind = 'trans' | 'imc' | 'mice'
+const PO_KIND_LABEL: Record<PoKind, string> = { trans: '번역 PO', imc: 'IMC PO', mice: 'MICE PO' }
 
-/** PO 구분 토글 — 번역 PO / IMC PO (IMC 사용자에게만). */
-export function PoKindToggle({ value, onChange, disabled }: { value: PoKind; onChange: (v: PoKind) => void; disabled?: boolean }) {
+/** PO 구분 토글 — 번역 PO / IMC PO (IMC 사용자), 번역 PO / MICE PO (MICE 사용자·MICE 프로젝트, 2026-12-10). */
+export function PoKindToggle({
+  value,
+  onChange,
+  disabled,
+  kinds = ['trans', 'imc'],
+}: {
+  value: PoKind
+  onChange: (v: PoKind) => void
+  disabled?: boolean
+  kinds?: readonly PoKind[]
+}) {
   return (
     <div className={ui.field}>
       <span className={ui.label}>PO 구분</span>
       <span className={ui.jobTabs} role="group" aria-label="PO 구분">
-        {(['trans', 'imc'] as const).map((k) => (
+        {kinds.map((k) => (
           <button key={k} type="button" disabled={disabled} className={`${ui.jobTab} ${value === k ? ui.jobTabOn : ''}`} aria-pressed={value === k} onClick={() => onChange(k)}>
-            {k === 'trans' ? '번역 PO' : 'IMC PO'}
+            {PO_KIND_LABEL[k]}
           </button>
         ))}
       </span>

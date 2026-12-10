@@ -536,6 +536,11 @@ export const PurchaseOrderCreateSchema = v.object({
   poContent: settable(text(5000)),
   /** IMC PO 소분류 (db/031). */
   poSubtask: settable(text(100)),
+  /** MICE PO 대분류·협력업체·결제방식·지출자명 (db/042). */
+  poMajor: settable(text(100)),
+  poVendor: settable(text(200)),
+  poPayMethod: settable(text(50)),
+  poSpender: settable(text(100)),
   poState: settable(text(50)),
   poInvoiceState: settable(text(50)),
   poMoneyState: settable(text(50)),

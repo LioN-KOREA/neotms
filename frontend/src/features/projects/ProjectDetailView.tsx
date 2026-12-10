@@ -1653,6 +1653,7 @@ export function ProjectDetailView() {
         <PurchaseOrderFormModal
           purchaseOrder={editingPo}
           fixedJob={poForJob}
+          projectKind={project ? kindOfField(project.prjField, codesAll) : undefined}
           /*
            * 작업이 정해져 있지 않을 때(PO 카드의 'PO 추가')만 뜻이 있다. 수정이거나 `fixedJob`
            * 이 있으면 폼이 작업 선택란 대신 정해진 작업을 글로 보여 주므로 쓰이지 않는다.

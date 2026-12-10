@@ -93,6 +93,9 @@ export const projectStatesFor = (imc: boolean): readonly CodeOption[] => (imc ? 
  */
 export const JOB_STATE_WAITING = '대기'
 
+/** 작업 '진행' — IMC·MICE 작업의 등록 기본값 (팀장님 2026-12-10). */
+export const JOB_STATE_IN_PROGRESS = '진행'
+
 /** 작업(JOB) 진행 상태. 첫 항목이 등록 기본값이다. */
 export const JOB_STATES: readonly CodeOption[] = [
   opt(JOB_STATE_WAITING),

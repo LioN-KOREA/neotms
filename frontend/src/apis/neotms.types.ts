@@ -1409,6 +1409,11 @@ export interface PurchaseOrderRow {
   poContent: string | null
   /** IMC PO 소분류 (db/031). */
   poSubtask?: string | null
+  /** MICE PO 대분류·협력업체·결제방식·지출자명 (db/042). */
+  poMajor?: string | null
+  poVendor?: string | null
+  poPayMethod?: string | null
+  poSpender?: string | null
   poState: string | null
   poStateDt: string | null
   /**
@@ -1495,6 +1500,11 @@ export interface PurchaseOrderInput {
   poLang?: string | null
   poContent?: string | null
   poSubtask?: string | null
+  /** MICE PO 대분류·협력업체·결제방식·지출자명 (db/042). */
+  poMajor?: string | null
+  poVendor?: string | null
+  poPayMethod?: string | null
+  poSpender?: string | null
   poState?: string | null
   poStateDt?: string | null
   poInvoiceState?: string | null

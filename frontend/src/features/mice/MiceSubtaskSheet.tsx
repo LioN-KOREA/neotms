@@ -236,7 +236,7 @@ export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, 
           undoer.breakGroup()
           revealCell(e.target)
         }}>
-        <table className={css.grid}>
+        <table className={`${css.grid} ${mc.grid3}`}>
           <colgroup>
             <col style={{ width: 36 }} />
             {keys.map((k) => (
@@ -299,7 +299,7 @@ export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, 
             </tr>
             <tr>
               {keys.slice(3, 3 + priceCols).map((k) => (
-                <th key={k} className={`${css.colHead} ${css.nameHead}`}>
+                <th key={k} className={`${css.colHead} ${css.nameHead} ${mc.subHead}`}>
                   {NAMES[k]}
                 </th>
               ))}
