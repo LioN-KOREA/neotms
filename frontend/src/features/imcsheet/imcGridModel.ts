@@ -73,7 +73,31 @@ const SUM: PmStyle = { bg: '#F2F2F2', bold: true }
 const NUM: PmStyle = { align: 'right' }
 const CENTER: PmStyle = { align: 'center' }
 
-export type RowKind = 'title' | 'meta' | 'band1' | 'head1' | 'job' | 'top' | 'topEmpty' | 'tsum' | 'gap' | 'band2' | 'head2' | 'spendJob' | 'spend' | 'ssum' | 'extra' | 'est'
+export type RowKind =
+  | 'title'
+  | 'meta'
+  | 'band1'
+  | 'head1'
+  | 'job'
+  | 'top'
+  | 'topEmpty'
+  | 'tsum'
+  | 'gap'
+  | 'band2'
+  | 'head2'
+  | 'spendJob'
+  | 'spend'
+  | 'ssum'
+  | 'extra'
+  | 'est'
+  /** MICE 시트 (2026-12-10) — 머리 정보 줄 · 작업 계산 칸 줄. */
+  | 'info'
+  | 'mcalc'
+  /** MICE 산출내역서 세부작업 줄 (job_subtasks 와 이어짐). */
+  | 'mtop'
+  /** MICE 원가보고서 줄 (지출 소항목·합친 묶음·견적만 있는 내용). */
+  | 'cost'
+  | 'sign'
 
 /** 산출내역서 시트(estimateGridModel.ts)의 사람이 고치는 칸 — 무엇을 고치는지. */
 export type EstField = 'mid' | 'price' | 'qty' | 'unit' | 'qty2' | 'unit2' | 'note' | 'issued' | 'adminRate' | 'profitRate' | 'roundUnit' | 'budget'
@@ -89,7 +113,7 @@ export interface GridCellModel {
   base: PmStyle
   colspan?: number
   /** 이 칸의 할 일 (화면이 붙인다). */
-  role?: 'subtask' | 'day' | 'kind' | 'register' | 'major' | 'minor' | 'code' | 'state' | 'archive' | 'estimate'
+  role?: 'subtask' | 'day' | 'kind' | 'register' | 'major' | 'minor' | 'code' | 'state' | 'archive' | 'estimate' | 'pay' | 'approval'
   /** 빨간 글씨 (못 읽은 날짜·금액, 마이너스 잔액, 수식 오류). */
   bad?: boolean
   /** 수식 오류 이유 (칸 툴팁으로 보인다). */
@@ -122,6 +146,8 @@ export interface GridRowModel {
   groupLast?: boolean
   /** 산출내역서 줄 — est.lines 안 순서. */
   estIndex?: number
+  /** MICE 원가보고서 줄 (2026-12-10) — 합칠 수 있는 줄의 열쇠들·합친 묶음 id·지금 내용. */
+  cost?: { members: string[]; groupId?: string; content: string; contentEditable: boolean }
 }
 
 export const money = (c: bigint | null) => (c === null ? '' : formatThousands(centsToText(c)))

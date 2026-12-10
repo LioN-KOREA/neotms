@@ -6,30 +6,32 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { neotmsApi } from './neotms.client'
 
-import type { ImcSheetFormat, ImcSheetFormatPatch, ImcSheetLine, ImcSheetLineInput, ImcSheetPerson, ImcSheetProject, ImcSheetView } from './imcSheet.types'
+import type { ImcSheetFormat, ImcSheetFormatPatch, ImcSheetKind, ImcSheetLine, ImcSheetLineInput, ImcSheetPerson, ImcSheetProject, ImcSheetView } from './imcSheet.types'
 export type * from './imcSheet.types'
 
 const BASE = '/api/v0/imc-sheet'
 
 export const imcSheetKeys = {
   all: ['imc-sheet'] as const,
-  people: ['imc-sheet', 'people'] as const,
-  projects: (staffId: string) => ['imc-sheet', 'projects', staffId] as const,
+  people: (kind: ImcSheetKind = 'IMC') => ['imc-sheet', 'people', kind] as const,
+  projects: (staffId: string, kind: ImcSheetKind = 'IMC') => ['imc-sheet', 'projects', staffId, kind] as const,
   sheet: (projectId: string) => ['imc-sheet', 'sheet', projectId] as const,
 }
 
-export function useImcSheetPeople() {
+/** 사람 고르기 — 그 종류의 직원 (IMC / MICE, 2026-12-10). */
+export function useImcSheetPeople(kind: ImcSheetKind = 'IMC') {
   return useQuery({
-    queryKey: imcSheetKeys.people,
-    queryFn: ({ signal }) => neotmsApi<{ items: ImcSheetPerson[] }>(`${BASE}/people`, { signal }),
+    queryKey: imcSheetKeys.people(kind),
+    queryFn: ({ signal }) => neotmsApi<{ items: ImcSheetPerson[] }>(`${BASE}/people?kind=${kind}`, { signal }),
     staleTime: 5 * 60_000,
   })
 }
 
-export function useImcSheetProjects(staffId: string | null) {
+/** 그 사람이 총괄PM·담당PM·작업 담당PM 인 그 종류의 프로젝트 (2026-12-10). */
+export function useImcSheetProjects(staffId: string | null, kind: ImcSheetKind = 'IMC') {
   return useQuery({
-    queryKey: imcSheetKeys.projects(staffId ?? ''),
-    queryFn: ({ signal }) => neotmsApi<{ items: ImcSheetProject[] }>(`${BASE}/projects?staffId=${encodeURIComponent(staffId ?? '')}`, { signal }),
+    queryKey: imcSheetKeys.projects(staffId ?? '', kind),
+    queryFn: ({ signal }) => neotmsApi<{ items: ImcSheetProject[] }>(`${BASE}/projects?staffId=${encodeURIComponent(staffId ?? '')}&kind=${kind}`, { signal }),
     enabled: !!staffId,
   })
 }

@@ -974,9 +974,9 @@ const handleBillingFile: RRHandler = async (request) => {
   const id = recordId(request);
   return id ? billingFileUrl(id, request) : NOT_A_RECORD_ID;
 };
-// IMC 업무 워크시트 (팀장님 2026-12-08, db/033). 보기·고치기 권한은 매니저가 본다 (IMC 속성·PM·직위 팀장 이상).
+// IMC 업무 워크시트 (팀장님 2026-12-08, db/033) · MICE 업무 워크시트 (2026-12-10, ?kind=MICE). 보기·고치기 권한은 매니저가 본다 (IMC·MICE 속성·PM·직위 팀장 이상).
 const IMC_SHEET = "/api/v0/imc-sheet";
-const handleImcSheetPeople: RRHandler = async (request) => listImcSheetPeople(callerOf(request));
+const handleImcSheetPeople: RRHandler = async (request) => listImcSheetPeople(callerOf(request), request);
 const handleImcSheetProjects: RRHandler = async (request) => listImcSheetProjects(callerOf(request), request);
 const handleReadImcSheet: RRHandler = async (request) => {
   const id = recordId(request);

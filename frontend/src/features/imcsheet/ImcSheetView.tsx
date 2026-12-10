@@ -6,11 +6,14 @@
  *
  * 고치기: 그 프로젝트의 PM 이거나 팀장 이상인 IMC 직원, 관리자 (서버가 mayEdit 로 알려 주고 쓰기마다 다시 본다).
  * 사용내역의 PO 없는 줄은 칸을 떠날 때 저장된다. [등록] = 그 줄 값을 채운 IMC PO 등록창, [PO 생성됨] = 그 PO 수정창.
+ *
+ * MICE 업무 워크시트 (팀장님 2026-12-10) — kind="MICE": 같은 화면, 사람 고르기는 MICE 직원, 목록은 그 사람이
+ * 총괄PM·담당PM·작업 담당PM 인 MICE 프로젝트, 시트는 산출내역서·지출상세내역 두 탭(ImcGrid 의 MICE 모양).
  */
 import { useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useProfile } from '@/apis/queries/neotms.query'
-import { useImcSheetPeople, useImcSheetProjects, type ImcSheetProject } from '@/apis/imcSheet.api'
+import { useImcSheetPeople, useImcSheetProjects, type ImcSheetKind, type ImcSheetProject } from '@/apis/imcSheet.api'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import ui from '@/shared/ui/ui.module.css'
 import { ImcProjectSheet } from './ImcGrid'
@@ -29,12 +32,12 @@ const personLabel = (p: { id: string; name: string | null; team: string | null; 
 /* 화면 — 왼쪽 목록 + 시트                                                       */
 /* -------------------------------------------------------------------------- */
 
-export function ImcSheetView() {
+export function ImcSheetView({ kind = 'IMC' }: { kind?: ImcSheetKind }) {
   const { data: profile } = useProfile()
   const [params, setParams] = useSearchParams()
-  const people = useImcSheetPeople()
+  const people = useImcSheetPeople(kind)
   const staffId = params.get('s') || profile?.staffId || null
-  const projects = useImcSheetProjects(staffId)
+  const projects = useImcSheetProjects(staffId, kind)
   const items = projects.data?.items ?? []
   const live = items.filter((p) => p.prjState !== ENDED)
   const ended = items.filter((p) => p.prjState === ENDED)
@@ -92,7 +95,7 @@ export function ImcSheetView() {
     <div className={css.page}>
       {folded ? null : (
       <aside className={css.side}>
-        <div className={css.sideHead}>IMC 업무 워크시트</div>
+        <div className={css.sideHead}>{kind} 업무 워크시트</div>
         <label className={css.personLabel} htmlFor="imc-sheet-person">
           사람
         </label>
@@ -107,7 +110,7 @@ export function ImcSheetView() {
 
         <div className={css.group}>진행 프로젝트</div>
         {projects.isLoading ? <p className={css.empty}>불러오는 중…</p> : null}
-        {!projects.isLoading && live.length === 0 ? <p className={css.empty}>PM 으로 들어간 진행 중인 IMC 프로젝트가 없습니다.</p> : null}
+        {!projects.isLoading && live.length === 0 ? <p className={css.empty}>PM 으로 들어간 진행 중인 {kind} 프로젝트가 없습니다.</p> : null}
         {live.map(projectButton)}
 
         <button type="button" className={css.folder} aria-expanded={endedOpen || pickedEnded} onClick={() => setEndedOpen(!(endedOpen || pickedEnded))}>

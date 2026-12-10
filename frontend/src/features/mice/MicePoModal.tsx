@@ -4,8 +4,13 @@
  *   시트: 대분류 / 소분류 (그 작업 MICE 세부작업에서 고르기 + 직접 입력) / 지출일자(어떤 모양이든, 달력, yyyy.mm.dd) /
  *         협력업체 / 지출내역 / 지출금액(부가세 포함) / 공제방식(부가세 공제 기본) / 공제 후 금액 / 결제방식(필수) / 지출자명(작성자 기본)
  * 시트 공통 규칙: 실행취소(useSheetUndo) · 행 우클릭(useSheetRowMenu) · 쓰는 칸 보이기(sheetReveal) · 여러 칸 붙여넣기 · 칸 복사 점선.
+ *
+ * 여러 PO 수정 (팀장님 2026-12-10, bulkPos): 작업마다 구역 — 작업 제목 줄 → 그 작업 PO 줄 → 작업 합계, 맨 아래 전체 합계.
+ *   구역 안에 새로 넣은 줄은 그 작업의 새 PO 가 된다. 작업 사이 옮기기는 없다(한 건씩 수정에서).
+ *   지급·비고는 PO 마다 값을 지키고, 다르면 '줄마다 다름' — 바꾸면 모든 PO 에 적용.
+ * 업무 워크시트 [등록] (seed): 시트 줄 값을 채운 등록창.
  */
-import { useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
+import { Fragment, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { useCreatePurchaseOrder, useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import { useJob, useJobs, useProfile } from '@/apis/queries/neotms.query'
 import { codeOptions, MONEY_STATE_UNPAID, MONEY_STATES } from '@/apis/neotms.codes'
@@ -60,9 +65,21 @@ interface Props {
   onKindChange: (k: PoKind, projectId?: string | null) => void
   onClose: () => void
   onSaved: (message: string, saved?: { id: string; poCode: string }) => void
+  /** 여러 MICE PO 한꺼번에 수정 (같은 프로젝트). */
+  bulkPos?: readonly PurchaseOrderRow[]
+  /** 업무 워크시트 [등록] — 이 값으로 첫 줄을 채운다. */
+  seed?: { line: MiceLine }
 }
 
-export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onKindChange, onClose, onSaved }: Props) {
+const MIXED = '__mixed'
+
+/** 여러 PO 의 같은 값 — 모두 같으면 그 값, 다르면 MIXED. */
+function common(values: readonly string[]): string {
+  return values.every((v) => v === values[0]) ? (values[0] ?? '') : MIXED
+}
+
+export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, onKindChange, onClose, onSaved, bulkPos, seed }: Props) {
+  const bulk = bulkPos && bulkPos.length > 0 ? bulkPos : null
   const createPo = useCreatePurchaseOrder()
   const updatePo = useUpdatePurchaseOrder()
   const pending = createPo.isPending || updatePo.isPending
@@ -82,16 +99,31 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
   const onlyJob = !po && !jobPick && !jobsQuery.isFetching ? (miceJobs.length === 1 ? miceJobs[0] : jobs.length === 1 ? jobs[0] : undefined) : undefined
   if (onlyJob) setJobPick({ id: onlyJob.id, title: onlyJob.jobName || onlyJob.jobCode })
 
-  const [moneyState, setMoneyState] = useState(po ? (po.poMoneyState ?? '') : MONEY_STATE_UNPAID)
-  const [memo, setMemo] = useState(po?.poContent ?? '')
-  const [lines, setLines] = useState<MiceLine[]>(() => (po ? [miceLineFromPo(po)] : Array.from({ length: START_ROWS }, () => blankMiceLine(me))))
+  const [moneyState, setMoneyState] = useState(
+    bulk ? common(bulk.map((p) => p.poMoneyState ?? '')) : po ? (po.poMoneyState ?? '') : MONEY_STATE_UNPAID,
+  )
+  const memoMixed = bulk ? common(bulk.map((p) => p.poContent ?? '')) === MIXED : false
+  const [memo, setMemo] = useState(bulk ? (memoMixed ? '' : (bulk[0]?.poContent ?? '')) : (po?.poContent ?? ''))
+  const [memoTouched, setMemoTouched] = useState(false)
+  const [lines, setLines] = useState<MiceLine[]>(() => {
+    if (bulk) {
+      // 작업 순서(처음 나온 차례)대로 묶고, 작업 안은 받은 차례대로.
+      const order = [...new Set(bulk.map((p) => p.jobId))]
+      return [...bulk].sort((a, b) => order.indexOf(a.jobId) - order.indexOf(b.jobId)).map(miceLineFromPo)
+    }
+    if (po) return [miceLineFromPo(po)]
+    if (seed) return [seed.line, ...Array.from({ length: 2 }, () => blankMiceLine(me))]
+    return Array.from({ length: START_ROWS }, () => blankMiceLine(me))
+  })
   /* 작성자 이름이 늦게 오면 빈 지출자명을 채운다 (한 번). */
-  const [meSeeded, setMeSeeded] = useState(!!po || !!me)
+  const [meSeeded, setMeSeeded] = useState(!!po || !!bulk || !!me)
   if (!meSeeded && me) {
     setMeSeeded(true)
     setLines(lines.map((l) => (l.spender ? l : { ...l, spender: me })))
   }
   const blank = () => blankMiceLine(me)
+  /** 여러 PO 수정 — at 자리에 넣는 새 줄의 작업 (위 줄, 없으면 아래 줄의 작업). */
+  const blankAt = (at: number): MiceLine => ({ ...blank(), ...(bulk ? { jobId: lines[at - 1]?.jobId ?? lines[at]?.jobId } : {}) })
   const [active, setActive] = useState<{ r: number; c: number }>({ r: 0, c: 0 })
 
   const undoer = useSheetUndo<MiceLine[]>(lines, (next) => {
@@ -107,16 +139,17 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
     )
   const rowMenu = useSheetRowMenu({
     disabled: pending || !!po,
-    onInsert: (at, n) => edit([...lines.slice(0, at), ...Array.from({ length: n }, blank), ...lines.slice(at)]),
+    onInsert: (at, n) => edit([...lines.slice(0, at), ...Array.from({ length: n }, () => blankAt(at)), ...lines.slice(at)]),
+    // 여러 PO 수정에서 이미 있는 PO 줄은 여기서 지우지 않는다 (PO 삭제는 PO 목록에서) — onDelete 가 남긴다.
     onDelete: (picked) => {
-      const left = lines.filter((_, i) => !picked.has(i))
+      const left = lines.filter((l, i) => !picked.has(i) || (bulk && !!l.poId))
       edit(left.length > 0 ? left : [blank()])
     },
   })
   const addRows = (n: number) => edit([...lines, ...Array.from({ length: n }, blank)])
 
   /* 대분류·소분류 목록 — 그 작업의 MICE 세부작업 (맞춤 줄 포함, 설정 줄 제외). */
-  const subs = visibleSubtasks(job?.jobSubtasks ?? [])
+  const subs = bulk ? jobs.filter((j) => bulk.some((p) => p.jobId === j.id)).flatMap((j) => visibleSubtasks(j.jobSubtasks ?? [])) : visibleSubtasks(job?.jobSubtasks ?? [])
   const majors = [...new Set(subs.map((s) => s.major.trim()).filter(Boolean))]
   const minorsOf = (major: string) => [...new Set(subs.filter((s) => !major.trim() || s.major.trim() === major.trim()).map((s) => s.minor.trim()).filter(Boolean))]
   /** 소분류를 고르면 대분류가 비어 있을 때 그 소분류의 대분류로. */
@@ -192,7 +225,11 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
     const k = EDIT_COLS.indexOf(c)
     if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'ArrowDown') {
       e.preventDefault()
-      if (r === lines.length - 1 && !po) {
+      if (bulk && (r === lines.length - 1 || lines[r + 1]?.jobId !== lines[r]?.jobId)) {
+        // 그 작업 구역의 끝 — 같은 작업의 새 줄
+        edit([...lines.slice(0, r + 1), blankAt(r + 1), ...lines.slice(r + 1)])
+        setTimeout(() => focusCell(r + 1, c))
+      } else if (r === lines.length - 1 && !po) {
         addRows(1)
         setTimeout(() => focusCell(r + 1, c))
       } else focusCell(r + 1, c)
@@ -232,6 +269,10 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
       setError(problem)
       return
     }
+    if (bulk) {
+      await submitBulk(rows)
+      return
+    }
     if (!job) {
       setError('작업을 골라 주세요.')
       return
@@ -260,9 +301,72 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
     onClose()
   }
 
+  /** 여러 PO 저장 — 있는 PO 는 수정, 새 줄은 그 구역 작업의 새 PO. 지급·비고는 '줄마다 다름' 이면 PO 마다 그대로. */
+  const submitBulk = async (rows: ReturnType<typeof checkMiceLines>['rows']) => {
+    const byId = new Map((bulk ?? []).map((p) => [p.id, p]))
+    let updated = 0
+    const made: string[] = []
+    try {
+      for (const r of rows) {
+        const orig = r.line.poId ? byId.get(r.line.poId) : undefined
+        const jobId = orig?.jobId ?? r.line.jobId ?? ''
+        const jobCategory = jobs.find((j) => j.id === jobId)?.jobCategory ?? orig?.poCategory ?? null
+        const ctx = {
+          orig,
+          jobCategory,
+          moneyState: moneyState === MIXED ? (orig?.poMoneyState ?? MONEY_STATE_UNPAID) : moneyState || null,
+          content: memoMixed && !memoTouched ? (orig?.poContent ?? null) : memo.trim() || null,
+        }
+        if (orig) {
+          await updatePo.mutateAsync({ id: orig.id, input: micePoInput(r.line, r.day, r.amount, ctx) })
+          updated++
+        } else if (jobId) {
+          const created = await createPo.mutateAsync({ ...micePoInput(r.line, r.day, r.amount, ctx), jobId } as PurchaseOrderInput)
+          made.push(created.poCode)
+        }
+      }
+    } catch (err) {
+      if (updated + made.length > 0) {
+        onSaved(`MICE PO ${String(updated + made.length)}건까지 저장했습니다. 나머지는 저장하지 못했습니다 — 다시 열어 확인해 주세요.`)
+        onClose()
+        return
+      }
+      throw err
+    }
+    onSaved(`MICE PO ${String(updated)}건을 수정했습니다${made.length > 0 ? ` · 새 PO ${String(made.length)}건 등록 (${made.join(', ')})` : ''}.`)
+    onClose()
+  }
+  const jobTitle = (id: string | undefined) => {
+    const j = jobs.find((x) => x.id === id)
+    const p = bulk?.find((x) => x.jobId === id)
+    return j ? `${j.jobName || j.jobCode} (${j.jobCode})` : p ? p.jobName || p.jobCode || '작업' : '작업'
+  }
+  const sumOf = (list: readonly MiceLine[]) =>
+    list.reduce(
+      (t, l) => {
+        const c = miceLineCalc(l)
+        return c ? { before: t.before + c.amount, tax: t.tax + c.tax, after: t.after + c.after } : t
+      },
+      { before: 0n, tax: 0n, after: 0n },
+    )
+  const sumRow = (key: string, label: string, t: { before: bigint; tax: bigint; after: bigint }, strong = false) => (
+    <tr key={key} className={sub.sumRow} style={strong ? undefined : { background: '#F7F9FC' }}>
+      <td className={sub.rowHead}>Σ</td>
+      <td colSpan={SUM_LABEL_COLS} className={sub.sumLabel}>
+        {label}
+      </td>
+      <td className={sub.sumCell}>{view(t.before)}</td>
+      <td className={sub.sumCell} title="세액 합계">
+        {t.tax > 0n ? `세액 ${view(t.tax)}` : ''}
+      </td>
+      <td className={sub.sumCell}>{view(t.after)}</td>
+      <td colSpan={SUM_TAIL_COLS} />
+    </tr>
+  )
+
   return (
     <Modal
-      title={po ? 'PO 수정 (MICE)' : 'PO 등록 (MICE)'}
+      title={bulk ? `PO 수정 (MICE ${String(bulk.length)}건)` : po ? 'PO 수정 (MICE)' : 'PO 등록 (MICE)'}
       onClose={onClose}
       isDirty={dirty && !pending}
       width={1180}
@@ -271,7 +375,7 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
           <button type="button" className={ui.btn} onClick={onClose} disabled={pending}>
             취소
           </button>
-          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => void onSubmit()} disabled={pending || !job}>
+          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => void onSubmit()} disabled={pending || (!job && !bulk)}>
             {pending ? '저장 중…' : '저장'}
           </button>
         </>
@@ -299,8 +403,15 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
       <div className={ui.formGrid}>
         {/* 위: PO 구분 · 작업 · 지급 (IMC PO 창과 같다) */}
         <div className={ui.formRow} style={{ gridTemplateColumns: 'auto minmax(0, 1fr) 180px' }}>
-          <PoKindToggle value="mice" kinds={['trans', 'mice']} onChange={(k) => onKindChange(k, projectId)} disabled={pending || !!po} />
-          {po || projectId ? (
+          <PoKindToggle value="mice" kinds={['trans', 'mice']} onChange={(k) => onKindChange(k, projectId)} disabled={pending || !!po || !!bulk} />
+          {bulk ? (
+            <div className={ui.field}>
+              <span className={ui.label}>작업</span>
+              <output className={ui.input}>
+                {String(new Set(bulk.map((p) => p.jobId)).size)}개 작업 · PO {String(bulk.length)}건 — 작업별 구역 안에 줄을 넣으면 그 작업의 새 PO 가 됩니다
+              </output>
+            </div>
+          ) : po || projectId ? (
             <div className={ui.field}>
               <label className={ui.label} htmlFor="micepo-job">
                 작업
@@ -349,6 +460,7 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
                 setDirty(true)
               }}
             >
+              {moneyState === MIXED ? <option value={MIXED}>줄마다 다름</option> : null}
               {codeOptions(MONEY_STATES, moneyState).map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
@@ -367,7 +479,7 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
               한 줄이 PO 한 건으로 등록됩니다. 대분류·소분류는 작업의 세부작업에서 고르거나 직접 입력 · 지출일자는 어떤 모양이든(1210, 12/10, 2026-12-10) · 결제방식은 꼭 고르기 · 엑셀에서 여러 칸 붙여넣기 ·
               행 번호 우클릭으로 행 추가·삭제
             </span>
-            {po ? null : (
+            {po || bulk ? null : (
               <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
                 <span className={ui.hint}>행 추가</span>
                 {[1, 5, 10, 20].map((n) => (
@@ -428,8 +540,19 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
                   const c = miceLineCalc(l)
                   const dayBad = !!l.day.trim() && !miceLineIso(l)
                   const minors = minorsOf(l.major)
+                  const sectionStart = !!bulk && (r === 0 || lines[r - 1]?.jobId !== l.jobId)
+                  const sectionEnd = !!bulk && (r === lines.length - 1 || lines[r + 1]?.jobId !== l.jobId)
                   return (
-                    <tr key={r} className={`${active.r === r ? sub.activeRow : ''} ${rowMenu.rowClass(r)}`} {...rowMenu.rowProps(r)}>
+                    <Fragment key={r}>
+                    {sectionStart ? (
+                      <tr className={sub.sumRow}>
+                        <td className={sub.rowHead} />
+                        <td colSpan={COLS.length} className={sub.sumLabel} style={{ textAlign: 'left', background: '#DBE9F7', fontWeight: 700 }}>
+                          작업 {jobTitle(l.jobId)}
+                        </td>
+                      </tr>
+                    ) : null}
+                    <tr className={`${active.r === r ? sub.activeRow : ''} ${rowMenu.rowClass(r)}`} {...rowMenu.rowProps(r)}>
                       <td className={sub.rowHead} {...rowMenu.rowHeadProps(r)}>
                         {r + 1}
                       </td>
@@ -562,6 +685,14 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
                         <input {...cellProps(r, 9)} className={sub.cell} autoComplete="off" maxLength={100} value={l.spender} onChange={(e) => patch(r, { spender: e.target.value })} />
                       </td>
                     </tr>
+                    {sectionEnd
+                      ? sumRow(
+                          `sum-${String(r)}`,
+                          `작업 합계 (${String(lines.filter((x) => x.jobId === l.jobId && !isBlankMiceLine(x)).length)}건)`,
+                          sumOf(lines.filter((x) => x.jobId === l.jobId)),
+                        )
+                      : null}
+                    </Fragment>
                   )
                 })}
               </tbody>
@@ -569,7 +700,7 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
                 <tr className={sub.sumRow}>
                   <td className={sub.rowHead}>Σ</td>
                   <td colSpan={SUM_LABEL_COLS} className={sub.sumLabel}>
-                    합계 ({String(lines.filter((l) => !isBlankMiceLine(l)).length)}건)
+                    {bulk ? '전체 합계' : '합계'} ({String(lines.filter((l) => !isBlankMiceLine(l)).length)}건)
                   </td>
                   <td className={sub.sumCell}>{view(totals.before)}</td>
                   <td className={sub.sumCell} title="세액 합계">
@@ -611,8 +742,10 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
             className={ui.textarea}
             rows={2}
             value={memo}
+            placeholder={memoMixed && !memoTouched ? '줄마다 다름 — 쓰면 모든 PO 에 적용됩니다' : undefined}
             onChange={(e) => {
               setMemo(e.target.value)
+              setMemoTouched(true)
               setDirty(true)
             }}
           />

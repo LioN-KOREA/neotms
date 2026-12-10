@@ -32,6 +32,10 @@ export interface ImcSheetJob {
   jobCode: string | null
   jobName: string | null
   subtasks: ImcSheetSubtask[]
+  /** MICE 시트 (2026-12-10) — 세부작업 원본(JobSubtask 모양: 내용·단가·수량·금액·맞춤 줄·계산 설정). */
+  miceSubtasks?: unknown[]
+  /** 작업 매출액 (부가세 포함) — MICE 산출내역서의 맞춤 줄·최종 총계 기준. */
+  salesIncl?: string | null
 }
 
 export interface ImcSheetPo {
@@ -49,6 +53,11 @@ export interface ImcSheetPo {
   rate: string | null
   approved: boolean
   moneyState: string | null
+  /** MICE PO 칸 (db/042). */
+  major?: string | null
+  vendor?: string | null
+  payMethod?: string | null
+  spender?: string | null
 }
 
 export type ImcDeduct = 'vat' | 'wht' | 'none'
@@ -64,8 +73,27 @@ export interface ImcSheetLine {
   poId: string | null
 }
 
+/** 시트 종류 (2026-12-10) — 프로젝트 분야. */
+export type ImcSheetKind = 'IMC' | 'MICE'
+
+/** MICE 시트 머리 정보 기본값 (2026-12-10). */
+export interface ImcSheetMiceInfo {
+  leadName: string | null
+  extraNames: string[]
+  customer: string | null
+  contactName: string | null
+  contactPosition: string | null
+  contactDept: string | null
+  contactPhone: string | null
+  contactMobile: string | null
+  contactEmail: string | null
+}
+
 export interface ImcSheetView {
   project: ImcSheetProject & { pmNames: string[] }
+  /** 시트 종류 (없으면 IMC — 예전 서버). */
+  kind?: ImcSheetKind
+  mice?: ImcSheetMiceInfo
   mayEdit: boolean
   jobs: ImcSheetJob[]
   pos: ImcSheetPo[]

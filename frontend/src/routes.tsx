@@ -297,6 +297,17 @@ export const neotmsRouter = createBrowserRouter([
         ),
       },
       {
+        // MICE 업무 워크시트 (팀장님 2026-12-10) — MICE 직원·시스템관리자. 프로젝트마다 산출내역서·지출상세내역 (IMC 화면 준용).
+        path: 'workspace/mice',
+        element: (
+          <RequireMenu permission={NEOTMS_PERMISSION_WORKSPACE_READ}>
+            <RequireSheetKind>
+              <ImcSheetView key="mice" kind="MICE" />
+            </RequireSheetKind>
+          </RequireMenu>
+        ),
+      },
+      {
         /*
          * 결제. 두 경로이고 **게이트는 같다** — 대시보드와 정확히 반대의 경우다: 저쪽은 두 화면의
          * 권한이 서로 달라서 경로를 나눴고, 여기는 두 화면의 권한이 같은데도 경로를 나눴다.

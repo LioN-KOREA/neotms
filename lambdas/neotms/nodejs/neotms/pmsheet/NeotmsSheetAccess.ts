@@ -17,7 +17,7 @@
  * Pure apart from `pmSheetAccess`'s one lookup, so the rules are testable without a database.
  */
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import { NEOTMS_USER_ATTRIBUTE_IMC, NEOTMS_USER_ATTRIBUTE_SUPERUSER } from "../../auth/NeotmsAuthorities.js";
+import { NEOTMS_USER_ATTRIBUTE_IMC, NEOTMS_USER_ATTRIBUTE_MICE, NEOTMS_USER_ATTRIBUTE_SUPERUSER } from "../../auth/NeotmsAuthorities.js";
 import type { ResponseData } from "../../reqres/RequestResponse.js";
 import { param, pgQuery, readBool, readText, type SqlOps } from "../../utils/PostgresUtils.js";
 
@@ -41,6 +41,8 @@ export const canUsePmSheet = (who: Who): boolean => isSheetAdmin(who) || who.rol
 export const canUseSalesSheet = (who: Who): boolean => isSheetAdmin(who) || who.roleCode === SALES_ROLE;
 /** IMC 업무 워크시트 (2026-12-08): IMC 속성(직무 IMC)이 있는 사람과 관리자. 역할이 아니라 속성으로 본다. */
 export const canUseImcSheet = (who: Who): boolean => isSheetAdmin(who) || who.attributes.has(NEOTMS_USER_ATTRIBUTE_IMC);
+/** MICE 업무 워크시트 (2026-12-10): MICE 속성이 있는 사람과 관리자 — IMC 와 같은 규칙. */
+export const canUseMiceSheet = (who: Who): boolean => isSheetAdmin(who) || who.attributes.has(NEOTMS_USER_ATTRIBUTE_MICE);
 /** Any work sheet at all - the gate of the shared sheet routes (rows, cells, prefs, ...). */
 export const canUseSomeSheet = (who: Who): boolean => canUsePmSheet(who) || canUseSalesSheet(who);
 

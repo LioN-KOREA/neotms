@@ -9,6 +9,7 @@ import { ProjectSettlements } from './ProjectSettlements'
 import { PM_ROLE } from '@/shared/sheetKinds'
 import { isImcProject, kindOfField } from '@/features/imc/imc'
 import { ImcPoModal } from '@/features/imc/ImcPoModal'
+import { MicePoModal } from '@/features/mice/MicePoModal'
 import { SubtaskTableRow } from '@/features/imc/SubtaskTableRow'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
 import { isPoAction, type PoAction, type PoDraft } from '@/features/purchaseorders/poDraft'
@@ -193,6 +194,8 @@ export function ProjectDetailView() {
   const [editingPo, setEditingPo] = useState<PurchaseOrderRow | null | undefined>(undefined)
   /** IMC 프로젝트 'PO 수정' — 고른 IMC PO 들(없으면 전부)을 IMC PO 표에 채워 한꺼번에 고친다 (팀장님 2026-12-08). */
   const [bulkPos, setBulkPos] = useState<PurchaseOrderRow[] | null>(null)
+  /** MICE PO 여러 건 수정 (팀장님 2026-12-10) — 작업별 구역·작업 합계·전체 합계. */
+  const [bulkMicePos, setBulkMicePos] = useState<PurchaseOrderRow[] | null>(null)
   /** 'PO 추가' 를 누른 작업. PO는 작업에 달리므로 어느 작업인지가 먼저 정해져야 한다. */
   const [poForJob, setPoForJob] = useState<PickerOption | null>(null)
 
@@ -1357,6 +1360,27 @@ export function ProjectDetailView() {
               의뢰메일
             </button>
           ) : null}
+          {mayUpdatePo && project && kindOfField(project.prjField, codesAll) === 'mice' && pos.length > 0 ? (
+            <button
+              type="button"
+              className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+              title="고른 PO(고르지 않으면 이 프로젝트의 MICE PO 전부)를 작업별로 표에 채워 한꺼번에 수정합니다"
+              onClick={() => {
+                const picked = poSel.selected.length > 0 ? [...poSel.selected] : pos
+                const micePos = picked.filter((p) => p.poType === 'MICE')
+                if (micePos.length === 0) {
+                  setNotice('고칠 MICE PO가 없습니다 — 번역·IMC PO는 각 줄의 [수정]으로 고쳐 주세요.')
+                  return
+                }
+                if (micePos.length < picked.length) setNotice(`번역·IMC PO ${String(picked.length - micePos.length)}건은 빼고 MICE PO ${String(micePos.length)}건을 엽니다.`)
+                setBulkMicePos(micePos)
+              }}
+              disabled={poBusy}
+            >
+              <Icon name="pencil" size={13} />
+              PO 수정
+            </button>
+          ) : null}
           {mayUpdatePo && project && isImcProject(project.prjField, codesAll) && pos.length > 0 ? (
             <button
               type="button"
@@ -1678,6 +1702,21 @@ export function ProjectDetailView() {
           onKindChange={() => undefined}
           onClose={() => {
             setBulkPos(null)
+            poSel.clear()
+          }}
+          onSaved={setNotice}
+        />
+      ) : null}
+
+      {bulkMicePos ? (
+        <MicePoModal
+          purchaseOrder={null}
+          bulkPos={bulkMicePos}
+          fixedJob={null}
+          jobScopeProjectId={id}
+          onKindChange={() => undefined}
+          onClose={() => {
+            setBulkMicePos(null)
             poSel.clear()
           }}
           onSaved={setNotice}

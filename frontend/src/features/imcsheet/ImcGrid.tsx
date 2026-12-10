@@ -8,6 +8,12 @@
  *     배율·틀 고정은 이 컴퓨터에만 (localStorage).
  *   * 실행 취소: 모든 동작은 '바꾸기 전 상태 → 바꾼 뒤 상태' 로 기록되고, 되돌릴 때는 그 차이만큼 서버에 다시 쓴다.
  *     PO 삭제만은 되돌릴 수 없다 (지울 때 안내창에 적는다).
+ *
+ * MICE 업무 워크시트 (팀장님 2026-12-10) — 프로젝트 분야가 MICE 면 같은 화면에 MICE 모양(miceGridModel.ts):
+ *   시트 탭 [산출내역서] [지출상세내역]. 열은 엑셀과 같게 고정(열 추가·옮기기·숨기기·조건부 서식 없음).
+ *   산출내역서 세부작업 줄 = 그 작업의 MICE 세부작업(job_subtasks) — 고치면 finalizeMiceRows 로 정리해 작업에 저장.
+ *   지출상세내역 = MICE PO + 시트 줄. 대항목·업체명·결제방식·지출자명은 PO 칸, 시트 줄은 서식 칸 '<줄>:ext'(JSON),
+ *   품의 진행은 PO 줄도 서식 칸. [등록] = 그 줄 값을 채운 MICE PO 등록창.
  */
 import { CopyMarquee } from '../pmsheet/CopyMarquee'
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
@@ -20,7 +26,12 @@ import { usePurchaseOrder, useProject } from '@/apis/queries/neotms.query'
 import { useDeletePurchaseOrder, useUpdateJob, useUpdateProject, useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import { fetchPurchaseOrder } from '@/apis/neotms.api'
 import { imcPoInput } from '@/features/imc/imcPoInput'
-import { codeOptions, IMC_PROJECT_STATES, PROJECT_STATE_IMC_DONE, PROJECT_STATE_IMC_ENDED } from '@/apis/neotms.codes'
+import { codeOptions, IMC_PROJECT_STATES, PROJECT_STATE_IMC_DONE, PROJECT_STATE_IMC_ENDED, PROJECT_STATES } from '@/apis/neotms.codes'
+import type { JobSubtask } from '@/apis/neotms.types'
+import { MicePoModal } from '@/features/mice/MicePoModal'
+import { MICE_PAY_METHODS, micePoInput, payFromText, type MiceLine } from '@/features/mice/micePo'
+import { blankMiceRow, cleanMiceRows, isBlankMiceRow, readMiceNumber, setMiceCells } from '@/features/mice/miceSubtasks'
+import { finalizeMiceRows } from '@/features/mice/miceCalc'
 import type { PmStyle } from '@/apis/pmsheet.types'
 import {
   patchImcSheetFormat,
@@ -39,7 +50,7 @@ import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { formatMoney } from '@/shared/utils/money'
 import { todayKst } from '@/shared/utils/format'
 import { normalizeAmount, normalizeDay } from '@/features/payment/settlePaste'
-import { DEDUCT_KINDS, isBlankSubtask, toCents } from '@/features/imc/imc'
+import { centsToText, DEDUCT_KINDS, isBlankSubtask, toCents, type DeductKind } from '@/features/imc/imc'
 import { ImcPoModal } from '@/features/imc/ImcPoModal'
 import { dayLabel, lineIso, withDay, type Line } from '@/features/imc/poGrid'
 import { SheetCellTemplate, SheetHeaderTemplate, type SheetCell, type SheetHeaderCell } from '@/features/pmsheet/sheetCells'
@@ -57,9 +68,21 @@ import { editLine, estNum, generateEstimate } from './estimateModel'
 import { EST_DEFAULT_WIDTH, EST_PREFIX, ROUND_UNITS, buildEstimateGrid, estimateCols, readRoundUnit } from './estimateGridModel'
 import { useImeTyping } from '@/features/pmsheet/imeTyping'
 import { ImcCellHistoryModal } from './ImcCellHistoryModal'
-import { buildSpendRows, isBlankSpend, poLocked, type SpendRow } from './imcSheetCalc'
+import { buildSpendRows, EMPTY_EXT, isBlankExt, isBlankSpend, poLocked, readExt, type SpendExt, type SpendRow } from './imcSheetCalc'
 import { colIndexToLetter, remapFormulaColumns } from './imcFormula'
-import { DEFAULT_WIDTH, EXTRA_COL_WIDTH, buildGrid, fmtKey, isBaseCol, normalizeColOrder, type ColId, type EstField, type GridRowModel } from './imcGridModel'
+import { DEFAULT_WIDTH, EXTRA_COL_WIDTH, buildGrid, fmtKey, isBaseCol, normalizeColOrder, spendFmtRow, type ColId, type EstField, type GridRowModel } from './imcGridModel'
+import {
+  APPROVAL_CHOICES,
+  MICE_EST_COLS,
+  MICE_EST_WIDTH,
+  MICE_SPEND_COLS,
+  MICE_SPEND_FIELD,
+  MICE_SPEND_WIDTH,
+  MICE_TOP_FIELD,
+  buildMiceEstGrid,
+  buildMiceSpendGrid,
+  readMiceSubtasks,
+} from './miceGridModel'
 import css from './ImcSheetView.module.css'
 import { XlsxDownloadButton } from '@/features/pmsheet/XlsxDownloadButton'
 import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
@@ -76,6 +99,35 @@ let seq = 0
 const newKey = () => `new:${String(++seq)}`
 const blankRow = (jobId: string): SpendRow => ({ key: newKey(), jobId, subtask: '', day: '', memo: '', amount: '', kind: 'vat' })
 const blankSub = (incl: boolean): ImcSheetSubtask => ({ major: '', minor: '', face: null, faceVatIncl: incl, real: null, realVatIncl: incl })
+
+const NO_ROWS: GridRowModel[] = []
+const MICE_EST_COL_LIST: string[] = [...MICE_EST_COLS]
+const MICE_SPEND_COL_LIST: string[] = [...MICE_SPEND_COLS]
+/** MICE 산출내역서 — 작업마다 맞춤·설정 줄 앞에 두는 빈 입력 줄 수. */
+const MICE_TAIL = 2
+/** 세부작업 금액이 모두 부가세 포함 기준인가 (새 줄도 그 기준으로). */
+const miceVatIncl = (list: readonly JobSubtask[]) => {
+  const body = list.filter((r) => !r.kind && !isBlankMiceRow(r))
+  return body.length > 0 && body.every((r) => !!r.amountVatIncl)
+}
+/** 맞춤·설정 줄 앞의 빈 줄을 MICE_TAIL 개로 (시트에서 바로 적게). 저장할 때 cleanMiceRows 가 빈 줄을 뺀다. */
+function withMiceTail(list: readonly JobSubtask[]): JobSubtask[] {
+  const special = list.findIndex((r) => !!r.kind)
+  const at = special < 0 ? list.length : special
+  let n = 0
+  for (let i = at - 1; i >= 0 && !list[i]!.kind && isBlankMiceRow(list[i]!); i--) n++
+  if (n >= MICE_TAIL) return [...list]
+  const incl = miceVatIncl(list)
+  return [...list.slice(0, at), ...Array.from({ length: MICE_TAIL - n }, () => blankMiceRow(incl)), ...list.slice(at)]
+}
+const miceSubsKey = (list: readonly JobSubtask[] | undefined) => JSON.stringify(cleanMiceRows(list ?? []))
+/** 지출상세내역 덧붙은 칸의 서식 열쇠. */
+const extKeyOf = (r: SpendRow) => `${spendFmtRow(r)}:ext`
+/** 서식 칸에 둔 덧붙은 칸을 줄에 — PO 줄은 PO 칸 값에 품의 진행만. */
+function withExt(r: SpendRow, cells: ImcSheetFormat['cells'] | undefined): SpendRow {
+  const saved = readExt(cells?.[extKeyOf(r)]?.v)
+  return { ...r, ext: r.po ? { ...(r.ext ?? EMPTY_EXT), approval: saved.approval } : saved }
+}
 
 /** 시트 상태 한 벌 — 실행 취소는 이것을 통째로 기억한다. */
 interface Draft {
@@ -96,6 +148,8 @@ interface Draft {
   hideCols: string[]
   /** 조건부 서식 (프로젝트 시트, 시트에 저장 — 모두가 같은 모양). */
   cf: ImcSheetFormat['cf'] | null
+  /** MICE 산출내역서 — 작업 id → MICE 세부작업 줄 (빈 입력 줄 포함). IMC 시트는 빈 객체. */
+  msubs: Record<string, JobSubtask[]>
 }
 /** 조건부 서식을 칠하는 줄 — 세부작업·예산 사용내역·직접 넣은 줄. */
 const CF_KINDS = new Set<string>(['top', 'spend', 'extra'])
@@ -139,8 +193,16 @@ interface ViewPref {
 }
 
 const clean = (s: PmStyle): PmStyle => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== null && v !== undefined && v !== false)) as PmStyle
+/** 덧붙은 칸 중 PO·줄 값 (품의 진행은 서식 칸에만 저장되므로 뺀다). */
+const extKey = (e: SpendExt | undefined) => (e ? [e.major, e.vendor, e.pay, e.spender].join('\u0001') : '')
 const sameSpend = (a: SpendRow, b: SpendRow) =>
-  a.jobId === b.jobId && a.subtask === b.subtask && a.day === b.day && a.memo === b.memo && a.amount === b.amount && a.kind === b.kind
+  a.jobId === b.jobId &&
+  a.subtask === b.subtask &&
+  a.day === b.day &&
+  a.memo === b.memo &&
+  a.amount === b.amount &&
+  a.kind === b.kind &&
+  extKey(a.ext) === extKey(b.ext)
 const subsKey = (list: readonly ImcSheetSubtask[] | undefined) => JSON.stringify((list ?? []).filter((s) => !isBlankSubtask(s)))
 
 function toCellStyle(st: PmStyle, edges?: { top?: boolean; bottom?: boolean }): CellStyle {
@@ -199,6 +261,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const jobs = useMemo(() => data?.jobs ?? [], [data])
   const fallbackJob = jobs[0]?.id ?? ''
   const mayEdit = data?.mayEdit === true
+  /** MICE 업무 워크시트 (2026-12-10). */
+  const isMice = data?.kind === 'MICE'
   const projectRow = useProject(projectId)
 
   const thisYear = Number(todayKst().slice(0, 4))
@@ -212,7 +276,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
    * imc_sheet_format.data.estimate 에 저장한다. 산출내역서도 같은 ReactGrid·도구모음·서식·실행취소·수식을 쓴다
    * (팀장님 2026-12-09 '시트를 만들어 달라면 시트를' — estimateGridModel.ts). 실행취소는 두 시트가 한 줄로(엑셀 통합 문서처럼).
    */
-  const [tab, setTab] = useState<'project' | 'estimate'>('project')
+  // MICE: 'mest' = 산출내역서, 'project' = 지출상세내역.
+  const [tab, setTab] = useState<'project' | 'estimate' | 'mest'>('project')
   useEffect(() => {
     if (!notice) return
     const t = window.setTimeout(() => setNotice(null), 3000)
@@ -279,7 +344,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   // 서버에서 새로 읽으면(처음·PO 저장 뒤) 줄을 다시 짠다 — 아직 저장 안 된 줄은 끝에 남기고, 꾸밈은 처음 한 번만 받는다.
   if (data && sheet.dataUpdatedAt !== syncedAt) {
     setSyncedAt(sheet.dataUpdatedAt)
-    const built = buildSpendRows(data.lines, data.pos, fallbackJob)
+    const miceData = data.kind === 'MICE'
+    const cellsNow = st?.cells ?? data.format.cells ?? {}
+    const built0 = buildSpendRows(data.lines, data.pos, fallbackJob)
+    const built = miceData ? built0.map((r) => withExt(r, cellsNow)) : built0
     const local = (st?.rows ?? []).filter((r) => !r.po && !r.lineId && !isBlankSpend(r))
     const rows = [...built, ...local]
     const tailNow = st ? st.tail : (data.format.blankTail ?? null)
@@ -297,6 +365,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       tail: tailNow,
       hideCols: st ? st.hideCols : readHiddenCols(projectId),
       cf: st ? st.cf : (data.format.cf ?? null),
+      msubs: miceData ? Object.fromEntries(data.jobs.map((j) => [j.id, withMiceTail(readMiceSubtasks(j.miceSubtasks))])) : {},
     }
     setSt(next)
   }
@@ -333,10 +402,23 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           return
         }
         const orig = await fetchPurchaseOrder(r.po.id)
-        const input = imcPoInput(
-          { memo: r.memo, subtask: r.subtask, kind: r.kind, day, amount },
-          { orig, moneyState: orig.poMoneyState, content: orig.poContent },
-        )
+        const ctx = { orig, moneyState: orig.poMoneyState, content: orig.poContent }
+        const e = r.ext ?? EMPTY_EXT
+        const miceLine: MiceLine = {
+          poId: r.po.id,
+          major: e.major,
+          minor: r.subtask,
+          day: r.day,
+          iso: day,
+          vendor: e.vendor,
+          memo: r.memo,
+          amount: r.amount,
+          kind: r.kind as DeductKind,
+          pay: e.pay,
+          payCustom: false,
+          spender: e.spender,
+        }
+        const input = orig.poType === 'MICE' ? micePoInput(miceLine, day, amount, ctx) : imcPoInput({ memo: r.memo, subtask: r.subtask, kind: r.kind, day, amount }, ctx)
         await updatePo.mutateAsync({ id: r.po.id, input })
         setNotice(`${r.po.poCode} PO를 수정했습니다.`)
         await writes.refresh()
@@ -400,6 +482,20 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     jobChains.current.set(jobId, next)
   }
 
+  /** MICE 세부작업 저장 — 작업 창의 MICE 세부작업 시트와 같은 정리(맞춤 줄 금액 포함). */
+  const saveMiceSubs = (jobId: string) => {
+    const prev = jobChains.current.get(jobId) ?? Promise.resolve()
+    const next = prev
+      .then(async () => {
+        const list = stRef.current?.msubs[jobId] ?? []
+        const sales = toCents(jobs.find((j) => j.id === jobId)?.salesIncl ?? null)
+        const rows = finalizeMiceRows(cleanMiceRows(list), sales !== null && sales > 0n ? sales : null, centsToText)
+        await updateJob.mutateAsync({ id: jobId, input: { jobSubtasks: rows } })
+      })
+      .catch((err: unknown) => setError(err))
+    jobChains.current.set(jobId, next)
+  }
+
   /** 두 상태의 차이만큼 서버에 쓴다 — 동작·실행 취소·재실행이 모두 이 길로 간다. */
   const persist = (from: Draft, to: Draft) => {
     const fromBy = new Map(from.rows.filter((r) => !r.po).map((r) => [ident(r), r]))
@@ -432,7 +528,11 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       if (f && !sameSpend(f, r)) savePo(r.key)
     }
     for (const jobId of new Set([...Object.keys(from.subs), ...Object.keys(to.subs)])) {
+      if (isMice) continue // MICE 작업의 세부작업은 아래 msubs 로만 쓴다
       if (subsKey(from.subs[jobId]) !== subsKey(to.subs[jobId])) saveSubs(jobId)
+    }
+    for (const jobId of new Set([...Object.keys(from.msubs), ...Object.keys(to.msubs)])) {
+      if (miceSubsKey(from.msubs[jobId]) !== miceSubsKey(to.msubs[jobId])) saveMiceSubs(jobId)
     }
     const cells: Record<string, { s?: Record<string, string | number | boolean | null>; n?: string; v?: string } | null> = {}
     for (const k of new Set([...Object.keys(from.cells), ...Object.keys(to.cells)])) {
@@ -486,9 +586,26 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       tail: before.tail,
       hideCols: [...before.hideCols],
       cf: before.cf,
+      msubs: Object.fromEntries(Object.entries(before.msubs).map(([k, v]) => [k, v.map((s) => ({ ...s }))])),
     }
     change(d)
     d.rows = withTail(d.rows, labelsOn, d.tail)
+    if (isMice) {
+      for (const k of Object.keys(d.msubs)) d.msubs[k] = withMiceTail(d.msubs[k]!)
+      // 지출상세내역 덧붙은 칸 → 서식 칸 (PO 줄은 품의 진행만)
+      for (const r of d.rows) {
+        const k = extKeyOf(r)
+        const want = r.po ? (r.ext?.approval ? JSON.stringify({ approval: r.ext.approval }) : '') : isBlankExt(r.ext) ? '' : JSON.stringify(r.ext)
+        const cur = d.cells[k]
+        if ((cur?.v ?? '') === want) continue
+        if (want) d.cells[k] = { ...(cur ?? {}), v: want }
+        else if (cur) {
+          const rest = { ...(cur.s ? { s: cur.s } : {}), ...(cur.n ? { n: cur.n } : {}) }
+          if (Object.keys(rest).length > 0) d.cells[k] = rest
+          else delete d.cells[k]
+        }
+      }
+    }
     setAll(d)
     persist(before, d)
     recordNext.current = true
@@ -604,7 +721,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     return out
   }, [stCells])
   const colLetterOf = (colId: ColId) => {
-    const i = (tab === 'estimate' && st?.est ? estimateCols(st.est) : colOrder).indexOf(colId)
+    const list: readonly string[] = isMice ? (tab === 'mest' ? MICE_EST_COLS : MICE_SPEND_COLS) : tab === 'estimate' && st?.est ? estimateCols(st.est) : colOrder
+    const i = list.indexOf(colId)
     return i >= 0 ? colIndexToLetter(i) : colId
   }
 
@@ -625,24 +743,29 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const stateNow = st?.state ?? ''
   const archiveActive = mayEdit && (stateNow === PROJECT_STATE_IMC_DONE || stateNow === PROJECT_STATE_IMC_ENDED)
 
+  const metaInfo = useMemo(
+    () =>
+      data
+        ? {
+            code: data.project.prjCode,
+            rest: [
+              [data.project.sday, data.project.eday].filter(Boolean).join(' ~ '),
+              data.project.pmNames.length > 0 ? `총괄PM ${data.project.pmNames.join(', ')}` : '',
+              mayEdit ? '' : '보기 전용 — 그 프로젝트의 PM 이나 팀장 이상만 고칠 수 있습니다',
+            ]
+              .filter(Boolean)
+              .join('    '),
+            state: stateNow || '-',
+            archiveActive,
+          }
+        : undefined,
+    [data, mayEdit, stateNow, archiveActive],
+  )
   const projectModel = useMemo(
     () =>
       buildGrid({
         title: data?.project.prjName || data?.project.prjCode || '',
-        meta: data
-          ? {
-              code: data.project.prjCode,
-              rest: [
-                [data.project.sday, data.project.eday].filter(Boolean).join(' ~ '),
-                data.project.pmNames.length > 0 ? `총괄PM ${data.project.pmNames.join(', ')}` : '',
-                mayEdit ? '' : '보기 전용 — 그 프로젝트의 PM 이나 팀장 이상만 고칠 수 있습니다',
-              ]
-                .filter(Boolean)
-                .join('    '),
-              state: stateNow || '-',
-              archiveActive,
-            }
-          : undefined,
+        meta: metaInfo,
         salesText: data?.salesIncl ? formatMoney(data.salesIncl) : '0',
         jobLabels: labelsOn,
         jobs: jobsView,
@@ -657,7 +780,56 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         freeValues,
         hiddenRows: hiddenRows,
       }),
-    [data, stateNow, archiveActive, labelsOn, jobsView, spendShown, allRows, viewIncl, mayEdit, thisYear, colOrder, extraRows, freeValues, hiddenRows],
+    [data, metaInfo, labelsOn, jobsView, spendShown, allRows, viewIncl, mayEdit, thisYear, colOrder, extraRows, freeValues, hiddenRows],
+  )
+  /* MICE 시트 (2026-12-10) — 산출내역서 · 지출상세내역 */
+  const msubsNow = st?.msubs
+  const miceEst = useMemo(
+    () =>
+      isMice && data
+        ? buildMiceEstGrid({
+            projectName: data.project.prjName || data.project.prjCode || '',
+            meta: metaInfo,
+            info: data.mice,
+            sday: data.project.sday,
+            eday: data.project.eday,
+            today: todayKst(),
+            jobs,
+            subs: msubsNow ?? {},
+            jobLabels: labelsOn,
+            mayEdit,
+            freeValues,
+            extraRows,
+            hiddenRows,
+          })
+        : null,
+    [isMice, data, metaInfo, jobs, msubsNow, labelsOn, mayEdit, freeValues, extraRows, hiddenRows],
+  )
+  const miceBudget = miceEst?.finalSum ?? 0n
+  const miceSpend = useMemo(
+    () =>
+      isMice && data
+        ? buildMiceSpendGrid({
+            projectName: data.project.prjName || data.project.prjCode || '',
+            meta: metaInfo,
+            info: data.mice,
+            sday: data.project.sday,
+            eday: data.project.eday,
+            jobs,
+            spend: spendShown,
+            allSpend: allRows,
+            budgetIncl: miceBudget,
+            viewIncl,
+            jobLabels: labelsOn,
+            mayEdit,
+            readAmount: normalizeAmount,
+            readDay: (t: string) => normalizeDay(t, thisYear),
+            freeValues,
+            extraRows,
+            hiddenRows,
+          })
+        : null,
+    [isMice, data, metaInfo, jobs, spendShown, allRows, miceBudget, viewIncl, labelsOn, mayEdit, thisYear, freeValues, extraRows, hiddenRows],
   )
   const stEst = st?.est ?? null
   const customerName = projectRow.data?.cusCodeName ?? ''
@@ -676,11 +848,23 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     [stEst, data, customerName, mayEdit, freeValues],
   )
   /** 지금 보이는 시트 — 산출내역서 탭이면 산출내역서 칸 배치. */
-  const onEst = tab === 'estimate' && !!estGrid
-  const model = onEst ? estGrid.rows : projectModel
+  const onEst = !isMice && tab === 'estimate' && !!estGrid
+  /** MICE 산출내역서 탭. */
+  const onMest = isMice && tab === 'mest' && !!miceEst
+  /** 산출내역서처럼 다루는 탭 (틀 고정 따로 · 수정 기록 'estimate'). */
+  const estLike = onEst || onMest
+  /** 열이 고정된 시트 — 열 추가·옮기기·숨기기·조건부 서식 없음. */
+  const fixedCols = onEst || isMice
+  const model = useMemo(
+    () => (onMest && miceEst ? miceEst.rows : isMice ? (miceSpend ?? NO_ROWS) : onEst && estGrid ? estGrid.rows : projectModel),
+    [onMest, miceEst, isMice, miceSpend, onEst, estGrid, projectModel],
+  )
   /** 이 시트의 모든 열 (숨긴 열 포함 — 열 글자·수식 주소는 이것으로). */
-  const fullCols: string[] = onEst ? estGrid.cols : colOrder
-  const hideSet = new Set(onEst ? [] : (st?.hideCols ?? []))
+  const fullCols: string[] = useMemo(
+    () => (isMice ? (onMest ? MICE_EST_COL_LIST : MICE_SPEND_COL_LIST) : onEst && estGrid ? estGrid.cols : colOrder),
+    [isMice, onMest, onEst, estGrid, colOrder],
+  )
+  const hideSet = new Set(fixedCols ? [] : (st?.hideCols ?? []))
   /** 화면에 그리는 열. */
   const sheetCols: string[] = hideSet.size > 0 ? fullCols.filter((c) => !hideSet.has(c)) : fullCols
   const rowById = useMemo(() => new Map(model.map((r) => [r.id, r])), [model])
@@ -691,7 +875,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
    * 보기만 바뀐 것(필터·정렬·공급가/부·포)은 동작이 아니라 남지 않는다. 새로 만든 줄은 저장이 끝난 뒤 줄 id 열쇠로 바꿔 보낸다.
    */
   useEffect(() => {
-    const sheetName = onEst ? 'estimate' : 'project'
+    const sheetName = estLike ? 'estimate' : 'project'
     const map = new Map<string, { v: string; addr: string }>()
     model.forEach((row, i) => {
       for (const c of fullCols) {
@@ -720,7 +904,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       })
       await postImcCellHistory(projectId, fixed)
     })().catch(() => undefined)
-  }, [model, fullCols, onEst, mayEdit, projectId])
+  }, [model, fullCols, estLike, mayEdit, projectId])
   const [histCell, setHistCell] = useState<{ sheet: 'project' | 'estimate'; key: string; title: string } | null>(null)
 
   const styleAt = (row: GridRowModel, col: ColId): PmStyle => {
@@ -732,17 +916,27 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   }
 
   /* --- 소분류 목록 · 달력 · 우클릭 메뉴 --- */
+  /** 소분류를 고르는 목록의 줄 — MICE 는 MICE 세부작업에서 (같은 작업 안 같은 소분류는 한 번). */
+  const subSource = useMemo(
+    () =>
+      isMice
+        ? jobs.map((j) => ({ j, list: (msubsNow?.[j.id] ?? []).filter((s) => !s.kind).map((s) => ({ major: s.major, minor: s.minor })) }))
+        : jobsView.map((j) => ({ j, list: j.subtasks.map((s) => ({ major: s.major, minor: s.minor })) })),
+    [isMice, jobs, msubsNow, jobsView],
+  )
   const subOptions = useMemo(
     () =>
-      jobsView.flatMap((j) =>
-        j.subtasks
-          .filter((s) => s.minor.trim())
-          .map((s) => ({ jobId: j.id, minor: s.minor.trim(), label: jobsView.length > 1 ? `${s.minor.trim()} (${j.jobName || j.jobCode || ''})` : s.minor.trim() })),
+      subSource.flatMap(({ j, list }) =>
+        [...new Set(list.map((s) => s.minor.trim()).filter(Boolean))].map((minor) => ({
+          jobId: j.id,
+          minor,
+          label: subSource.length > 1 ? `${minor} (${j.jobName || j.jobCode || ''})` : minor,
+        })),
       ),
-    [jobsView],
+    [subSource],
   )
   const minorNames = useMemo(() => [...new Set(subOptions.map((o) => o.minor))], [subOptions])
-  const majorNames = useMemo(() => [...new Set(jobsView.flatMap((j) => j.subtasks.map((s) => s.major.trim()).filter(Boolean)))], [jobsView])
+  const majorNames = useMemo(() => [...new Set(subSource.flatMap(({ list }) => list.map((s) => s.major.trim()).filter(Boolean)))], [subSource])
   const [subPick, setSubPick] = useState<{ key: string; x: number; y: number } | null>(null)
   const calAnchor = useRef<HTMLElement | null>(null)
   const [calKey, setCalKey] = useState<string | null>(null)
@@ -779,11 +973,34 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
 
   /* --- [등록] / [PO 생성됨] --- */
   const [reg, setReg] = useState<{ key: string; line: Line; memo: string } | null>(null)
+  /** MICE [등록] — 그 줄 값을 채운 MICE PO 등록창. */
+  const [miceReg, setMiceReg] = useState<{ key: string; jobId: string; line: MiceLine } | null>(null)
   const [editPoId, setEditPoId] = useState<string | null>(null)
   const editPo = usePurchaseOrder(editPoId)
   const openRegister = async (r: SpendRow) => {
     await save(r.key)
     const cur = stRef.current?.rows.find((x) => x.key === r.key) ?? r
+    if (isMice) {
+      const e = cur.ext ?? EMPTY_EXT
+      const pay = payFromText(e.pay)
+      const iso = cur.day.trim() ? lineIso(cur as Line, readDay) : null
+      setMiceReg({
+        key: r.key,
+        jobId: cur.jobId || fallbackJob,
+        line: {
+          major: e.major,
+          minor: cur.subtask,
+          ...(iso ? { day: `${iso.slice(0, 4)}.${iso.slice(5, 7)}.${iso.slice(8, 10)}`, iso } : { day: cur.day }),
+          vendor: e.vendor,
+          memo: cur.memo,
+          amount: cur.amount,
+          kind: cur.kind as DeductKind,
+          ...pay,
+          spender: e.spender,
+        },
+      })
+      return
+    }
     setReg({
       key: r.key,
       // 지출내역은 PO 표의 지출내역 칸으로 (팀장님 2026-12-08) — 비고는 비워 둔다.
@@ -793,9 +1010,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   }
   const afterPoSaved = async (message: string, saved?: { id: string; poCode: string }) => {
     setNotice(message)
-    if (reg && saved) {
-      const r = stRef.current?.rows.find((x) => x.key === reg.key)
-      const id = r ? lineIdOf(r) : idByKey.current.get(reg.key)
+    const regKey = reg?.key ?? miceReg?.key
+    if (regKey && saved) {
+      const r = stRef.current?.rows.find((x) => x.key === regKey)
+      const id = r ? lineIdOf(r) : idByKey.current.get(regKey)
       try {
         if (id) await writes.update.mutateAsync({ id, input: { poId: saved.id } })
       } catch (err) {
@@ -825,6 +1043,31 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       return hit ? { ...r, kind: hit.value } : r
     }
     return r
+  }
+  /** MICE 지출상세내역 칸 — 덧붙은 칸은 ext, 나머지는 IMC 와 같은 칸 규칙(소분류·지출일자·지출내역·금액·공제). */
+  const applyMiceSpend = (r: SpendRow, col: ColId, raw: string): SpendRow => {
+    const f = MICE_SPEND_FIELD[col]
+    const t = raw.trim()
+    const e = { ...(r.ext ?? EMPTY_EXT) }
+    if (f === 'major') return { ...r, ext: { ...e, major: t } }
+    if (f === 'vendor') return { ...r, ext: { ...e, vendor: t } }
+    if (f === 'pay') return { ...r, ext: { ...e, pay: payFromText(t).pay } }
+    if (f === 'spender') return { ...r, ext: { ...e, spender: t } }
+    if (f === 'approval') return { ...r, ext: { ...e, approval: APPROVAL_CHOICES.find((c) => c === t.replace(/\s/g, '')) ?? t } }
+    const imcCol = { subtask: 'B', day: 'C', memo: 'D', amount: 'E', kind: 'F' }[f as string]
+    return imcCol ? applySpend(r, imcCol, raw) : r
+  }
+  /** MICE 산출내역서 세부작업 칸 — 숫자 칸은 숫자만, 단가·수량이면 금액 다시 계산 (miceSubtasks.setMiceCells). */
+  const applyMiceTop = (d: Draft, row: GridRowModel, col: ColId, raw: string): string | null => {
+    const jobId = row.jobId
+    const key = MICE_TOP_FIELD[col]
+    if (!jobId || row.index === undefined || !key) return null
+    const list = d.msubs[jobId] ?? []
+    const numeric = key === 'unitPrice' || key === 'qty1' || key === 'qty2' || key === 'amount'
+    const text = numeric ? raw.replace(/[,\s원₩]/g, '') : key === 'note' || key === 'content' ? raw : raw.trim()
+    if (numeric && readMiceNumber(text) === null) return `'${raw.trim()}' 은(는) 숫자로 읽을 수 없습니다.`
+    d.msubs[jobId] = setMiceCells(list, [{ r: row.index, key, text }], true, miceVatIncl(list))
+    return null
   }
   const applyTop = (d: Draft, row: GridRowModel, col: ColId, raw: string): string | null => {
     const jobId = row.jobId
@@ -908,7 +1151,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           else d.cells[k] = next
         } else if (row.spend) {
           const i = d.rows.findIndex((x) => x.key === row.spend!.key)
-          if (i >= 0) d.rows[i] = applySpend(d.rows[i]!, e.col, e.text)
+          if (i >= 0) d.rows[i] = isMice ? applyMiceSpend(d.rows[i]!, e.col, e.text) : applySpend(d.rows[i]!, e.col, e.text)
+        } else if (row.kind === 'mtop') {
+          const p = applyMiceTop(d, row, e.col, e.text)
+          if (p) problems.push(p)
         } else if (row.kind === 'top') {
           const p = applyTop(d, row, e.col, e.text)
           if (p) problems.push(p)
@@ -936,7 +1182,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       const cell = row?.cells[e.col]
       if (!row || !cell?.editable || cell.free) continue
       if (row.spend) linked.add(row.spend.po ? `po:${row.spend.po.id}` : row.spend.key)
-      else if (row.kind === 'top' && row.jobId) linked.add(`${row.jobId}:${String(row.index)}`)
+      else if ((row.kind === 'top' || row.kind === 'mtop') && row.jobId) linked.add(`${row.jobId}:${String(row.index)}`)
     }
     if (linked.size <= 1) {
       writeCells(label, edits)
@@ -1144,7 +1390,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
    */
   const reorderCols = (targetColumnId: Id, columnIds: Id[], dropPosition: string) => {
     const moving = columnIds.map(String).filter((c) => c !== RH)
-    if (moving.length === 0 || onEst) return
+    if (moving.length === 0 || fixedCols) return
     act(moving.length > 1 ? `열 ${String(moving.length)}개 옮기기` : '열 옮기기', (d) => {
       const before = [...d.colOrder]
       const ordered = before.filter((c) => moving.includes(c))
@@ -1180,6 +1426,14 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const addSubtaskRow = (jobId: string) => {
     setMenu(null)
     act('세부작업 행 추가', (d) => {
+      if (isMice) {
+        const list = d.msubs[jobId] ?? []
+        const special = list.findIndex((r) => !!r.kind)
+        const at = special < 0 ? list.length : special
+        list.splice(at, 0, blankMiceRow(miceVatIncl(list)))
+        d.msubs[jobId] = list
+        return
+      }
       const list = d.subs[jobId] ?? []
       list.push(blankSub(viewIncl))
       d.subs[jobId] = list
@@ -1245,7 +1499,13 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     if (!clicked) return []
     const picked = new Set(ranges.flatMap((r) => r.rowIds))
     const same = (r: GridRowModel) =>
-      clicked.spend ? !!r.spend : clicked.kind === 'top' ? r.kind === 'top' && r.jobId === clicked.jobId : clicked.kind === 'extra' ? r.kind === 'extra' : r.id === clicked.id
+      clicked.spend
+        ? !!r.spend
+        : clicked.kind === 'top' || clicked.kind === 'mtop'
+          ? r.kind === clicked.kind && r.jobId === clicked.jobId
+          : clicked.kind === 'extra'
+            ? r.kind === 'extra'
+            : r.id === clicked.id
     const list = picked.has(rowId) ? model.filter((r) => picked.has(r.id) && same(r)) : [clicked]
     return list.length > 0 ? list : [clicked]
   }
@@ -1262,6 +1522,13 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         const i = d.rows.findIndex((r) => r.key === anchorKey)
         const at = where === 'above' ? i : i + 1
         d.rows.splice(at, 0, ...Array.from({ length: n }, () => blankRow(first.spend!.jobId || fallbackJob)))
+      })
+    } else if (first.kind === 'mtop' && first.jobId) {
+      act(`세부작업 행 ${String(n)}개 넣기`, (d) => {
+        const list = d.msubs[first.jobId!] ?? []
+        const at = where === 'above' ? first.index! : last.index! + 1
+        list.splice(at, 0, ...Array.from({ length: n }, () => blankMiceRow(miceVatIncl(list))))
+        d.msubs[first.jobId!] = list
       })
     } else if (first.kind === 'top' && first.jobId) {
       act(`세부작업 행 ${String(n)}개 넣기`, (d) => {
@@ -1331,6 +1598,16 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         }
         await writes.refresh()
       }
+      return
+    }
+    const mtop = rows.filter((r) => r.kind === 'mtop' && r.jobId && r.index !== undefined)
+    if (mtop.length > 0) {
+      act(`세부작업 행 ${String(mtop.length)}개 지우기`, (d) => {
+        const drop = new Set(mtop.map((r) => `${r.jobId!}:${String(r.index)}`))
+        for (const jobId of new Set(mtop.map((r) => r.jobId!))) {
+          d.msubs[jobId] = (d.msubs[jobId] ?? []).filter((_, i) => !drop.has(`${jobId}:${String(i)}`))
+        }
+      })
       return
     }
     const top = rows.filter((r) => r.kind === 'top' && r.jobId && r.index !== undefined)
@@ -1557,8 +1834,9 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
 
   /* --- ReactGrid 행·열 --- */
   /** 산출내역서 열 폭은 'e:A' 처럼 따로 저장한다. */
-  const widthKey = (c: ColId) => (onEst ? `${EST_PREFIX}${c}` : c)
-  const widthOf = (c: ColId) => st.cols[widthKey(c)] ?? (onEst ? EST_DEFAULT_WIDTH[c] : DEFAULT_WIDTH[c]) ?? EXTRA_COL_WIDTH
+  const widthKey = (c: ColId) => (isMice ? `${onMest ? 'me' : 'ms'}:${c}` : onEst ? `${EST_PREFIX}${c}` : c)
+  const widthOf = (c: ColId) =>
+    st.cols[widthKey(c)] ?? (isMice ? (onMest ? MICE_EST_WIDTH : MICE_SPEND_WIDTH)[c] : onEst ? EST_DEFAULT_WIDTH[c] : DEFAULT_WIDTH[c]) ?? EXTRA_COL_WIDTH
   const columns: Column[] = [{ columnId: RH, width: Math.round(44 * z) }, ...sheetCols.map((c) => ({ columnId: c, width: Math.round(widthOf(c) * z), resizable: true }))]
   const headCell = (text: string, extra: Partial<SheetHeaderCell> = {}): SheetHeaderCell => ({
     type: 'sheetHeader',
@@ -1575,7 +1853,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       ...sheetCols.map((colId) =>
         headCell(
           colLetterOf(colId),
-          mayEdit && !onEst
+          mayEdit && !fixedCols
             ? {
                 onMenu: (x, y) => setColMenu({ colId, x, y }),
               }
@@ -1603,7 +1881,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       if (!shown) continue
       // 숨긴 열이 합친 칸 안에 있으면 그만큼 좁힌다.
       const span = m.colspan && m.colspan > 1 && hideSet.size > 0 ? fullCols.slice(ci, ci + m.colspan).filter((c) => !hideSet.has(c)).length : m.colspan
-      if (row.kind === 'head2' && isBaseCol(col)) {
+      if (!isMice && row.kind === 'head2' && isBaseCol(col)) {
         const filtered = (filters[col]?.length ?? 0) > 0
         cells.push({
           type: 'sheetHeader',
@@ -1617,7 +1895,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         continue
       }
       let s = styleAt(row, col)
-      if (!onEst && st.cf && st.cf.rules.length > 0 && CF_KINDS.has(row.kind)) {
+      if (!fixedCols && st.cf && st.cf.rules.length > 0 && CF_KINDS.has(row.kind)) {
         // 조건부 서식은 손으로 칠한 서식보다 앞선다 (PM 시트와 같음).
         const hit = conditionalStyle({
           rules: st.cf.rules,
@@ -1667,6 +1945,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         }
       }
       if (m.role === 'kind' && m.editable && !isBlankSpend(r!)) cell.choices = DEDUCT_KINDS.map((d) => d.label)
+      if (m.role === 'pay' && m.editable) cell.choices = [...MICE_PAY_METHODS]
+      if (m.role === 'approval' && m.editable) cell.choices = [...APPROVAL_CHOICES]
       if (m.role === 'code') {
         // 프로젝트 코드 → 그 프로젝트 상세 (팀장님 2026-12-08)
         cell.href = `/projects/${projectId}`
@@ -1724,7 +2004,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       }
       cells.push(cell)
     }
-    return { rowId: row.id, height: Math.round((row.kind === 'title' ? 40 : 24) * z), cells }
+    return { rowId: row.id, height: Math.round((row.kind === 'title' ? 40 : row.kind === 'gap' && isMice ? 12 : 24) * z), cells }
   })
   const gridRows = buildRows(hideSet)
 
@@ -1733,14 +2013,15 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     const { downloadSheetXlsx } = await import('@/shared/sheetXlsx')
     const rows = buildRows(new Set())
     const code = data?.project.prjCode ?? ''
-    await downloadSheetXlsx(xlsxFileName([onEst ? '산출내역서' : 'IMC 시트', code, data?.project.prjName]), {
-      name: onEst ? '산출내역서' : code || 'IMC 시트',
+    const sheetName = isMice ? (onMest ? '산출내역서' : '지출상세내역') : onEst ? '산출내역서' : ''
+    await downloadSheetXlsx(xlsxFileName([sheetName || 'IMC 시트', code, data?.project.prjName]), {
+      name: sheetName || code || 'IMC 시트',
       zoom: z,
       origin: window.location.origin,
       columns: fullCols.map((c) => ({ width: Math.round(widthOf(c) * z), hidden: hideSet.has(c) })),
       rows: rows.map((r) => ({ height: r.height, cells: r.cells.slice(1) as XCellIn[] })),
-      freezeRows: Math.min((onEst ? view.estFreezeRows : view.freezeRows) ?? 0, model.length),
-      freezeCols: (onEst ? view.estFreezeCols : view.freezeCols) ?? 0,
+      freezeRows: Math.min((estLike ? view.estFreezeRows : view.freezeRows) ?? 0, model.length),
+      freezeCols: (estLike ? view.estFreezeCols : view.freezeCols) ?? 0,
     })
   }
 
@@ -1823,7 +2104,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
               <button type="button" className={pm.iconTool} title="서식 지우기 (Ctrl+\)" onClick={clearFormat}>
                 {TOOL_ICONS.clearFormat}서식 지우기
               </button>
-              {!onEst ? (
+              {!fixedCols ? (
                 <button type="button" className={pm.iconTool} title="조건부 서식 — 값에 따라 칸 색·글자를 자동으로 (세부작업·예산 사용내역 줄)" onClick={() => setCfOpen(true)}>
                   {TOOL_ICONS.cf}조건부 서식
                 </button>
@@ -1834,10 +2115,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         <span className={pm.group}>
           <FreezeMenu
             icon={TOOL_ICONS.freeze}
-            cols={(onEst ? view.estFreezeCols : view.freezeCols) ?? 0}
-            rows={(onEst ? view.estFreezeRows : view.freezeRows) ?? 0}
-            onCols={(n) => saveView(onEst ? { ...view, estFreezeCols: n } : { ...view, freezeCols: n })}
-            onRows={(n) => saveView(onEst ? { ...view, estFreezeRows: n } : { ...view, freezeRows: n })}
+            cols={(estLike ? view.estFreezeCols : view.freezeCols) ?? 0}
+            rows={(estLike ? view.estFreezeRows : view.freezeRows) ?? 0}
+            onCols={(n) => saveView(estLike ? { ...view, estFreezeCols: n } : { ...view, freezeCols: n })}
+            onRows={(n) => saveView(estLike ? { ...view, estFreezeRows: n } : { ...view, freezeRows: n })}
           />
           {!onEst && (Object.values(filters).some((v) => v && v.length > 0) || sort) ? (
             <button
@@ -1892,8 +2173,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           </button>
         </span>
         ) : null}
-        {!onEst ? (
-        <span className={pm.group} title="금액 보기 기준">
+        {!estLike ? (
+        <span className={pm.group} title="금액 보기 기준 (MICE 는 지출 현황 기준)">
           <button type="button" className={`${pm.tool} ${viewIncl ? '' : pm.toolOn}`} style={{ width: 'auto', padding: '0 8px' }} onClick={() => setViewIncl(false)}>
             공급가
           </button>
@@ -1932,7 +2213,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         onMouseDownCapture={insertFormulaRef}
       >
         <ReactGrid
-          key={onEst ? 'estimate' : 'project'}
+          key={isMice ? `mice-${tab}` : onEst ? 'estimate' : 'project'}
           rows={[lettersRow, ...gridRows]}
           columns={columns}
           minRowHeight={4}
@@ -1940,14 +2221,14 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           onCellsChanged={onCellsChanged as unknown as (changes: CellChange[]) => void}
           onFocusLocationChanged={onFocusLocationChanged}
           onSelectionChanged={onSelectionChanged}
-          canReorderColumns={(target) => !onEst && mayEdit && String(target) !== RH}
+          canReorderColumns={(target) => !fixedCols && mayEdit && String(target) !== RH}
           onColumnsReordered={reorderCols}
           onColumnResized={(id: Id, width: number) => {
             if (String(id) === RH || !mayEdit) return
             act('열 폭', (d) => (d.cols[widthKey(String(id))] = Math.max(12, Math.round(width / z))))
           }}
-          stickyTopRows={1 + Math.min((onEst ? view.estFreezeRows : view.freezeRows) ?? 0, model.length)}
-          stickyLeftColumns={1 + ((onEst ? view.estFreezeCols : view.freezeCols) ?? 0)}
+          stickyTopRows={1 + Math.min((estLike ? view.estFreezeRows : view.freezeRows) ?? 0, model.length)}
+          stickyLeftColumns={1 + ((estLike ? view.estFreezeCols : view.freezeCols) ?? 0)}
           enableRangeSelection
           enableRowSelection
           enableColumnSelection
@@ -1973,10 +2254,21 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
 
       {/* 시트 탭 — 구글 스프레드시트처럼 아래 (팀장님 2026-12-09). 산출내역서 탭 우클릭: 삭제. */}
       <div className={css.sheetTabs} role="tablist">
+        {isMice ? (
+          <>
+            <button type="button" role="tab" aria-selected={onMest} className={`${css.sheetTab} ${onMest ? css.sheetTabOn : ''}`} onClick={() => setTab('mest')}>
+              산출내역서
+            </button>
+            <button type="button" role="tab" aria-selected={!onMest} className={`${css.sheetTab} ${!onMest ? css.sheetTabOn : ''}`} onClick={() => setTab('project')}>
+              지출상세내역
+            </button>
+          </>
+        ) : (
         <button type="button" role="tab" aria-selected={!onEst} className={`${css.sheetTab} ${!onEst ? css.sheetTabOn : ''}`} onClick={() => setTab('project')}>
           프로젝트 시트
         </button>
-        {st.est ? (
+        )}
+        {!isMice && st.est ? (
           <button
             type="button"
             role="tab"
@@ -2044,9 +2336,9 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
                             onClick={() => {
                               setMenu(null)
                               setHistCell({
-                                sheet: onEst ? 'estimate' : 'project',
+                                sheet: estLike ? 'estimate' : 'project',
                                 key: fmtKey(row, menu.col!),
-                                title: `${onEst ? '산출내역서 ' : ''}${colLetterOf(menu.col!)}${String(rowNo.get(row.id) ?? '')} 칸`,
+                                title: `${estLike ? '산출내역서 ' : isMice ? '지출상세내역 ' : ''}${colLetterOf(menu.col!)}${String(rowNo.get(row.id) ?? '')} 칸`,
                               })
                             }}
                           >
@@ -2107,9 +2399,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
                 if (!first) return null
                 const firstIdx = model.findIndex((r) => r.id === first.id)
                 const label = rows.length === 1 ? `${String(rowNo.get(first.id) ?? '')}행` : `${String(rows.length)}개 행`
-                const deletable = rows.some((r) => r.spend || r.kind === 'top' || r.kind === 'extra' || BLANK_KINDS.has(r.kind))
-                const canAbove = first.spend || first.kind === 'top' || firstIdx > 0
-                const subJobId = first.kind === 'job' ? first.jobId : (first.kind === 'head1' || first.kind === 'tsum') && fallbackJob ? fallbackJob : undefined
+                const deletable = rows.some((r) => r.spend || r.kind === 'top' || r.kind === 'mtop' || r.kind === 'extra' || BLANK_KINDS.has(r.kind))
+                const canAbove = first.spend || first.kind === 'top' || first.kind === 'mtop' || firstIdx > 0
+                const subJobId =
+                  first.kind === 'job' ? first.jobId : (first.kind === 'head1' || first.kind === 'tsum') && fallbackJob && (!isMice || onMest) ? fallbackJob : undefined
                 if (first.kind === 'spendJob') {
                   // 예산 사용내역의 작업 제목 줄 — 그 작업에 지출 줄 추가만 (팀장님 2026-12-09)
                   return first.jobId ? (
@@ -2254,7 +2547,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       {statePick
         ? createPortal(
             <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(statePick.x, window.innerWidth - 220), top: Math.min(statePick.y, window.innerHeight - 260) }} role="listbox">
-              {codeOptions(IMC_PROJECT_STATES, state).map((o) => (
+              {codeOptions(isMice ? PROJECT_STATES : IMC_PROJECT_STATES, state).map((o) => (
                 <button
                   key={o.value}
                   type="button"
@@ -2343,7 +2636,28 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           onSaved={(m, saved) => void afterPoSaved(m, saved)}
         />
       ) : null}
-      {editPoId && editPo.data ? (
+      {miceReg ? (
+        <MicePoModal
+          purchaseOrder={null}
+          fixedJob={{ id: miceReg.jobId, title: jobs.find((j) => j.id === miceReg.jobId)?.jobName ?? '' }}
+          jobScopeProjectId={projectId}
+          onKindChange={() => undefined}
+          seed={{ line: miceReg.line }}
+          onClose={() => setMiceReg(null)}
+          onSaved={(m, saved) => void afterPoSaved(m, saved)}
+        />
+      ) : null}
+      {editPoId && editPo.data && editPo.data.poType === 'MICE' ? (
+        <MicePoModal
+          purchaseOrder={editPo.data}
+          fixedJob={null}
+          jobScopeProjectId={projectId}
+          onKindChange={() => undefined}
+          onClose={() => setEditPoId(null)}
+          onSaved={(m) => void afterPoSaved(m)}
+        />
+      ) : null}
+      {editPoId && editPo.data && editPo.data.poType !== 'MICE' ? (
         <ImcPoModal
           purchaseOrder={editPo.data}
           fixedJob={null}

@@ -52,7 +52,7 @@ describe("server: who may use the PM sheet", () => {
 
 describe("screen: sheet kinds", () => {
   test("only built kinds; PM sheet at /workspace, 영업 sheet at /workspace/sales", () => {
-    expect(SHEET_KINDS.map((k) => k.kind)).toEqual(["pm", "sales", "imc"]);
+    expect(SHEET_KINDS.map((k) => k.kind)).toEqual(["pm", "sales", "imc", "mice"]);
     expect(sheetKindAt("/workspace")?.kind).toBe("pm");
     expect(sheetKindAt("/workspace/sales")?.kind).toBe("sales");
   });

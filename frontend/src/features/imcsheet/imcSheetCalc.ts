@@ -84,6 +84,31 @@ export function topTotals(rows: readonly TopRow[]): { face: bigint; real: bigint
   return { face, real, rest: face - real }
 }
 
+/**
+ * MICE 지출상세내역의 덧붙은 칸 (팀장님 2026-12-10) — 대항목·업체명·결제방식·지출자명·품의 진행.
+ * PO 줄은 PO 칸(db/042)에서 읽고(품의 진행만 시트), 시트 줄은 시트 서식(imc_sheet_format)의 '<줄>:ext' 칸에 JSON 으로 둔다.
+ */
+export interface SpendExt {
+  major: string
+  vendor: string
+  pay: string
+  spender: string
+  approval: string
+}
+export const EMPTY_EXT: SpendExt = { major: '', vendor: '', pay: '', spender: '', approval: '' }
+export const isBlankExt = (e: SpendExt | undefined): boolean => !e || ![e.major, e.vendor, e.pay, e.spender, e.approval].some((v) => v.trim())
+/** 저장된 JSON 글 → 덧붙은 칸 (모양이 틀리면 빈 값). */
+export function readExt(raw: string | undefined | null): SpendExt {
+  if (!raw) return { ...EMPTY_EXT }
+  try {
+    const o = JSON.parse(raw) as Record<string, unknown>
+    const t = (k: keyof SpendExt) => (typeof o[k] === 'string' ? (o[k] as string) : '')
+    return { major: t('major'), vendor: t('vendor'), pay: t('pay'), spender: t('spender'), approval: t('approval') }
+  } catch {
+    return { ...EMPTY_EXT }
+  }
+}
+
 /** 사용내역 한 줄 — PO 줄이거나(po 있음) 시트 줄(lineId 가 있으면 저장된 줄, 없으면 아직 화면에만). */
 export interface SpendRow {
   key: string
@@ -98,6 +123,8 @@ export interface SpendRow {
   memo: string
   amount: string
   kind: ImcDeduct
+  /** MICE 시트만 — 덧붙은 칸. */
+  ext?: SpendExt
 }
 
 const amountText = (t: string | null) => (t === null ? '' : t)
@@ -114,6 +141,10 @@ export function poRow(po: ImcSheetPo, lineId?: string): SpendRow {
     memo: po.memo ?? '',
     amount: amountText(po.amount),
     kind: deductFromRate(po.rate),
+    // MICE PO 는 대분류·업체명·결제방식·지출자명이 PO 에 있다 (품의 진행은 화면이 시트 칸에서 채운다).
+    ...(po.major !== undefined
+      ? { ext: { major: po.major ?? '', vendor: po.vendor ?? '', pay: po.payMethod ?? '', spender: po.spender ?? '', approval: '' } }
+      : {}),
   }
 }
 
@@ -178,7 +209,8 @@ export function poStatus(po: Pick<ImcSheetPo, 'approved' | 'moneyState'>): strin
 }
 
 /** 화면에만 있는 빈 줄인가 (저장하지 않는다). */
-export const isBlankSpend = (r: SpendRow): boolean => !r.po && !r.subtask.trim() && !r.day.trim() && !r.memo.trim() && !r.amount.trim()
+export const isBlankSpend = (r: SpendRow): boolean =>
+  !r.po && !r.subtask.trim() && !r.day.trim() && !r.memo.trim() && !r.amount.trim() && isBlankExt(r.ext)
 
 /** 승인됐거나 정산이 진행된 PO — 시트에서 고치거나 지울 수 없다 (팀장님 2026-12-08). */
 export const poLocked = (po: Pick<ImcSheetPo, 'approved' | 'moneyState'>) =>

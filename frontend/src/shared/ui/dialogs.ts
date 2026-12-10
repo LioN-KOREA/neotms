@@ -32,6 +32,8 @@ export interface TextOptions {
   initial?: string
   placeholder?: string
   confirmLabel?: string
+  /** 고를 수 있는 값 — 입력칸 아래에 단추로 보이고, 누르면 그 값이 들어간다 (직접 써도 된다). */
+  suggestions?: readonly string[]
 }
 
 export type DialogRequest =

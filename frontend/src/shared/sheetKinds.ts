@@ -8,6 +8,7 @@
  *   - 영업 업무 워크시트 (2026-12-03): 역할 '영업담당자'(SALES_MGR) 과 시스템관리자. 영업담당자에게는 이것이
  *     '나의 업무' 다 — 메뉴의 나의 업무(/workspace)를 열면 이 시트로 간다.
  *   - IMC 업무 워크시트 (2026-12-08): IMC 속성(직무 IMC)이 있는 사람과 시스템관리자. 프로젝트마다 시트가 하나.
+ *   - MICE 업무 워크시트 (2026-12-10): MICE 속성이 있는 사람과 시스템관리자. 프로젝트마다 산출내역서·지출상세내역.
  *   - 시스템관리자 = 역할 '시스템관리자' 또는 시스템관리자 속성 (둘 중 하나, 팀장님 "가/나 둘 다").
  *     모든 종류의 시트를 하나씩 가지며, 왼쪽 레일과 시트 사이 `›` 손잡이로 종류를 골라 옮겨 다닌다.
  *   - 어느 시트에도 해당하지 않는 사람에게는 '업무 워크시트' 메뉴가 보이지 않는다.
@@ -22,6 +23,7 @@ export const PM_ROLE = 'PRJ_MGR'
 export const SALES_ROLE = 'SALES_MGR'
 const SUPERUSER_ATTRIBUTE = 'NEOTMS_USER_ATTRIBUTE_SUPERUSER'
 export const IMC_ATTRIBUTE = 'NEOTMS_USER_ATTRIBUTE_IMC'
+export const MICE_ATTRIBUTE = 'NEOTMS_USER_ATTRIBUTE_MICE'
 
 export interface SheetKind {
   kind: string
@@ -39,6 +41,7 @@ export const SHEET_KINDS: readonly SheetKind[] = [
   { kind: 'pm', label: 'PM 업무 워크시트', role: PM_ROLE, path: '/workspace' },
   { kind: 'sales', label: '영업 업무 워크시트', role: SALES_ROLE, path: '/workspace/sales' },
   { kind: 'imc', label: 'IMC 업무 워크시트', role: '', attribute: IMC_ATTRIBUTE, path: '/workspace/imc' },
+  { kind: 'mice', label: 'MICE 업무 워크시트', role: '', attribute: MICE_ATTRIBUTE, path: '/workspace/mice' },
 ]
 
 type Who = Pick<ProfileView, 'roleCode' | 'attributes' | 'bootstrapAdmin'> | undefined

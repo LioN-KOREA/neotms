@@ -70,6 +70,21 @@ function TextDialog(props: { req: Extract<DialogRequest, { kind: 'text' }>; clos
             }
           }}
         />
+        {opts.suggestions && opts.suggestions.length > 0 ? (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, marginTop: 8, maxHeight: 180, overflow: 'auto' }}>
+            {opts.suggestions.map((sg) => (
+              <button
+                key={sg}
+                type="button"
+                className={ui.btn}
+                style={{ padding: '2px 8px', fontSize: 12, ...(sg === value ? { borderColor: '#EC9820', color: '#B86E00', fontWeight: 600 } : {}) }}
+                onClick={() => setValue(sg)}
+              >
+                {sg}
+              </button>
+            ))}
+          </div>
+        ) : null}
       </Body>
     </Modal>
   )

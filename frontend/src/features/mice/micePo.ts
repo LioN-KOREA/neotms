@@ -27,6 +27,8 @@ export interface MiceLine {
   /** 결제방식을 '직접 입력' 으로 치는 중. */
   payCustom: boolean
   spender: string
+  /** 여러 PO 수정 창(작업별 구역)에서 이 줄의 작업 (팀장님 2026-12-10). */
+  jobId?: string
 }
 
 /** 공제방식 기본 = 부가세 공제. 지출자명 기본 = 작성자. */
@@ -80,6 +82,7 @@ export function miceLineFromPo(p: PurchaseOrderRow): MiceLine {
   const pay = payFromText(p.poPayMethod ?? '')
   return {
     poId: p.id,
+    jobId: p.jobId,
     major: p.poMajor ?? '',
     minor: p.poSubtask ?? '',
     ...(/^\d{4}-\d{2}-\d{2}$/.test(iso) ? { day: dotDay(iso), iso } : { day: iso }),
