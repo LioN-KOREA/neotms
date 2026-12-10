@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { useCreateCustomer, useUpdateCustomer } from '@/apis/queries/neotms.mutation'
 import { CODE_DOMAIN, codeOptions, COIN_CODES } from '@/apis/neotms.codes'
-import type { CustomerContact, CustomerInput, CustomerRow } from '@/apis/neotms.types'
+import type { CustomerInput, CustomerRow } from '@/apis/neotms.types'
 import { AddressSearchButton } from '@/shared/ui/AddressSearch'
 import { CodeSelect } from '@/shared/ui/CodeSelect'
 import { ErrorNotice } from '@/shared/ui/Feedback'
@@ -11,54 +11,15 @@ import { formatPhoneKr } from '@/shared/utils/inputText'
 import ui from '@/shared/ui/ui.module.css'
 import css from './customer.module.css'
 import { NumberInput } from '@/shared/ui/NumberInput'
+import { ContactSheet } from './ContactSheet'
+import { contactRowsOf, readContactRows, type ContactSheetRow } from './contactSheetModel'
 
 interface Props {
   /** null 이면 신규. */
   customer: CustomerRow | null
   onClose: () => void
   onSaved: (message: string) => void
-  /** [담당자 등록] 으로 열었을 때 — 담당자 입력줄로 바로 간다 (팀장님 2026-12-02). */
-  focusContacts?: boolean
 }
-
-/** 담당자 입력줄 칸. 이름·이메일은 필수 (팀장님 2026-12-02). */
-const CONTACT_FIELDS = [
-  { key: 'name', label: '이름', required: true },
-  { key: 'dept', label: '부서', required: false },
-  { key: 'position', label: '직책', required: false },
-  { key: 'phone', label: '연락처', required: false },
-  { key: 'mobile', label: '핸드폰', required: false },
-  { key: 'email', label: '이메일', required: true },
-  { key: 'note', label: '비고', required: false },
-] as const
-type ContactKey = (typeof CONTACT_FIELDS)[number]['key']
-type ContactDraft = Record<ContactKey, string>
-const BLANK_CONTACT: ContactDraft = { name: '', dept: '', position: '', phone: '', mobile: '', email: '', note: '' }
-
-/** 목록의 한 줄 — 저장 안 된 줄도 구분할 수 있게 화면용 key 를 붙인다. */
-type ContactLine = CustomerContact & { key: string }
-let lineSeq = 0
-const toLine = (c: CustomerContact): ContactLine => ({ ...c, key: c.id ?? `new-${++lineSeq}` })
-const draftOf = (c: CustomerContact): ContactDraft => ({
-  name: c.name ?? '',
-  dept: c.dept ?? '',
-  position: c.position ?? '',
-  phone: c.phone ?? '',
-  mobile: c.mobile ?? '',
-  email: c.email ?? '',
-  note: c.note ?? '',
-})
-const fromDraft = (d: ContactDraft): Omit<CustomerContact, 'id'> => ({
-  name: d.name.trim() || null,
-  dept: d.dept.trim() || null,
-  position: d.position.trim() || null,
-  phone: d.phone.trim() || null,
-  mobile: d.mobile.trim() || null,
-  email: d.email.trim() || null,
-  note: d.note.trim() || null,
-})
-const draftEmpty = (d: ContactDraft) => Object.values(d).every((v) => v.trim() === "")
-const draftReady = (d: ContactDraft) => d.name.trim() !== "" && d.email.trim() !== ""
 
 /**
  * 신규 고객사의 국가 기본값.
@@ -76,7 +37,7 @@ const DEFAULT_NATION = '대한민국'
  * 안이다 — 화면에서 미리 보여 줄 수 있는 값이 아니고, 보여 주면 두 사람이 동시에 등록할 때
  * 같은 코드를 본 뒤 하나가 실패한다.
  */
-export function CustomerFormModal({ customer, onClose, onSaved, focusContacts = false }: Props) {
+export function CustomerFormModal({ customer, onClose, onSaved }: Props) {
   const isEdit = !!customer
   const createCustomer = useCreateCustomer()
   const updateCustomer = useUpdateCustomer()
@@ -105,60 +66,22 @@ export function CustomerFormModal({ customer, onClose, onSaved, focusContacts = 
   })
   const [dirty, setDirty] = useState(false)
 
-  /* 담당자 — 입력줄(draft)과 아래 목록(contacts). [저장] 때 고객사와 함께 저장한다. */
-  const [contacts, setContacts] = useState<ContactLine[]>(() => (customer?.contacts ?? []).map(toLine))
+  /*
+   * 담당자 (팀장님 2026-12-10) — 두 파트: 위 '담당자 입력'(새 담당자, 빈 줄 시트) · 아래 '담당자 목록'(저장된 담당자, 그 자리에서 고치기·× 삭제).
+   * 둘 다 등록창 엑셀 시트 모양. [저장] 때 목록 + 입력을 합쳐 고객사와 함께 저장한다.
+   */
+  const [newRows, setNewRows] = useState<ContactSheetRow[]>(() => contactRowsOf([], 2))
+  const [listRows, setListRows] = useState<ContactSheetRow[]>(() => contactRowsOf(customer?.contacts ?? [], 0, false))
   const [contactsDirty, setContactsDirty] = useState(false)
-  const [draft, setDraft] = useState<ContactDraft>(BLANK_CONTACT)
-  const [editingKey, setEditingKey] = useState<string | null>(null)
+  const [newBad, setNewBad] = useState<ReadonlyMap<number, string>>(new Map())
+  const [listBad, setListBad] = useState<ReadonlyMap<number, string>>(new Map())
   const [contactError, setContactError] = useState<string | null>(null)
-  const contactsBox = useRef<HTMLDivElement>(null)
-  const firstContactInput = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    if (!focusContacts) return
-    contactsBox.current?.scrollIntoView({ block: 'nearest' })
-    firstContactInput.current?.focus()
-  }, [focusContacts])
-
-  const setDraftField = (key: ContactKey, value: string) => {
-    setDirty(true)
-    setContactError(null)
-    // 연락처·핸드폰은 숫자만 쳐도 하이픈 (팀장님 2026-12-02).
-    setDraft((prev) => ({ ...prev, [key]: key === 'phone' || key === 'mobile' ? formatPhoneKr(value) : value }))
-  }
-
-  /** 입력줄의 값을 목록에 반영한 새 목록 (추가 또는 고치던 줄 교체). */
-  const withDraft = (list: ContactLine[]): ContactLine[] => {
-    const value = fromDraft(draft)
-    return editingKey ? list.map((c) => (c.key === editingKey ? { ...c, ...value } : c)) : [...list, toLine({ id: null, ...value })]
-  }
-
-  /** [추가] / [수정 완료] — 입력줄을 목록에 넣는다. */
-  const commitDraft = () => {
-    if (!draftReady(draft)) {
-      setContactError('담당자 이름과 이메일은 꼭 적어 주세요.')
-      return
-    }
-    setContacts(withDraft)
+  const touchContacts = () => {
     setContactsDirty(true)
     setDirty(true)
-    setDraft(BLANK_CONTACT)
-    setEditingKey(null)
+    setNewBad(new Map())
+    setListBad(new Map())
     setContactError(null)
-    firstContactInput.current?.focus()
-  }
-
-  const cancelEdit = () => {
-    setDraft(BLANK_CONTACT)
-    setEditingKey(null)
-    setContactError(null)
-  }
-
-  const removeContact = (key: string) => {
-    setContacts((prev) => prev.filter((c) => c.key !== key))
-    if (editingKey === key) cancelEdit()
-    setContactsDirty(true)
-    setDirty(true)
   }
 
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
@@ -170,21 +93,18 @@ export function CustomerFormModal({ customer, onClose, onSaved, focusContacts = 
     const name = form.cusName.trim()
     if (name.length === 0) return
 
-    /*
-     * 입력줄에 적어 놓고 [추가] 를 안 누른 담당자 — 이름·이메일이 있으면 같이 넣고, 반만 적었으면
-     * 저장을 멈추고 알려 준다. 말없이 버리면 적은 사람은 저장된 줄 안다.
-     */
-    let list = contacts
-    let listDirty = contactsDirty
-    if (!draftEmpty(draft)) {
-      if (!draftReady(draft)) {
-        setContactError('담당자 입력줄에 이름과 이메일을 채우거나, 칸을 비운 뒤 저장해 주세요.')
-        firstContactInput.current?.focus()
-        return
-      }
-      list = withDraft(contacts)
-      listDirty = true
+    // 담당자 시트 — 이름·이메일이 빠진 줄이 있으면 저장을 멈추고 그 줄을 빨갛게 (빈 줄은 없는 줄).
+    const listRead = readContactRows(listRows)
+    const newRead = readContactRows(newRows)
+    if (listRead.bad.size > 0 || newRead.bad.size > 0) {
+      setListBad(listRead.bad)
+      setNewBad(newRead.bad)
+      const [part, [line, why]] = newRead.bad.size > 0 ? ['담당자 입력', [...newRead.bad][0]!] : ['담당자 목록', [...listRead.bad][0]!]
+      setContactError(`${part} ${String(line + 1)}행: ${why}. 이름·이메일을 채우거나 줄을 비운 뒤 저장해 주세요.`)
+      return
     }
+    const list = [...listRead.contacts, ...newRead.contacts]
+    const listDirty = contactsDirty
 
     /*
      * 빈 문자열은 null 로 보낸다.
@@ -206,7 +126,7 @@ export function CustomerFormModal({ customer, onClose, onSaved, focusContacts = 
       cusAddr: form.cusAddr.trim() || null,
       active: form.active,
       // 담당자를 건드렸을 때만 보낸다 — 보내면 서버는 "이제 이 목록이다" 로 읽는다.
-      ...(listDirty ? { contacts: list.map(({ key: _key, ...c }) => c) } : {}),
+      ...(listDirty ? { contacts: list } : {}),
     }
 
     if (customer) {
@@ -224,7 +144,7 @@ export function CustomerFormModal({ customer, onClose, onSaved, focusContacts = 
       title={isEdit ? '고객사 수정' : '고객사 등록'}
       onClose={onClose}
       isDirty={dirty && !pending}
-      width={860}
+      width={900}
       footer={
         <>
           <button type="button" className={ui.btn} onClick={onClose} disabled={pending}>
@@ -434,100 +354,42 @@ export function CustomerFormModal({ customer, onClose, onSaved, focusContacts = 
 
       </div>
 
-      {/* 담당자 (팀장님 2026-12-02) — 입력줄에 적고 [추가] 하면 아래 목록에 쌓인다. */}
-      <div ref={contactsBox} className={`${ui.tgPanel} ${css.contacts}`}>
+      {/* 담당자 입력 (팀장님 2026-12-10) — 새 담당자를 적는 시트. 여러 줄 붙여넣기·복사 점선, 모자라면 줄이 늘어난다. */}
+      <div className={`${ui.tgPanel} ${css.contacts}`}>
         <div className={ui.tgTitle}>
-          담당자 <span className={ui.hint}>{contacts.length}명 · 이름·이메일은 필수 · 창 아래 [저장] 을 눌러야 저장됩니다</span>
+          담당자 입력 <span className={ui.hint}>새 담당자 · 이름·이메일은 필수 · 창 아래 [저장] 을 눌러야 저장됩니다</span>
         </div>
-        <div className={css.entry}>
-          {CONTACT_FIELDS.map((f, i) => (
-            <div key={f.key}>
-              <label htmlFor={`cc-${f.key}`} className={f.required ? ui.required : undefined}>
-                {f.label}
-              </label>
-              <input
-                id={`cc-${f.key}`}
-                ref={i === 0 ? firstContactInput : undefined}
-                className={ui.input}
-                type={f.key === 'email' ? 'email' : 'text'}
-                value={draft[f.key]}
-                onChange={(e) => setDraftField(f.key, e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                    e.preventDefault()
-                    commitDraft()
-                  }
-                }}
-              />
-            </div>
-          ))}
-          <div className={css.entryBtns}>
-            <button type="button" className={`${ui.btn} ${ui.btnPrimary} ${ui.btnSm}`} onClick={commitDraft}>
-              {editingKey ? '수정 완료' : '추가'}
-            </button>
-            {editingKey ? (
-              <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={cancelEdit}>
-                취소
-              </button>
-            ) : null}
-          </div>
-        </div>
-        {contactError ? <div className={`${css.empty} ${css.error}`}>{contactError}</div> : null}
-        {contacts.length === 0 ? (
-          <div className={css.empty}>아직 담당자가 없습니다.</div>
-        ) : (
-          <table className={css.list}>
-            <colgroup>
-              <col style={{ width: '12%' }} />
-              <col style={{ width: '12%' }} />
-              <col style={{ width: '9%' }} />
-              <col style={{ width: '13%' }} />
-              <col style={{ width: '13%' }} />
-              <col style={{ width: '19%' }} />
-              <col />
-              <col style={{ width: 104 }} />
-            </colgroup>
-            <thead>
-              <tr>
-                {CONTACT_FIELDS.map((f) => (
-                  <th key={f.key}>{f.label}</th>
-                ))}
-                <th />
-              </tr>
-            </thead>
-            <tbody>
-              {contacts.map((c) => (
-                <tr key={c.key} className={editingKey === c.key ? css.editingRow : undefined}>
-                  {CONTACT_FIELDS.map((f) => (
-                    <td key={f.key} title={c[f.key] ?? ''}>
-                      {c[f.key] || '-'}
-                    </td>
-                  ))}
-                  <td>
-                    <div className={ui.rowActions}>
-                      <button
-                        type="button"
-                        className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
-                        onClick={() => {
-                          setEditingKey(c.key)
-                          setDraft(draftOf(c))
-                          setContactError(null)
-                          firstContactInput.current?.focus()
-                        }}
-                      >
-                        수정
-                      </button>
-                      <button type="button" className={`${ui.btn} ${ui.btnDanger} ${ui.btnSm}`} onClick={() => removeContact(c.key)}>
-                        삭제
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+        <ContactSheet
+          rows={newRows}
+          onChange={(next) => {
+            setNewRows(next)
+            touchContacts()
+          }}
+          bad={newBad}
+          disabled={pending}
+          height={200}
+        />
       </div>
+
+      {/* 담당자 목록 — 입력 파트와 떼어 아래에 (팀장님 2026-12-10). 저장된 담당자, 칸을 바로 고치거나 × 로 삭제. */}
+      <div className={`${ui.tgPanel} ${css.contacts}`} style={{ marginTop: 14 }}>
+        <div className={ui.tgTitle}>
+          담당자 목록 <span className={ui.hint}>{readContactRows(listRows).contacts.length}명 · 칸을 눌러 바로 고치고, 줄 끝 × 로 삭제</span>
+        </div>
+        <ContactSheet
+          rows={listRows}
+          onChange={(next) => {
+            setListRows(next)
+            touchContacts()
+          }}
+          bad={listBad}
+          disabled={pending}
+          height={260}
+          grow={false}
+          emptyText="아직 담당자가 없습니다."
+        />
+      </div>
+      {contactError ? <div className={`${css.empty} ${css.error}`}>{contactError}</div> : null}
     </Modal>
   )
 }

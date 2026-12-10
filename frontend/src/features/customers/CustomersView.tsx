@@ -17,6 +17,7 @@ import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
 import ui from '@/shared/ui/ui.module.css'
 import css from './customer.module.css'
+import { ContactRegisterModal } from './ContactRegisterModal'
 import { CustomerFormModal } from './CustomerFormModal'
 import { CustomerPickModal } from './CustomerPickModal'
 import { askConfirmText } from '@/shared/ui/dialogs'
@@ -49,8 +50,8 @@ export function CustomersView() {
 
   const [keyword, setKeyword] = useState(filters.q)
   const [editing, setEditing] = useState<CustomerRow | null | undefined>(undefined)
-  /** [담당자 등록] 으로 연 수정창 — 담당자 입력줄로 바로 간다. */
-  const [toContacts, setToContacts] = useState(false)
+  /** [담당자 등록] 창 — 고른 고객사가 채워진 담당자 입력창 (팀장님 2026-12-10). */
+  const [contactFor, setContactFor] = useState<CustomerRow | null>(null)
   /** 선택 열 — 한 번에 하나만 (팀장님 2026-12-02). */
   const [selectedId, setSelectedId] = useState<string | null>(null)
   /** [더보기] 로 담당자 목록을 펼친 고객사들. */
@@ -74,10 +75,7 @@ export function CustomersView() {
   // 이 화면의 최근 검색어. scope 는 이 화면의 라우트 경로다.
   const recent = useRecentSearch('customers')
 
-  const openContacts = (row: CustomerRow) => {
-    setToContacts(true)
-    setEditing(row)
-  }
+  const openContacts = (row: CustomerRow) => setContactFor(row)
   const onContactRegister = () => {
     const row = rows.find((r) => r.id === selectedId)
     if (row) openContacts(row)
@@ -130,7 +128,7 @@ export function CustomersView() {
             고객사 등록
           </button>
         ) : null}
-        {/* 담당자 등록 (팀장님 2026-12-02) — 고른 고객사의 수정창, 안 골랐으면 고객사 고르기 창부터. */}
+        {/* 담당자 등록 (팀장님 2026-12-02, 2026-12-10) — 고른 고객사가 채워진 담당자 입력창, 안 골랐으면 고객사 고르기 창부터. */}
         {mayUpdate ? (
           <button type="button" className={ui.btn} onClick={onContactRegister}>
             <Icon name="plus" size={13} />
@@ -316,11 +314,7 @@ export function CustomersView() {
       {editing !== undefined ? (
         <CustomerFormModal
           customer={editing}
-          focusContacts={toContacts}
-          onClose={() => {
-            setEditing(undefined)
-            setToContacts(false)
-          }}
+          onClose={() => setEditing(undefined)}
           onSaved={setNotice}
         />
       ) : null}
@@ -328,10 +322,22 @@ export function CustomersView() {
         <CustomerPickModal
           onClose={() => setPicking(false)}
           onPick={(row) => {
+            // 고르기 창에서 고른 고객사는 목록의 '선택' 으로 남기지 않는다 — 다음 [담당자 등록] 은 다시 고르기부터 (팀장님 2026-12-10).
             setPicking(false)
-            setSelectedId(row.id)
             openContacts(row)
           }}
+        />
+      ) : null}
+      {contactFor ? (
+        <ContactRegisterModal
+          key={contactFor.id}
+          customer={contactFor}
+          onChangeCustomer={() => {
+            setContactFor(null)
+            setPicking(true)
+          }}
+          onClose={() => setContactFor(null)}
+          onSaved={setNotice}
         />
       ) : null}
     </div>

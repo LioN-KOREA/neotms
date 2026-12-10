@@ -62,17 +62,22 @@ describe("customer contacts: server", () => {
 });
 
 describe("customer contacts: screens", () => {
-  test("form: 활성여부 toggle right after 우편번호; contact entry line with 추가; contacts sent on save", () => {
+  test("form: 활성여부 toggle right after 우편번호; contact input sheet + list sheet; contacts sent on save", () => {
     const f = read("frontend/src/features/customers/CustomerFormModal.tsx");
     expect(f.indexOf("활성여부")).toBeGreaterThan(f.indexOf("set('cusZip'"));
     expect(f).toContain("{on ? '활성화' : '비활성화'}");
     expect(f).not.toContain('type="checkbox" checked={form.active}');
     expect(f.indexOf("활성여부")).toBeLessThan(f.indexOf('htmlFor="cus-addr"'));
-    for (const label of ["'이름'", "'부서'", "'직책'", "'연락처'", "'핸드폰'", "'이메일'", "'비고'"]) expect(f).toContain(label);
-    expect(f).toContain("{ key: 'name', label: '이름', required: true }");
-    expect(f).toContain("{ key: 'email', label: '이메일', required: true }");
-    expect(f).toContain("{editingKey ? '수정 완료' : '추가'}");
-    expect(f).toContain("...(listDirty ? { contacts: list.map(({ key: _key, ...c }) => c) } : {})");
+    // 2026-12-10: 담당자는 입력창 시트 두 파트(담당자 입력 · 담당자 목록), 열 정의는 contactSheetModel.ts.
+    const m = readFileSync(join(__dirname, "..", "frontend/src/features/customers/contactSheetModel.ts"), "utf8");
+    for (const label of ["'이름'", "'부서'", "'직책'", "'연락처'", "'핸드폰'", "'이메일'", "'비고'"]) expect(m).toContain(label);
+    expect(m).toContain("{ key: 'name', label: '이름', required: true");
+    expect(m).toContain("{ key: 'email', label: '이메일', required: true");
+    expect(f).toContain("담당자 입력");
+    expect(f).toContain("담당자 목록");
+    expect(f).toContain("grow={false}");
+    expect(f).toContain("const list = [...listRead.contacts, ...newRead.contacts]");
+    expect(f).toContain("...(listDirty ? { contacts: list } : {})");
   });
 
   test("list: 선택/고객사명/담당자/연락처/이메일/상태/관리, single select, N/A · 외 n명 · 더보기, 담당자 등록", () => {
@@ -116,5 +121,42 @@ describe("customer contacts: quote and project form (2026-12-02)", () => {
     expect(p).toContain("customerContactId: mgrName ? contactId : null,");
     const h = read("lambdas/neotms/nodejs/neotms/neotms.handler.ts");
     expect(h).toContain('{ path: `${CUSTOMERS}/:id/contacts`, method: "POST", handler: handleAddCustomerContact, permission: NEOTMS_PERMISSION_CUSTOMER_UPDATE }');
+  });
+});
+
+describe("담당자 입력창 시트 (팀장님 2026-12-10)", () => {
+  // contactSheetModel 은 화면 없는 모델 — 바로 불러 시험한다.
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const m = require("../frontend/src/features/customers/contactSheetModel") as typeof import("../frontend/src/features/customers/contactSheetModel");
+  const row = (cells: string[], id: string | null = null) => ({ key: Math.random().toString(), id, cells });
+  test("빈 줄·머리글 줄은 빼고, 이름·이메일이 없거나 이메일 모양이 아니면 문제 줄", () => {
+    const { contacts, bad } = m.readContactRows([
+      row(["이름", "부서", "직책", "연락처", "핸드폰", "이메일", "비고"]),
+      row(["홍길동", "", "", "02-123-4567", "", "hong@a.com", ""], "7"),
+      row(["", "", "", "", "", "", ""]),
+      row(["김", "", "", "", "", "", ""]),
+      row(["이", "", "", "", "", "not-mail", ""]),
+    ]);
+    expect(contacts.map((c) => c.name)).toEqual(["홍길동", "김", "이"]);
+    expect(contacts[0]).toMatchObject({ id: "7", email: "hong@a.com", phone: "02-123-4567", dept: null });
+    expect([...bad.entries()]).toEqual([
+      [3, "이메일이 비어 있습니다"],
+      [4, "이메일 모양이 아닙니다"],
+    ]);
+  });
+  test("시트 줄 만들기 — 입력 시트는 끝에 빈 줄, 목록 시트는 없음", () => {
+    const saved = [{ id: "1", name: "a", dept: null, position: null, phone: null, mobile: null, email: "a@b.c", note: null }];
+    expect(m.contactRowsOf(saved, 0, false)).toHaveLength(1);
+    expect(m.contactRowsOf(saved, 0)).toHaveLength(2);
+    expect(m.contactRowsOf([], 2)).toHaveLength(3);
+    expect(m.contactRowsOf(saved, 0, false)[0]!.cells).toEqual(["a", "", "", "", "", "a@b.c", ""]);
+  });
+  test("화면: 고객사 창·담당자 등록 창 모두 InputSheet(ReactGrid) — HTML 입력칸 표가 아님", () => {
+    const read = (f: string) => readFileSync(join(__dirname, "..", "frontend/src", f), "utf8");
+    expect(read("features/customers/ContactSheet.tsx")).toContain("<InputSheet");
+    const sheet = read("shared/ui/InputSheet.tsx");
+    for (const s of ["<ReactGrid", "useImeTyping", "<CopyMarquee", "<FormulaBar", "enableFillHandle", "onPasteCapture", "redo()", "rowDelete"]) expect(sheet).toContain(s);
+    expect(read("features/customers/ContactRegisterModal.tsx")).toContain("<ContactSheet");
+    expect(read("features/customers/CustomersView.tsx")).not.toContain("setSelectedId(row.id)");
   });
 });

@@ -123,7 +123,7 @@ describe("전화번호 하이픈 (2026-12-02)", () => {
   });
   test("고객사 등록창·프로젝트 새 담당자에 쓰인다", () => {
     expect(read("frontend/src/features/customers/CustomerFormModal.tsx")).toContain("set('cusPhone', formatPhoneKr(e.target.value))");
-    expect(read("frontend/src/features/customers/CustomerFormModal.tsx")).toContain("key === 'phone' || key === 'mobile' ? formatPhoneKr(value) : value");
+    expect(read("frontend/src/features/customers/ContactSheet.tsx")).toContain("normalize: c.key === 'phone' || c.key === 'mobile' ? formatPhoneKr : undefined");
     expect(read("frontend/src/features/projects/ProjectFormModal.tsx")).toContain("formatPhoneKr(e.target.value)");
   });
 });
