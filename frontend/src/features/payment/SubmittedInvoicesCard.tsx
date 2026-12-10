@@ -6,6 +6,8 @@
  *   관리: [전체지급] [일부지급] [지급보류] [취소] — 취소는 사유를 적어 제출자에게 돌려보낸다(다시 작성중).
  *         처리한 것은 [되돌리기] 로 '제출' 로.
  *   PO 칸을 누르면 그 인보이스의 PO 줄(금액 비교)이 펼쳐진다.
+ *   지급 처리 (팀장님 2026-12-10): 맨 왼쪽 '선택' 체크박스('제출' 상태만)로 한 건·여러 건을 고르고 제목 줄의
+ *   [지급 처리] → BulkPayModal (지급일 일괄 입력 + 지급액·지급일 개별 입력 시트). 청구 요청 [발행 처리]와 같은 방식.
  */
 import { Fragment, useState } from 'react'
 import { SUBMISSION_STATES_UI, useActOnInvoice, useInvoiceSubmissions, type InvoiceAction, type InvoiceSubmission } from '@/apis/invoiceSubmission.api'
@@ -19,6 +21,7 @@ import { NumberInput } from '@/shared/ui/NumberInput'
 import { StatusChip } from '@/shared/ui/StatusChip'
 import ui from '@/shared/ui/ui.module.css'
 import { todayKst } from '@/shared/utils/format'
+import { BulkPayModal } from './BulkPayModal'
 
 type Decision = 'pay' | 'partial' | 'hold' | 'return'
 const TITLE: Record<Decision, string> = { pay: '전체지급', partial: '일부지급', hold: '지급보류', return: '취소 (제출자에게 돌려보냄)' }
@@ -32,6 +35,18 @@ export function SubmittedInvoicesCard({ me }: { me: string | undefined }) {
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const rows = q.data?.items ?? []
+  const [picked, setPicked] = useState<Set<string>>(new Set())
+  const [bulk, setBulk] = useState<InvoiceSubmission[] | null>(null)
+  const pickable = rows.filter((r) => r.state === '제출')
+  const pickedRows = pickable.filter((r) => picked.has(r.id))
+  const allPicked = pickable.length > 0 && pickedRows.length === pickable.length
+  const togglePick = (id: string) =>
+    setPicked((p) => {
+      const n = new Set(p)
+      if (n.has(id)) n.delete(id)
+      else n.add(id)
+      return n
+    })
   const toggle = (s: string) => setStates((p) => (p.includes(s) ? p.filter((x) => x !== s) : [...p, s]))
 
   const run = async (sub: InvoiceSubmission, input: InvoiceAction, done: string) => {
@@ -57,6 +72,15 @@ export function SubmittedInvoicesCard({ me }: { me: string | undefined }) {
             </button>
           ))}
         </span>
+        <button
+          type="button"
+          className={`${ui.btn} ${ui.btnSm} ${ui.btnPrimary}`}
+          disabled={pickedRows.length === 0}
+          onClick={() => setBulk(pickedRows)}
+          title={pickedRows.length === 0 ? "맨 왼쪽 '선택' 칸에서 제출 상태인 인보이스를 골라 주세요" : '고른 인보이스를 한 번에 지급 처리'}
+        >
+          지급 처리{pickedRows.length > 0 ? ` (${String(pickedRows.length)})` : ''}
+        </button>
         <span className={ui.spacer} />
         <span className={ui.hint}>PM 이 업무 &gt; 인보이스 확인·제출에서 보낸 것</span>
       </div>
@@ -67,6 +91,16 @@ export function SubmittedInvoicesCard({ me }: { me: string | undefined }) {
         <table className={ui.table}>
           <thead>
             <tr>
+              <th style={{ width: 44, textAlign: 'center' }}>
+                <input
+                  type="checkbox"
+                  aria-label="제출 상태인 인보이스 모두 선택"
+                  title="제출 상태인 건 모두 선택·해제"
+                  checked={allPicked}
+                  disabled={pickable.length === 0}
+                  onChange={() => setPicked(allPicked ? new Set() : new Set(pickable.map((r) => r.id)))}
+                />
+              </th>
               <th>제출일</th>
               <th>벤더</th>
               <th>제출자</th>
@@ -81,13 +115,13 @@ export function SubmittedInvoicesCard({ me }: { me: string | undefined }) {
           <tbody>
             {q.isLoading ? (
               <tr>
-                <td colSpan={9} className={ui.cellMuted}>
+                <td colSpan={10} className={ui.cellMuted}>
                   불러오는 중…
                 </td>
               </tr>
             ) : rows.length === 0 ? (
               <tr>
-                <td colSpan={9} className={ui.cellMuted}>
+                <td colSpan={10} className={ui.cellMuted}>
                   조건에 맞는 인보이스가 없습니다.
                 </td>
               </tr>
@@ -98,6 +132,16 @@ export function SubmittedInvoicesCard({ me }: { me: string | undefined }) {
                 return (
                   <Fragment key={r.id}>
                     <tr>
+                      <td style={{ textAlign: 'center' }}>
+                        <input
+                          type="checkbox"
+                          aria-label={`${r.vendorName ?? r.fileName} 선택`}
+                          title={decided ? '제출 상태인 건만 고를 수 있습니다' : '지급 처리할 건 고르기'}
+                          disabled={decided}
+                          checked={!decided && picked.has(r.id)}
+                          onChange={() => togglePick(r.id)}
+                        />
+                      </td>
                       <td style={{ whiteSpace: 'nowrap' }}>{r.submittedAt ?? '-'}</td>
                       <td>{r.vendorName ?? '-'}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>
@@ -147,7 +191,7 @@ export function SubmittedInvoicesCard({ me }: { me: string | undefined }) {
                     </tr>
                     {open === r.id ? (
                       <tr>
-                        <td colSpan={9} style={{ background: '#fafafc' }}>
+                        <td colSpan={10} style={{ background: '#fafafc' }}>
                           <InvoiceLinesTable sub={r} me={me} mode="finance" pending onAct={() => undefined} />
                         </td>
                       </tr>
@@ -159,6 +203,16 @@ export function SubmittedInvoicesCard({ me }: { me: string | undefined }) {
           </tbody>
         </table>
       </div>
+      {bulk ? (
+        <BulkPayModal
+          rows={bulk}
+          onClose={() => setBulk(null)}
+          onDone={(m) => {
+            setNotice(m)
+            setPicked(new Set())
+          }}
+        />
+      ) : null}
       {deciding ? (
         <DecisionDialog
           sub={deciding.sub}
