@@ -35,6 +35,7 @@ import { JobFormModal } from './JobFormModal'
 import { JobPmName, JobPmSwapModal } from './JobPmSwapModal'
 import { JobTypeSwapModal, jobLangCells } from './JobTypeSwapModal'
 import { askConfirmText } from '@/shared/ui/dialogs'
+import { visibleSubtasks } from '@/features/imc/imc'
 
 /**
  * 작업 목록. **이 화면의 금액이 매출이다.**
@@ -413,7 +414,7 @@ export function JobsView() {
                     {/* 세부작업 접기·펴기 (팀장님 2026-12-09) — 작업명 오른쪽, 기본은 접힘. */}
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       {row.jobName || '(이름 없음)'}
-                      {(row.jobSubtasks?.length ?? 0) > 0 ? (
+                      {visibleSubtasks(row.jobSubtasks).length > 0 ? (
                         <button
                           type="button"
                           className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
@@ -422,7 +423,7 @@ export function JobsView() {
                           title={openSubs.has(row.id) ? '세부작업 접기' : '세부작업 펼치기'}
                           onClick={() => toggleSubs(row.id)}
                         >
-                          {openSubs.has(row.id) ? '▴' : '▾'} 세부작업 ({row.jobSubtasks!.length})
+                          {openSubs.has(row.id) ? '▴' : '▾'} 세부작업 ({visibleSubtasks(row.jobSubtasks).length})
                         </button>
                       ) : null}
                     </span>

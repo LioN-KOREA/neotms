@@ -1,0 +1,36 @@
+/* 과업 일자 등록 상자 (팀장님 2026-12-10). */
+.box {
+  grid-column: 1 / -1;
+  border: 1px solid #dadce0;
+  border-radius: 8px;
+  padding: 8px 14px 12px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.legend {
+  padding: 0 6px;
+  font-weight: 600;
+  font-size: 13px;
+}
+.line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 12px;
+  align-items: end;
+}
+.side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 30px;
+}
+.oneDay {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  white-space: nowrap;
+  cursor: pointer;
+}

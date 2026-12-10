@@ -41,6 +41,8 @@ interface Props {
   silent?: boolean
   /** 맨 위에 ★ 로 먼저 보일 값들 (언어 즐겨찾기). */
   pinned?: readonly string[]
+  /** 이 값들만 보인다(순서는 코드 순서). 지금 고른 값은 목록에 없어도 남는다 — 예: MICE 작업의 업무 분류 (2026-12-10). */
+  only?: readonly string[]
 }
 
 /**
@@ -78,8 +80,10 @@ export function CodeSelect({
   hint,
   silent,
   pinned,
+  only,
 }: Props) {
-  const { options: rawOptions, isEmpty, isLoading } = useCodeOptions(domain, value)
+  const { options: allOptions, isEmpty, isLoading } = useCodeOptions(domain, value)
+  const rawOptions = only ? allOptions.filter((o) => only.includes(o.value) || (o.value !== '' && o.value === value)) : allOptions
   const options = pinned?.length
     ? [
         ...pinned.flatMap((v) => rawOptions.filter((o) => o.value === v).map((o) => ({ ...o, label: `★ ${o.label}` }))),

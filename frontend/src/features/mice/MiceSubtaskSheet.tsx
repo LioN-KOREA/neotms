@@ -1,0 +1,405 @@
+/**
+ * MICE 작업의 세부작업 시트 (팀장님 2026-12-10) — 계산 규칙은 miceSubtasks.ts · miceCalc.ts.
+ *   대분류 | 소분류 | 내용 | 산출내용(단가 · 수량 · 단위 [· 수량 · 단위]) | 금액(공급가 ⇄ 부·포) | 비고
+ *   아래: ① 합계 · ② 일반관리비 · ③ 이윤 · 합계 · ④ 부가세 · 총계 · 최종 총계(절사) — 금액 앞 열까지 합친 이름 칸.
+ *   매출액이 있으면 ① 바로 위에 '맞춤 줄'(지울 수 없음) — 금액이 자동으로 정해져 최종 총계 = 매출액.
+ * 칸 이동은 엑셀처럼(방향키는 글자 끝에서, Enter 아래, Tab 오른쪽), 여러 칸 붙여넣기, Ctrl+C 칸 복사(점선),
+ * Ctrl+Z / Ctrl+Y 실행취소·다시 하기 (모든 입력 시트 공통, useSheetUndo — 아래 계산 칸 설정도 포함).
+ */
+import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
+import type { JobSubtask } from '@/apis/neotms.types'
+import { parseClipboard } from '@/features/payment/settlePaste'
+import { centsToText } from '@/features/imc/imc'
+import css from '@/features/imc/SubtaskEditor.module.css'
+import ui from '@/shared/ui/ui.module.css'
+import { useCopyMark } from '@/shared/ui/useCopyMark'
+import { useSheetUndo } from '@/shared/ui/useSheetUndo'
+import { formatMoney } from '@/shared/utils/money'
+import { groupDigits } from '@/shared/utils/format'
+import { blankMiceRow, hasQty2, MICE_NUMERIC, miceKeys, miceText, pasteMice, setMiceCell, toggleQty2, type MiceKey } from './miceSubtasks'
+import { computeMiceTotals, joinMiceRows, splitMiceRows, type CutUnit, type MiceCalcSettings } from './miceCalc'
+
+const LETTERS = 'ABCDEFGHIJ'
+const NAMES: Record<MiceKey, string> = {
+  major: '대분류',
+  minor: '소분류',
+  content: '내용',
+  unitPrice: '단가',
+  qty1: '수량',
+  unit1: '단위',
+  qty2: '수량',
+  unit2: '단위',
+  amount: '금액',
+  note: '비고',
+}
+const WIDTH: Record<MiceKey, string> = {
+  major: '11%',
+  minor: '11%',
+  content: '17%',
+  unitPrice: '10%',
+  qty1: '6%',
+  unit1: '6%',
+  qty2: '6%',
+  unit2: '6%',
+  amount: '11%',
+  note: '12%',
+}
+/** 맞춤 줄에서 사람이 칠 수 있는 칸 — 금액·단가·수량은 자동. */
+const ADJUST_EDITABLE: ReadonlySet<MiceKey> = new Set(['major', 'minor', 'content', 'unit1', 'unit2', 'note'])
+const CUTS: { unit: Exclude<CutUnit, 0>; label: string }[] = [
+  { unit: 1000, label: '천 이하' },
+  { unit: 10000, label: '만 이하' },
+  { unit: 100000, label: '십만 이하' },
+]
+const won = (c: bigint) => formatMoney(centsToText(c))
+
+interface Props {
+  rows: readonly JobSubtask[]
+  onChange: (rows: JobSubtask[]) => void
+  /** 이 작업의 매출액(부가세 포함 총액, 센트). 있으면 최종 총계 = 이 금액, 맞춤 줄이 생긴다. */
+  salesIncl?: bigint | null
+  disabled?: boolean
+}
+
+export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, disabled = false }: Props) {
+  const split = splitMiceRows(rows)
+  const [qty2Pick, setQty2Pick] = useState<boolean | null>(null)
+  const withQty2 = qty2Pick ?? hasQty2(rows)
+  const keys = miceKeys(withQty2)
+  const vatIncl = split.body.length > 0 ? split.body.every((r) => !!r.amountVatIncl) : false
+  const body = split.body.length > 0 ? split.body : [blankMiceRow(vatIncl)]
+  const calc = split.calc
+  const sales = salesIncl !== null && salesIncl > 0n
+  const adjust: JobSubtask | null = sales ? (split.adjust ?? { ...blankMiceRow(vatIncl), kind: 'adjust' }) : split.adjust
+  const totals = computeMiceTotals(joinMiceRows(body, adjust, calc), sales ? salesIncl : null)
+
+  const [active, setActive] = useState<{ r: number; c: number }>({ r: 0, c: 0 })
+  const sheetRef = useRef<HTMLDivElement>(null)
+  const copy = useCopyMark()
+  const undoer = useSheetUndo<JobSubtask[]>(joinMiceRows(body, adjust, calc), applyRows)
+  const setBody = (next: JobSubtask[], key?: string) => undoer.change(joinMiceRows(next, adjust, calc), key)
+  const setAdjust = (next: JobSubtask, key?: string) => undoer.change(joinMiceRows(body, next, calc), key)
+  const setCalc = (patch: Partial<MiceCalcSettings>, key?: string) => undoer.change(joinMiceRows(body, adjust, { ...calc, ...patch }), key)
+
+  /** 화면 줄 — 보통 줄 다음에 맞춤 줄. */
+  const shown = adjust ? [...body, adjust] : body
+  const adjustAt = adjust ? body.length : -1
+
+  const cellId = (r: number, c: number) => `mice-sub-${String(r)}-${String(c)}`
+  const focusCell = (r: number, c: number) => {
+    const el = document.getElementById(cellId(r, c)) as HTMLInputElement | null
+    if (!el) return false
+    el.focus()
+    el.select()
+    return true
+  }
+  const addRows = (n: number) => setBody([...body, ...Array.from({ length: n }, () => blankMiceRow(vatIncl))])
+
+  const onKey = (r: number, c: number) => (e: KeyboardEvent<HTMLInputElement>) => {
+    if (copy.onKey(e) || e.nativeEvent.isComposing) return
+    const el = e.currentTarget
+    const atStart = el.selectionStart === 0 && el.selectionEnd === 0
+    const atEnd = el.selectionStart === el.value.length && el.selectionEnd === el.value.length
+    const all = el.selectionStart === 0 && el.selectionEnd === el.value.length
+    if (e.key === 'ArrowDown' || (e.key === 'Enter' && !e.shiftKey)) {
+      e.preventDefault()
+      // 보통 줄 마지막에서 Enter → 줄을 늘린다(맞춤 줄은 늘 맨 아래).
+      if (r === body.length - 1 && e.key === 'Enter') {
+        addRows(1)
+        setTimeout(() => focusCell(r + 1, c))
+      } else focusCell(r + 1, c)
+    } else if (e.key === 'ArrowUp' || (e.key === 'Enter' && e.shiftKey)) {
+      e.preventDefault()
+      focusCell(r - 1, c)
+    } else if (e.key === 'ArrowRight' && (atEnd || all) && c < keys.length - 1) {
+      e.preventDefault()
+      focusCell(r, c + 1)
+    } else if (e.key === 'ArrowLeft' && (atStart || all) && c > 0) {
+      e.preventDefault()
+      focusCell(r, c - 1)
+    }
+  }
+  const onPaste = (r: number, c: number) => (e: ClipboardEvent<HTMLInputElement>) => {
+    const text = e.clipboardData.getData('text/plain')
+    const fromCell = copy.copied !== null && text === miceText(shown[copy.copied.r] ?? blankMiceRow(), keys[copy.copied.c]!)
+    const multi = /[\t\n]/.test(text.replace(/\r?\n+$/, ''))
+    if (!fromCell && !multi) return
+    e.preventDefault()
+    if (r === adjustAt) {
+      // 맞춤 줄에는 한 칸만(글자 칸만) 붙인다.
+      const key = keys[c]!
+      if (adjust && ADJUST_EDITABLE.has(key)) setAdjust({ ...adjust, [key]: parseClipboard(text)[0]?.[0]?.trim() ?? '' })
+      return
+    }
+    setBody(pasteMice(body, r, c, parseClipboard(text), withQty2, vatIncl))
+    setTimeout(() => focusCell(r, c))
+  }
+
+  const priceCols = withQty2 ? 5 : 3
+  const amountCol = keys.indexOf('amount')
+  /** 아래 계산 칸 한 줄 — 이름은 행 번호 칸부터 금액 앞 열까지 합친 칸. */
+  const footRow = (label: ReactNode, value: bigint | null, opts: { strong?: boolean; tone?: string } = {}) => (
+    <tr className={css.sumRow}>
+      <td colSpan={amountCol + 1} className={css.sumLabel} style={{ textAlign: 'left', paddingLeft: 10, fontWeight: opts.strong ? 700 : undefined }}>
+        {label}
+      </td>
+      <td className={css.sumCell} style={{ fontWeight: opts.strong ? 700 : undefined, color: opts.tone }}>
+        {value === null ? '-' : won(value)}
+      </td>
+      <td colSpan={keys.length - amountCol} />
+    </tr>
+  )
+  const rateInput = (value: string, onValue: (v: string) => void, label: string) => (
+    <input
+      className={ui.input}
+      style={{ width: 52, height: 22, padding: '0 4px', textAlign: 'right', display: 'inline-block' }}
+      inputMode="decimal"
+      aria-label={label}
+      value={value}
+      disabled={disabled}
+      onChange={(e) => {
+        const v = e.target.value.replace(/[^\d.]/g, '')
+        if (/^\d{0,3}(\.\d{0,2})?$/.test(v)) onValue(v)
+      }}
+    />
+  )
+  const removeBtn = (label: string, onClick: () => void) => (
+    <button type="button" className={css.del} style={{ marginLeft: 8 }} aria-label={`${label} 빼기`} title={`${label} 빼기`} disabled={disabled} onClick={onClick}>
+      ✕
+    </button>
+  )
+
+  return (
+    <div className={ui.fieldWide}>
+      <div className={ui.inclLabelRow} style={{ flexWrap: 'wrap', gap: 12 }}>
+        <span className={ui.label}>세부작업</span>
+        {sales ? (
+          <span className={ui.hint}>
+            매출액(부가세 포함) <b>{won(salesIncl)}</b> 에 맞춰 맨 아래 맞춤 줄 금액이 자동으로 정해집니다.
+          </span>
+        ) : null}
+        <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+          <span className={ui.hint}>세부작업 추가</span>
+          {[1, 5, 10, 20].map((n) => (
+            <button key={n} type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={disabled} onClick={() => addRows(n)}>
+              +{n}
+            </button>
+          ))}
+        </span>
+      </div>
+      <div className={css.sheet} ref={sheetRef} onKeyDownCapture={undoer.onKeyDownCapture} onFocusCapture={undoer.breakGroup}>
+        <table className={css.grid}>
+          <colgroup>
+            <col style={{ width: 36 }} />
+            {keys.map((k) => (
+              <col key={k} style={{ width: WIDTH[k] }} />
+            ))}
+            <col style={{ width: 28 }} />
+          </colgroup>
+          <thead>
+            <tr>
+              <th className={css.corner} rowSpan={3} />
+              {keys.map((k, c) => (
+                <th key={k} className={`${css.colHead} ${css.letterHead}`}>
+                  {LETTERS[c]}
+                </th>
+              ))}
+              <th className={`${css.colHead} ${css.letterHead}`} rowSpan={3} aria-label="줄 빼기" />
+            </tr>
+            <tr>
+              {keys.slice(0, 3).map((k) => (
+                <th key={k} className={`${css.colHead} ${css.nameHead}`} rowSpan={2}>
+                  {NAMES[k]}
+                </th>
+              ))}
+              <th className={`${css.colHead} ${css.nameHead}`} colSpan={priceCols}>
+                <span className={css.name}>
+                  산출내용
+                  <button
+                    type="button"
+                    className={`${ui.btn} ${ui.btnSm}`}
+                    disabled={disabled}
+                    title={withQty2 ? '둘째 수량·단위 열 빼기 (그 값은 지워집니다)' : '수량·단위 열 하나 더 (금액 = 단가 × 수량 × 수량)'}
+                    onClick={() => {
+                      setBody(toggleQty2(body, !withQty2))
+                      setQty2Pick(!withQty2)
+                    }}
+                  >
+                    {withQty2 ? '− 수량·단위' : '+ 수량·단위'}
+                  </button>
+                </span>
+              </th>
+              <th className={`${css.colHead} ${css.nameHead}`} rowSpan={2}>
+                <span className={css.name}>
+                  금액
+                  <button
+                    type="button"
+                    className={`${ui.vatBasisBtn} ${vatIncl ? ui.vatIncl : ui.vatSupply}`}
+                    aria-pressed={vatIncl}
+                    title={`지금: ${vatIncl ? '부가세 포함 금액' : '공급가'} · 누르면 바뀝니다 (아래 ① 합계는 늘 공급가로 더합니다)`}
+                    disabled={disabled}
+                    onClick={() =>
+                      undoer.change(
+                        joinMiceRows(
+                          body.map((r) => ({ ...r, amountVatIncl: !vatIncl })),
+                          adjust ? { ...adjust, amountVatIncl: !vatIncl } : null,
+                          calc,
+                        ),
+                      )
+                    }
+                  >
+                    <span className={ui.vatBasisIcon}>⇄</span>
+                    {vatIncl ? '부·포' : '공급가'}
+                  </button>
+                </span>
+              </th>
+              <th className={`${css.colHead} ${css.nameHead}`} rowSpan={2}>
+                비고
+              </th>
+            </tr>
+            <tr>
+              {keys.slice(3, 3 + priceCols).map((k) => (
+                <th key={k} className={`${css.colHead} ${css.nameHead}`}>
+                  {NAMES[k]}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((row, r) => {
+              const isAdjust = r === adjustAt
+              return (
+                <tr key={isAdjust ? 'adjust' : r} className={active.r === r ? css.activeRow : undefined} style={isAdjust ? { background: '#FFF4E0' } : undefined}>
+                  <td className={css.rowHead} title={isAdjust ? '매출액 맞춤 줄 — 지울 수 없고 금액은 자동' : undefined}>
+                    {isAdjust ? '맞춤' : r + 1}
+                  </td>
+                  {keys.map((k, c) => {
+                    const num = MICE_NUMERIC.has(k)
+                    const auto = isAdjust && !ADJUST_EDITABLE.has(k)
+                    const raw = isAdjust && k === 'amount' ? (totals.adjustAmount === null ? '' : centsToText(totals.adjustAmount)) : miceText(row, k)
+                    return (
+                      <td key={k} className={copy.isCopied(r, c) ? css.copied : undefined} style={{ position: 'relative' }}>
+                        <input
+                          id={cellId(r, c)}
+                          className={`${css.cell} ${num ? css.num : ''}`}
+                          style={auto ? { color: k === 'amount' ? (totals.adjustAmount !== null && totals.adjustAmount < 0n ? '#d93025' : '#b06000') : '#999', fontWeight: k === 'amount' ? 600 : undefined } : undefined}
+                          value={num ? groupDigits(raw) : raw}
+                          inputMode={num ? 'decimal' : undefined}
+                          aria-label={`${isAdjust ? '맞춤 줄' : `${String(r + 1)}행`} ${NAMES[k]}`}
+                          title={auto && k === 'amount' ? '매출액에 맞춰 자동으로 정해지는 금액' : undefined}
+                          autoComplete="off"
+                          spellCheck={false}
+                          readOnly={auto}
+                          disabled={disabled}
+                          onFocus={(e) => {
+                            setActive({ r, c })
+                            e.currentTarget.select()
+                          }}
+                          onKeyDown={onKey(r, c)}
+                          onPaste={onPaste(r, c)}
+                          onCopy={copy.onCopy(r, c, () => raw)}
+                          onChange={(e) => {
+                            if (auto) return
+                            if (isAdjust) setAdjust({ ...row, [k]: e.target.value }, `adjust:${k}`)
+                            else setBody(setMiceCell(body, r, k, e.target.value, withQty2, vatIncl), `${String(r)}:${k}`)
+                          }}
+                        />
+                      </td>
+                    )
+                  })}
+                  <td>
+                    {isAdjust ? null : (
+                      <button
+                        type="button"
+                        className={css.del}
+                        tabIndex={-1}
+                        aria-label={`${String(r + 1)}행 빼기`}
+                        title="이 줄 빼기"
+                        disabled={disabled}
+                        onClick={() => setBody(body.filter((_, i) => i !== r))}
+                      >
+                        ✕
+                      </button>
+                    )}
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+          <tfoot>
+            {footRow('① 합계 (공급가)', totals.base)}
+            {calc.mgmtOn
+              ? footRow(
+                  <>
+                    ② 일반관리비 (① × {rateInput(calc.mgmtRate, (v) => setCalc({ mgmtRate: v }, 'mgmtRate'), '일반관리비 %')} %)
+                    {removeBtn('일반관리비', () => setCalc({ mgmtOn: false }))}
+                  </>,
+                  totals.mgmt,
+                )
+              : null}
+            {calc.profitOn
+              ? footRow(
+                  <>
+                    ③ 이윤 ((①{calc.mgmtOn ? ' + ②' : ''}) × {rateInput(calc.profitRate, (v) => setCalc({ profitRate: v }, 'profitRate'), '이윤 %')} %)
+                    {removeBtn('이윤', () => setCalc({ profitOn: false }))}
+                  </>,
+                  totals.profit,
+                )
+              : null}
+            {footRow(
+              <>
+                합계 (①{calc.mgmtOn ? ' + ②' : ''}
+                {calc.profitOn ? ' + ③' : ''})
+                {!calc.mgmtOn || !calc.profitOn ? (
+                  <span style={{ marginLeft: 10, display: 'inline-flex', gap: 4 }}>
+                    {!calc.mgmtOn ? (
+                      <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={disabled} onClick={() => setCalc({ mgmtOn: true })}>
+                        + 일반관리비
+                      </button>
+                    ) : null}
+                    {!calc.profitOn ? (
+                      <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={disabled} onClick={() => setCalc({ profitOn: true })}>
+                        + 이윤
+                      </button>
+                    ) : null}
+                  </span>
+                ) : null}
+              </>,
+              totals.subtotal,
+            )}
+            {footRow('④ 부가세 (10%)', totals.vat)}
+            {footRow('총계 (부가세 포함)', totals.total)}
+            {footRow(
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, width: '100%' }}>
+                최종 총계 {sales ? '(매출액)' : '(단위 절사)'}
+                <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 4 }}>
+                  {CUTS.map((x) => (
+                    <button
+                      key={x.unit}
+                      type="button"
+                      className={`${ui.btn} ${ui.btnSm}`}
+                      aria-pressed={calc.cut === x.unit}
+                      style={calc.cut === x.unit ? { background: '#EC9820', color: '#fff', borderColor: '#EC9820' } : undefined}
+                      title={calc.cut === x.unit ? '한 번 더 누르면 절사 안 함' : `${x.label} 절사`}
+                      disabled={disabled}
+                      onClick={() => setCalc({ cut: calc.cut === x.unit ? 0 : x.unit })}
+                    >
+                      {x.label}
+                    </button>
+                  ))}
+                </span>
+              </span>,
+              totals.final,
+              { strong: true },
+            )}
+          </tfoot>
+        </table>
+      </div>
+      <span className={ui.hint}>
+        금액 = 단가 × 수량{withQty2 ? ' × 수량' : ''} (원 미만 반올림, 금액 칸에서 직접 고칠 수 있음) · 대분류·소분류·내용은 아래 줄에 값을 넣으면 그 사이 빈칸이 위 값으로 채워집니다 · 부가세는 원 미만
+        반올림 · 엑셀에서 여러 칸을 복사해 붙일 수 있고, Ctrl+Z 로 되돌립니다.
+        {sales && totals.total !== totals.final ? ` 총계가 매출액과 딱 맞지 않아 ${won(totals.total - totals.final)}원 차이를 최종 총계에서 절사합니다.` : ''}
+      </span>
+    </div>
+  )
+}

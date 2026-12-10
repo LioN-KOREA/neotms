@@ -55,3 +55,54 @@ describe("MICE project form", () => {
     expect(form).toContain("if (e.key === 'Tab' && !e.shiftKey && mgrGhost)");
   });
 });
+
+describe("IMC·MICE form: 법인 lines up with 영업담당", () => {
+  it("name row uses the same three columns as the aligned rows", () => {
+    expect(form).toContain("? { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', columnGap: 14, alignItems: 'end' }");
+    expect(form).toContain("gridColumn: '1 / 3'");
+  });
+});
+
+describe("new IMC·MICE projects start as 진행", () => {
+  it("defaultStateFor", () => {
+    expect(form).toContain("kind === 'imc' || kind === 'mice' ? PROJECT_STATE_ACTIVE : PROJECT_STATE_QUOTE");
+  });
+});
+
+describe("after registering a project", () => {
+  it("opens that project's detail screen", () => {
+    expect(form).toContain("void navigate(`/projects/${created.id}`)");
+  });
+});
+
+describe("MICE job form follows the IMC job form", () => {
+  const job = readFileSync(path.join(__dirname, "../frontend/src/features/jobs/JobFormModal.tsx"), "utf8");
+  it("MICE users get the IMC-style form with 업무 구분 MICE and MICE-only PMs", () => {
+    expect(job).toContain("const mice = !imc && (isMiceRole(profile?.roleName) || isMiceUser(profile))");
+    expect(job).toContain("const imcForm = (imc || mice) && !isLinguistic(form.jobType) && !isGroup");
+    expect(job).toContain("jobType: job?.jobType ?? (imc ? 'IMC' : mice ? 'MICE' : JOB_TYPE_LINGUISTIC)");
+    expect(job).toContain("filter={mice ? (row) => row.roleName === MICE_ROLE_NAME : undefined}");
+  });
+});
+
+describe("업무 분류 lists for IMC and MICE job forms (db/040)", () => {
+  const { jobCategoriesFor } = require("../frontend/src/features/jobs/jobCategories");
+  const sql = readFileSync(path.join(__dirname, "../db/040_mice_job_categories.sql"), "utf8");
+  it("MICE shows 수출·연수·행사·홍보·회의, IMC keeps the old four", () => {
+    expect(jobCategoriesFor(true)).toEqual(["mice_export", "mice_training", "mice_event", "mice_promotion", "mice_meeting"]);
+    expect(jobCategoriesFor(false)).toHaveLength(4);
+    for (const c of jobCategoriesFor(true)) expect(sql).toContain(`'${c}'`);
+    for (const n of ["수출", "연수", "행사", "홍보", "회의"]) expect(sql).toContain(`'${n}'`);
+  });
+  it("the job form passes the list to CodeSelect", () => {
+    const job = readFileSync(path.join(__dirname, "../frontend/src/features/jobs/JobFormModal.tsx"), "utf8");
+    expect(job).toContain("only={jobCategoriesFor(mice)}");
+  });
+});
+
+describe("MICE job 담당 PM default", () => {
+  it("uses the project's 담당PM, not the 총괄PM", () => {
+    const job = readFileSync(path.join(__dirname, "../frontend/src/features/jobs/JobFormModal.tsx"), "utf8");
+    expect(job).toContain("return extras.length > 0 ? extras : pm ? [pm] : []");
+  });
+});

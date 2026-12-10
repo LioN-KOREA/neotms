@@ -1,0 +1,91 @@
+// MICE 세부작업 시트 아래 계산 칸 (팀장님 2026-12-10).
+import { blankMiceRow } from "../frontend/src/features/mice/miceSubtasks";
+import {
+  computeMiceTotals,
+  cutDown,
+  DEFAULT_CALC,
+  finalizeMiceRows,
+  joinMiceRows,
+  percentOf,
+  readCalc,
+  splitMiceRows,
+  totalsFromBase,
+} from "../frontend/src/features/mice/miceCalc";
+import { centsToText } from "../frontend/src/features/imc/imc";
+
+const W = (won: number) => BigInt(won) * 100n;
+const row = (amount: string, incl = false) => ({ ...blankMiceRow(incl), content: "x", amount });
+
+describe("계산 칸", () => {
+  it("① → ② 5% → ③ 10% → 합계 → ④ 부가세 → 총계", () => {
+    const t = totalsFromBase(W(1_000_000), DEFAULT_CALC);
+    expect(t.mgmt).toBe(W(50_000));
+    expect(t.profit).toBe(W(105_000));
+    expect(t.subtotal).toBe(W(1_155_000));
+    expect(t.vat).toBe(W(115_500));
+    expect(t.total).toBe(W(1_270_500));
+    expect(t.final).toBe(W(1_270_500));
+  });
+  it("% 고치기·일반관리비/이윤 빼기", () => {
+    const t = totalsFromBase(W(1_000_000), { ...DEFAULT_CALC, mgmtOn: false, profitRate: "7.5" });
+    expect(t.mgmt).toBe(0n);
+    expect(t.profit).toBe(W(75_000));
+    expect(totalsFromBase(W(1_000_000), { ...DEFAULT_CALC, mgmtOn: false, profitOn: false }).total).toBe(W(1_100_000));
+  });
+  it("원 미만 반올림", () => {
+    expect(percentOf(W(333), "5")).toBe(W(17)); // 16.65 → 17
+  });
+  it("절사 — 천·만·십만 이하", () => {
+    expect(cutDown(W(1_270_500), 1000)).toBe(W(1_270_000));
+    expect(cutDown(W(1_276_500), 10000)).toBe(W(1_270_000));
+    expect(cutDown(W(1_276_500), 100000)).toBe(W(1_200_000));
+    expect(totalsFromBase(W(1_000_000), { ...DEFAULT_CALC, cut: 10000 }).final).toBe(W(1_270_000));
+  });
+  it("① 합계는 부·포로 넣은 금액도 공급가로 더한다", () => {
+    expect(computeMiceTotals([row("110000", true)], null).base).toBe(W(100_000));
+  });
+});
+
+describe("매출액이 있으면 맞춤 줄로 최종 총계 = 매출액", () => {
+  it("총계가 매출액 이상인 가장 작은 맞춤 금액", () => {
+    const rows = [row("500000")];
+    const res = computeMiceTotals(rows, W(2_000_000));
+    expect(res.matched).toBe(true);
+    expect(res.final).toBe(W(2_000_000));
+    expect(res.total >= W(2_000_000)).toBe(true);
+    // 1원 적으면 매출액에 못 미친다
+    const less = computeMiceTotals(joinMiceRows(rows, { ...blankMiceRow(), kind: "adjust", amount: centsToText(res.adjustAmount! - 100n) }, DEFAULT_CALC), null);
+    expect(less.total < W(2_000_000)).toBe(true);
+  });
+  it("다른 줄이 이미 넘치면 맞춤 금액은 마이너스", () => {
+    expect(computeMiceTotals([row("5000000")], W(1_000_000)).adjustAmount! < 0n).toBe(true);
+  });
+  it("저장 때 맞춤 줄을 만들고 금액을 채운다, 설정 줄은 기본값이 아닐 때만", () => {
+    const out = finalizeMiceRows([row("500000")], W(2_000_000), centsToText);
+    const adj = out.find((r) => r.kind === "adjust");
+    expect(adj?.amount).toBeTruthy();
+    expect(out.some((r) => r.kind === "calc")).toBe(false);
+    const withCalc = finalizeMiceRows(joinMiceRows([row("1")], null, { ...DEFAULT_CALC, cut: 1000 }), null, centsToText);
+    expect(readCalc(withCalc).cut).toBe(1000);
+    expect(splitMiceRows(withCalc).body).toHaveLength(1);
+  });
+  it("매출액이 없으면 빈 맞춤 줄은 버리고, 글이 있으면 보통 줄로", () => {
+    expect(finalizeMiceRows([row("1"), { ...blankMiceRow(), kind: "adjust" }], null, centsToText)).toHaveLength(1);
+    const kept = finalizeMiceRows([row("1"), { ...blankMiceRow(), kind: "adjust", major: "기타" }], null, centsToText);
+    expect(kept).toHaveLength(2);
+    expect(kept[1]!.kind).toBeUndefined();
+  });
+});
+
+describe("작업 목록 세부작업 — MICE 열", () => {
+  it("MICE 줄이면 MICE 표", () => {
+    const { readFileSync } = require("node:fs");
+    const src = readFileSync(require("node:path").join(__dirname, "../frontend/src/features/imc/SubtaskTableRow.tsx"), "utf8") + readFileSync(require("node:path").join(__dirname, "../frontend/src/features/mice/MiceSubtaskTable.tsx"), "utf8");
+    expect(src).toContain("if (isMiceSubtaskList(rows)) return <MiceSubtaskTable");
+    expect(src).toContain("<th>산출내용</th>");
+  });
+  it("매출액 없이 볼 때는 저장된 맞춤 줄 금액도 더한다", () => {
+    const rows = [row("100000"), { ...blankMiceRow(), kind: "adjust" as const, amount: "50000" }];
+    expect(computeMiceTotals(rows, null).base).toBe(W(150_000));
+  });
+});

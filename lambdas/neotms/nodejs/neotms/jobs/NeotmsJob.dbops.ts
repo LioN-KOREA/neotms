@@ -82,7 +82,7 @@ import {
   type FieldSpec,
   type WriteContext,
 } from "../NeotmsWrite.js";
-import type { JobCreate, JobSubtask, JobUpdate } from "../neotms.schemas.js";
+import type { JobCreate, JobPeriod, JobSubtask, JobUpdate } from "../neotms.schemas.js";
 
 /** job_subtasks jsonb (db/031) — pg 가 이미 풀어 준 배열. 모양이 어긋난 줄은 빈 값으로 읽는다. */
 function readSubtasks(row: SqlRow): JobSubtask[] {
@@ -98,7 +98,44 @@ function readSubtasks(row: SqlRow): JobSubtask[] {
     real: money(it?.real),
     // 실 예산 부가세 포함 여부 — 저장은 됐는데 읽을 때 빠져 다시 열면 늘 공급가로 보였다 (2026-12-08 고침).
     realVatIncl: it?.realVatIncl === true,
+    // MICE 줄 (2026-12-10) — 있을 때만 붙인다(IMC 줄 모양은 그대로).
+    ...(it && ("content" in it || "unitPrice" in it || "amount" in it || "note" in it)
+      ? {
+          content: str(it.content),
+          unitPrice: money(it.unitPrice),
+          qty1: money(it.qty1),
+          unit1: str(it.unit1),
+          qty2: money(it.qty2),
+          unit2: str(it.unit2),
+          amount: money(it.amount),
+          amountVatIncl: it.amountVatIncl === true,
+          note: str(it.note),
+        }
+      : {}),
+    // MICE 특별 줄 (2026-12-10) — 맞춤 줄·계산 칸 설정.
+    ...(it?.kind === "adjust" || it?.kind === "calc" ? { kind: it.kind as "adjust" | "calc" } : {}),
+    ...(it?.kind === "calc"
+      ? {
+          mgmtRate: str(it.mgmtRate),
+          profitRate: str(it.profitRate),
+          mgmtOn: it.mgmtOn !== false,
+          profitOn: it.profitOn !== false,
+          cut: [0, 1000, 10000, 100000].includes(Number(it.cut)) ? (Number(it.cut) as 0 | 1000 | 10000 | 100000) : 0,
+        }
+      : {}),
   }));
+}
+
+/** job_periods jsonb (db/041) — 모양이 어긋난 줄은 버린다. */
+function readPeriods(row: SqlRow): JobPeriod[] {
+  const raw = row["job_periods"];
+  if (!Array.isArray(raw)) return [];
+  const day = (x: unknown): string | null => (typeof x === "string" && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null);
+  return raw.flatMap((it: Record<string, unknown>) => {
+    const start = day(it?.start);
+    if (!start) return [];
+    return [{ start, end: day(it?.end), oneDay: it?.oneDay === true }];
+  });
 }
 
 /* -------------------------------------------------------------------------- */
@@ -124,6 +161,7 @@ export type JobRow = {
   jobPmExtraNames?: string[];
   /** IMC 세부작업 (db/031). */
   jobSubtasks?: JobSubtask[];
+  jobPeriods?: JobPeriod[];
   /** The job type - a JOBTYPE code. NOT NULL in the database, so only a create response
    *  can lack it. */
   jobType: string | null;
@@ -222,6 +260,7 @@ const jobColumns = (q: string): string => `
      FROM unnest(${q}.job_pm_extra) WITH ORDINALITY x(id, ord)
      JOIN staff s ON s.id = x.id)  AS job_pm_extra_names,
   ${q}.job_subtasks   AS job_subtasks,
+  ${q}.job_periods    AS job_periods,
   ${q}.job_type       AS job_type,
   ${q}.coin_code      AS coin_code,
   ${q}.coin_rate      AS coin_rate,
@@ -318,6 +357,7 @@ export const toJobRow = (row: SqlRow): JobRow => ({
   jobPmExtra: readTextArray(row, "job_pm_extra"),
   jobPmExtraNames: readTextArray(row, "job_pm_extra_names"),
   jobSubtasks: readSubtasks(row),
+  jobPeriods: readPeriods(row),
   jobType: readText(row, "job_type"),
   jobSlang: readText(row, "job_slang"),
   jobElang: readText(row, "job_elang"),
@@ -623,6 +663,7 @@ const JOB_FIELDS: readonly FieldSpec<JobUpdate & { projectId?: string }>[] = [
   { column: "job_pm_id", kind: "id", read: (i) => i.jobPmId },
   { column: "job_pm_extra", kind: "idArray", read: (i) => i.jobPmExtra },
   { column: "job_subtasks", kind: "json", read: (i) => i.jobSubtasks },
+  { column: "job_periods", kind: "json", read: (i) => i.jobPeriods },
   /**
    * The job type. Seven columns are NOT here any more and must not be re-added, because a spec for
    * a column `job` no longer has makes EVERY save fail with 42703:

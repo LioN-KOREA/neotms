@@ -43,7 +43,14 @@ import { StaffPicker } from '@/features/staff/StaffPicker'
 import { MultiStaffPicker } from '@/features/staff/MultiStaffPicker'
 import { SubtaskEditor } from '@/features/imc/SubtaskEditor'
 import { isBlankSubtask } from '@/features/imc/imc'
-import { isImcUser } from '@/shared/permissions'
+import { jobCategoriesFor } from '@/features/jobs/jobCategories'
+import { JobPeriodsBox } from '@/features/mice/JobPeriodsBox'
+import { MiceSubtaskSheet } from '@/features/mice/MiceSubtaskSheet'
+import { cleanMiceRows } from '@/features/mice/miceSubtasks'
+import { finalizeMiceRows } from '@/features/mice/miceCalc'
+import { periodsFromJob, periodSpan, periodsToSave, type PeriodLine } from '@/features/mice/jobPeriods'
+import { isImcUser, isMiceUser } from '@/shared/permissions'
+import { isMiceRole, MICE_ROLE_NAME } from '@/features/projects/miceForm'
 import { useMyPmPrefs, useSaveImcVat } from '@/apis/pmsheet.api'
 import { PrepayField } from '@/features/prepayments/PrepayPicker'
 import { prepayShortNotice, type PrepayPick } from '@/features/prepayments/prepayMath'
@@ -242,6 +249,11 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
    * 담당PM 여러 명(기본 = 프로젝트 총괄PM 들) · 납기→완료일 · 합계→매출액 · 세부작업 등록란.
    */
   const imc = isImcUser(profile)
+  /**
+   * MICE 사용자 (팀장님 2026-12-10) — IMC 작업 창을 그대로 쓴다(준용): 업무 분류·업무 구분 MICE·담당PM 여러 명
+   * (기본 = 프로젝트 총괄PM·담당PM, MICE 역할만 목록)·납기→완료일·합계→매출액·세부작업. MICE 역할 또는 MICE 매니저 속성.
+   */
+  const mice = !imc && (isMiceRole(profile?.roleName) || isMiceUser(profile))
   /** 고른 담당PM 들. null = 아직 손대지 않음 → 프로젝트 총괄PM 들을 따른다(새 작업). */
   const [jobPms, setJobPms] = useState<PickerOption[] | null>(() =>
     job
@@ -252,6 +264,10 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
       : null,
   )
   const [subtasks, setSubtasks] = useState<JobSubtask[]>(() => job?.jobSubtasks ?? [])
+  /** MICE 과업 일자 줄 (팀장님 2026-12-10, db/041). 처음에는 작업의 시작일·완료일 한 줄. */
+  const [periods, setPeriods] = useState<PeriodLine[]>(() =>
+    periodsFromJob(job?.jobPeriods, job ? toDateInputValue(job.jobSday) : '', toDateInputValue(job?.jobEday)),
+  )
 
   const [vatIncl, setVatIncl] = useState(() =>
     groupList ? groupList.length > 0 && groupList.every((j) => !!j.jobPriceVatIncl) : !!job?.jobPriceVatIncl,
@@ -264,8 +280,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
 
   const [form, setForm] = useState({
     jobName: job?.jobName ?? '',
-    workCode: job?.workCode ?? (imc ? '기타' : '번역'),
-    jobType: job?.jobType ?? (imc ? 'IMC' : JOB_TYPE_LINGUISTIC),
+    workCode: job?.workCode ?? (imc || mice ? '기타' : '번역'),
+    jobType: job?.jobType ?? (imc ? 'IMC' : mice ? 'MICE' : JOB_TYPE_LINGUISTIC),
     jobSlang: job?.jobSlang ?? '',
     jobElang: job?.jobElang ?? '',
     jobCategory: job?.jobCategory ?? '',
@@ -297,7 +313,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
      */
     jobSday: job ? toDateInputValue(job.jobSday) : todayKst(),
     // IMC 작업은 시간이 중요하지 않아 새 작업도 시간 칸 공란이 기본 (팀장님 2026-12-08).
-    jobSdayTime: job ? (job.jobSdayTime ?? '') : imc ? '' : nowTimeKst(),
+    jobSdayTime: job ? (job.jobSdayTime ?? '') : imc || mice ? '' : nowTimeKst(),
     jobEday: toDateInputValue(job?.jobEday),
     jobEdayTime: job?.jobEdayTime ?? '',
     jobState: job?.jobState ?? JOB_STATE_WAITING,
@@ -452,20 +468,29 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   // 템플릿 단추 이름의 고객사명.
   const projectRow = useProject(project?.id ?? null)
   const customerName = projectRow.data?.cusCodeName ?? job?.cusCodeName ?? null
-  /** IMC 담당PM 목록 — 손대지 않은 새 작업은 프로젝트의 총괄PM 들(없으면 나). */
+  /** IMC 담당PM 목록 — 손대지 않은 새 작업은 프로젝트의 총괄PM 들(없으면 나). MICE 는 프로젝트 담당PM 들만. */
   const projectPms: PickerOption[] = (() => {
     const p = projectRow.data
+    // MICE — 프로젝트의 담당PM 들만 (총괄PM 은 넣지 않음, 팀장님 2026-12-10). 담당PM 이 없으면 나.
+    if (mice) {
+      const extras = (p?.prjPmExtra ?? []).map((id, i) => ({ id, title: p?.prjPmExtraNames?.[i] ?? id }))
+      return extras.length > 0 ? extras : pm ? [pm] : []
+    }
     if (p?.prjPmId) {
-      return [
+      const all = [
         { id: p.prjPmId, title: p.prjPmName ?? p.prjPmId },
         ...(p.prjPmExtra ?? []).map((id, i) => ({ id, title: p.prjPmExtraNames?.[i] ?? id })),
       ]
+      // MICE 프로젝트는 총괄PM 이 담당PM 에도 있을 수 있다 — 한 번만 (팀장님 2026-12-10).
+      return all.filter((o, i) => all.findIndex((x) => x.id === o.id) === i)
     }
     return pm ? [pm] : []
   })()
   const pmList = jobPms ?? projectPms
-  /** IMC 화면을 쓰는가 — IMC 사용자의 비언어 단건 작업. */
-  const imcForm = imc && !isLinguistic(form.jobType) && !isGroup
+  /** IMC 화면을 쓰는가 — IMC·MICE 사용자의 비언어 단건 작업 (MICE 는 2026-12-10 부터). */
+  const imcForm = (imc || mice) && !isLinguistic(form.jobType) && !isGroup
+  /** MICE 작업 창 — IMC 창을 준용하되 과업 일자 상자·MICE 세부작업 시트가 다르다 (팀장님 2026-12-10). */
+  const miceForm = imcForm && mice
 
   /*
    * 새 IMC 작업 (팀장님 2026-12-08):
@@ -479,6 +504,15 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   const seedProject = projectRow.data
   if (imcForm && !job && seedProject && periodSeeded !== seedProject.id && periodSeeded !== 'touched') {
     setPeriodSeeded(seedProject.id)
+    if (periods.length === 1 && !periods[0]!.oneDay) {
+      setPeriods([
+        {
+          start: seedProject.prjSday ? toDateInputValue(seedProject.prjSday) : periods[0]!.start,
+          end: seedProject.prjEday ? toDateInputValue(seedProject.prjEday) : periods[0]!.end,
+          oneDay: false,
+        },
+      ])
+    }
     setForm((prev) => ({
       ...prev,
       ...(seedProject.prjSday
@@ -950,9 +984,19 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
         ? {
             jobPmId: pmList[0]?.id ?? null,
             jobPmExtra: pmList.slice(1).map((o) => o.id),
-            jobSubtasks: subtasks
-              .filter((x) => !isBlankSubtask(x))
-              .map((x) => ({ ...x, major: x.major.trim(), minor: x.minor.trim(), face: toDecimalInput(x.face ?? ''), real: toDecimalInput(x.real ?? '') })),
+            // MICE — 과업 일자 줄과, 작업 기간 = 가장 이른 시작일 · 가장 늦은 완료일 (db/041).
+            ...(miceForm
+              ? {
+                  jobPeriods: periodsToSave(periods),
+                  jobSday: periodSpan(periods)?.start ?? null,
+                  jobEday: periodSpan(periods)?.end ?? null,
+                }
+              : {}),
+            jobSubtasks: miceForm
+              ? cleanMiceRows(finalizeMiceRows(subtasks, inclTotal, centsText))
+              : subtasks
+                  .filter((x) => !isBlankSubtask(x))
+                  .map((x) => ({ ...x, major: x.major.trim(), minor: x.minor.trim(), face: toDecimalInput(x.face ?? ''), real: toDecimalInput(x.real ?? '') })),
           }
         : {}),
     }
@@ -1233,7 +1277,13 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
               <label className={ui.label} htmlFor="job-category">
                 업무 분류
               </label>
-              <CodeSelect id="job-category" domain={CODE_DOMAIN.JOBCAT} value={form.jobCategory} onChange={(v) => set('jobCategory', v)} />
+              <CodeSelect
+                id="job-category"
+                domain={CODE_DOMAIN.JOBCAT}
+                only={jobCategoriesFor(mice)}
+                value={form.jobCategory}
+                onChange={(v) => set('jobCategory', v)}
+              />
             </div>
           ) : (
           <div className={ui.field}>
@@ -1320,6 +1370,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
             <MultiStaffPicker
               attribute={PM_ATTRIBUTE}
               id="job-pm"
+              filter={mice ? (row) => row.roleName === MICE_ROLE_NAME : undefined}
               label="담당 PM"
               labelNote="*단일 또는 다수 선택 가능"
               chipsBeside
@@ -1356,7 +1407,18 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
          * 그렇게 들어간 행은 '담당자가 언어를 안 적은 번역 작업' 과 구별되지 않았다.
          */}
 
-        {/* 시작일 · 납기 — 언어 칸 위로 (팀장님 2026-11-25). */}
+        {/* 시작일 · 납기 — 언어 칸 위로 (팀장님 2026-11-25). MICE 는 과업 일자 상자 (2026-12-10). */}
+        {miceForm ? (
+          <JobPeriodsBox
+            lines={periods}
+            onChange={(next) => {
+              setDirty(true)
+              if (periodSeeded === null) setPeriodSeeded('touched')
+              setPeriods(next)
+            }}
+            disabled={pending}
+          />
+        ) : (
         <div className={ui.datePair}>
           <DateField
             id="job-sday"
@@ -1384,6 +1446,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
             }}
           />
         </div>
+        )}
 
         {/*
          * 언어쌍, 혹은 업무 분류. 둘 중 하나만 그린다.
@@ -1705,8 +1768,18 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
           </div>
         </div>
 
-        {/* IMC 세부작업 — 공급가액 줄과 선결제 소진 사이 (팀장님 2026-12-07). */}
-        {imcForm ? (
+        {/* IMC 세부작업 — 공급가액 줄과 선결제 소진 사이 (팀장님 2026-12-07). MICE 는 MICE 세부작업 시트 (2026-12-10). */}
+        {miceForm ? (
+          <MiceSubtaskSheet
+            rows={subtasks}
+            salesIncl={inclTotal}
+            onChange={(next) => {
+              setDirty(true)
+              setSubtasks(next)
+            }}
+            disabled={pending}
+          />
+        ) : imcForm ? (
           <SubtaskEditor
             rows={subtasks}
             onChange={(next) => {

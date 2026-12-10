@@ -7,7 +7,9 @@
 import type { JobRow } from '@/apis/neotms.types'
 import ui from '@/shared/ui/ui.module.css'
 import { formatMoney } from '@/shared/utils/money'
-import { centsToText, faceSupply, realSupply, subtaskDiff, subtaskTotals, toCents } from './imc'
+import { centsToText, faceSupply, realSupply, subtaskDiff, subtaskTotals, toCents, visibleSubtasks } from './imc'
+import { isMiceSubtaskList } from '@/features/mice/miceCalc'
+import { MiceSubtaskTable } from '@/features/mice/MiceSubtaskTable'
 
 interface Props {
   job: Pick<JobRow, 'id' | 'jobSubtasks'>
@@ -24,8 +26,9 @@ const money = (c: bigint | null) => (c === null ? '-' : formatMoney(centsToText(
 const neg = (c: bigint | null) => (c !== null && c < 0n ? { color: '#d93025' } : undefined)
 
 export function SubtaskTableRow({ job, lead, span }: Props) {
-  const rows = job.jobSubtasks ?? []
+  const rows = visibleSubtasks(job.jobSubtasks)
   if (rows.length === 0) return null
+  if (isMiceSubtaskList(rows)) return <MiceSubtaskTable job={job} lead={lead} span={span} />
   const t = subtaskTotals(rows)
   return (
     <tr>
@@ -76,3 +79,4 @@ export function SubtaskTableRow({ job, lead, span }: Props) {
     </tr>
   )
 }
+

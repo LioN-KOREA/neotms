@@ -1167,6 +1167,33 @@ export interface JobSubtask {
   real: string | null
   /** 실 예산을 부가세 포함가로 넣었는가 (2026-12-08). 없으면 공급가. */
   realVatIncl?: boolean
+  /* MICE 세부작업 (2026-12-10) — 내용 · 단가 × 수량 [× 수량2] (단위는 글자) · 금액 · 비고. */
+  content?: string
+  unitPrice?: string | null
+  qty1?: string | null
+  unit1?: string
+  qty2?: string | null
+  unit2?: string
+  amount?: string | null
+  amountVatIncl?: boolean
+  note?: string
+  /**
+   * MICE 시트의 특별한 줄 (2026-12-10): 'adjust' = 매출액 맞춤 줄(지울 수 없음, 금액 자동),
+   * 'calc' = 아래 계산 칸 설정(보이지 않음 — 일반관리비·이윤 %, 뺐는지, 절사 단위). 없으면 보통 줄.
+   */
+  kind?: 'adjust' | 'calc'
+  mgmtRate?: string
+  profitRate?: string
+  mgmtOn?: boolean
+  profitOn?: boolean
+  cut?: number
+}
+
+/** 과업 일자 한 줄 (db/041, MICE 작업). */
+export interface JobPeriod {
+  start: string
+  end: string | null
+  oneDay: boolean
 }
 
 export interface JobRow {
@@ -1187,6 +1214,8 @@ export interface JobRow {
   jobPmExtraNames?: string[]
   /** IMC 세부작업 (db/031). */
   jobSubtasks?: JobSubtask[]
+  /** MICE 과업 일자 (db/041). 하루 일정이면 end = start. */
+  jobPeriods?: JobPeriod[]
   /**
    * 업무 구분. `JOBTYPE` 코드이고, 이 작업이 언어쌍을 가지는지 업무 분류를 가지는지 결정한다.
    *
@@ -1265,6 +1294,7 @@ export interface JobInput {
   jobPmId?: string | null
   jobPmExtra?: string[]
   jobSubtasks?: JobSubtask[]
+  jobPeriods?: JobPeriod[]
   /** 업무 구분. 생략하면 서버가 'LINGUISTICS' 로 둔다(컬럼의 DEFAULT). */
   jobType?: string | null
   jobSlang?: string | null

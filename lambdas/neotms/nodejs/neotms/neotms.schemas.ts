@@ -303,8 +303,40 @@ export const JobSubtaskSchema = v.object({
   real: v.nullable(MoneySchema),
   /** 실 예산을 부가세 포함가로 넣었는가 (팀장님 2026-12-08). 없으면 공급가 — 이전에 저장한 줄과 같다. */
   realVatIncl: v.optional(v.boolean()),
+  /*
+   * MICE 세부작업 (팀장님 2026-12-10) — 같은 job_subtasks jsonb 에 들어간다(DB 구조 변경 없음).
+   * 내용 · 산출내용(단가 × 수량 [× 수량2], 단위는 글자) · 금액(부가세 포함 여부) · 비고. IMC 줄에는 없다.
+   */
+  content: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500))),
+  unitPrice: v.optional(v.nullable(MoneySchema)),
+  qty1: v.optional(v.nullable(MoneySchema)),
+  unit1: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(50))),
+  qty2: v.optional(v.nullable(MoneySchema)),
+  unit2: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(50))),
+  amount: v.optional(v.nullable(MoneySchema)),
+  amountVatIncl: v.optional(v.boolean()),
+  note: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500))),
+  /** MICE 특별 줄 (2026-12-10): 'adjust' 매출액 맞춤 줄 · 'calc' 아래 계산 칸 설정(일반관리비·이윤 %·뺐는지·절사 단위). */
+  kind: v.optional(v.picklist(["adjust", "calc"])),
+  mgmtRate: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(10))),
+  profitRate: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(10))),
+  mgmtOn: v.optional(v.boolean()),
+  profitOn: v.optional(v.boolean()),
+  cut: v.optional(v.picklist([0, 1000, 10000, 100000])),
 });
 export type JobSubtask = v.InferOutput<typeof JobSubtaskSchema>;
+
+/** 과업 일자 한 줄 (db/041, MICE 작업 창 2026-12-10). 하루 일정이면 end = start 로 저장된다. */
+export const JobPeriodSchema = v.pipe(
+  v.object({
+    start: DateSchema,
+    end: v.nullable(DateSchema),
+    oneDay: v.boolean(),
+  }),
+  v.transform((p) => ({ ...p, end: p.oneDay ? p.start : p.end })),
+  v.check((p) => p.end === null || p.end >= p.start, "과업 일자의 완료일이 시작일보다 앞섭니다."),
+);
+export type JobPeriod = v.InferOutput<typeof JobPeriodSchema>;
 
 export const JobCreateSchema = v.object({
   projectId: IdSchema,
@@ -315,6 +347,7 @@ export const JobCreateSchema = v.object({
   jobPmExtra: v.optional(v.pipe(v.array(IdSchema), v.maxLength(20))),
   /** IMC 세부작업 (db/031) — 이 작업 한 건의 예산 나눔. 매출에는 더하지 않는다. */
   jobSubtasks: v.optional(v.pipe(v.array(JobSubtaskSchema), v.maxLength(200))),
+  jobPeriods: v.optional(v.pipe(v.array(JobPeriodSchema), v.maxLength(100))),
   /**
    * Job type - a `JOBTYPE` code: LINGUISTICS, MICE or IMC. Decides which of the two fields below
    * applies, and therefore which detail table the job's payload lands in (db/011_job_types.sql).

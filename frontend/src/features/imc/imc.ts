@@ -122,6 +122,11 @@ export function withVat(supply: bigint): bigint {
   return supply + vatOf(supply)
 }
 
+/** 화면에 보일 세부작업 — MICE 계산 칸 설정 줄(kind 'calc')은 뺀다 (2026-12-10). */
+export function visibleSubtasks(rows: readonly JobSubtask[] | null | undefined): JobSubtask[] {
+  return (rows ?? []).filter((r) => r.kind !== 'calc')
+}
+
 /** 빈 줄인가 (저장할 때 뺀다). */
 export function isBlankSubtask(s: JobSubtask): boolean {
   return !s.major.trim() && !s.minor.trim() && !(s.face ?? '').trim() && !(s.real ?? '').trim()
