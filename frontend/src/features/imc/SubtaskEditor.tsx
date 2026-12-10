@@ -10,6 +10,7 @@ import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEve
 import { createPortal } from 'react-dom'
 import { useRowDeselect } from './useRowDeselect'
 import { useSheetUndo } from '@/shared/ui/useSheetUndo'
+import { revealCell, sheetScrollPad } from '@/shared/ui/sheetReveal'
 import type { JobSubtask } from '@/apis/neotms.types'
 import { NumberInput } from '@/shared/ui/NumberInput'
 import ui from '@/shared/ui/ui.module.css'
@@ -448,7 +449,7 @@ export function SubtaskEditor({ rows, onChange: applyRows, salesSupply, salesInc
           ))}
         </span>
       </div>
-      <div className={css.sheet} ref={sheetRef} onKeyDownCapture={undoer.onKeyDownCapture}>
+      <div className={css.sheet} style={sheetScrollPad(56, 34)} ref={sheetRef} onKeyDownCapture={undoer.onKeyDownCapture} onFocusCapture={(e) => revealCell(e.target)}>
         <table className={css.grid}>
           <colgroup>
             <col style={{ width: 36 }} />

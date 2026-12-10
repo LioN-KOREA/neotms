@@ -108,3 +108,28 @@ describe("모든 입력 시트 실행취소", () => {
     expect(job).toContain("jobPeriods: periodsToSave(periods)");
   });
 });
+
+describe("맞춤 줄에 대분류를 넣어도 위 빈칸 채우기", () => {
+  it("맞춤 줄(맨 끝)을 바꾼 칸으로 autoFillBlanks 를 돌린다", () => {
+    const rows = [row({ major: "숙박", minor: "호텔" }), row({ minor: "조식" })];
+    const out = autoFillBlanks([...rows, row({ kind: "adjust", major: "기타" })], [{ r: 2, key: "major" }]);
+    expect(out[1]!.major).toBe("숙박");
+    expect(src("features/mice/MiceSubtaskSheet.tsx")).toContain("setShown(autoFillBlanks(next, [{ r: autoAt, key: k }])");
+  });
+});
+
+describe("모든 등록창 시트 — 쓰는 칸 보이기·행 우클릭 (팀장님 2026-12-10)", () => {
+  it("손으로 만든 시트는 칸에 들어갈 때 revealCell, InputSheet 는 시트 상자를 보이게", () => {
+    for (const f of ["features/imc/SubtaskEditor.tsx", "features/imc/ImcPoModal.tsx", "features/payment/SettlementBulkModal.tsx", "features/mice/MiceSubtaskSheet.tsx"]) {
+      expect(src(f)).toContain("revealCell(e.target)");
+      expect(src(f)).toContain("sheetScrollPad(");
+    }
+    expect(src("shared/ui/InputSheet.tsx")).toContain("revealCell(box.current)");
+  });
+  it("MICE 세부작업·정산 일괄 등록도 행 우클릭 메뉴 (IMC 세부작업·IMC PO·InputSheet 는 원래 있음)", () => {
+    expect(src("features/mice/MiceSubtaskSheet.tsx")).toContain("useSheetRowMenu(");
+    expect(src("features/payment/SettlementBulkModal.tsx")).toContain("useSheetRowMenu(");
+    expect(src("features/imc/SubtaskEditor.tsx")).toContain("위에 행 {picked.length}개 삽입");
+    expect(src("features/imc/ImcPoModal.tsx")).toContain("onContextMenu");
+  });
+});

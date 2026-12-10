@@ -25,8 +25,7 @@ export function JobPeriodsBox({ lines, onChange, disabled }: Props) {
       <legend className={css.legend}>과업 일자 등록</legend>
       {lines.map((l, i) => (
         <div key={i} className={css.line}>
-          <div className={ui.datePair}>
-            <DateField
+          <DateField
               id={`job-period-${i}-start`}
               label={lines.length > 1 ? `시작일 ${i + 1}` : '시작일'}
               value={l.start}
@@ -40,7 +39,6 @@ export function JobPeriodsBox({ lines, onChange, disabled }: Props) {
               onChange={(v) => setDates(i, l.start, v, 'end')}
               disabled={disabled || l.oneDay}
             />
-          </div>
           <div className={css.side}>
             <label className={css.oneDay}>
               <input

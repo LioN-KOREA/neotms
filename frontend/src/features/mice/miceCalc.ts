@@ -9,8 +9,9 @@
  *   총계 (부가세 포함)              = ① + ② + ③ + ④
  *   최종 총계 (단위 절사)           = 총계를 천·만·십만 아래 절사 (없음이 기본)
  *
- * 매출액(부가세 포함 총액)이 있으면 최종 총계 = 매출액. 시트 맨 아래 '맞춤 줄'(지울 수 없음)의 금액을
+ * 매출액(부가세 포함 총액)이 있으면 최종 총계 = 매출액. 시트 맨 아래 '맞춤 줄'의 금액을
  * 자동으로 정해 총계가 매출액 이상인 가장 작은 값이 되게 한다(딱 떨어지지 않으면 근사값, 최종 총계는 매출액).
+ * 맞춤 줄은 여러 개일 수 있다 (팀장님 2026-12-10): 마지막 맞춤 줄만 금액 자동, 그 위 맞춤 줄은 보통 줄처럼 고치고 ① 에 더한다.
  *
  * 설정(%·뺀 줄·절사 단위)과 맞춤 줄은 같은 job_subtasks 배열 안 kind 'calc' · 'adjust' 줄로 저장한다(DB 구조 변경 없음).
  * (jest 가 바로 읽으므로 '@/' import 를 쓰지 않는다.)
@@ -62,18 +63,21 @@ export function calcRow(s: MiceCalcSettings): JobSubtask {
   }
 }
 
-/** 시트 줄(보통 줄) · 맞춤 줄 · 설정 으로 나눈다. */
+/** 시트 줄(보통 줄) · 맞춤 줄들 · 설정 으로 나눈다. adjust = 마지막 맞춤 줄(금액 자동). */
 export function splitMiceRows(rows: readonly JobSubtask[]) {
+  const adjusts = rows.filter((r) => r.kind === 'adjust')
   return {
     body: rows.filter((r) => r.kind !== 'calc' && r.kind !== 'adjust'),
-    adjust: rows.find((r) => r.kind === 'adjust') ?? null,
+    adjusts,
+    adjust: adjusts[adjusts.length - 1] ?? null,
     calc: readCalc(rows),
   }
 }
 
-export function joinMiceRows(body: readonly JobSubtask[], adjust: JobSubtask | null, calc: MiceCalcSettings): JobSubtask[] {
+export function joinMiceRows(body: readonly JobSubtask[], adjust: JobSubtask | readonly JobSubtask[] | null, calc: MiceCalcSettings): JobSubtask[] {
   const isDefault = JSON.stringify(calc) === JSON.stringify(DEFAULT_CALC)
-  return [...body, ...(adjust ? [adjust] : []), ...(isDefault ? [] : [calcRow(calc)])]
+  const adjusts: JobSubtask[] = adjust === null ? [] : Array.isArray(adjust) ? [...(adjust as readonly JobSubtask[])] : [adjust as JobSubtask]
+  return [...body, ...adjusts.map((r) => ({ ...r, kind: 'adjust' as const })), ...(isDefault ? [] : [calcRow(calc)])]
 }
 
 /** 줄 금액의 공급가(센트). */
@@ -146,8 +150,9 @@ export function solveAdjust(others: bigint, target: bigint, s: MiceCalcSettings,
  * 돌려주는 adjustAmount 는 시트 기준(부·포면 포함가) 센트, 매출액이 없으면 null.
  */
 export function computeMiceTotals(rows: readonly JobSubtask[], salesIncl: bigint | null): MiceTotals & { adjustAmount: bigint | null; matched: boolean } {
-  const { body, adjust, calc } = splitMiceRows(rows)
-  const others = body.reduce((a, r) => a + rowSupply(r), 0n)
+  const { body, adjusts, adjust, calc } = splitMiceRows(rows)
+  // 마지막 맞춤 줄 말고는 모두 ① 에 그대로 더한다 (위 맞춤 줄은 사람이 넣은 금액).
+  const others = [...body, ...adjusts.slice(0, -1)].reduce((a, r) => a + rowSupply(r), 0n)
   const vatIncl = body.length > 0 ? body.every((r) => !!r.amountVatIncl) : false
   // 매출액이 없으면 저장된 맞춤 줄 금액도 그대로 더한다 (작업 목록처럼 저장된 값을 보여 줄 때).
   if (salesIncl === null || salesIncl <= 0n) return { ...totalsFromBase(others + (adjust ? rowSupply(adjust) : 0n), calc), adjustAmount: null, matched: false }
@@ -163,18 +168,47 @@ export function finalizeMiceRows(rows: readonly JobSubtask[], salesIncl: bigint 
   const vatIncl = split.body.length > 0 ? split.body.every((r) => !!r.amountVatIncl) : false
   const sales = salesIncl !== null && salesIncl > 0n
   // 매출액이 있는데 맞춤 줄을 손대지 않았으면 빈 맞춤 줄을 만든다 (화면에 보이던 것과 같게).
-  const adjust: JobSubtask | null =
-    split.adjust ?? (sales ? { major: '', minor: '', face: null, faceVatIncl: false, real: null, content: '', unit1: '', unit2: '', note: '', amountVatIncl: vatIncl, kind: 'adjust' } : null)
-  const all = joinMiceRows(split.body, adjust, split.calc)
+  const adjusts: JobSubtask[] =
+    split.adjusts.length > 0
+      ? split.adjusts
+      : sales
+        ? [{ major: '', minor: '', face: null, faceVatIncl: false, real: null, content: '', unit1: '', unit2: '', note: '', amountVatIncl: vatIncl, kind: 'adjust' }]
+        : []
+  const all = joinMiceRows(split.body, adjusts, split.calc)
   const res = computeMiceTotals(all, salesIncl)
-  return all.flatMap((r) => {
+  const lastAt = all.map((r) => r.kind).lastIndexOf('adjust')
+  return all.flatMap((r, i) => {
     if (r.kind !== 'adjust') return [r]
-    if (res.adjustAmount !== null) return [{ ...r, amount: centsText(res.adjustAmount) }]
+    if (res.adjustAmount !== null) {
+      if (i !== lastAt) return [r]
+      const price = autoUnitPrice(res.adjustAmount, r.qty1, r.qty2)
+      return [{ ...r, amount: centsText(res.adjustAmount), unitPrice: price === null ? '' : centsText(price) }]
+    }
     const plain: JobSubtask = { ...r }
     delete plain.kind
     const empty = !['major', 'minor', 'content', 'unit1', 'unit2', 'note'].some((k) => String((plain as unknown as Record<string, unknown>)[k] ?? '').trim())
     return empty ? [] : [plain]
   })
+}
+
+/**
+ * 금액 자동 맞춤 줄의 단가 (팀장님 2026-12-10) — 수량을 넣으면 단가 = 금액 ÷ 수량(× 둘째 수량), 센트 아래 반올림.
+ * 수량이 비었거나 0 이면 null (단가 칸 비움).
+ */
+export function autoUnitPrice(amount: bigint | null, qty1: string | null | undefined, qty2: string | null | undefined): bigint | null {
+  if (amount === null) return null
+  const q1 = toCents(qty1 ?? '')
+  if (q1 === null || q1 === 0n) return null
+  const q2 = (qty2 ?? '').trim() === '' ? 100n : toCents(qty2 ?? '')
+  if (q2 === null || q2 === 0n) return null
+  // amount(센트) ÷ (q1/100 × q2/100) = amount × 10000 / (q1 × q2)
+  const num = amount * 10000n
+  const den = q1 * q2
+  const neg = num < 0n !== den < 0n
+  const a = num < 0n ? -num : num
+  const d = den < 0n ? -den : den
+  const v = (a * 2n + d) / (d * 2n)
+  return neg ? -v : v
 }
 
 /** MICE 세부작업 줄인가 — MICE 칸(내용·단가·금액 등)이나 맞춤 줄이 있으면 (팀장님 2026-12-10). */

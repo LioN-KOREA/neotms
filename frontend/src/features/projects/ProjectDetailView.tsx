@@ -7,7 +7,7 @@ import { mayHandleBillingRequests, mayRequestBilling } from '@/shared/billingAcc
 import { ProjectBillingRequests } from './ProjectBillingRequests'
 import { ProjectSettlements } from './ProjectSettlements'
 import { PM_ROLE } from '@/shared/sheetKinds'
-import { isImcProject } from '@/features/imc/imc'
+import { isImcProject, kindOfField } from '@/features/imc/imc'
 import { ImcPoModal } from '@/features/imc/ImcPoModal'
 import { SubtaskTableRow } from '@/features/imc/SubtaskTableRow'
 import { Link, useLocation, useNavigate, useParams } from 'react-router'
@@ -1632,6 +1632,7 @@ export function ProjectDetailView() {
         <JobFormModal
           job={editingJob}
           fixedProject={projectOption}
+          projectKind={project ? kindOfField(project.prjField, codesAll) : undefined}
           onClose={() => setEditingJob(undefined)}
           onSaved={setNotice}
         />

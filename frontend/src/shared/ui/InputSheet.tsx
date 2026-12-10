@@ -24,6 +24,7 @@ import pm from '@/features/pmsheet/PmSheet.module.css'
 import { normalizeDay } from '@/features/payment/settlePaste'
 import { CalendarPopup } from '@/shared/ui/DateField'
 import { addDays, formatDateField, todayKst } from '@/shared/utils/format'
+import { revealCell } from './sheetReveal'
 
 export interface InputSheetColumn {
   key: string
@@ -347,6 +348,8 @@ export function InputSheet<R extends InputSheetRow>(props: {
           onFocusLocationChanged={(l) => {
             setFxDraft(null)
             setFocus(locOf(l))
+            // 시트 상자가 창 밖으로 숨지 않게 — 시트 안 굴림은 ReactGrid 가 한다 (팀장님 2026-12-10, sheetReveal 규칙).
+            revealCell(box.current)
           }}
           onSelectionChanged={onSelectionChanged}
           onContextMenu={onContextMenu as never}

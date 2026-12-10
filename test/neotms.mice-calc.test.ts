@@ -1,6 +1,7 @@
 // MICE 세부작업 시트 아래 계산 칸 (팀장님 2026-12-10).
 import { blankMiceRow } from "../frontend/src/features/mice/miceSubtasks";
 import {
+  autoUnitPrice,
   computeMiceTotals,
   cutDown,
   DEFAULT_CALC,
@@ -11,7 +12,7 @@ import {
   splitMiceRows,
   totalsFromBase,
 } from "../frontend/src/features/mice/miceCalc";
-import { centsToText } from "../frontend/src/features/imc/imc";
+import { centsToText, toCents } from "../frontend/src/features/imc/imc";
 
 const W = (won: number) => BigInt(won) * 100n;
 const row = (amount: string, incl = false) => ({ ...blankMiceRow(incl), content: "x", amount });
@@ -87,5 +88,38 @@ describe("작업 목록 세부작업 — MICE 열", () => {
   it("매출액 없이 볼 때는 저장된 맞춤 줄 금액도 더한다", () => {
     const rows = [row("100000"), { ...blankMiceRow(), kind: "adjust" as const, amount: "50000" }];
     expect(computeMiceTotals(rows, null).base).toBe(W(150_000));
+  });
+});
+
+describe("맞춤 줄 여러 개 (팀장님 2026-12-10)", () => {
+  const adj = (amount?: string) => ({ ...blankMiceRow(), kind: "adjust" as const, ...(amount ? { amount } : {}) });
+  it("마지막 맞춤 줄만 자동 — 위 맞춤 줄 금액만큼 줄어들고 총계는 매출액", () => {
+    const one = computeMiceTotals(joinMiceRows([row("500000")], [adj()], DEFAULT_CALC), W(2_200_000));
+    const two = computeMiceTotals(joinMiceRows([row("500000")], [adj("300000"), adj()], DEFAULT_CALC), W(2_200_000));
+    expect(two.adjustAmount).toBe(one.adjustAmount! - W(300_000));
+    expect(two.final).toBe(W(2_200_000));
+    expect(two.total).toBe(one.total);
+  });
+  it("저장하면 마지막 맞춤 줄만 금액을 채우고 위 맞춤 줄 금액은 그대로", () => {
+    const out = finalizeMiceRows(joinMiceRows([row("500000")], [adj("300000"), adj()], DEFAULT_CALC), W(2_200_000), centsToText);
+    const adjs = out.filter((r) => r.kind === "adjust");
+    expect(adjs).toHaveLength(2);
+    expect(adjs[0]!.amount).toBe("300000");
+    expect(splitMiceRows(out).adjusts).toHaveLength(2);
+  });
+});
+
+describe("금액 자동 맞춤 줄의 단가 (팀장님 2026-12-10)", () => {
+  it("수량을 넣으면 단가 = 금액 ÷ 수량, 둘째 수량도 곱해 나눔", () => {
+    expect(autoUnitPrice(W(300_000), "3", "")).toBe(W(100_000));
+    expect(autoUnitPrice(W(300_000), "3", "2")).toBe(W(50_000));
+    expect(autoUnitPrice(W(100_000), "3", undefined)).toBe(3_333_333n); // 33,333.33
+    expect(autoUnitPrice(W(100_000), "", "")).toBeNull();
+    expect(autoUnitPrice(null, "3", "")).toBeNull();
+  });
+  it("저장하면 마지막 맞춤 줄에 단가도 채운다", () => {
+    const out = finalizeMiceRows([row("500000"), { ...blankMiceRow(), kind: "adjust" as const, qty1: "2" }], W(2_200_000), centsToText);
+    const last = out.filter((r) => r.kind === "adjust")[0]!;
+    expect(toCents(last.unitPrice!)! * 2n).toBe(toCents(last.amount!)!);
   });
 });

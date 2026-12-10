@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { useCreateJob, useUpdateJob } from '@/apis/queries/neotms.mutation'
-import { useFxRate, useJobs, useProfile, useProject } from '@/apis/queries/neotms.query'
+import { useCodes, useFxRate, useJobs, useProfile, useProject } from '@/apis/queries/neotms.query'
 import type { LangTemplate } from '@/apis/pmsheet.api'
 import { groupNumber, usePeekJobGroup } from '@/apis/jobGroup.api'
 import {
@@ -42,7 +42,7 @@ import { ProjectPicker } from '@/features/projects/ProjectPicker'
 import { StaffPicker } from '@/features/staff/StaffPicker'
 import { MultiStaffPicker } from '@/features/staff/MultiStaffPicker'
 import { SubtaskEditor } from '@/features/imc/SubtaskEditor'
-import { isBlankSubtask } from '@/features/imc/imc'
+import { isBlankSubtask, kindOfField, type ProjectKind } from '@/features/imc/imc'
 import { jobCategoriesFor } from '@/features/jobs/jobCategories'
 import { JobPeriodsBox } from '@/features/mice/JobPeriodsBox'
 import { MiceSubtaskSheet } from '@/features/mice/MiceSubtaskSheet'
@@ -74,6 +74,8 @@ interface Props {
    * 도착어마다 한 줄로 그룹의 작업이 모두 나오고, 저장하면 작업마다 고친다. `job` 은 null 로 준다.
    */
   groupJobs?: JobRow[]
+  /** 프로젝트 모양(분야) — 'mice' 면 누가 열어도 MICE 작업 창으로 시작 (팀장님 2026-12-10). 모르면 프로젝트 정보가 오면 맞춘다. */
+  projectKind?: ProjectKind
 }
 
 /** 그룹 작업들의 금액 합 (모두 비었으면 ''). */
@@ -172,7 +174,7 @@ const EMPTY_LINE: TargetLine = {
   faceManual: false,
 }
 
-export function JobFormModal({ job: single, groupJobs, fixedProject = null, onClose, onSaved }: Props) {
+export function JobFormModal({ job: single, groupJobs, fixedProject = null, onClose, onSaved, projectKind }: Props) {
   /** 그룹 수정이면 그 작업들 (둘 이상일 때만). 공통 칸은 첫 작업 값으로 보인다. */
   const groupList = groupJobs && groupJobs.length > 1 ? groupJobs : null
   const isGroup = !!groupList
@@ -253,7 +255,9 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
    * MICE 사용자 (팀장님 2026-12-10) — IMC 작업 창을 그대로 쓴다(준용): 업무 분류·업무 구분 MICE·담당PM 여러 명
    * (기본 = 프로젝트 총괄PM·담당PM, MICE 역할만 목록)·납기→완료일·합계→매출액·세부작업. MICE 역할 또는 MICE 매니저 속성.
    */
-  const mice = !imc && (isMiceRole(profile?.roleName) || isMiceUser(profile))
+  const miceUser = !imc && (isMiceRole(profile?.roleName) || isMiceUser(profile))
+  /** 새 작업을 MICE 모양으로 시작하는가 — MICE 사람이거나 MICE 프로젝트 (팀장님 2026-12-10: 프로젝트 기준도). */
+  const miceStart = miceUser || (!imc && projectKind === 'mice')
   /** 고른 담당PM 들. null = 아직 손대지 않음 → 프로젝트 총괄PM 들을 따른다(새 작업). */
   const [jobPms, setJobPms] = useState<PickerOption[] | null>(() =>
     job
@@ -280,8 +284,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
 
   const [form, setForm] = useState({
     jobName: job?.jobName ?? '',
-    workCode: job?.workCode ?? (imc || mice ? '기타' : '번역'),
-    jobType: job?.jobType ?? (imc ? 'IMC' : mice ? 'MICE' : JOB_TYPE_LINGUISTIC),
+    workCode: job?.workCode ?? (imc || miceStart ? '기타' : '번역'),
+    jobType: job?.jobType ?? (imc ? 'IMC' : miceStart ? 'MICE' : JOB_TYPE_LINGUISTIC),
     jobSlang: job?.jobSlang ?? '',
     jobElang: job?.jobElang ?? '',
     jobCategory: job?.jobCategory ?? '',
@@ -313,7 +317,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
      */
     jobSday: job ? toDateInputValue(job.jobSday) : todayKst(),
     // IMC 작업은 시간이 중요하지 않아 새 작업도 시간 칸 공란이 기본 (팀장님 2026-12-08).
-    jobSdayTime: job ? (job.jobSdayTime ?? '') : imc || mice ? '' : nowTimeKst(),
+    jobSdayTime: job ? (job.jobSdayTime ?? '') : imc || miceStart ? '' : nowTimeKst(),
     jobEday: toDateInputValue(job?.jobEday),
     jobEdayTime: job?.jobEdayTime ?? '',
     jobState: job?.jobState ?? JOB_STATE_WAITING,
@@ -467,6 +471,21 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   }
   // 템플릿 단추 이름의 고객사명.
   const projectRow = useProject(project?.id ?? null)
+  const codeItems = useCodes().data?.items
+  /*
+   * MICE 프로젝트면 (프로젝트 상세 밖에서 열어 projectKind 를 모를 때도) 새 작업을 MICE 로 한 번 맞춘다 — 렌더 중에 한 번.
+   * 프로젝트마다 한 번만 맞추므로, 그 뒤 업무 구분을 손으로 바꾸면 그대로 둔다.
+   */
+  const fetchedKind = projectRow.data ? kindOfField(projectRow.data.prjField, codeItems) : null
+  const [kindSeeded, setKindSeeded] = useState<string | null>(job ? 'edit' : null)
+  if (!job && !imc && fetchedKind === 'mice' && projectRow.data && kindSeeded !== projectRow.data.id && kindSeeded !== 'touched') {
+    setKindSeeded(projectRow.data.id)
+    if (form.jobType !== 'MICE' && isLinguistic(form.jobType)) {
+      setForm((prev) => ({ ...prev, jobType: 'MICE', workCode: '기타', jobSdayTime: '' }))
+    }
+  }
+  /** MICE 작업 창 — MICE 사람이거나, 업무 구분이 MICE 인 작업 (MICE 프로젝트의 새 작업·기존 MICE 작업 포함). */
+  const mice = !imc && (miceUser || form.jobType === 'MICE')
   const customerName = projectRow.data?.cusCodeName ?? job?.cusCodeName ?? null
   /** IMC 담당PM 목록 — 손대지 않은 새 작업은 프로젝트의 총괄PM 들(없으면 나). MICE 는 프로젝트 담당PM 들만. */
   const projectPms: PickerOption[] = (() => {

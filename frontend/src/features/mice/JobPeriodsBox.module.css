@@ -15,16 +15,19 @@
   font-size: 13px;
 }
 .line {
+  /* 시작일 · 완료일 같은 폭(조금 좁게) · 오른쪽에 '하루 일정' (팀장님 2026-12-10 — 위아래 자리를 덜 쓰게) */
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: end;
+  grid-template-columns: repeat(2, minmax(0, 300px)) auto;
+  gap: 14px;
+  align-items: start;
 }
 .side {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding-bottom: 30px;
+  /* 이름표 줄 높이만큼 내려 날짜 입력칸과 같은 줄에 */
+  margin-top: 24px;
+  height: 30px;
 }
 .oneDay {
   display: inline-flex;

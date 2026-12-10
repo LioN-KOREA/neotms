@@ -1,0 +1,12 @@
+/*
+ * MICE 세부작업 시트 아래 계산 칸 (팀장님 2026-12-10). IMC 표의 합계 줄(.sumRow)은 맨 아래에 붙어 있지만(sticky),
+ * 여기는 줄이 일곱이라 붙여 두면 칸을 덮어 쓰는 칸이 그 밑으로 숨는다 — 보통 줄처럼 함께 움직인다.
+ */
+.calcRow td {
+  background: #f3f6f4;
+  border-top: 1px solid #b7d3c2 !important;
+  font-weight: 600;
+}
+.calcRow:first-child td {
+  border-top: 2px solid #217346 !important;
+}

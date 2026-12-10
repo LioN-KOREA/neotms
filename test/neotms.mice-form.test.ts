@@ -78,9 +78,9 @@ describe("after registering a project", () => {
 describe("MICE job form follows the IMC job form", () => {
   const job = readFileSync(path.join(__dirname, "../frontend/src/features/jobs/JobFormModal.tsx"), "utf8");
   it("MICE users get the IMC-style form with 업무 구분 MICE and MICE-only PMs", () => {
-    expect(job).toContain("const mice = !imc && (isMiceRole(profile?.roleName) || isMiceUser(profile))");
+    expect(job).toContain("const miceUser = !imc && (isMiceRole(profile?.roleName) || isMiceUser(profile))");
     expect(job).toContain("const imcForm = (imc || mice) && !isLinguistic(form.jobType) && !isGroup");
-    expect(job).toContain("jobType: job?.jobType ?? (imc ? 'IMC' : mice ? 'MICE' : JOB_TYPE_LINGUISTIC)");
+    expect(job).toContain("jobType: job?.jobType ?? (imc ? 'IMC' : miceStart ? 'MICE' : JOB_TYPE_LINGUISTIC)");
     expect(job).toContain("filter={mice ? (row) => row.roleName === MICE_ROLE_NAME : undefined}");
   });
 });
@@ -104,5 +104,15 @@ describe("MICE job 담당 PM default", () => {
   it("uses the project's 담당PM, not the 총괄PM", () => {
     const job = readFileSync(path.join(__dirname, "../frontend/src/features/jobs/JobFormModal.tsx"), "utf8");
     expect(job).toContain("return extras.length > 0 ? extras : pm ? [pm] : []");
+  });
+});
+
+describe("MICE job form opens for MICE projects and MICE jobs, whoever opens it", () => {
+  const job = readFileSync(path.join(__dirname, "../frontend/src/features/jobs/JobFormModal.tsx"), "utf8");
+  const detail = readFileSync(path.join(__dirname, "../frontend/src/features/projects/ProjectDetailView.tsx"), "utf8");
+  it("project kind or job type decides, not only the user's role", () => {
+    expect(job).toContain("const miceStart = miceUser || (!imc && projectKind === 'mice')");
+    expect(job).toContain("const mice = !imc && (miceUser || form.jobType === 'MICE')");
+    expect(detail).toContain("projectKind={project ? kindOfField(project.prjField, codesAll) : undefined}");
   });
 });

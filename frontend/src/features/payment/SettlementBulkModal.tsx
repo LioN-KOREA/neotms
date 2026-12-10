@@ -17,6 +17,8 @@ import sh from './SettlementBulkModal.module.css'
 import sub from '@/features/imc/SubtaskEditor.module.css'
 import { useCopyMark } from '@/shared/ui/useCopyMark'
 import { useSheetUndo } from '@/shared/ui/useSheetUndo'
+import { revealCell, sheetScrollPad } from '@/shared/ui/sheetReveal'
+import { useSheetRowMenu } from '@/shared/ui/useSheetRowMenu'
 
 const START_ROWS = 30
 const LETTERS = ['A', 'B', 'C', 'D'] as const
@@ -48,6 +50,15 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
     setError(null)
   })
   const update = (next: Cells[], key?: string) => undoer.change(next, key)
+  /** 행 우클릭 — 위/아래 삽입·삭제 (모든 등록창 시트 공통). */
+  const rowMenu = useSheetRowMenu({
+    disabled: busy,
+    onInsert: (at, n) => update([...grid.slice(0, at), ...Array.from({ length: n }, emptyCells), ...grid.slice(at)]),
+    onDelete: (picked) => {
+      const left = grid.filter((_, i) => !picked.has(i))
+      update(left.length > 0 ? left : [emptyCells()])
+    },
+  })
 
   /** 칸 복사·점선 테두리 (팀장님 2026-12-10). */
   const copy = useCopyMark()
@@ -208,7 +219,15 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
             </b>
             <span>{grid[active.r]?.[active.c] || <span style={{ color: '#aaa' }}>엑셀·구글 시트에서 네 열을 복사해 A1 칸에서 Ctrl+V</span>}</span>
           </div>
-          <div className={sh.sheet} onKeyDownCapture={undoer.onKeyDownCapture} onFocusCapture={undoer.breakGroup}>
+          <div
+            className={sh.sheet}
+            style={sheetScrollPad(44)}
+            onKeyDownCapture={undoer.onKeyDownCapture}
+            onFocusCapture={(e) => {
+              undoer.breakGroup()
+              revealCell(e.target)
+            }}
+          >
             <table className={sh.grid}>
               <colgroup>
                 <col style={{ width: 40 }} />
@@ -237,8 +256,10 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
                 {grid.map((cells, r) => {
                   const mark = marks[r + 1]
                   return (
-                    <tr key={r} className={`${active.r === r ? sh.activeRow : ''} ${mark?.tone === 'bad' ? sh.bad : ''}`}>
-                      <td className={sh.rowHead}>{r + 1}</td>
+                    <tr key={r} className={`${active.r === r ? sh.activeRow : ''} ${mark?.tone === 'bad' ? sh.bad : ''} ${rowMenu.rowClass(r)}`} {...rowMenu.rowProps(r)}>
+                      <td className={sh.rowHead} {...rowMenu.rowHeadProps(r)}>
+                        {r + 1}
+                      </td>
                       {cells.map((v, c) => (
                         <td key={c} className={copy.isCopied(r, c) ? sub.copied : undefined} style={{ position: 'relative' }}>
                           <input
@@ -266,6 +287,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
               </tbody>
             </table>
           </div>
+          {rowMenu.menuNode}
         </div>
         <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
           <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => update([...grid, ...Array.from({ length: START_ROWS }, emptyCells)])} disabled={busy}>
