@@ -289,6 +289,7 @@ import { listAssignableStaff } from "./staff/NeotmsAssignableManager.js";
 import { createUpload, resolveDownload } from "./attachments/NeotmsAttachmentManager.js";
 import { sendPoRequestMail } from "./purchase-orders/NeotmsPoRequestMailManager.js";
 import { getMailSignature, setMailSignatureNameEng } from "./profile/NeotmsMailSignature.js";
+import { getBadges } from "./profile/NeotmsBadges.js";
 import {
   forgetSearch,
   listRecentSearches,
@@ -1196,6 +1197,8 @@ const handleForgetSearch: RRHandler = async (request) => {
  */
 /* The caller's own mail signature facts, and their English name (의뢰메일, 2026-12-01). anyStaff. */
 const handleGetMailSignature: RRHandler = async (request) => getMailSignature(callerOf(request));
+/* 메뉴 숫자 배지 (팀장님 2026-12-10) - 부르는 사람의 할 일 수. */
+const handleGetBadges: RRHandler = async (request) => getBadges(callerOf(request));
 
 const handleSetMailSignatureNameEng: RRHandler = async (request) => {
   const parsed = parseBody(MailSignatureNameEngSchema, request.body);
@@ -1791,6 +1794,8 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   //
   // One path, three methods, no id in it anywhere. There is no route that names a staff id, which
   // is what makes reading a colleague's credential unexpressible rather than merely refused.
+  // 메뉴 숫자 배지 (팀장님 2026-12-10). anyStaff - 첫 번째 사람 자원, 세는 것은 모두 부르는 사람 본인 것.
+  { path: "/api/v0/me/badges", method: "GET", handler: handleGetBadges, anyStaff: true },
   { path: "/api/v0/me/mail-signature", method: "GET", handler: handleGetMailSignature, anyStaff: true },
   { path: "/api/v0/me/mail-signature", method: "PATCH", handler: handleSetMailSignatureNameEng, anyStaff: true },
   /*

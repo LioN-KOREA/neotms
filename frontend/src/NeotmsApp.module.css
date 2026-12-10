@@ -489,3 +489,37 @@
   padding: 2px 8px;
   cursor: pointer;
 }
+
+/* 메뉴 숫자 배지 (팀장님 2026-12-10) — 빨간 동그라미에 흰 숫자, 99 넘으면 99+. */
+.railBadge,
+.navBadge {
+  display: inline-block;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: #d93025;
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
+  letter-spacing: 0;
+  box-sizing: border-box;
+}
+
+/* 레일: 아이콘 오른쪽 위에 겹쳐 단다. */
+.railBadge {
+  position: absolute;
+  top: 3px;
+  left: calc(50% + 4px);
+  box-shadow: 0 0 0 2px #2a2466;
+  pointer-events: none;
+}
+
+/* 2차 메뉴: 글자 바로 오른쪽. */
+.navBadge {
+  margin-left: 6px;
+  vertical-align: 1px;
+  font-weight: 700;
+}

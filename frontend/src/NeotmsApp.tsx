@@ -19,6 +19,8 @@ import { ErrorNotice } from '@/shared/ui/Feedback'
 import { NoticeBell } from '@/features/pmsheet/NoticeBell'
 import { SheetKindSwitcher } from '@/features/pmsheet/SheetKindSwitcher'
 import { isSheetAdmin } from '@/shared/sheetKinds'
+import { useMenuBadges } from '@/apis/badges.api'
+import { badgeForGroup, badgeForPath, badgeText, badgeTitle } from '@/shared/menuBadges'
 import { Icon } from '@/shared/ui/Icon'
 import { ActAsDialog } from '@/features/staff/ActAsDialog'
 import { forgetActAs, readActAs, switchBack } from '@/shared/actAs'
@@ -94,6 +96,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const queryClient = useQueryClient()
   /* 계정 전환 (팀장님 2026-12-08) — 시스템관리자만. 전환 중에는 [계정 복귀]. */
   const [actAsOpen, setActAsOpen] = useState(false)
+  /* 메뉴 숫자 배지 (팀장님 2026-12-10) — 가입 승인을 받은 뒤에만 센다. */
+  const badges = useMenuBadges(profile?.registration === 'active' && nav.length > 0).data
   const actingAs = profile?.actingAs ?? null
   const refused = profile?.actAsRefused ?? null
   // 서버가 전환을 거절했으면(그 계정이 사용 중지됨 등) 저장을 지우고 원래 계정으로 다시 읽는다.
@@ -210,6 +214,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
           >
             <Icon name={group.icon} size={20} />
             {group.label}
+            <MenuBadge n={badgeForGroup(badges, group.items.map((i) => i.path))} rail />
           </Link>
         ))}
 
@@ -264,7 +269,10 @@ function Shell({ onLogout }: { onLogout: () => void }) {
                   `${styles.navLink} ${isActive ? styles.navLinkActive : ''}`
                 }
               >
-                <span className={styles.navLabel}>{item.label}</span>
+                <span className={styles.navLabel}>
+                  {item.label}
+                  <MenuBadge n={badgeForPath(badges, item.path)} title={badgeTitle(badges, item.path)} />
+                </span>
                 <span className={styles.navHint}>{item.hint}</span>
               </NavLink>
             </li>
@@ -348,5 +356,16 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         </main>
       </div>
     </div>
+  )
+}
+
+/** 메뉴 숫자 배지 — 빨간 동그라미, 0 이면 없음, 99 넘으면 99+ (팀장님 2026-12-10). */
+function MenuBadge({ n, rail = false, title }: { n: number; rail?: boolean; title?: string }) {
+  const text = badgeText(n)
+  if (!text) return null
+  return (
+    <span className={rail ? styles.railBadge : styles.navBadge} title={title ?? `할 일 ${n.toLocaleString('ko-KR')}건`} aria-label={`할 일 ${n}건`}>
+      {text}
+    </span>
   )
 }
