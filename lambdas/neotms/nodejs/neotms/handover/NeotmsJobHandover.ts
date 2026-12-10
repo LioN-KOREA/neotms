@@ -29,7 +29,7 @@ import { createHandovers, type HandoverCreateResult } from "../pmsheet/NeotmsPmS
 import { hiworksLogin, hiworksSendEmail } from "./HiworksClient.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import type { HandoverJob } from "./NeotmsHandover.dbops.js";
-import { composeHandoverMail } from "./NeotmsHandoverMail.js";
+import { composeHandoverMail, withSignature } from "./NeotmsHandoverMail.js";
 import { composeHandoverRemark } from "./handoverRemark.js";
 import { JOB_STATE_IN_PROGRESS, JOB_STATE_WAITING } from "../NeotmsJobStates.js";
 
@@ -168,9 +168,13 @@ export async function sendJobHandover(
       if (handedJobs.length > 0) {
         const recipients = typedTo.length > 0 ? typedTo : [...new Set(handedJobs.map((j) => (j.pmEmail ?? "").trim()).filter(Boolean))];
         const pmName = [...new Set(handedJobs.map((j) => j.jobPmName ?? j.pmEmail ?? ""))].join(", ");
-        const mail = composeHandoverMail(project, handedJobs, mailChoices(input));
-        // 서명은 인계 양식 아래 (팀장님 2026-12-07).
-        const sent = await hiworksSendEmail(login, recipients, input.bcc ?? [], input.cc, mail.subject, `${mail.html}${input.signatureHtml ?? ""}`);
+        const composed = composeHandoverMail(project, handedJobs, mailChoices(input));
+        // 미리보기에서 확인·수정한 메일이 오면 그대로 (팀장님 2026-12-10). 서명은 인계 양식 아래 (2026-12-07).
+        const mail = {
+          subject: input.mailSubject?.trim() || composed.subject,
+          html: input.mailHtml?.trim() ? input.mailHtml : withSignature(composed.html, input.signatureHtml),
+        };
+        const sent = await hiworksSendEmail(login, recipients, input.bcc ?? [], input.cc, mail.subject, mail.html);
         const recipient = recipients.join(", ");
         result.mails.push(
           sent.status === 200
@@ -216,6 +220,6 @@ export async function previewJobHandover(
       typedTo.length > 0 ? typedTo : [...new Set(jobs.map((j) => (j.pmEmail ?? "").trim() || (j.jobPmName ?? "")).filter(Boolean))];
     // pmEmails — 화면의 '받는 사람' 기본값 (팀장님 2026-12-02).
     const pmEmails = [...new Set(jobs.map((j) => (j.pmEmail ?? "").trim()).filter((m) => EMAIL_SHAPE.test(m)))];
-    return ok({ ...mail, html: `${mail.html}${input.signatureHtml ?? ""}`, recipients, pmEmails });
+    return ok({ ...mail, html: withSignature(mail.html, input.signatureHtml), recipients, pmEmails });
   });
 }

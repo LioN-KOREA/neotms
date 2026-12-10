@@ -384,8 +384,9 @@ describe("the Hiworks credential vault", () => {
       /path: HIWORKS_CREDENTIAL,\s*\n\s*method: "DELETE",[\s\S]{0,120}anyStaff: true/,
     );
     expect(handler).not.toMatch(/hiworks-credential\/:/);
-    // And no permission was invented for it anywhere in the system.
-    expect(lambda("auth", "NeotmsAuthorities.ts")).not.toContain("MY_INFO");
+    // And no permission gates it. 2026-12-10 (db/039): 내 정보 got a MENU permission (MY_INFO_READ) so
+    // 역할 관리 can hide the menu, but these routes stay anyStaff — a person's own mail account is never gated.
+    expect(routes.join(" ")).not.toContain("MY_INFO");
   });
 
   test("내 정보 is a menu with no permission, seeded, and mirrored on the client", () => {
@@ -422,8 +423,9 @@ describe("the Hiworks credential vault", () => {
      */
     const permissions = client("shared", "permissions.ts");
     expect(permissions).toContain("export const NEOTMS_NAV_ANY_STAFF = '*anyStaff' as const");
-    expect(permissions).toContain("readPermission: NEOTMS_NAV_ANY_STAFF");
     expect(permissions).toContain("profile?.registration === 'active'");
+    // 2026-12-10 (db/039): 내 정보 메뉴도 역할 권한(MY_INFO_READ, 모든 역할에 미리 넣음)으로 켜고 끈다.
+    expect(permissions).toMatch(/readPermission: NEOTMS_PERMISSION_MY_INFO_READ,\s*path: '\/me'/);
 
     // MY_INFO is the final entry of NEOTMS_NAV.
     const navBody = /export const NEOTMS_NAV: readonly NeotmsNavItem\[\] = \[([\s\S]*?)\n\]/.exec(
@@ -440,9 +442,10 @@ describe("the Hiworks credential vault", () => {
      * be a permission somebody forgot. Counted in CODE, because the comment above the entry names the constant.
      */
     // 셋째는 청구요청 (2026-12-04), 넷째는 정산 확인 (2026-12-07) — 둘 다 financeOnly 로 경영지원부·시스템관리자에게만.
-    expect([...code(navBody ?? "").matchAll(/NEOTMS_NAV_ANY_STAFF/g)]).toHaveLength(4);
-    expect(navBody).toContain("financeOnly: true");
-    expect(navBody).toContain("hideForPmUser: true");
+    // 메뉴별 권한(db/039) 뒤로 속성 판단 메뉴는 없다 — 모든 메뉴가 역할 권한으로.
+    for (const gate of ["NEOTMS_NAV_ANY_STAFF", "financeOnly: true", "hideForPmUser: true", "imcOnly: true", "superuserOnly: true"]) {
+      expect(code(navBody ?? "")).not.toContain(gate);
+    }
   });
 
   test("the screen and the dialogs keep the password out of browser storage", () => {

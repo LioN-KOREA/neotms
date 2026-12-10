@@ -223,11 +223,13 @@ describe("what the console may and may not compose", () => {
      * instruction.
      */
     const po = client("features", "purchaseorders", "PoRequestMailModal.tsx");
-    expect(po).toContain("cleanForSend(editor.current.innerHTML) + (quoted?.quotedHtml ?? '')");
+    // 2026-12-10: 미리보기를 거쳐 보낸다 — 미리보기에 넘길 때 cleanForSend, 보낼 때 인용문을 뒤에.
+    expect(po).toContain("html: cleanForSend(editor.current.innerHTML)");
+    expect(po).toContain("html: draft.html + (quoted?.quotedHtml ?? '')");
 
     const handover = lambda("neotms", "handover", "NeotmsHandoverManager.ts");
     // 서명(2026-12-07)은 새 글과 인용 사이 — 인용은 여전히 맨 아래.
-    expect(handover).toContain('`${mail.html}${input.signatureHtml ?? ""}${input.quotedHtml ?? ""}`');
+    expect(handover).toContain('`${withSignature(mail.html, input.signatureHtml)}${input.quotedHtml ?? ""}`');
   });
 
   test("the subject is replaced, because it is the only threading signal", () => {
@@ -301,6 +303,50 @@ describe("the list API", () => {
     expect(row).not.toBe("");
     for (const leak of ["confidence", "senderIp", "spf", "dkim", "isImpostor"]) {
       expect(row).not.toContain(leak);
+    }
+  });
+});
+
+describe("메일은 반드시 미리보기를 거쳐 보낸다 (팀장님 2026-12-10)", () => {
+  const read = (f: string) => readFileSync(path.join(__dirname, "..", "frontend", "src", f), "utf8");
+  test("메일 창의 주 버튼은 미리보기를 열고, 실제 발송은 MailPreviewModal 의 onSend 에서만", () => {
+    const files = [
+      "features/projects/BillingRequestModal.tsx",
+      "features/invoices/InvoiceMailModal.tsx",
+      "features/projects/JobHandoverFlow.tsx",
+      "features/purchaseorders/PoRequestMailModal.tsx",
+    ];
+    for (const f of files) {
+      const s = read(f);
+      expect(s).toContain("<MailPreviewModal");
+      expect(s).toContain("onSend={(m) =>");
+    }
+    // 바로 보내던 버튼이 없다.
+    expect(read("features/purchaseorders/PoRequestMailModal.tsx")).not.toContain("onClick={() => void onSubmit()}");
+    expect(read("features/invoices/InvoiceMailModal.tsx")).not.toContain("onClick={() => send()}");
+    expect(read("features/projects/JobHandoverFlow.tsx")).not.toContain("onClick={() => void submit(true)}");
+    expect(read("features/projects/BillingRequestModal.tsx")).toContain("{sendMail ? (");
+    // 서버: 인계 메일은 미리보기에서 고친 제목·본문을 그대로 보낸다.
+    const h = readFileSync(path.join(__dirname, "..", "lambdas/neotms/nodejs/neotms/handover/NeotmsJobHandover.ts"), "utf8");
+    expect(h).toContain("input.mailHtml?.trim() ? input.mailHtml");
+  });
+});
+
+describe("모든 메일 — 서명 위에 빈 줄 하나 (팀장님 2026-12-10)", () => {
+  const read = (f: string) => readFileSync(path.join(__dirname, "..", f), "utf8");
+  test("청구·인보이스 본문은 빈 줄로 끝나고 서명이 붙는다, 인계는 withSignature, 의뢰메일 양식은 빈 줄 하나", () => {
+    for (const f of ["frontend/src/features/projects/billingRequestMail.ts", "frontend/src/features/invoices/invoiceMail.ts"]) {
+      expect(read(f)).toMatch(/blank,\s*[\])]\s*return `<div[^`]*\$\{lines\.join\(''\)\}\$\{signature\}<\/div>`/);
+    }
+    expect(read("lambdas/neotms/nodejs/neotms/handover/NeotmsHandoverMail.ts")).toContain("`${html}<div><br></div>${signatureHtml}`");
+    for (const f of ["requestMail.ko.html", "requestMail.en.html"]) {
+      const s = read(`frontend/src/features/purchaseorders/mail/${f}`);
+      const sig = s.indexOf("{{sigName}}");
+      const tables = [...s.slice(0, sig).matchAll(/<table/g)].map((m) => m.index!);
+      const before = s.slice(0, tables[tables.length - 2]).replace(/\s+$/, "");
+      // 서명 표 바로 앞이 빈 줄 하나 (<br> 하나뿐인 문단)
+      expect(before).toMatch(/<p[^>]*>(<br[^>]*>|<span[^>]*><br><\/span>)<\/p>(\s*<\/?div[^>]*>)*$/);
+      expect(before).not.toMatch(/<br><br><\/p>(\s*<\/?div[^>]*>)*$/);
     }
   });
 });

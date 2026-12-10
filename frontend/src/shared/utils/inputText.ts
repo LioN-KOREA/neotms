@@ -10,7 +10,7 @@
  */
 export function parseTimeText(text: string): string | null {
   const t = text.trim()
-  if (t === '') return ''
+  if (t === '' || t === '-') return '' // '-' = 비움 (IMC·MICE 빈 시각 표시, 2026-12-10)
   let h: number
   let m: number
   const parts = /^(\d{1,2})\s*[:.\s]\s*(\d{1,2})$/.exec(t)

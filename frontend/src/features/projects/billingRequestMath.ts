@@ -79,3 +79,13 @@ export function resultText(r: { state: string; method: string; rejectReason: str
 export function requestStateText(state: string): string {
   return state === '발행' || state === '입금' ? '처리완료' : state
 }
+
+/**
+ * 부가세 포함 금액 → 공급가 (청구 요청 창의 부·포 입력, 팀장님 2026-12-10).
+ * 세액 = 포함 금액 × 세율/(1+세율) 반올림(홈택스 방식), 공급가 = 포함 금액 − 세액. 세율은 vatOfRequest 와 같다.
+ */
+export function supplyOfTotal(total: number, b: { salesTotal: string; salesVat: string }): number {
+  const sales = Number(b.salesTotal) || 0
+  const ratio = sales > 0 ? (Number(b.salesVat) || 0) / sales : 0.1
+  return total - Math.round((total * ratio) / (1 + ratio))
+}

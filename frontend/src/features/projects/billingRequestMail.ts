@@ -8,6 +8,8 @@
  *
  * 서명은 의뢰메일 국문 양식(requestMail.ko.html)의 서명 표를 그대로 잘라 쓴다 — 양식 글을 인자로 받는다.
  */
+import { deadlineKo } from '../purchaseorders/requestMailTemplate'
+
 
 export interface BillingMailSender {
   name: string | null
@@ -92,7 +94,8 @@ export function billingMailBody(f: BillingMailFacts, signature: string): string 
     bullet('프로젝트 매출액', withVat(f.salesTotal, f.salesVat)),
     bullet(v.amountWord, withVat(f.amount, f.amountVat)),
   ]
-  if (f.dueDay) lines.push(bullet(v.dayWord, f.dueDay))
+  // 발행·결제 요청일은 요일까지 — '2026-12-14(월)' (팀장님 2026-12-10, 의뢰메일 납기와 같은 모양)
+  if (f.dueDay) lines.push(bullet(v.dayWord, deadlineKo(f.dueDay, null)))
   const memo = f.memo?.trim()
   if (memo) lines.push(bullet('비고', memo))
   lines.push(

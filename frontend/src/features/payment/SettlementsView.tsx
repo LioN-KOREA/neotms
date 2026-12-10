@@ -10,7 +10,7 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useProfile } from '@/apis/queries/neotms.query'
 import { ISSUED_METHODS, SETTLE_FILTERS, useSettlements, type SettlementFilter } from '@/apis/settlement.api'
-import { mayProcessBilling } from '@/shared/billingAccess'
+import { mayHandleSettlements } from '@/shared/billingAccess'
 import { DateField } from '@/shared/ui/DateField'
 import { ErrorNotice, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { StatusChip } from '@/shared/ui/StatusChip'
@@ -25,7 +25,7 @@ const EMPTY: SettlementFilter = { from: '', to: '', method: '', settle: '', q: '
 
 export function SettlementsView() {
   const { data: profile } = useProfile()
-  const allowed = mayProcessBilling(profile)
+  const allowed = mayHandleSettlements(profile)
   const [draft, setDraft] = useState<SettlementFilter>({ ...EMPTY, settle: '미정산' })
   const [filter, setFilter] = useState(draft)
   const list = useSettlements(filter, allowed)
@@ -36,7 +36,7 @@ export function SettlementsView() {
   if (profile && !allowed) {
     return (
       <div className={ui.page}>
-        <ErrorNotice error="정산 확인은 경영지원부와 시스템관리자만 볼 수 있습니다." />
+        <ErrorNotice sticky error="정산 확인 권한이 없습니다. 시스템관리자에게 역할 관리에서 권한을 받아 주세요." />
       </div>
     )
   }

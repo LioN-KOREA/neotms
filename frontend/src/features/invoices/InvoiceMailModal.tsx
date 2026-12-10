@@ -9,7 +9,7 @@ import type { InvoiceSubmission, InvoiceSubmitMail } from '@/apis/invoiceSubmiss
 import { useHiworksCredential, useMailSignature } from '@/apis/queries/neotms.query'
 import koTemplate from '@/features/purchaseorders/mail/requestMail.ko.html?raw'
 import { CcFavorites } from '@/features/projects/CcFavorites'
-import { BillingMailPreview } from '@/features/projects/BillingRequestModal'
+import { MailPreviewModal } from '@/shared/ui/MailPreviewModal'
 import { signatureHtml } from '@/features/projects/billingRequestMail'
 import { EmailChips, type EmailChip } from '@/shared/ui/EmailChips'
 import { parseEmailChip } from '@/shared/ui/emailChipParse'
@@ -86,11 +86,9 @@ export function InvoiceMailModal({ sub, pending, error, onClose, onSend }: Props
       isDirty={mailEdit !== null || cc.length > 0 || bcc.length > 0 || to.map((c) => c.email).join() !== INVOICE_MAIL_TO}
       footer={
         <>
-          <button type="button" className={ui.btn} onClick={() => setPreviewing(true)} disabled={pending}>
-            메일 미리보기
-          </button>
-          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => send()} disabled={!canSend}>
-            {pending ? '보내는 중…' : '제출·메일송부'}
+          {/* 메일은 반드시 미리보기를 거쳐 보낸다 (팀장님 2026-12-10). */}
+          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => setPreviewing(true)} disabled={!canSend} title="보낼 메일을 확인한 뒤 제출·발송합니다">
+            {pending ? '보내는 중…' : '메일 미리보기 ›'}
           </button>
           <button type="button" className={ui.btn} onClick={onClose} disabled={pending}>
             취소
@@ -197,18 +195,23 @@ export function InvoiceMailModal({ sub, pending, error, onClose, onSend }: Props
         {error ? <ErrorNotice error={error} /> : null}
       </div>
       {previewing ? (
-        <BillingMailPreview
+        <MailPreviewModal
           subject={mail.subject}
           html={mail.html}
+          to={to.map((c) => c.email)}
+          cc={cc.map((c) => c.email)}
+          bcc={bcc.map((c) => c.email)}
+          attachments={[sub.fileName]}
+          note="발송과 함께 인보이스가 경영지원부에 제출됩니다."
+          sendLabel="제출·메일송부"
+          canSend={canSend}
+          pending={pending}
           onClose={() => setPreviewing(false)}
-          onApply={(m) => {
+          onBack={(m) => {
             setMailEdit(m)
             setPreviewing(false)
           }}
-          canSend={canSend}
-          pending={pending}
-          sendLabel="적용·제출"
-          onApplySend={(m) => {
+          onSend={(m) => {
             setMailEdit(m)
             setPreviewing(false)
             send(m)

@@ -14,7 +14,7 @@
 import * as v from "valibot";
 import { param, pgExecute, pgQuery, pgTransaction, readId, readMoney, readText, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import { NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT, NEOTMS_USER_ATTRIBUTE_SUPERUSER } from "../../auth/NeotmsAuthorities.js";
+import { NEOTMS_PERMISSION_BILLING_REQUEST_READ, NEOTMS_PERMISSION_SETTLEMENT_READ, NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT, NEOTMS_USER_ATTRIBUTE_SUPERUSER } from "../../auth/NeotmsAuthorities.js";
 import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
@@ -35,9 +35,16 @@ const isAdmin = (who: Who): boolean =>
 export const mayRequestBilling = (who: Who): boolean => isAdmin(who) || who.roleCode === SALES_ROLE;
 /** 결제 > 청구요청 — 경영지원부와 시스템관리자. */
 export const mayProcessBilling = (who: Who): boolean => isAdmin(who) || who.attributes.has(NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT);
+/**
+ * 결제 > 청구 요청 화면·처리, 결제 > 정산 확인 화면·일괄 등록 — 역할 권한으로 (팀장님 2026-12-10, db/039).
+ * 예전에는 경영지원부 속성(mayProcessBilling)이었다. db/039 가 그 사람들의 역할에 권한을 미리 넣었다.
+ * (인보이스 확인·제출의 경영지원부 칸은 여전히 mayProcessBilling.)
+ */
+export const mayHandleBillingRequests = (who: NeotmsCaller): boolean => isAdmin(who) || who.permissions.has(NEOTMS_PERMISSION_BILLING_REQUEST_READ);
+export const mayHandleSettlements = (who: NeotmsCaller): boolean => isAdmin(who) || who.permissions.has(NEOTMS_PERMISSION_SETTLEMENT_READ);
 
 const FORBIDDEN_REQUEST: ResponseData<string> = { status: 403, body: "청구 요청은 영업담당과 시스템관리자만 할 수 있습니다." };
-const FORBIDDEN_PROCESS: ResponseData<string> = { status: 403, body: "청구요청 처리는 경영지원부와 시스템관리자만 할 수 있습니다." };
+const FORBIDDEN_PROCESS: ResponseData<string> = { status: 403, body: "청구 요청 권한이 없습니다. 시스템관리자에게 역할 관리에서 권한을 받아 주세요." };
 
 const MailList = (max: number) =>
   v.pipe(v.array(v.pipe(v.string(), v.trim(), v.email("메일 주소가 올바르지 않습니다."), v.maxLength(300))), v.maxLength(max));
@@ -363,7 +370,7 @@ export async function createBillingRequest(
 }
 
 export async function listBillingRequests(caller: NeotmsCaller, request: RequestData): Promise<ResponseData<{ items: BillingRequestRow[] } | string>> {
-  if (!mayProcessBilling(caller)) return FORBIDDEN_PROCESS;
+  if (!mayHandleBillingRequests(caller)) return FORBIDDEN_PROCESS;
   const filter = readRequestFilter(request.queryParams ?? {});
   return runDb("list billing requests", async () => ok({ items: (await pgQuery(BillingRequestListOps(filter))).data }));
 }
@@ -436,7 +443,7 @@ export async function actOnBillingRequest(
   input: BillingRequestAction,
   ctx: WriteContext,
 ): Promise<ResponseData<BillingRequestRow | string>> {
-  if (!mayProcessBilling(caller)) return FORBIDDEN_PROCESS;
+  if (!mayHandleBillingRequests(caller)) return FORBIDDEN_PROCESS;
   const who = caller.name || caller.mgrId;
   return runDb("billing request action", async () => {
     const done = await pgTransaction(async (client) => {

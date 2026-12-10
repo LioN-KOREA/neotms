@@ -9,6 +9,8 @@ import { STAFF_POSITIONS, type StaffRow, type StaffUpdateInput } from '@/apis/ne
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import { StaffHistoryModal } from './StaffHistoryModal'
+import { TeamCombo } from './TeamCombo'
+import { teamLists } from './teamSuggest'
 import { formatPhoneKr } from '@/shared/utils/inputText'
 import ui from '@/shared/ui/ui.module.css'
 
@@ -37,7 +39,8 @@ export function StaffEditModal({ staff, onClose, onSaved }: Props) {
     setF((x) => ({ ...x, [k]: v }))
   }
   const pending = updateStaff.isPending
-  const teams = [...new Set((staffQuery.data?.items ?? []).map((r) => (r.team ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'))
+  /** 이 사람의 역할과 같은 역할의 사람들이 쓰는 팀이 먼저 (팀장님 2026-12-10). */
+  const teams = teamLists(staffQuery.data?.items ?? [], staff.roleId)
   const knownPosition = (STAFF_POSITIONS as readonly string[]).includes(staff.position ?? '')
   const label = staff.name?.trim() || staff.mgrId
 
@@ -63,7 +66,7 @@ export function StaffEditModal({ staff, onClose, onSaved }: Props) {
     onClose()
   }
 
-  const text = (k: 'name' | 'nameEng' | 'email' | 'phone' | 'team', title: string, extra: Partial<React.InputHTMLAttributes<HTMLInputElement>> = {}) => (
+  const text = (k: 'name' | 'nameEng' | 'email' | 'phone', title: string, extra: Partial<React.InputHTMLAttributes<HTMLInputElement>> = {}) => (
     <div className={ui.field}>
       <label className={ui.label} htmlFor={`staff-edit-${k}`}>
         {title}
@@ -112,12 +115,20 @@ export function StaffEditModal({ staff, onClose, onSaved }: Props) {
         {text('nameEng', '영문 이름', { placeholder: '예: Hong Gildong' })}
         {text('email', '이메일', { type: 'email' })}
         {text('phone', '전화', { onBlur: (e) => set('phone', formatPhoneKr(e.target.value)) })}
-        {text('team', '팀', { list: 'staff-edit-team-list', placeholder: '예: PM1팀, IMC 2팀' })}
-        <datalist id="staff-edit-team-list">
-          {teams.map((t) => (
-            <option key={t} value={t} />
-          ))}
-        </datalist>
+        <div className={ui.field}>
+          <label className={ui.label} htmlFor="staff-edit-team">
+            팀
+          </label>
+          <TeamCombo
+            id="staff-edit-team"
+            value={f.team}
+            lists={teams}
+            sameLabel={staff.roleName ? `'${staff.roleName}' 역할의 팀` : '같은 역할의 팀'}
+            placeholder="예: PM1팀, IMC 2팀"
+            disabled={pending}
+            onChange={(t) => set('team', t)}
+          />
+        </div>
         <div className={ui.field}>
           <label className={ui.label} htmlFor="staff-edit-position">
             직위

@@ -825,6 +825,12 @@ export const JobHandoverSchema = v.object({
   send: v.boolean(),
   /** 보내는 사람 서명 (팀장님 2026-12-07) — 인계 양식 아래에 붙는다. 미리보기에도. */
   signatureHtml: v.optional(v.pipe(v.string(), v.maxLength(100_000)), ""),
+  /**
+   * 메일 미리보기 창에서 확인·수정한 제목·본문 (팀장님 2026-12-10 — 메일은 반드시 미리보기를 거쳐 보낸다).
+   * 있으면 그대로 보낸다(본문은 서명까지 포함된 완성본). 없으면 예전처럼 서버가 양식으로 만든다.
+   */
+  mailSubject: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500))),
+  mailHtml: v.optional(v.pipe(v.string(), v.maxLength(500_000))),
   hiworksId: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(300))),
   hiworksPassword: v.optional(v.pipe(v.string(), v.maxLength(300))),
 });

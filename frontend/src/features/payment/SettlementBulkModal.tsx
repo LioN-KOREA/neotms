@@ -14,6 +14,8 @@ import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
 import { emptyCells, pasteInto, readGrid, SETTLE_COLUMNS, type Cells } from './settlePaste'
 import sh from './SettlementBulkModal.module.css'
+import sub from '@/features/imc/SubtaskEditor.module.css'
+import { useCopyMark } from '@/shared/ui/useCopyMark'
 
 const START_ROWS = 30
 const LETTERS = ['A', 'B', 'C', 'D'] as const
@@ -44,9 +46,13 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
     setError(null)
   }
 
+  /** 칸 복사·점선 테두리 (팀장님 2026-12-10). */
+  const copy = useCopyMark()
   const onPaste = (row: number, col: number) => (e: ClipboardEvent<HTMLInputElement>) => {
     const text = e.clipboardData.getData('text/plain')
-    if (!/[\t\n]/.test(text.replace(/\n+$/, ''))) return // 한 칸짜리는 보통 붙여넣기
+    // 점선으로 복사한 칸 하나는 엑셀처럼 칸 값을 통째로 바꾼다 (팀장님 2026-12-10). 그 밖의 한 칸짜리는 보통 붙여넣기.
+    const fromCell = copy.copied !== null && text === (grid[copy.copied.r]?.[copy.copied.c] ?? '')
+    if (!fromCell && !/[\t\n]/.test(text.replace(/\r?\n+$/, ''))) return
     e.preventDefault()
     update(pasteInto(grid, row, col, text))
   }
@@ -57,7 +63,8 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
     const cc = Math.max(0, Math.min(3, c))
     document.getElementById(cellId(rr, cc))?.focus()
   }
-  const onKey = (r: number, c: number) => (e: KeyboardEvent<HTMLInputElement>) => {
+  const onKey =(r: number, c: number) => (e: KeyboardEvent<HTMLInputElement>) => {
+    if (copy.onKey(e)) return
     const el = e.currentTarget
     const atStart = el.selectionStart === 0 && el.selectionEnd === 0
     const atEnd = el.selectionStart === el.value.length
@@ -230,7 +237,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
                     <tr key={r} className={`${active.r === r ? sh.activeRow : ''} ${mark?.tone === 'bad' ? sh.bad : ''}`}>
                       <td className={sh.rowHead}>{r + 1}</td>
                       {cells.map((v, c) => (
-                        <td key={c}>
+                        <td key={c} className={copy.isCopied(r, c) ? sub.copied : undefined} style={{ position: 'relative' }}>
                           <input
                             id={cellId(r, c)}
                             className={`${sh.cell} ${c === 3 ? sh.num : ''}`}
@@ -241,6 +248,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
                             onFocus={() => setActive({ r, c })}
                             onKeyDown={onKey(r, c)}
                             onPaste={onPaste(r, c)}
+                            onCopy={copy.onCopy(r, c, () => grid[r]?.[c] ?? '')}
                             onChange={(e) => update(grid.map((row, i) => (i === r ? (row.map((x, j) => (j === c ? e.target.value : x)) as Cells) : row)))}
                             disabled={busy}
                           />

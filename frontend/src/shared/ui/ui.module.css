@@ -2481,3 +2481,124 @@
 /* 프로젝트 상세 [청구] — 하이라이트 주황 (팀장님 2026-12-07) */
 .btnBilling { background: #EC9820; border-color: #EC9820; color: #fff; font-weight: 600; }
 .btnBilling:hover:not(:disabled) { background: #d4861a; border-color: #d4861a; color: #fff; }
+
+/*
+ * 입력란 줄 맞춤 한 줄 (팀장님 2026-12-10 — IMC 프로젝트 등록 창). 세 칸이 같은 네 줄(이름표·입력란·
+ * 아래 글·칩)을 subgrid 로 나눠 써서, 한 칸의 이름표가 두 줄이 되거나 칩이 붙어도 같은 줄 입력란의
+ * 높이가 함께 맞는다. 칸 안의 겹친 .field·MultiStaffPicker 껍데기(.msWrap)는 contents 로 풀어
+ * 이름표·입력란이 바로 이 칸의 줄에 들어가게 한다.
+ */
+.alignRow {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(4, auto);
+  column-gap: 14px;
+  row-gap: 3px;
+}
+.alignRow > * { display: grid; grid-row: span 4; grid-template-rows: subgrid; align-content: start; min-width: 0; }
+.alignRow > * .field,
+.alignRow > * .msWrap { display: contents; }
+.alignRow > * > label,
+.alignRow > * .field > label { align-self: end; }
+/* 줄 맞춤을 쓰지 않을 때 — 껍데기 없이 바깥 .formGrid 자동 배치 그대로. */
+.contentsBox { display: contents; }
+.msWrap { min-width: 0; }
+
+/* 떠 있는 알림 (팀장님 2026-12-10) — Feedback.tsx FloatingNotice. 자리를 차지하지 않고 위쪽 가운데에 쌓인다. */
+.toastLayer {
+  position: fixed;
+  top: 64px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3000;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  pointer-events: none;
+  max-width: 70vw;
+}
+.toastItem {
+  pointer-events: auto;
+  cursor: pointer;
+  min-width: 320px;
+  max-width: 70vw;
+  margin: 0 !important;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+  background-clip: padding-box;
+  animation: ntToastIn 0.18s ease-out;
+}
+@keyframes ntToastIn {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ── 역할 관리 > 권한 편집 (팀장님 2026-12-10): 탭 = 메뉴 묶음, 왼쪽 = 메뉴, 오른쪽 = 세부 권한 ── */
+.permTabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  border-bottom: 1px solid var(--border, #d9dee5);
+  margin: 12px 0 0;
+}
+.permTab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-bottom: none;
+  border-radius: 6px 6px 0 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  color: inherit;
+  margin-bottom: -1px;
+}
+.permTab:hover { background: rgba(0, 0, 0, 0.04); }
+.permTabOn {
+  background: #fff;
+  border-color: var(--border, #d9dee5);
+  font-weight: 600;
+}
+.permCount { color: #8a94a3; font-weight: 400; font-size: 11px; margin-left: 4px; }
+.permCountOn { color: #EC9820; font-weight: 600; font-size: 11px; margin-left: 4px; }
+.permCols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 12px;
+  padding-top: 12px;
+  min-height: 300px;
+}
+.permCol {
+  border: 1px solid var(--border, #d9dee5);
+  border-radius: 6px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.permColHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 8px;
+  border-bottom: 1px solid #eef1f4;
+  margin-bottom: 4px;
+}
+.permColActions { margin-left: auto; display: inline-flex; gap: 2px; }
+.permMenu {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.permMenu input { margin-top: 3px; }
+.permMenu:hover { background: rgba(0, 0, 0, 0.035); }
+.permMenuOn { background: rgba(236, 152, 32, 0.12); }
+.permMenuOn:hover { background: rgba(236, 152, 32, 0.16); }
+.permArrow { margin-left: auto; color: #8a94a3; font-size: 16px; line-height: 1; padding-top: 2px; }
+.permEmpty { color: #8a94a3; padding: 12px 8px; font-size: 13px; }

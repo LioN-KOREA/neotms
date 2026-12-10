@@ -122,16 +122,9 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
   const owner = view.owner
   return (
     <div className={css.fullPage}>
-      {notice || error ? (
-        <div className={css.toastBox}>
-          {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
-          {error ? (
-            <div onClick={() => setError(null)} title="눌러서 닫기" style={{ cursor: 'pointer' }}>
-              <ErrorNotice error={new Error(error)} />
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      {/* 알림은 공용 떠 있는 알림 (팀장님 2026-12-10). */}
+      {notice ? <SuccessNotice onDone={() => setNotice(null)}>{notice}</SuccessNotice> : null}
+      {error ? <ErrorNotice error={new Error(error)} onDone={() => setError(null)} /> : null}
 
       <div className={css.fullBody}>
         {view.kind === 'mine' ? (

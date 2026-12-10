@@ -241,11 +241,7 @@ export function DashboardView({ role }: DashboardViewProps) {
           </span>
         </div>
 
-        {notice ? (
-          <div className={ui.cardBody}>
-            <SuccessNotice>{notice}</SuccessNotice>
-          </div>
-        ) : null}
+        {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
         <div className={ui.cardBody}>
           <ErrorNotice error={askAgain.error} />
           <ErrorNotice error={removeProject.error} />

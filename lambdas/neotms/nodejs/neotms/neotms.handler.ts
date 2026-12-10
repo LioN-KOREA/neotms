@@ -53,6 +53,9 @@ import {
   NEOTMS_PERMISSION_MAINTENANCE_READ,
   NEOTMS_PERMISSION_MAINTENANCE_UPDATE,
   NEOTMS_PERMISSION_PO_APPROVE,
+  NEOTMS_PERMISSION_DASHBOARD_IMC_READ,
+  NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ,
+  NEOTMS_PERMISSION_ROLE_ADMIN,
   NEOTMS_PERMISSION_PO_CREATE,
   NEOTMS_PERMISSION_PO_DELETE,
   NEOTMS_PERMISSION_PO_EMAIL,
@@ -1688,8 +1691,8 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: SETTLEMENTS, method: "GET", handler: handleListSettlements, anyStaff: true },
   { path: `${SETTLEMENTS}/bulk`, method: "POST", handler: handleBulkSettlements, anyStaff: true },
   { path: `${BILLING_REQUESTS}/:id`, method: "PATCH", handler: handleActOnBillingRequest, anyStaff: true },
-  { path: `${INVOICE_SUBMISSIONS}/match`, method: "POST", handler: handleMatchInvoicePos, permission: NEOTMS_PERMISSION_PO_READ },
-  { path: `${INVOICE_SUBMISSIONS}/uploads`, method: "POST", handler: handleInvoiceUpload, permission: NEOTMS_PERMISSION_PO_READ },
+  { path: `${INVOICE_SUBMISSIONS}/match`, method: "POST", handler: handleMatchInvoicePos, permission: NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ },
+  { path: `${INVOICE_SUBMISSIONS}/uploads`, method: "POST", handler: handleInvoiceUpload, permission: NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ },
   { path: `${IMC_SHEET}/people`, method: "GET", handler: handleImcSheetPeople, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: `${IMC_SHEET}/projects`, method: "GET", handler: handleImcSheetProjects, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: `${IMC_SHEET}/projects/:id`, method: "GET", handler: handleReadImcSheet, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
@@ -1699,12 +1702,12 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${IMC_SHEET}/projects/:id/format`, method: "PATCH", handler: handlePatchImcSheetFormat, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: `${IMC_SHEET}/projects/:id/history`, method: "POST", handler: handlePostImcCellHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: `${IMC_SHEET}/projects/:id/history`, method: "GET", handler: handleListImcCellHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: IMC_DASHBOARD, method: "GET", handler: handleReadImcDashboard, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: `${IMC_DASHBOARD}/format`, method: "PATCH", handler: handlePatchImcDashFormat, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: `${IMC_DASHBOARD}/history`, method: "POST", handler: handlePostImcDashHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: `${IMC_DASHBOARD}/history`, method: "GET", handler: handleListImcDashHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: IMC_DASHBOARD, method: "GET", handler: handleReadImcDashboard, permission: NEOTMS_PERMISSION_DASHBOARD_IMC_READ },
+  { path: `${IMC_DASHBOARD}/format`, method: "PATCH", handler: handlePatchImcDashFormat, permission: NEOTMS_PERMISSION_DASHBOARD_IMC_READ },
+  { path: `${IMC_DASHBOARD}/history`, method: "POST", handler: handlePostImcDashHistory, permission: NEOTMS_PERMISSION_DASHBOARD_IMC_READ },
+  { path: `${IMC_DASHBOARD}/history`, method: "GET", handler: handleListImcDashHistory, permission: NEOTMS_PERMISSION_DASHBOARD_IMC_READ },
   { path: INVOICE_SUBMISSIONS, method: "GET", handler: handleListInvoiceSubmissions, anyStaff: true },
-  { path: INVOICE_SUBMISSIONS, method: "POST", handler: handleCreateInvoiceSubmission, permission: NEOTMS_PERMISSION_PO_READ },
+  { path: INVOICE_SUBMISSIONS, method: "POST", handler: handleCreateInvoiceSubmission, permission: NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ },
   { path: `${INVOICE_SUBMISSIONS}/:id`, method: "PATCH", handler: handleActOnInvoiceSubmission, anyStaff: true },
   { path: `${INVOICE_SUBMISSIONS}/:id/file`, method: "GET", handler: handleInvoiceFile, anyStaff: true },
   { path: `${PROJECTS}/:id/quotes`, method: "GET", handler: handleListQuotes, permission: NEOTMS_PERMISSION_PROJECT_READ },
@@ -1835,10 +1838,10 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   // that puts the diff in the client, and two administrators editing one role in two tabs would
   // then produce the union of their intentions rather than one of them winning.
   { path: ADMIN_ROLE_GRANTS, method: "GET", handler: handleListRolesForAdmin, superuser: true },
-  { path: ADMIN_ROLES, method: "POST", handler: handleCreateRole, superuser: true },
-  { path: `${ADMIN_ROLES}/:id`, method: "PATCH", handler: handleUpdateRole, superuser: true },
-  { path: `${ADMIN_ROLES}/:id`, method: "DELETE", handler: handleDeleteRole, superuser: true },
-  { path: `${ADMIN_ROLES}/:id/permissions`, method: "PATCH", handler: handleSetRolePermissions, superuser: true },
+  { path: ADMIN_ROLES, method: "POST", handler: handleCreateRole, superuser: true, permission: NEOTMS_PERMISSION_ROLE_ADMIN },
+  { path: `${ADMIN_ROLES}/:id`, method: "PATCH", handler: handleUpdateRole, superuser: true, permission: NEOTMS_PERMISSION_ROLE_ADMIN },
+  { path: `${ADMIN_ROLES}/:id`, method: "DELETE", handler: handleDeleteRole, superuser: true, permission: NEOTMS_PERMISSION_ROLE_ADMIN },
+  { path: `${ADMIN_ROLES}/:id/permissions`, method: "PATCH", handler: handleSetRolePermissions, superuser: true, permission: NEOTMS_PERMISSION_ROLE_ADMIN },
   { path: `${ADMIN_STAFF}/:id/attributes`, method: "PATCH", handler: handleSetStaffAttributes, superuser: true },
 ];
 
@@ -1872,7 +1875,9 @@ function routeAllows(route: NeotmsRoute, caller: NeotmsCaller): ResponseData<str
    * refusal below and answer 403 for everybody including the superuser.
    */
   if (route.superuser) {
-    return caller.isSuperuser
+    // 역할 관리는 시스템관리자가 역할 권한(ROLE_ADMIN)으로 다른 역할에도 줄 수 있다 (팀장님 2026-12-10, db/039).
+    // 그런 길(permission)이 적힌 superuser 길만 — 사용자 속성 바꾸기 같은 나머지는 여전히 시스템관리자만.
+    return caller.isSuperuser || (route.permission !== undefined && hasPermission(caller, route.permission))
       ? null
       : {
           status: 403,

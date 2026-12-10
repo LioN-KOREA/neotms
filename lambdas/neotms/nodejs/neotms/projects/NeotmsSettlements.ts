@@ -15,14 +15,14 @@ import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js"
 import { ok, runDb } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
 import { DateSchema, MoneySchema } from "../neotms.schemas.js";
-import { mayProcessBilling } from "./NeotmsBillingRequest.js";
+import { mayHandleSettlements } from "./NeotmsBillingRequest.js";
 import { SETTLE_METHODS } from "./NeotmsProjectBilling.js";
 
 /** 목록에 모으는 청구 방식 (팀장님: 세금계산서·나라빌만). */
 export const ISSUED_METHODS = ["세금계산서", "나라빌"] as const;
 export const SETTLE_FILTERS = ["미정산", "일부 정산", "전체 정산"] as const;
 
-const FORBIDDEN = { status: 403, body: "정산 확인은 경영지원부와 시스템관리자만 쓸 수 있습니다." } as const;
+const FORBIDDEN = { status: 403, body: "정산 확인 권한이 없습니다. 시스템관리자에게 역할 관리에서 권한을 받아 주세요." } as const;
 
 export type SettlementRow = {
   projectId: string;
@@ -120,7 +120,7 @@ export const SettlementListOps = (f: SettlementFilter): SqlOps<SettlementRow[]> 
 });
 
 export async function listSettlements(caller: NeotmsCaller, request: RequestData): Promise<ResponseData<{ items: SettlementRow[] } | string>> {
-  if (!mayProcessBilling(caller)) return FORBIDDEN;
+  if (!mayHandleSettlements(caller)) return FORBIDDEN;
   const filter = readSettlementFilter(request.queryParams ?? {});
   return runDb("list settlements", async () => ok({ items: (await pgQuery(SettlementListOps(filter))).data }));
 }
@@ -212,7 +212,7 @@ const SyncOps = (projectId: string, ctx: WriteContext): SqlOps<null> => ({
 });
 
 export async function bulkSettlements(caller: NeotmsCaller, input: SettlementBulk, ctx: WriteContext): Promise<ResponseData<BulkResult | string>> {
-  if (!mayProcessBilling(caller)) return FORBIDDEN;
+  if (!mayHandleSettlements(caller)) return FORBIDDEN;
   const codes = [...new Set(input.rows.map((r) => r.prjCode.trim().toUpperCase()))];
   return runDb("bulk settlements", async () => {
     if (input.dryRun) {

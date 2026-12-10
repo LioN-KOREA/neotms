@@ -29,6 +29,8 @@ import { normalizeAmount, normalizeDay, parseClipboard } from '@/features/paymen
 import css from '@/features/payment/SettlementBulkModal.module.css'
 // 표 모양은 세부작업 표와 같게 (팀장님 2026-12-08 — '세부작업 입력창을 준용')
 import sub from './SubtaskEditor.module.css'
+import { useCopyMark } from '@/shared/ui/useCopyMark'
+import { isMultiCellPaste } from './subtaskGrid'
 import { PoJobPicker } from '@/features/purchaseorders/PoPickers'
 import { dayLabel, fillPoLines, lineIso, withDay, type Line } from './poGrid'
 import { imcPoInput } from './imcPoInput'
@@ -167,7 +169,24 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
   /* 엑셀처럼 — 방향키·Enter·Tab, 여러 칸 붙여넣기(작업·소분류는 이름으로 찾는다). */
   const cellId = (r: number, c: number) => `imcpo-${String(r)}-${String(c)}`
   const focusCell = (r: number, c: number) => document.getElementById(cellId(Math.max(0, Math.min(lines.length - 1, r)), Math.max(0, Math.min(5, c))))?.focus()
+  /** 칸 복사·점선 테두리 (팀장님 2026-12-10). 복사하는 글은 붙여넣기가 다시 알아보는 모양 그대로. */
+  const copy = useCopyMark()
+  const cellText = (r: number, c: number): string => {
+    const l = lines[r]
+    if (!l) return ''
+    if (c === 0) {
+      const j = jobOf(l.jobId)
+      return j ? (j.jobName ?? '').trim() || j.jobCode : ''
+    }
+    if (c === 1) return l.subtask
+    if (c === 2) return l.day
+    if (c === 3) return l.memo ?? ''
+    if (c === 4) return l.amount === '' ? '' : (normalizeAmount(l.amount) ? formatMoney(normalizeAmount(l.amount)) : l.amount)
+    return DEDUCT_KINDS.find((d) => d.value === l.kind)?.label ?? ''
+  }
   const onKey = (r: number, c: number) => (e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
+    if (copy.onKey(e)) return
+    if (copy.onSelectKey(e, r, c, () => cellText(r, c), (raw) => applyPaste(r, c, raw))) return
     const el = e.currentTarget
     const text = el instanceof HTMLInputElement
     const atStart = !text || (el.selectionStart === 0 && el.selectionEnd === 0)
@@ -187,10 +206,21 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
       focusCell(r, c - 1)
     }
   }
-  const onPaste = (r: number, c: number) => (e: ClipboardEvent<HTMLInputElement>) => {
+  /**
+   * 붙여넣기 — 여러 줄이면 고른 칸부터 그 모양대로, 줄이 모자라면 늘려서 모두 넣는다. 열이 넘치면 들어가는 만큼만 (팀장님 2026-12-10).
+   * 드롭다운 칸(작업·소분류·공제 분류)도 받는다 — 한 칸짜리도 맞는 항목으로 고른다(글자 칸은 한 칸이면 보통대로).
+   */
+  const onPaste = (r: number, c: number) => (e: ClipboardEvent<HTMLElement>) => {
     const raw = e.clipboardData.getData('text/plain')
-    if (!/[\t\n]/.test(raw.replace(/\n+$/, ''))) return
+    const isSelect = e.currentTarget instanceof HTMLSelectElement
+    // 점선으로 복사한 칸 하나를 붙이면 엑셀처럼 칸 값을 통째로 바꾼다(커서 자리에 끼워 넣지 않음).
+    const fromCell = copy.copied !== null && raw === cellText(copy.copied.r, copy.copied.c)
+    if (!isSelect && !fromCell && !isMultiCellPaste(raw)) return
     e.preventDefault()
+    applyPaste(r, c, raw)
+  }
+  /** 붙여넣기 본체 — 고른 칸부터 그 모양대로, 줄이 모자라면 늘린다. 넘치는 열은 버린다. */
+  const applyPaste = (r: number, c: number, raw: string) => {
     const data = parseClipboard(raw)
     const next = lines.map((l) => ({ ...l }))
     data.forEach((cells, i) => {
@@ -202,11 +232,12 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
         const line = next[row]!
         if (col === 0) {
           const hit = jobs.find((j) => j.jobCode === t || (j.jobName ?? '').trim() === t)
-          if (hit) line.jobId = hit.id
+          // 이미 저장된 PO 줄의 작업은 바꾸지 않는다(그 칸은 잠겨 있다).
+          if (hit && !line.poId) line.jobId = hit.id
         } else if (col === 1) line.subtask = t
         else if (col === 2) Object.assign(line, withDay(line, t, readDay))
         else if (col === 3) line.memo = v.trim()
-        else if (col === 4) line.amount = t
+        else if (col === 4) line.amount = t.replace(/[,원₩\s]/g, '')
         else if (col === 5) {
           const hit = DEDUCT_KINDS.find((d) => d.label === t || t.replace(/\s/g, '').includes(d.label.replace(/\s/g, '').replace('공제', '')))
           if (hit) line.kind = hit.value
@@ -309,7 +340,10 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
         onPointerCancel={() => setFill(null)}
       />
     ) : null
-  const tdProps = (r: number, c: number) => ({ 'data-po-pos': `${String(r)}:${String(c)}`, className: inFill(r, c) ? sub.fillRange : undefined })
+  const tdProps = (r: number, c: number) => ({
+    'data-po-pos': `${String(r)}:${String(c)}`,
+    className: [inFill(r, c) ? sub.fillRange : '', copy.isCopied(r, c) ? sub.copied : ''].join(' ').trim() || undefined,
+  })
 
   /*
    * 지출일자 달력 (팀장님 2026-12-08) — 다른 날짜 칸과 같은 아이콘·같은 석 달 달력(CalendarPopup).
@@ -588,6 +622,8 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
                           disabled={pending || !!l.poId}
                           onFocus={() => setActive({ r, c: 0 })}
                           onKeyDown={onKey(r, 0)}
+                          onPaste={onPaste(r, 0)}
+                          onCopy={copy.onCopy(r, 0, () => cellText(r, 0))}
                           onChange={(e) => patch(r, { jobId: e.target.value, subtask: '' })}
                           aria-label={`${String(r + 1)}행 작업`}
                         >
@@ -608,6 +644,8 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
                           disabled={pending}
                           onFocus={() => setActive({ r, c: 1 })}
                           onKeyDown={onKey(r, 1)}
+                          onPaste={onPaste(r, 1)}
+                          onCopy={copy.onCopy(r, 1, () => cellText(r, 1))}
                           onChange={(e) => patch(r, { subtask: e.target.value })}
                           aria-label={`${String(r + 1)}행 소분류`}
                         >
@@ -630,6 +668,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
                           onFocus={() => setActive({ r, c: 2 })}
                           onKeyDown={onKey(r, 2)}
                           onPaste={onPaste(r, 2)}
+                          onCopy={copy.onCopy(r, 2, () => cellText(r, 2))}
                           onChange={(e) => patch(r, { day: e.target.value, iso: undefined })}
                           onBlur={() => {
                             // 칸을 떠나면 어떤 모양으로 넣었든 'mm월 dd일' 로 (팀장님 2026-12-08). 해는 iso 에 남는다.
@@ -673,6 +712,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
                           onFocus={() => setActive({ r, c: 3 })}
                           onKeyDown={onKey(r, 3)}
                           onPaste={onPaste(r, 3)}
+                          onCopy={copy.onCopy(r, 3, () => cellText(r, 3))}
                           onChange={(e) => patch(r, { memo: e.target.value })}
                           aria-label={`${String(r + 1)}행 지출내역`}
                         />
@@ -689,6 +729,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
                           onFocus={() => setActive({ r, c: 4 })}
                           onKeyDown={onKey(r, 4)}
                           onPaste={onPaste(r, 4)}
+                          onCopy={copy.onCopy(r, 4, () => cellText(r, 4))}
                           onChange={(e) => patch(r, { amount: e.target.value.replace(/,/g, '') })}
                           aria-label={`${String(r + 1)}행 지출금액`}
                         />
@@ -702,6 +743,8 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
                           disabled={pending}
                           onFocus={() => setActive({ r, c: 5 })}
                           onKeyDown={onKey(r, 5)}
+                          onPaste={onPaste(r, 5)}
+                          onCopy={copy.onCopy(r, 5, () => cellText(r, 5))}
                           onChange={(e) => patch(r, { kind: e.target.value as DeductKind })}
                           style={{ background: DEDUCT_BG[l.kind] }}
                           aria-label={`${String(r + 1)}행 공제 분류`}

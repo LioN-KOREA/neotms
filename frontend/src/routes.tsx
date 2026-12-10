@@ -2,22 +2,29 @@ import type { ReactNode } from 'react'
 import { createBrowserRouter, Navigate, useLocation } from 'react-router'
 import { useProfile } from '@/apis/queries/neotms.query'
 import NeotmsApp from '@/NeotmsApp'
-import { hasAttribute, may, readableNav } from '@/shared/permissions'
+import { may, readableNav } from '@/shared/permissions'
 import { RequireSheetKind } from '@/features/pmsheet/RequireSheetKind'
 import {
+  NEOTMS_PERMISSION_BILLING_REQUEST_READ,
   NEOTMS_PERMISSION_CUSTOMER_READ,
+  NEOTMS_PERMISSION_DASHBOARD_IMC_READ,
   NEOTMS_PERMISSION_DASHBOARD_PM_READ,
-  NEOTMS_PERMISSION_WORKSPACE_READ,
   NEOTMS_PERMISSION_DASHBOARD_SALES_READ,
   NEOTMS_PERMISSION_INVOICE_READ,
+  NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ,
   NEOTMS_PERMISSION_JOB_READ,
   NEOTMS_PERMISSION_MAINTENANCE_READ,
+  NEOTMS_PERMISSION_MY_INFO_READ,
+  NEOTMS_PERMISSION_PAYMENT_PO_READ,
   NEOTMS_PERMISSION_PO_READ,
+  NEOTMS_PERMISSION_PREPAYMENT_READ,
   NEOTMS_PERMISSION_PROJECT_READ,
   NEOTMS_PERMISSION_REPORT_READ,
+  NEOTMS_PERMISSION_ROLE_ADMIN,
+  NEOTMS_PERMISSION_SETTLEMENT_READ,
   NEOTMS_PERMISSION_STAFF_READ,
   NEOTMS_PERMISSION_TRANSLATOR_READ,
-  NEOTMS_USER_ATTRIBUTE_SUPERUSER,
+  NEOTMS_PERMISSION_WORKSPACE_READ,
 } from '@/apis/neotms.authorities'
 import { CallbackView } from '@/features/auth/CallbackView'
 import { LogoutView } from '@/features/auth/LogoutView'
@@ -107,36 +114,6 @@ function RequireMenu({
   return <>{children}</>
 }
 
-/**
- * 시스템관리자 속성이 없는 계정이 역할 관리 주소를 직접 열었을 때.
- *
- * `RequireMenu` 와 같은 일을 하지만 **다른 질문**을 한다. 역할 관리는 역할이 무엇을 뜻하는지를
- * 바꾸는 화면이고, 그 문을 권한으로 지키면 그 권한을 가진 역할이 자기에게 나머지 권한을 전부
- * 부여할 수 있다 — 자물쇠가 문 안쪽에 있는 셈이 된다. 그래서 서버도 이 엔드포인트들을 권한이
- * 아니라 속성으로 막고(`NeotmsRoute.superuser`), 화면도 같은 질문을 한다.
- *
- * **이것도 보안 장치가 아니다.** 서버가 같은 확인을 다시 한다. 이 화면이 하는 일은 403 을
- * "불러오지 못했습니다" 가 아니라 권한 문제로 읽히게 만드는 것뿐이다.
- */
-function RequireSuperuser({ children }: { children: ReactNode }) {
-  const { data: profile, isLoading } = useProfile()
-
-  if (isLoading) return null
-
-  if (!hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER)) {
-    return (
-      <div className={ui.page}>
-        <h1 className={ui.pageTitle}>접근 권한이 없습니다</h1>
-        <div className={`${ui.alert} ${ui.alertInfo}`} role="alert">
-          역할의 권한을 바꾸는 화면은 <b>시스템관리자</b>만 열 수 있습니다. 역할 자체를 사람에게
-          배정하는 일은 <b>사용자 관리</b> 화면에서 하며, 그쪽은 '역할 배정' 권한으로 열립니다.
-        </div>
-      </div>
-    )
-  }
-
-  return <>{children}</>
-}
 
 /**
  * `/` 를 실제로 쓸 수 있는 첫 화면으로 보낸다.
@@ -217,7 +194,7 @@ export const neotmsRouter = createBrowserRouter([
         /* 인보이스 확인·제출 (팀장님 2026-12-07, db/029). */
         path: 'invoice-submissions',
         element: (
-          <RequireMenu permission={NEOTMS_PERMISSION_PO_READ}>
+          <RequireMenu permission={NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ}>
             <InvoiceSubmissionsView />
           </RequireMenu>
         ),
@@ -275,7 +252,7 @@ export const neotmsRouter = createBrowserRouter([
         // 대시보드(IMC) (팀장님 2026-12-09, db/037) — IMC 속성·관리자 (서버가 한 번 더 본다).
         path: 'dashboard/imc',
         element: (
-          <RequireMenu permission={NEOTMS_PERMISSION_WORKSPACE_READ}>
+          <RequireMenu permission={NEOTMS_PERMISSION_DASHBOARD_IMC_READ}>
             <ImcDashboardView />
           </RequireMenu>
         ),
@@ -332,7 +309,7 @@ export const neotmsRouter = createBrowserRouter([
          */
         path: 'payment/purchase-orders',
         element: (
-          <RequireMenu permission={NEOTMS_PERMISSION_INVOICE_READ}>
+          <RequireMenu permission={NEOTMS_PERMISSION_PAYMENT_PO_READ}>
             <PoPaymentView />
           </RequireMenu>
         ),
@@ -346,19 +323,31 @@ export const neotmsRouter = createBrowserRouter([
         ),
       },
       {
-        /* 선결제 (팀장님 2026-11-30). 읽기는 등록된 직원 모두 — 메뉴만 PM 유저에게 숨긴다(permissions.ts). */
+        /* 선결제 (팀장님 2026-11-30). 2026-12-10 (db/039) 부터 메뉴 권한 PREPAYMENT_READ. */
         path: 'payment/prepayments',
-        element: <PrepaymentsView />,
+        element: (
+          <RequireMenu permission={NEOTMS_PERMISSION_PREPAYMENT_READ}>
+            <PrepaymentsView />
+          </RequireMenu>
+        ),
       },
       {
-        /* 청구요청 (팀장님 2026-12-04, db/027). 경영지원부·시스템관리자 — 화면과 서버가 함께 막는다, 메뉴는 permissions.ts financeOnly. */
+        /* 청구요청 (팀장님 2026-12-04, db/027). 2026-12-10 (db/039) 부터 역할 권한 BILLING_REQUEST_READ — 화면과 서버가 함께 막는다. */
         path: 'payment/billing-requests',
-        element: <BillingRequestsView />,
+        element: (
+          <RequireMenu permission={NEOTMS_PERMISSION_BILLING_REQUEST_READ}>
+            <BillingRequestsView />
+          </RequireMenu>
+        ),
       },
       {
-        /* 정산 확인 (팀장님 2026-12-07). 경영지원부·시스템관리자 — 화면과 서버가 함께 막는다. */
+        /* 정산 확인 (팀장님 2026-12-07). 2026-12-10 (db/039) 부터 역할 권한 SETTLEMENT_READ — 화면과 서버가 함께 막는다. */
         path: 'payment/settlements',
-        element: <SettlementsView />,
+        element: (
+          <RequireMenu permission={NEOTMS_PERMISSION_SETTLEMENT_READ}>
+            <SettlementsView />
+          </RequireMenu>
+        ),
       },
       {
         /*
@@ -407,19 +396,19 @@ export const neotmsRouter = createBrowserRouter([
       },
       {
         /*
-         * 역할 관리. 사이드바 항목은 `superuserOnly` 로 걸러지지만, 주소는 누구나 입력할 수
-         * 있으므로 경로에도 같은 게이트를 둔다.
+         * 역할 관리. 2026-12-10 (db/039) 부터 역할 권한 ROLE_ADMIN — 시스템관리자는 모든 권한을 통과하고,
+         * 다른 역할에도 줄 수 있다. 주소는 누구나 입력할 수 있으므로 경로에도 같은 게이트를 둔다.
          */
         path: 'roles',
         element: (
-          <RequireSuperuser>
+          <RequireMenu permission={NEOTMS_PERMISSION_ROLE_ADMIN}>
             <RolesView />
-          </RequireSuperuser>
+          </RequireMenu>
         ),
       },
       {
         /*
-         * 내 정보 — **`RequireMenu` 가 없는 유일한 화면**이다.
+         * 내 정보 — 2026-12-10 (db/039) 부터 메뉴 권한 MY_INFO_READ 로 감싼다(모든 역할에 미리 넣음). 아래는 그 전의 설명:
          *
          * 감싸지 않은 것이 실수가 아니다. `RequireMenu` 는 "이 메뉴를 볼 권한이 있는가" 를 묻고,
          * 이 화면에는 그런 권한이 없다 — 자기 설정을 보는 데 필요한 권한은 없기 때문이다
@@ -430,7 +419,11 @@ export const neotmsRouter = createBrowserRouter([
          * 사람은 모두 staff 행을 가진 사람이다.
          */
         path: 'me',
-        element: <MyInfoView />,
+        element: (
+          <RequireMenu permission={NEOTMS_PERMISSION_MY_INFO_READ}>
+            <MyInfoView />
+          </RequireMenu>
+        ),
       },
       { path: '*', element: <NotFoundView /> },
     ],

@@ -37,8 +37,8 @@ describe("billing attachments (db/030)", () => {
   });
 
   test("handover mails carry the signature", () => {
-    expect(read("lambdas/neotms/nodejs/neotms/handover/NeotmsHandoverManager.ts")).toContain('input.signatureHtml ?? ""');
-    expect(read("lambdas/neotms/nodejs/neotms/handover/NeotmsJobHandover.ts")).toContain('input.signatureHtml ?? ""');
+    expect(read("lambdas/neotms/nodejs/neotms/handover/NeotmsHandoverManager.ts")).toContain('withSignature(');
+    expect(read("lambdas/neotms/nodejs/neotms/handover/NeotmsJobHandover.ts")).toContain('withSignature(');
     expect(read("frontend/src/features/projects/JobHandoverFlow.tsx")).toContain("signatureHtml: mySignature.html");
     expect(read("frontend/src/features/projects/HandoverMailModal.tsx")).toContain("signatureHtml: mySignature.html");
   });

@@ -1,24 +1,32 @@
 import type { ProfileView } from '@/apis/neotms.types'
 import { mayProcessBilling } from './billingAccess'
 import {
+  NEOTMS_PERMISSION_BILLING_REQUEST_READ,
   NEOTMS_PERMISSION_CUSTOMER_READ,
+  NEOTMS_PERMISSION_DASHBOARD_IMC_READ,
   NEOTMS_PERMISSION_DASHBOARD_PM_READ,
-  NEOTMS_PERMISSION_WORKSPACE_READ,
   NEOTMS_PERMISSION_DASHBOARD_SALES_READ,
   NEOTMS_PERMISSION_INVOICE_READ,
+  NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ,
   NEOTMS_PERMISSION_JOB_READ,
   NEOTMS_PERMISSION_MAINTENANCE_READ,
+  NEOTMS_PERMISSION_MY_INFO_READ,
+  NEOTMS_PERMISSION_PAYMENT_PO_READ,
   NEOTMS_PERMISSION_PO_READ,
+  NEOTMS_PERMISSION_PREPAYMENT_READ,
   NEOTMS_PERMISSION_PROJECT_READ,
   NEOTMS_PERMISSION_REPORT_READ,
+  NEOTMS_PERMISSION_ROLE_ADMIN,
+  NEOTMS_PERMISSION_SETTLEMENT_READ,
   NEOTMS_PERMISSION_STAFF_READ,
-  NEOTMS_USER_ATTRIBUTE_SUPERUSER,
   NEOTMS_PERMISSION_TRANSLATOR_READ,
+  NEOTMS_PERMISSION_WORKSPACE_READ,
   NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT,
   NEOTMS_USER_ATTRIBUTE_IMC,
   NEOTMS_USER_ATTRIBUTE_MICE,
   NEOTMS_USER_ATTRIBUTE_PM,
   NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
+  NEOTMS_USER_ATTRIBUTE_SUPERUSER,
 } from '@/apis/neotms.authorities'
 import { NeotmsMenuId, type NeotmsMenuIdValue } from '@/shared/config'
 import { isSheetAdmin, sheetKindsFor } from '@/shared/sheetKinds'
@@ -242,9 +250,9 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
      * 서버 경로가 IMC 업무 워크시트와 같은 권한(WORKSPACE_READ)·같은 판단(IMC 속성 또는 관리자)이라 메뉴도 그렇게.
      * 영업·PM 대시보드 뒤에 둔다 — 관리자의 로그인 첫 화면이 바뀌지 않게.
      */
+    // 2026-12-10 (db/039): 메뉴별 권한 DASHBOARD_IMC_READ 로 — IMC 속성 판단(imcOnly)은 뺐다.
     menuId: NeotmsMenuId.WORKSPACE,
-    readPermission: NEOTMS_PERMISSION_WORKSPACE_READ,
-    imcOnly: true,
+    readPermission: NEOTMS_PERMISSION_DASHBOARD_IMC_READ,
     path: '/dashboard/imc',
     label: '대시보드(IMC)',
     hint: '팀 IMC 프로젝트 관리 현황',
@@ -296,8 +304,8 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
   {
     /* 인보이스 확인·제출 (팀장님 2026-12-07, db/029) — PO 를 볼 수 있는 사람. 벤더 인보이스를 올려 PO 를 확인하고 경영지원부에 제출. */
     menuId: NeotmsMenuId.PURCHASE_ORDER,
-    readPermission: NEOTMS_PERMISSION_PO_READ,
-    hideForImcUser: true,
+    // 2026-12-10 (db/039): 메뉴별 권한 — PO 조회·IMC 속성 판단에서 떼어 냈다.
+    readPermission: NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ,
     path: '/invoice-submissions',
     label: '인보이스 확인·제출',
     hint: '벤더 인보이스의 PO 확인과 제출',
@@ -345,7 +353,7 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
    */
   {
     menuId: NeotmsMenuId.PAYMENT,
-    readPermission: NEOTMS_PERMISSION_INVOICE_READ,
+    readPermission: NEOTMS_PERMISSION_PAYMENT_PO_READ,
     path: '/payment/purchase-orders',
     label: 'PO 승인·정산',
     hint: 'PO 금액 승인과 지급 기록',
@@ -365,8 +373,8 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
      * 다만 PM 유저에게는 메뉴를 숨긴다. 생성·수정·삭제 자격은 mayWritePrepayment (서버도 같은 기준).
      */
     menuId: NeotmsMenuId.PAYMENT,
-    readPermission: NEOTMS_NAV_ANY_STAFF,
-    hideForPmUser: true,
+    // 2026-12-10 (db/039): 메뉴는 역할 권한 PREPAYMENT_READ 로 (PM 유저 숨김 판단은 뺐다). 서버 길은 그대로 anyStaff.
+    readPermission: NEOTMS_PERMISSION_PREPAYMENT_READ,
     path: '/payment/prepayments',
     label: '선결제',
     hint: '미리 받은 금액과 작업별 소진',
@@ -374,8 +382,7 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
   },
   {
     menuId: NeotmsMenuId.PAYMENT,
-    readPermission: NEOTMS_NAV_ANY_STAFF,
-    financeOnly: true,
+    readPermission: NEOTMS_PERMISSION_BILLING_REQUEST_READ,
     path: '/payment/billing-requests',
     label: '청구 요청',
     hint: '영업담당의 발행·결제 요청 처리',
@@ -384,8 +391,7 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
   {
     /* 정산 확인 (팀장님 2026-12-07) — 세금계산서·나라빌 발행 프로젝트의 정산 현황·일괄 등록. 경영지원부·시스템관리자. */
     menuId: NeotmsMenuId.PAYMENT,
-    readPermission: NEOTMS_NAV_ANY_STAFF,
-    financeOnly: true,
+    readPermission: NEOTMS_PERMISSION_SETTLEMENT_READ,
     path: '/payment/settlements',
     label: '정산 확인',
     hint: '세금계산서·나라빌 발행 건 정산 현황과 일괄 등록',
@@ -441,9 +447,9 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
    * 통과하므로 이 값은 실질적으로 쓰이지 않지만, 둘 다 통과해야 보이게 두는 쪽이 안전하다.
    */
   {
+    // 2026-12-10 (db/039): superuserOnly 대신 역할 권한 ROLE_ADMIN — 시스템관리자가 다른 역할에도 줄 수 있다.
     menuId: NeotmsMenuId.STAFF,
-    readPermission: NEOTMS_PERMISSION_STAFF_READ,
-    superuserOnly: true,
+    readPermission: NEOTMS_PERMISSION_ROLE_ADMIN,
     path: '/roles',
     label: '역할 관리',
     hint: '역할별 권한 설정',
@@ -461,8 +467,9 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
    * 화면이 자기 설정이 된다. 새 항목을 추가할 때 이 줄 **위에** 넣어야 하는 이유다.
    */
   {
+    // 2026-12-10 (db/039): 역할 권한 MY_INFO_READ 로 메뉴를 켜고 끈다 (모든 역할에 미리 넣었다). 화면 안 저장 길은 그대로 anyStaff.
     menuId: NeotmsMenuId.MY_INFO,
-    readPermission: NEOTMS_NAV_ANY_STAFF,
+    readPermission: NEOTMS_PERMISSION_MY_INFO_READ,
     path: '/me',
     label: '내 정보',
     hint: 'Hiworks 계정 등 내 설정',

@@ -1755,20 +1755,9 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
        * 도구모음 위에는 아무것도 두지 않는다 (팀장님 2026-12-08) — 프로젝트 이름·코드·기간·총괄PM·진행 상태·매출액 합계는
        * 시트 1·2행에 있다. 안내·오류는 자리를 차지하지 않게 위에 떠 있다 (안내는 3초 뒤 사라지고, 오류는 눌러야 닫힌다).
        */}
-      {notice || error ? (
-        <div className={css.toast}>
-          {notice ? (
-            <div role="status" onClick={() => setNotice(null)} title="눌러서 닫기">
-              <SuccessNotice>{notice}</SuccessNotice>
-            </div>
-          ) : null}
-          {error ? (
-            <div onClick={() => setError(null)} title="눌러서 닫기">
-              <ErrorNotice error={error} />
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      {/* 알림은 공용 떠 있는 알림 (팀장님 2026-12-10) — 누르거나 시간이 지나면 닫힌다. */}
+      {notice ? <SuccessNotice onDone={() => setNotice(null)}>{notice}</SuccessNotice> : null}
+      {error ? <ErrorNotice error={error} onDone={() => setError(null)} /> : null}
 
       {/* 도구모음 — PM 시트와 같은 것 중 이 시트에 맞는 것 */}
       <div className={pm.toolbar}>

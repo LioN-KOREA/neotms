@@ -400,6 +400,9 @@ export type JobHandoverInput = {
   send: boolean
   /** 보내는 사람 서명 (팀장님 2026-12-07) — 인계 양식 아래에 붙는다, 미리보기에도. */
   signatureHtml?: string
+  /** 미리보기에서 확인·수정한 메일 (팀장님 2026-12-10) — 있으면 서버가 그대로 보낸다. */
+  mailSubject?: string
+  mailHtml?: string
   hiworksId?: string
   hiworksPassword?: string
 }

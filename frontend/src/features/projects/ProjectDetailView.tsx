@@ -3,7 +3,7 @@ import { corpNameOf } from './corps'
 import { BillingRequestModal } from './BillingRequestModal'
 import { progressColor, projectMoneyFacts } from './billingRequestMath'
 import { useProjectBilling } from '@/apis/billing.api'
-import { mayProcessBilling, mayRequestBilling } from '@/shared/billingAccess'
+import { mayHandleBillingRequests, mayRequestBilling } from '@/shared/billingAccess'
 import { ProjectBillingRequests } from './ProjectBillingRequests'
 import { ProjectSettlements } from './ProjectSettlements'
 import { PM_ROLE } from '@/shared/sheetKinds'
@@ -1608,7 +1608,7 @@ export function ProjectDetailView() {
           <ProjectBillingRequests
             projectId={project.id}
             billing={billingQuery.data}
-            canProcess={mayProcessBilling(profile)}
+            canProcess={mayHandleBillingRequests(profile)}
             canAdd={mayUpdateProject}
             loading={billingQuery.isLoading}
           />

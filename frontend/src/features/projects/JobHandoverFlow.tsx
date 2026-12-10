@@ -26,6 +26,7 @@ import { EmailChips, type EmailChip } from '@/shared/ui/EmailChips'
 import { parseEmailChip } from '@/shared/ui/emailChipParse'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
+import { MailPreviewModal } from '@/shared/ui/MailPreviewModal'
 import { StoredAccount } from '@/shared/ui/StoredAccount'
 import ui from '@/shared/ui/ui.module.css'
 import { toDateInputValue } from '@/shared/utils/format'
@@ -347,6 +348,8 @@ function HandoverInfo(props: {
   const [preview, setPreview] = useState<{ subject: string; html: string; recipients: string[] } | null>(null)
   const [previewError, setPreviewError] = useState<unknown>(null)
   const [previewing, setPreviewing] = useState(false)
+  /** 미리보기에서 고친 메일 (팀장님 2026-12-10) — 인계 내용(포맷·레이아웃·기타요청·경로)을 바꾸면 버린다. */
+  const [mailEdit, setMailEdit] = useState<{ subject: string; html: string } | null>(null)
   const [cc, setCc] = useState<EmailChip[]>(() => [parseEmailChip(DEFAULT_CC)!])
   /*
    * 받는 사람 (팀장님 2026-12-02) — 기본은 인계 받을 담당PM 메일(서버 미리보기의 pmEmails), 손으로 더하거나 뺄 수 있다.
@@ -383,7 +386,7 @@ function HandoverInfo(props: {
 
   /** 메일 서명 (팀장님 2026-12-07) — 인계 양식 아래에 붙는다. */
   const mySignature = useSignatureHtml()
-  const inputOf = (withMail: boolean): JobHandoverInput => ({
+  const inputOf = (withMail: boolean, mail?: { subject: string; html: string } | null): JobHandoverInput => ({
     jobIds: props.jobs.map((j) => j.id),
     formats,
     formatText: formatText.trim(),
@@ -398,7 +401,12 @@ function HandoverInfo(props: {
     signatureHtml: mySignature.html,
     // 저장된 계정으로 보낼 때는 ID·비밀번호를 아예 보내지 않는다 — 서버가 저장된 계정을 쓴다.
     ...(withMail && !useStored ? { hiworksId: id.trim(), hiworksPassword } : {}),
+    ...(withMail && mail ? { mailSubject: mail.subject, mailHtml: mail.html } : {}),
   })
+
+  // 인계 내용을 바꾸면 미리보기에서 고친 메일은 더 맞지 않는다 — 버리고 양식으로 다시.
+  const contentKey = [formats.join(), formatText, layouts.join(), layoutText, note, path].join('|')
+  useEffect(() => setMailEdit(null), [contentKey])
 
   // 받는 사람 기본값 — 담당PM 메일을 서버에서 한 번 받아 온다 (저장·발송 없음).
   const jobKey = props.jobs.map((j) => j.id).join(',')
@@ -415,12 +423,16 @@ function HandoverInfo(props: {
     }
   }, [props.projectId, jobKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  /** [미리보기] — 보낼 메일을 서버가 그대로 만들어 준다. 저장·발송은 하지 않는다. */
+  /**
+   * [인계·발송] → 메일 미리보기 (팀장님 2026-12-10: 메일은 반드시 미리보기를 거쳐 보낸다).
+   * 보낼 메일을 서버가 그대로 만들어 주고(저장·발송 없음), 미리보기 창의 [인계·발송] 이 실제로 보낸다.
+   */
   const openPreview = async () => {
     setPreviewing(true)
     setPreviewError(null)
     try {
-      setPreview(await previewJobHandover(props.projectId, inputOf(false)))
+      const r = await previewJobHandover(props.projectId, inputOf(false))
+      setPreview(mailEdit ? { ...r, ...mailEdit } : r)
     } catch (e) {
       setPreviewError(e)
     } finally {
@@ -428,9 +440,9 @@ function HandoverInfo(props: {
     }
   }
 
-  const submit = async (withMail: boolean) => {
+  const submit = async (withMail: boolean, mail?: { subject: string; html: string }) => {
     if (withMail ? !canSend : !canHandover) return
-    const r = await send.mutateAsync({ projectId: props.projectId, input: inputOf(withMail) })
+    const r = await send.mutateAsync({ projectId: props.projectId, input: inputOf(withMail, mail) })
     const label = (jobId: string) => props.jobs.find((j) => j.id === jobId)?.label ?? jobId
     const parts = [`작업 ${String(r.created)}건을 인계했습니다.`]
     if (r.skipped.length > 0) parts.push(`제외: ${r.skipped.map((s) => `${label(s.jobId)} (${s.reason})`).join(' / ')}`)
@@ -454,17 +466,14 @@ function HandoverInfo(props: {
           <button type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={props.onBack} disabled={busy} style={{ marginRight: 'auto' }}>
             ‹ 작업 선택
           </button>
-          <button type="button" className={ui.btn} onClick={() => void openPreview()} disabled={busy || previewing} title="보낼 인계 메일을 미리 봅니다 (보내지 않음)">
-            {previewing ? '불러오는 중…' : '미리보기'}
-          </button>
           <button type="button" className={ui.btn} onClick={props.onClose} disabled={busy}>
             취소
           </button>
           <button type="button" className={ui.btn} onClick={() => void submit(false)} disabled={!canHandover} title="각 작업의 담당PM 에게 인계합니다 (메일은 보내지 않음)">
             {busy ? '처리 중…' : '인계'}
           </button>
-          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => void submit(true)} disabled={!canSend} title="인계하고, 모든 담당PM 에게 인계 메일 한 통을 보냅니다">
-            {busy ? '처리 중…' : '인계·발송'}
+          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => void openPreview()} disabled={!canSend || previewing} title="보낼 인계 메일을 확인한 뒤 인계·발송합니다">
+            {previewing ? '불러오는 중…' : '인계·발송 (메일 미리보기) ›'}
           </button>
         </>
       }
@@ -592,16 +601,26 @@ function HandoverInfo(props: {
       </div>
       )}
       {preview ? (
-        <Modal title="인계 메일 미리보기" width={560} onClose={() => setPreview(null)} footer={<button type="button" className={ui.btn} onClick={() => setPreview(null)}>닫기</button>}>
-          <div className={ui.mailHead}>
-            <div><span>받는 사람</span>{preview.recipients.join(', ') || '-'}</div>
-            <div><span>참조</span>{cc.map((c) => c.email).join(', ') || '-'}</div>
-            {bcc.length > 0 ? <div><span>숨은 참조</span>{bcc.map((c) => c.email).join(', ')}</div> : null}
-            <div><span>제목</span><strong>{preview.subject}</strong></div>
-          </div>
-          {/* 보낼 메일 본문 그대로 — 스크립트가 돌지 않는 틀 안에서 보인다. */}
-          <iframe title="인계 메일 본문" className={ui.mailFrame} sandbox="" srcDoc={preview.html} />
-        </Modal>
+        <MailPreviewModal
+          subject={preview.subject}
+          html={preview.html}
+          to={preview.recipients}
+          cc={cc.map((c) => c.email)}
+          bcc={bcc.map((c) => c.email)}
+          note="발송과 함께 작업이 담당PM 에게 인계됩니다."
+          sendLabel="인계·발송"
+          canSend={canSend}
+          pending={busy}
+          onClose={() => setPreview(null)}
+          onBack={(m) => {
+            setMailEdit(m)
+            setPreview(null)
+          }}
+          onSend={(m) => {
+            setMailEdit(m)
+            void submit(true, m).finally(() => setPreview(null))
+          }}
+        />
       ) : null}
     </Modal>
   )

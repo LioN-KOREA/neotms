@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { useDeleteRole, useUpdateRole } from '@/apis/queries/neotms.mutation'
 import { useRoleGrants } from '@/apis/queries/neotms.query'
 import type { RoleAdminRow } from '@/apis/neotms.types'
-import { LABELLED_PERMISSIONS, PERMISSION_GROUPS } from '@/shared/permissionLabels'
+import { LABELLED_PERMISSIONS, PERMISSION_TABS, tabPermissions } from '@/shared/permissionLabels'
 import { ErrorNotice, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { ActiveChip } from '@/shared/ui/StatusChip'
 import ui from '@/shared/ui/ui.module.css'
@@ -182,12 +182,10 @@ export function RolesView() {
                          * 대한 답으로는 충분하다. 정확한 내용은 권한 편집에서 본다.
                          */}
                         <div className={ui.cellMuted}>
-                          {PERMISSION_GROUPS.filter((group) =>
-                            group.permissions.some((permission) =>
-                              role.permissions.includes(permission.name),
-                            ),
+                          {PERMISSION_TABS.filter((t) =>
+                            tabPermissions(t).some((name) => role.permissions.includes(name)),
                           )
-                            .map((group) => group.label)
+                            .map((t) => t.label)
                             .join(' · ')}
                         </div>
                       </>

@@ -35,12 +35,14 @@ import { useImeTyping } from '@/features/pmsheet/imeTyping'
 import pm from '@/features/pmsheet/PmSheet.module.css'
 import css from '@/features/imcsheet/ImcSheetView.module.css'
 import { colIndexToLetter, remapFormulaColumns } from '@/features/imcsheet/imcFormula'
-import { DASH_WIDTH, buildDashGrid, dashKey, isDashBaseCol, normalizeDashCols, weekLabel, type DashRowModel } from './imcDashModel'
+import { DASH_WIDTH, buildDashGrid, dashKey, isDashBaseCol, normalizeDashCols, type DashRowModel } from './imcDashModel'
 import { ImcDashHistoryModal } from './ImcDashHistoryModal'
 import { XlsxDownloadButton } from '@/features/pmsheet/XlsxDownloadButton'
 import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
 
 const RH = 'RH'
+/** 화면 채움 칸의 열·줄 id 머리 (저장하지 않음). */
+const FILL = '__fill:'
 const LETTERS = 'letters'
 const EXTRA_COL_WIDTH = 110
 const VIEW_KEY = 'neotms.imcDash.view'
@@ -291,7 +293,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
     () =>
       buildDashGrid({
         team,
-        when: weekLabel(todayKst()),
+        when: '', // 제목 옆 '(m월 n주차)' 괄호는 뺐다 (팀장님 2026-12-10)
         projects: data.projects,
         members: data.members,
         incl,
@@ -369,7 +371,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
     const rowId = String(loc.rowId)
     const col = String(loc.columnId)
     setFxDraft(null)
-    if (col === RH || rowId === LETTERS || !rowById.has(rowId)) {
+    if (col === RH || rowId === LETTERS || !rowById.has(rowId) || col.startsWith(FILL)) {
       setFocus(null)
       return
     }
@@ -379,7 +381,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
     setRanges(
       rs.map((r) => ({
         rowIds: r.rows.map((x) => String(x.rowId)).filter((id) => rowById.has(id)),
-        cols: r.columns.some((c) => String(c.columnId) === RH) ? [...sheetCols] : r.columns.map((c) => String(c.columnId)).filter((c) => c !== RH),
+        cols: r.columns.some((c) => String(c.columnId) === RH) ? [...sheetCols] : r.columns.map((c) => String(c.columnId)).filter((c) => c !== RH && !c.startsWith(FILL)),
       })),
     )
   }
@@ -421,7 +423,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
     })
   }
   const onCellsChanged = (changes: CellChange<SheetCell>[]) => {
-    const edits = changes.filter((c) => String(c.columnId) !== RH).map((c) => ({ rowId: String(c.rowId), col: String(c.columnId), text: c.newCell.text ?? '' }))
+    const edits = changes.filter((c) => String(c.columnId) !== RH && !String(c.columnId).startsWith(FILL) && !String(c.rowId).startsWith(FILL)).map((c) => ({ rowId: String(c.rowId), col: String(c.columnId), text: c.newCell.text ?? '' }))
     if (edits.length > 0) writeCells(edits.length > 1 ? `칸 ${String(edits.length)}개 고치기` : '칸 고치기', edits)
   }
 
@@ -648,6 +650,29 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
 
   /* --- 칸 우클릭: 잘라내기·복사·붙여넣기 --- */
   const gridBox = useRef<HTMLDivElement | null>(null)
+  /*
+   * 보이는 화면 전체가 시트 (팀장님 2026-12-10) — 시트 창을 화면 아래 끝까지 늘리고, 내용이 모자라는 만큼
+   * 오른쪽·아래에 빈 칸(고칠 수 없는 채움 칸, 저장 안 함)을 채운다. 창 크기·위쪽 내용이 바뀌면 다시 잰다.
+   */
+  const [box, setBox] = useState<{ w: number; h: number } | null>(null)
+  useEffect(() => {
+    const fit = () => {
+      const el = gridBox.current
+      if (!el) return
+      const h = Math.max(320, Math.floor(window.innerHeight - el.getBoundingClientRect().top - 12))
+      const w = el.clientWidth
+      setBox((old) => (old && old.w === w && old.h === h ? old : { w, h }))
+    }
+    fit()
+    window.addEventListener('resize', fit)
+    const ro = new ResizeObserver(fit)
+    if (gridBox.current) ro.observe(gridBox.current)
+    if (gridBox.current?.parentElement) ro.observe(gridBox.current.parentElement)
+    return () => {
+      window.removeEventListener('resize', fit)
+      ro.disconnect()
+    }
+  }, [])
   const menuCopy = (isCut: boolean) => {
     const m = menu
     setMenu(null)
@@ -879,6 +904,25 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
   })
   const gridRows = buildRows(hideSet)
 
+  /* 채움 칸 — 보이는 화면을 다 채울 만큼의 빈 열·빈 줄 (팀장님 2026-12-10). 엑셀 다운로드에는 넣지 않는다. */
+  const fillRowH = Math.round(24 * z)
+  const usedW = columns.reduce((a, c) => a + (c.width ?? 0), 0)
+  const usedH = lettersRow.height! + gridRows.reduce((a, r) => a + (r.height ?? fillRowH), 0)
+  const fillColW = Math.round(EXTRA_COL_WIDTH * z)
+  const fillCols = box ? Math.max(0, Math.ceil((box.w - usedW) / fillColW)) : 0
+  const fillRows = box ? Math.max(0, Math.ceil((box.h - usedH) / fillRowH) + 1) : 0
+  const fillCells = (): SheetCell[] => Array.from({ length: fillCols }, () => ({ type: 'sheet', text: '', nonEditable: true }))
+  const shownColumns: Column[] = [...columns, ...Array.from({ length: fillCols }, (_, i) => ({ columnId: `${FILL}c${String(i)}`, width: fillColW }))]
+  const shownRows: Row<SheetCell | SheetHeaderCell>[] = [
+    { ...lettersRow, cells: [...lettersRow.cells, ...Array.from({ length: fillCols }, (_, i) => headCell(colIndexToLetter(fullCols.length + i)))] },
+    ...gridRows.map((r) => ({ ...r, cells: [...r.cells, ...fillCells()] })),
+    ...Array.from({ length: fillRows }, (_, i) => ({
+      rowId: `${FILL}r${String(i)}`,
+      height: fillRowH,
+      cells: [headCell(String(model.length + i + 1)), ...sheetCols.map((): SheetCell => ({ type: 'sheet', text: '', nonEditable: true })), ...fillCells()],
+    })),
+  ]
+
   /** 엑셀 다운로드 (팀장님 2026-12-09) — 모든 열(숨긴 열은 숨긴 채로)·서식·열 폭·틀 고정 그대로, 조건부 서식은 결과 색. */
   const downloadXlsx = async () => {
     const { downloadSheetXlsx } = await import('@/shared/sheetXlsx')
@@ -899,20 +943,9 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
 
   return (
     <div className={css.sheetWrap} onKeyDownCapture={onKeyDownCapture} style={{ minHeight: 0 }}>
-      {notice || error ? (
-        <div className={css.toast}>
-          {notice ? (
-            <div role="status" onClick={() => setNotice(null)} title="눌러서 닫기">
-              <SuccessNotice>{notice}</SuccessNotice>
-            </div>
-          ) : null}
-          {error ? (
-            <div onClick={() => setError(null)} title="눌러서 닫기">
-              <ErrorNotice error={error} />
-            </div>
-          ) : null}
-        </div>
-      ) : null}
+      {/* 알림은 공용 떠 있는 알림 (팀장님 2026-12-10) — 누르거나 시간이 지나면 닫힌다. */}
+      {notice ? <SuccessNotice onDone={() => setNotice(null)}>{notice}</SuccessNotice> : null}
+      {error ? <ErrorNotice error={error} onDone={() => setError(null)} /> : null}
 
       <div className={pm.toolbar}>
         <span className={pm.group}>
@@ -1032,22 +1065,22 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
       <div
         ref={gridBox}
         className={`${pm.gridWrap} ${pm.edgeBtns}`}
-        style={{ ['--pm-zoom' as string]: String(z), flex: '1 1 0', minHeight: 320, maxHeight: 'none' } as CSSProperties}
+        style={{ ['--pm-zoom' as string]: String(z), flex: 'none', height: box?.h ?? 520, maxHeight: 'none' } as CSSProperties}
         onPointerDownCapture={insertFormulaRef}
         onMouseDownCapture={insertFormulaRef}
       >
         <ReactGrid
-          rows={[lettersRow, ...gridRows]}
-          columns={columns}
+          rows={shownRows}
+          columns={shownColumns}
           minRowHeight={4}
           customCellTemplates={{ sheet: new SheetCellTemplate(), sheetHeader: new SheetHeaderTemplate() }}
           onCellsChanged={onCellsChanged as unknown as (changes: CellChange[]) => void}
           onFocusLocationChanged={onFocusLocationChanged}
           onSelectionChanged={onSelectionChanged}
-          canReorderColumns={(target) => mayEdit && String(target) !== RH}
+          canReorderColumns={(target) => mayEdit && String(target) !== RH && !String(target).startsWith(FILL)}
           onColumnsReordered={reorderCols}
           onColumnResized={(id: Id, width: number) => {
-            if (String(id) === RH) return
+            if (String(id) === RH || String(id).startsWith(FILL)) return
             act('열 폭', (d) => (d.cols[String(id)] = Math.max(12, Math.round(width / z))))
           }}
           stickyTopRows={1 + Math.min(view.freezeRows ?? 0, model.length)}

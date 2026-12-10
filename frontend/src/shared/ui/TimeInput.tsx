@@ -16,6 +16,8 @@ export function TimeInput(props: {
   onChange: (next: string) => void
   ariaLabel: string
   disabled?: boolean
+  /** 빈 칸에 보일 글 — 기본 '00:00', IMC·MICE 프로젝트 창은 '-' (팀장님 2026-12-10). */
+  emptyText?: string
 }) {
   const { value, onChange, ariaLabel, disabled } = props
   const [text, setText] = useState(value)
@@ -48,7 +50,7 @@ export function TimeInput(props: {
         aria-label={ariaLabel}
         aria-invalid={bad || undefined}
         inputMode="numeric"
-        placeholder="00:00"
+        placeholder={props.emptyText ?? '00:00'}
         disabled={disabled}
         value={text}
         onChange={(e) => setText(e.target.value)}

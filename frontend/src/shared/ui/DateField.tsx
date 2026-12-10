@@ -564,6 +564,8 @@ interface Props {
     value: string
     onChange: (next: string) => void
     ariaLabel: string
+    /** 빈 시각 칸에 보일 글 (기본 '00:00'). */
+    emptyText?: string
   }
 }
 
@@ -661,7 +663,7 @@ export function DateField({ value, onChange, id, label, disabled = false, childr
 
         {time ? (
           <div className={ui.dateTimeCell}>
-            <TimeInput value={time.value} onChange={time.onChange} ariaLabel={time.ariaLabel} disabled={disabled} />
+            <TimeInput value={time.value} onChange={time.onChange} ariaLabel={time.ariaLabel} disabled={disabled} emptyText={time.emptyText} />
           </div>
         ) : null}
 

@@ -15,6 +15,7 @@ import {
   requestDefaults,
   resultText,
   vatOfRequest,
+  supplyOfTotal,
 } from "../frontend/src/features/projects/billingRequestMath";
 import { settleSheetText } from "../frontend/src/features/pmsheet/settle";
 import { groupNumber } from "../frontend/src/apis/jobGroupCode";
@@ -184,7 +185,8 @@ describe("청구 요청 메일 양식 (팀장님 2026-12-07)", () => {
     expect(billingMailSubject({ ...base, method: "카드결제" })).toBe("[카드결제 확인 요청] PRJ_000031 라이온 — 1,000,000원(공급가액)");
     expect(billingMailSubject({ ...base, method: "현금영수증" })).toContain("[현금영수증 발행 요청]");
     expect(billingMailSubject({ ...base, method: "나라빌" })).toContain("[나라빌 청구 요청]");
-    expect(card).toContain("결제요청일: 2026-12-10");
+    expect(card).toContain("결제요청일: 2026-12-10(목)");
+    expect(billingMailBody({ ...base, dueDay: "2026-12-14" }, "")).toContain("발행요청일: 2026-12-14(월)");
     expect(methodVerb("현금영수증").phrase).toBe("현금영수증 발행");
     expect(dueDayLabel("세금계산서")).toBe("발행요청일");
   });
@@ -246,7 +248,7 @@ describe("청구 및 정산 란·청구요청 목록 열 (팀장님 2026-12-07)"
   test("상세 란은 PO 아래, 관리 열은 경영지원부·시스템관리자만", () => {
     const d = read("frontend/src/features/projects/ProjectDetailView.tsx");
     expect(d.indexOf("<ProjectBillingRequests")).toBeGreaterThan(d.indexOf("<span>PO {pos.length}건</span>"));
-    expect(d).toContain("canProcess={mayProcessBilling(profile)}");
+    expect(d).toContain("canProcess={mayHandleBillingRequests(profile)}");
     expect(d).toContain("{profile?.roleCode !== PM_ROLE ? (");
     expect(d).toContain("시작일/마감일");
   });
@@ -271,7 +273,7 @@ describe("작업 그룹 코드 두 자리·청구액 단추 (팀장님 2026-12-0
   test("청구액 +천만 +백만 +십만 +만", () => {
     const m = read("frontend/src/features/projects/BillingRequestModal.tsx");
     for (const l of ["'+천만', 10_000_000", "'+백만', 1_000_000", "'+십만', 100_000", "'+만', 10_000"]) expect(m).toContain(l);
-    expect(m).toContain("setAmount(String(Math.min(d.left, amt + add)))");
+    expect(m).toContain("setAmount(String(Math.min(d.left, inclInput ? supplyOfTotal(amt + vat + add, data!) : amt + add)))");
   });
 });
 
@@ -309,5 +311,22 @@ describe("청구 확인·정산 확인 란, 청구·정산 탭 [확인] (팀장�
     const f = read("frontend/src/features/projects/ProjectFormModal.tsx");
     expect(f).toContain("askCloseUnconfirmed('청구·정산')");
     expect(f).not.toContain("saveBilling");
+  });
+});
+
+describe("청구액 공급가 ⇄ 부·포 (팀장님 2026-12-10)", () => {
+  const b = { salesTotal: "1000000", salesVat: "100000" };
+  test("부·포 금액을 공급가로 — 세액은 포함 금액의 1/11 반올림", () => {
+    expect(supplyOfTotal(1100000, b)).toBe(1000000);
+    expect(supplyOfTotal(1105, b)).toBe(1105 - 100);
+    expect(supplyOfTotal(0, b)).toBe(0);
+    // 영세율(세액 0) 프로젝트는 그대로
+    expect(supplyOfTotal(500000, { salesTotal: "500000", salesVat: "0" })).toBe(500000);
+  });
+  test("창: 토글은 공급가가 기본, 저장은 공급가", () => {
+    const m = readFileSync(path.join(__dirname, "..", "frontend/src/features/projects/BillingRequestModal.tsx"), "utf8");
+    expect(m).toContain("const [inclInput, setInclInput] = useState(false)");
+    expect(m).toContain("{inclInput ? '부·포' : '공급가'}");
+    expect(m).toContain("amount: String(amt),");
   });
 });

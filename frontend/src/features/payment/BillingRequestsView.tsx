@@ -13,7 +13,7 @@ import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { REQUEST_METHODS, REQUEST_STATES, useBillingRequests, type BillingRequest } from '@/apis/billing.api'
 import { useProfile } from '@/apis/queries/neotms.query'
-import { mayProcessBilling } from '@/shared/billingAccess'
+import { mayHandleBillingRequests } from '@/shared/billingAccess'
 import { DateField } from '@/shared/ui/DateField'
 import { ErrorNotice, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { StatusChip } from '@/shared/ui/StatusChip'
@@ -29,7 +29,7 @@ const total = (r: BillingRequest) => Number(r.amount) + Number(r.vat)
 
 export function BillingRequestsView() {
   const { data: profile } = useProfile()
-  const allowed = mayProcessBilling(profile)
+  const allowed = mayHandleBillingRequests(profile)
   const [states, setStates] = useState<string[]>(['요청', '발행'])
   const [draft, setDraft] = useState({ from: '', to: '', method: '', q: '' })
   const [filter, setFilter] = useState(draft)
@@ -41,7 +41,7 @@ export function BillingRequestsView() {
   if (profile && !allowed) {
     return (
       <div className={ui.page}>
-        <ErrorNotice error="청구 요청은 경영지원부와 시스템관리자만 볼 수 있습니다." />
+        <ErrorNotice sticky error="청구 요청 권한이 없습니다. 시스템관리자에게 역할 관리에서 권한을 받아 주세요." />
       </div>
     )
   }

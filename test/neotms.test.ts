@@ -1008,6 +1008,23 @@ describe("the LPX access authority", () => {
  * THE SCHEMA. Which of the two files carries it is not a fact worth asserting, and a
  * test that cared would break every time a statement moved between sections.
  */
+/*
+ * 메뉴별 권한 (팀장님 2026-12-10). db/039 가 CHECK 를 넓혀 넣은 이름들 — 설치 파일(001·002)과 003 은
+ * 운영 준비 때 IT 가 합칠 때까지 그대로 두므로, 그 파일들을 보는 시험은 이 이름들을 빼고 비교하고,
+ * 대신 039 의 CHECK 가 NEOTMS_PERMISSIONS 전체와 같은지 따로 본다.
+ */
+const DB039_ADDED = [
+  "NEOTMS_PERMISSION_DASHBOARD_IMC_READ",
+  "NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ",
+  "NEOTMS_PERMISSION_PAYMENT_PO_READ",
+  "NEOTMS_PERMISSION_PREPAYMENT_READ",
+  "NEOTMS_PERMISSION_BILLING_REQUEST_READ",
+  "NEOTMS_PERMISSION_SETTLEMENT_READ",
+  "NEOTMS_PERMISSION_ROLE_ADMIN",
+  "NEOTMS_PERMISSION_MY_INFO_READ",
+];
+const PERMISSIONS_BEFORE_039 = () => [...NEOTMS_PERMISSIONS].filter((p) => !DB039_ADDED.includes(p)).sort();
+
 const sqlAll = () =>
   sqlCode("001_schemas.sql") + "\n" + sqlCode("002_initial_seeding.sql");
 
@@ -1079,7 +1096,7 @@ describe("the migration to named permissions", () => {
     const granted = permissionsIn(code(2));
     const withheld = ["NEOTMS_PERMISSION_PO_EMAIL", "NEOTMS_PERMISSION_WORKSPACE_READ"];
 
-    expect(granted).toEqual([...NEOTMS_PERMISSIONS].filter((p) => !withheld.includes(p)).sort());
+    expect(granted).toEqual(PERMISSIONS_BEFORE_039().filter((p) => !withheld.includes(p)));
     for (const permission of withheld) {
       expect(granted).not.toContain(permission);
       expect(section(2)).toContain(permission);
@@ -1311,9 +1328,7 @@ describe("the migration to named permissions", () => {
     // The CHECK is the same vocabulary the install file and the application use.
     const check = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(created);
     expect(check).not.toBeNull();
-    expect([...check![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual(
-      [...NEOTMS_PERMISSIONS].sort(),
-    );
+    expect([...check![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual(PERMISSIONS_BEFORE_039());
   });
 
   test("every grant it writes is attributed, and re-running it changes nothing", () => {
@@ -1469,9 +1484,10 @@ describe("the empty-database bootstrap", () => {
      */
     const check = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlAll());
     expect(check).not.toBeNull();
-    expect([...check![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual(
-      [...NEOTMS_PERMISSIONS].sort(),
-    );
+    expect([...check![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual(PERMISSIONS_BEFORE_039());
+    // 그 뒤에 더한 이름까지 — db/039 의 CHECK 가 지금의 전체 목록이다.
+    const latest = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("039_menu_permissions.sql"));
+    expect([...latest![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual([...NEOTMS_PERMISSIONS].sort());
   });
 
   test("the bootstrap authority is wired from the config into the function", () => {
@@ -2735,30 +2751,23 @@ describe("역할 관리 - editing what a role means", () => {
     expect(hints).toBeGreaterThanOrEqual(NEOTMS_PERMISSIONS.length);
   });
 
-  test("the role screen is gated on the attribute, not on a permission", () => {
+  test("the role screen is gated on ROLE_ADMIN, which the superuser always passes (2026-12-10, db/039)", () => {
     /*
-     * The whole reason this screen is separate. A permission-shaped gate on grant editing is
-     * editable through the endpoint it gates: a role holding "may edit grants" could grant itself
-     * the other thirty-five in one request, and the only thing standing between a staff
-     * administrator and the whole system would be that nobody thought to try.
-     *
-     * Three places have to agree - the route, the router and the sidebar - because disagreement is
-     * silent in the worst direction: a nav entry shown to somebody the server will refuse looks
-     * like the app is broken, and a route left open relies on the entry being hidden.
+     * 팀장님 결정 (2026-12-10): "시스템 관리자는 신이야" — 역할 관리도 메뉴별 권한(ROLE_ADMIN)으로
+     * 두고, 시스템관리자가 다른 역할에도 줄 수 있다. 예전 설계는 속성으로만 막았다(권한으로 막으면
+     * 그 권한을 가진 역할이 스스로 나머지를 다 줄 수 있다는 이유) — 그 위험은 창의 '주의' 표시와
+     * 경고문으로 알린다. 세 곳(서버 길·라우터·사이드바)이 같은 권한을 봐야 한다.
      */
     const routes = src("routes.tsx");
-    expect(routes).toContain("function RequireSuperuser");
-    expect(routes).toMatch(/hasAttribute\(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER\)/);
-    expect(routes).toMatch(/<RequireSuperuser>\s*<RolesView \/>/);
+    expect(routes).toMatch(/<RequireMenu permission=\{NEOTMS_PERMISSION_ROLE_ADMIN\}>\s*<RolesView \/>/);
 
     const permissions = src("shared", "permissions.ts");
-    expect(permissions).toContain("superuserOnly?: true");
-    expect(permissions).toContain("superuserOnly: true");
-    // readableNav asks for the attribute as well as the permission.
-    const nav = /export function readableNav[\s\S]*?\n}/.exec(permissions);
-    expect(nav).not.toBeNull();
-    expect(nav![0]).toContain("item.superuserOnly");
-    expect(nav![0]).toContain("NEOTMS_USER_ATTRIBUTE_SUPERUSER");
+    expect(permissions).toMatch(/readPermission: NEOTMS_PERMISSION_ROLE_ADMIN,\s*path: '\/roles'/);
+
+    const handler = readFileSync(path.join(__dirname, "..", "lambdas/neotms/nodejs/neotms/neotms.handler.ts"), "utf8");
+    expect(handler).toContain("handler: handleSetRolePermissions, superuser: true, permission: NEOTMS_PERMISSION_ROLE_ADMIN }");
+    expect(handler).toContain("caller.isSuperuser || (route.permission !== undefined && hasPermission(caller, route.permission))");
+    expect(src("features", "roles", "RolePermissionsModal.tsx")).toContain("givingRoleAdmin");
 
     // The attribute editor on the staff screen is hidden the same way, for the same reason: it can
     // grant the superuser attribute, so a permission could not be allowed to open it.

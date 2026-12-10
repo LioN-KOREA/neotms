@@ -121,6 +121,7 @@ describe("행 통합 안내는 2초 뒤 사라짐 (2026-12-02)", () => {
     expect(read("frontend/src/features/pmsheet/PmSheetView.tsx")).toContain("const fail = (m: string, hideMs = ERROR_HIDE_MS) => {");
     const fb = read("frontend/src/shared/ui/Feedback.tsx");
     expect(fb).toContain("export const ERROR_HIDE_MS = 2000");
-    expect(fb).toContain("window.setTimeout(() => setHidden(text), ERROR_HIDE_MS)");
+    // 2026-12-10: 떠 있는 알림(FloatingNotice)으로 — 오류는 ERROR_HIDE_MS 뒤 사라진다.
+    expect(fb).toContain("<FloatingNotice tone=\"error\" id={text} ms={ERROR_HIDE_MS}");
   });
 });

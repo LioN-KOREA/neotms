@@ -28,8 +28,8 @@ export function MultiStaffPicker({ attribute, id, label, labelNote, chipsBeside 
   // 고를 때마다 칸을 새로 그려 입력한 글자를 비운다.
   const [round, setRound] = useState(0)
   return (
-    <div style={chipsBeside ? { display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' } : undefined}>
-      <div style={chipsBeside ? { flex: '0 0 260px', minWidth: 0 } : undefined}>
+    <div className={ui.msWrap} style={chipsBeside ? { display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' } : undefined}>
+      <div className={ui.msWrap} style={chipsBeside ? { flex: '0 0 260px', minWidth: 0 } : undefined}>
       <StaffPicker
         key={round}
         attribute={attribute}

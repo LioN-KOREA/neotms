@@ -5,6 +5,8 @@ import { STAFF_POSITIONS, type StaffRow, type StaffUpdateInput } from '@/apis/ne
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import { StaffHistoryModal } from './StaffHistoryModal'
+import { TeamCombo } from './TeamCombo'
+import { teamLists } from './teamSuggest'
 import ui from '@/shared/ui/ui.module.css'
 
 interface Props {
@@ -57,11 +59,12 @@ export function StaffRoleModal({ staff, isSelf, onClose, onSaved }: Props) {
   const [position, setPosition] = useState<string>(staff.position ?? '')
   const [dirty, setDirty] = useState(false)
   const staffQuery = useStaff()
-  /** 이미 쓰인 팀 이름 — 추천. */
-  const teams = [...new Set((staffQuery.data?.items ?? []).map((r) => (r.team ?? '').trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ko'))
+  /** 이미 쓰인 팀 — 지금 고른 역할의 사람들이 쓰는 팀이 먼저 (팀장님 2026-12-10). */
+  const teams = teamLists(staffQuery.data?.items ?? [], roleId || null)
   const knownPosition = (STAFF_POSITIONS as readonly string[]).includes(staff.position ?? '')
 
   const roles = rolesQuery.data?.items ?? []
+  const roleName = roles.find((r) => r.id === roleId)?.roleName || (roleId && roleId === staff.roleId ? staff.roleName : '') || ''
   const label = staff.name?.trim() || staff.mgrId
 
   /*
@@ -185,22 +188,18 @@ export function StaffRoleModal({ staff, isSelf, onClose, onSaved }: Props) {
           <label className={ui.label} htmlFor="staff-team">
             팀
           </label>
-          <input
+          <TeamCombo
             id="staff-team"
-            className={ui.input}
-            list="staff-team-list"
             value={team}
+            lists={teams}
+            sameLabel={roleName ? `'${roleName}' 역할의 팀` : '같은 역할의 팀'}
             placeholder="예: PM1팀, 마케팅팀"
-            onChange={(e) => {
+            onChange={(t) => {
               setDirty(true)
-              setTeam(e.target.value)
+              setTeam(t)
             }}
           />
-          <datalist id="staff-team-list">
-            {teams.map((t) => (
-              <option key={t} value={t} />
-            ))}
-          </datalist>
+          <span className={ui.hint}>회색 글씨가 보이면 Tab 으로 완성 · ▾ 로 팀 목록</span>
         </div>
 
         <div className={ui.field}>

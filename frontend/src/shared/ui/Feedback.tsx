@@ -1,38 +1,94 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { describeError } from '@/shared/utils/errors'
 import ui from './ui.module.css'
 
 /** 오류 알림이 저절로 사라지기까지 (팀장님 2026-12-03: 사라지지 않던 알림 → 2초). */
 export const ERROR_HIDE_MS = 2000
+/** 완료 알림이 저절로 사라지기까지 (팀장님 2026-12-10). */
+export const SUCCESS_HIDE_MS = 3000
 
 /**
- * 오류 알림. 저장·삭제 같은 작업 실패 알림은 2초 뒤 저절로 사라진다 (팀장님 2026-12-03).
- * 화면을 아예 불러오지 못한 경우처럼 알림 말고는 보여 줄 것이 없을 때만 `sticky` 로 남긴다.
- * 같은 글은 한 번 사라지면 오류가 없어졌다가(다시 시도) 다시 날 때 또 보인다.
+ * 떠 있는 알림 자리 (팀장님 2026-12-10 — "공간 잡아먹는 알림창 죄다 잠깐 뜨고 사라지는 알림창으로").
+ * 화면 위쪽 가운데에 떠서 다른 칸을 밀어내지 않는다. 여러 개면 아래로 쌓인다. 창(모달) 위에도 보인다.
  */
-export function ErrorNotice({ error, sticky = false }: { error: unknown; sticky?: boolean }) {
-  const text = error ? describeError(error) : null
+function toastLayer(): HTMLElement {
+  let el = document.getElementById('nt-toast-layer')
+  if (!el) {
+    el = document.createElement('div')
+    el.id = 'nt-toast-layer'
+    el.className = ui.toastLayer ?? ''
+    document.body.appendChild(el)
+  }
+  return el
+}
+
+/**
+ * 잠깐 떴다 사라지는 알림 하나. 글(key)이 바뀌면 다시 뜬다. 누르면 바로 닫힌다.
+ * `ms` 가 없으면(null) 누를 때까지 남는다.
+ */
+function FloatingNotice(props: { tone: 'success' | 'error'; id: string; ms: number | null; onDone?: () => void; children: ReactNode }) {
+  const { id, ms, onDone } = props
   const [hidden, setHidden] = useState<string | null>(null)
-  if (text === null && hidden !== null) setHidden(null)
   useEffect(() => {
-    if (text === null || sticky) return
-    const t = window.setTimeout(() => setHidden(text), ERROR_HIDE_MS)
+    if (ms === null) return
+    const t = window.setTimeout(() => {
+      setHidden(id)
+      onDone?.()
+    }, ms)
     return () => window.clearTimeout(t)
-  }, [text, sticky])
-  if (text === null || (!sticky && hidden === text)) return null
-  return (
-    <div className={`${ui.alert} ${ui.alertError}`} role="alert">
-      {text}
-    </div>
+    // onDone 은 매 렌더 새 함수라 넣지 않는다 — 글이 바뀔 때만 다시 센다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, ms])
+  if (hidden === id || typeof document === 'undefined') return null
+  return createPortal(
+    <div
+      className={`${ui.alert} ${props.tone === 'error' ? ui.alertError : ui.alertSuccess} ${ui.toastItem}`}
+      role={props.tone === 'error' ? 'alert' : 'status'}
+      title="눌러서 닫기"
+      onClick={() => {
+        setHidden(id)
+        onDone?.()
+      }}
+    >
+      {props.children}
+    </div>,
+    toastLayer(),
   )
 }
 
-export function SuccessNotice({ children }: { children: ReactNode }) {
+/** 알림 글을 비교용 열쇠로 — 글이 바뀌면 다시 뜨게. */
+const keyOf = (node: ReactNode): string => (typeof node === 'string' || typeof node === 'number' ? String(node) : JSON.stringify(node, (_k, v: unknown) => (typeof v === 'object' && v !== null && '$$typeof' in v ? '[el]' : v)) ?? '')
+
+/**
+ * 오류 알림. 저장·삭제 같은 작업 실패 알림은 화면 위에 떠서 2초 뒤 저절로 사라진다 (팀장님 2026-12-03·12-10).
+ * 화면을 아예 불러오지 못한 경우처럼 알림 말고는 보여 줄 것이 없을 때만 `sticky` 로 그 자리에 남긴다.
+ * 같은 글은 한 번 사라지면 오류가 없어졌다가(다시 시도) 다시 날 때 또 보인다.
+ */
+export function ErrorNotice({ error, sticky = false, onDone }: { error: unknown; sticky?: boolean; onDone?: () => void }) {
+  const text = error ? describeError(error) : null
+  if (text === null) return null
+  if (sticky) {
+    return (
+      <div className={`${ui.alert} ${ui.alertError}`} role="alert">
+        {text}
+      </div>
+    )
+  }
+  return (
+    <FloatingNotice tone="error" id={text} ms={ERROR_HIDE_MS} onDone={onDone}>
+      {text}
+    </FloatingNotice>
+  )
+}
+
+/** 완료 알림 — 자리를 차지하지 않고 위에 3초 떴다 사라진다 (팀장님 2026-12-10). `onDone` 으로 알림 상태를 비우면 같은 글도 다음에 또 뜬다. */
+export function SuccessNotice({ children, onDone }: { children: ReactNode; onDone?: () => void }) {
   if (!children) return null
   return (
-    <div className={`${ui.alert} ${ui.alertSuccess}`} role="status">
+    <FloatingNotice tone="success" id={keyOf(children)} ms={SUCCESS_HIDE_MS} onDone={onDone}>
       {children}
-    </div>
+    </FloatingNotice>
   )
 }
 

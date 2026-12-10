@@ -111,11 +111,10 @@ describe("prepayment permissions (2026-11-30)", () => {
     for (const a of ["SALES_MANAGER", "HR_MANAGEMENT", "MICE", "IMC", "SUPERUSER"]) expect(p).toContain(`NEOTMS_USER_ATTRIBUTE_${a},`);
     expect(p).toContain("profile?.roleCode === SYSADMIN_ROLE_CODE ||");
   });
-  test("menu is hidden from PM users only", () => {
+  test("menu is gated on the role permission PREPAYMENT_READ (2026-12-10, db/039 — was: hidden from PM users)", () => {
     const p = read("frontend/src/shared/permissions.ts");
-    expect(p).toContain("path: '/payment/prepayments'");
-    expect(p).toContain("hideForPmUser: true");
-    expect(p).toContain("(!item.hideForPmUser || !isPmUser(profile))");
+    expect(p).toMatch(/readPermission: NEOTMS_PERMISSION_PREPAYMENT_READ,\s*path: '\/payment\/prepayments'/);
+    expect(read("db/039_menu_permissions.sql")).toContain("'NEOTMS_PERMISSION_PREPAYMENT_READ', 'db/039'");
   });
   test("search escapes LIKE wildcards", () => {
     expect(escapeLike("50%_a\\")).toBe(String.raw`50\%\_a\\`);

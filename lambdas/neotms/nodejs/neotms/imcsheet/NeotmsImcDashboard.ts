@@ -24,7 +24,7 @@ import { param, pgExecuteCount, pgQuery, readId, readMoney, readText, type SqlOp
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
 import { badRequest, ok, runDb } from "../NeotmsResult.js";
-import { canUseImcSheet, isSheetAdmin } from "../pmsheet/NeotmsSheetAccess.js";
+import { isSheetAdmin } from "../pmsheet/NeotmsSheetAccess.js";
 import { PO_KRW, PO_KRW_JOIN } from "../NeotmsMoney.js";
 import { splitPatch, type ImcSheetFormat, type ImcSheetFormatPatch } from "./NeotmsImcSheet.js";
 import {
@@ -36,7 +36,6 @@ import {
   PROJECT_STATES_CLOSED,
 } from "../NeotmsProjectStates.js";
 
-const FORBIDDEN_VIEW: ResponseData<string> = { status: 403, body: "대시보드(IMC)는 IMC 직원과 시스템관리자만 볼 수 있습니다." };
 const FORBIDDEN_EDIT: ResponseData<string> = { status: 403, body: "이 팀의 대시보드는 그 팀 사람과 시스템관리자만 고칠 수 있습니다." };
 // 400 — 화면이 서버 글을 그대로 보인다 (409 는 '이미 사용 중인 값' 으로 바뀌어 보였다, 2026-12-09).
 const NO_TEAM: ResponseData<string> = {
@@ -299,7 +298,7 @@ async function resolve(caller: NeotmsCaller, request: RequestData): Promise<{ te
 /* -------------------------------------------------------------------------- */
 
 export async function readImcDashboard(caller: NeotmsCaller, request: RequestData, today = new Date()): Promise<ResponseData<ImcDashView | string>> {
-  if (!canUseImcSheet(caller)) return FORBIDDEN_VIEW;
+  // 볼 수 있는지는 길(route)의 DASHBOARD_IMC_READ 권한이 정한다 (팀장님 2026-12-10, db/039 — 예전에는 IMC 속성).
   const rawYear = (request.queryParams["year"] ?? "").trim();
   if (rawYear && !/^\d{4}$/.test(rawYear)) return badRequest("year 가 올바르지 않습니다.");
   const thisYear = Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric" }).format(today));
@@ -339,7 +338,7 @@ export async function readImcDashboard(caller: NeotmsCaller, request: RequestDat
 /* -------------------------------------------------------------------------- */
 
 export async function patchImcDashFormat(caller: NeotmsCaller, request: RequestData, input: ImcSheetFormatPatch): Promise<ResponseData<ImcSheetFormat | string>> {
-  if (!canUseImcSheet(caller)) return FORBIDDEN_VIEW;
+  // 볼 수 있는지는 길(route)의 DASHBOARD_IMC_READ 권한이 정한다 (팀장님 2026-12-10, db/039 — 예전에는 IMC 속성).
   if (input.estimate !== undefined || input.blankTail !== undefined) return badRequest("대시보드에는 산출내역서·끝 빈 줄이 없습니다.");
   return runDb("imc dashboard format", async () => {
     const who = await resolve(caller, request);
@@ -429,7 +428,7 @@ export type ImcDashHistoryPost = v.InferOutput<typeof ImcDashHistoryPostSchema>;
 
 /** POST /api/v0/imc-dashboard/history?team= — 화면이 바꾼 칸들을 남긴다 (같은 값이면 남기지 않음). */
 export async function postImcDashHistory(caller: NeotmsCaller, request: RequestData, input: ImcDashHistoryPost): Promise<ResponseData<string>> {
-  if (!canUseImcSheet(caller)) return FORBIDDEN_VIEW;
+  // 볼 수 있는지는 길(route)의 DASHBOARD_IMC_READ 권한이 정한다 (팀장님 2026-12-10, db/039 — 예전에는 IMC 속성).
   return runDb("imc dashboard history", async () => {
     const who = await resolve(caller, request);
     if (!who) return NO_TEAM;
@@ -452,7 +451,7 @@ export async function postImcDashHistory(caller: NeotmsCaller, request: RequestD
  * 다른 사람이 고친 것을 보는 곳 (팀장님 2026-12-09 '다른 사람의 수정도 내가 볼 수 있게').
  */
 export async function listImcDashHistory(caller: NeotmsCaller, request: RequestData): Promise<ResponseData<{ items: ImcDashHistoryEntry[] } | string>> {
-  if (!canUseImcSheet(caller)) return FORBIDDEN_VIEW;
+  // 볼 수 있는지는 길(route)의 DASHBOARD_IMC_READ 권한이 정한다 (팀장님 2026-12-10, db/039 — 예전에는 IMC 속성).
   const key = (request.queryParams["key"] ?? "").trim();
   if (key.length > 300) return badRequest("key 가 올바르지 않습니다.");
   return runDb("imc dashboard history list", async () => {

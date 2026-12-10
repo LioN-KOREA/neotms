@@ -450,3 +450,10 @@ ${customRow("레이아웃", choices.layoutText)}${gap}
 
   return { subject, html };
 }
+
+/**
+ * 인계 메일 본문 + 서명 — 표와 서명 사이에 빈 줄 하나 (팀장님 2026-12-10, 너무 빽빽해서).
+ * 미리보기와 발송이 같은 것을 쓴다. 서명이 없으면 빈 줄도 넣지 않는다.
+ */
+export const withSignature = (html: string, signatureHtml?: string | null): string =>
+  signatureHtml?.trim() ? `${html}<div><br></div>${signatureHtml}` : html;

@@ -42,7 +42,7 @@ import type { HandoverMailSend } from "../neotms.schemas.js";
 import { hiworksLogin, hiworksSendEmail } from "./HiworksClient.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import { HandoverJobsOps } from "./NeotmsHandover.dbops.js";
-import { composeHandoverMail } from "./NeotmsHandoverMail.js";
+import { composeHandoverMail, withSignature } from "./NeotmsHandoverMail.js";
 
 /** What the screen shows the user afterwards. The body is not returned - nothing would use it. */
 export type HandoverMailSent = { subject: string; recipient: string };
@@ -118,7 +118,7 @@ export async function sendHandoverMail(
      * from the client in the PO case.
      */
     // 서명은 인계 양식 바로 아래, 인용문 위 (팀장님 2026-12-07).
-    const html = `${mail.html}${input.signatureHtml ?? ""}${input.quotedHtml ?? ""}`;
+    const html = `${withSignature(mail.html, input.signatureHtml)}${input.quotedHtml ?? ""}`;
     const subject = input.subject || mail.subject;
 
     const sent = await hiworksSendEmail(

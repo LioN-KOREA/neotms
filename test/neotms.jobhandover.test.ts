@@ -371,7 +371,9 @@ describe("path in the screens", () => {
     expect(flow.indexOf('htmlFor="ho-path"')).toBeLessThan(flow.indexOf('htmlFor="ho-note"'));
     expect(flow).toContain("useState(props.projectPath ?? '')");
     expect(flow).toContain("onFocus={(e) => e.currentTarget.select()}");
-    expect(flow).toContain('sandbox="" srcDoc={preview.html}');
+    // 2026-12-10: 미리보기는 공용 메일 미리보기 창 (고칠 수 있고, [인계·발송] 이 그 창에만 있다).
+    expect(flow).toContain("<MailPreviewModal");
+    expect(flow).toContain("void submit(true, m)");
     expect(read("frontend/src/features/pmsheet/PmSheet.tsx")).toContain("📋 경로 복사");
   });
 });
@@ -664,5 +666,14 @@ describe("sheet: < > on translation/review arrival dates (2026-11-26)", () => {
     const s = require("fs").readFileSync(require("path").join(__dirname, "..", "frontend/src/features/pmsheet/PmSheet.tsx"), "utf8") as string;
     expect(s).toContain("(column.key === 'trEday' || column.key === 'rvEday') && editable");
     expect(s).toContain("shiftYmd(cur || emptyBase || '', days)");
+  });
+});
+
+describe("인계 메일 표와 서명 사이 빈 줄 (팀장님 2026-12-10)", () => {
+  test("서명이 있으면 빈 줄 하나, 없으면 그대로", async () => {
+    const { withSignature } = await import("../lambdas/neotms/nodejs/neotms/handover/NeotmsHandoverMail.js");
+    expect(withSignature("<table></table>", "<p>서명</p>")).toBe("<table></table><div><br></div><p>서명</p>");
+    expect(withSignature("<table></table>", "")).toBe("<table></table>");
+    expect(withSignature("<table></table>", undefined)).toBe("<table></table>");
   });
 });

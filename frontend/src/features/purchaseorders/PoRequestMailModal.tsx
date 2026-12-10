@@ -15,6 +15,7 @@ import { parseEmailChip } from '@/shared/ui/emailChipParse'
 import { ReplyThreadPicker } from '@/features/mail/ReplyThreadPicker'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
+import { MailPreviewModal } from '@/shared/ui/MailPreviewModal'
 import { StoredAccount } from '@/shared/ui/StoredAccount'
 import ui from '@/shared/ui/ui.module.css'
 import koTemplate from './mail/requestMail.ko.html?raw'
@@ -183,18 +184,28 @@ export function PoRequestMailModal({ pos, customerName, onClose, onSent }: Props
     subject.trim().length > 0 &&
     (useStored || (hiworksId.trim().length > 0 && hiworksPassword.length > 0))
 
-  const onSubmit = async () => {
+  /**
+   * [보내기] → 메일 미리보기 (팀장님 2026-12-10: 메일은 반드시 미리보기를 거쳐 보낸다).
+   * 미리보기에서 고친 본문은 [‹ 돌아가기] 때 이 창 편집기로 돌아온다(형태 칸 표시는 양식의 표시를 다시 붙인다).
+   */
+  const [review, setReview] = useState<{ subject: string; html: string } | null>(null)
+  const openReview = () => {
     if (!canSend || !editor.current) return
+    setReview({ subject: subject.trim(), html: cleanForSend(editor.current.innerHTML) })
+  }
+
+  const onSubmit = async (draft: { subject: string; html: string }) => {
+    if (!canSend) return
     const sent = await sendMail.mutateAsync({
       poId: first.id,
       input: {
         poIds: pos.map((p) => p.id),
-        subject: subject.trim(),
+        subject: draft.subject.trim(),
         /*
          * 인용문은 **본문 뒤에** 붙는다 — 답장이 읽히는 순서다: 지금 하는 말, 그다음에 그것이
          * 답하는 말. 서버가 감싼 HTML 이므로 여기서 다시 손대지 않는다.
          */
-        html: cleanForSend(editor.current.innerHTML) + (quoted?.quotedHtml ?? ''),
+        html: draft.html + (quoted?.quotedHtml ?? ''),
         recipients: to.map((c) => c.email),
         cc: cc.map((c) => c.email),
         bcc: bcc.map((c) => c.email),
@@ -245,8 +256,8 @@ export function PoRequestMailModal({ pos, customerName, onClose, onSent }: Props
           <button type="button" className={ui.btn} onClick={onClose} disabled={pending}>
             취소
           </button>
-          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => void onSubmit()} disabled={!canSend}>
-            {sendMail.isPending ? '보내는 중…' : '보내기'}
+          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={openReview} disabled={!canSend} title="보낼 메일을 확인한 뒤 발송합니다">
+            {sendMail.isPending ? '보내는 중…' : '메일 미리보기 ›'}
           </button>
         </>
       }
@@ -487,6 +498,33 @@ export function PoRequestMailModal({ pos, customerName, onClose, onSent }: Props
         메일은 <strong>본인의 하이웍스 계정</strong>에서 발송되며 보낸메일함에도 저장됩니다.
         {useStored ? ' 내 정보에 저장한 계정으로 보냅니다.' : ''}
       </InfoNotice>
+      {review ? (
+        <MailPreviewModal
+          subject={review.subject}
+          html={review.html}
+          to={to.map((c) => c.email)}
+          cc={cc.map((c) => c.email)}
+          bcc={bcc.map((c) => c.email)}
+          attachments={attached.map((a) => a.fileName)}
+          tailHtml={quoted?.quotedHtml}
+          sendLabel="발송"
+          canSend={canSend}
+          pending={sendMail.isPending}
+          onClose={() => setReview(null)}
+          onBack={(m) => {
+            // 미리보기에서 본문을 고쳤을 때만 이 창 편집기에 되돌려 넣는다.
+            if (m.html !== review.html && editor.current) {
+              editor.current.innerHTML = m.html
+              setEdited(true)
+            }
+            if (m.subject !== review.subject) setSubject(m.subject)
+            setReview(null)
+          }}
+          onSend={(m) => {
+            void onSubmit(m).finally(() => setReview(null))
+          }}
+        />
+      ) : null}
     </Modal>
   )
 }

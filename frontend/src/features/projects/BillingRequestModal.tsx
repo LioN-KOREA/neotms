@@ -9,13 +9,14 @@
  *   * 메일은 billingRequestMail.ts 양식으로 화면에서 만든다 — [메일 미리보기] 에서 제목·본문을 고칠 수 있다 (팀장님 2026-12-07).
  *   * 요청하면 경영지원부에 앱 알림, 그리고 (고르면) 본인 하이웍스 계정으로 메일.
  */
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { REQUEST_METHODS, useCreateBillingRequest, useProjectBilling } from '@/apis/billing.api'
 import { useHiworksCredential, useMailSignature, useProject } from '@/apis/queries/neotms.query'
 import koTemplate from '@/features/purchaseorders/mail/requestMail.ko.html?raw'
 import { DateField } from '@/shared/ui/DateField'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
+import { MailPreviewModal } from '@/shared/ui/MailPreviewModal'
 import { NumberInput } from '@/shared/ui/NumberInput'
 import { StoredAccount } from '@/shared/ui/StoredAccount'
 import { CcFavorites } from '@/features/projects/CcFavorites'
@@ -23,7 +24,7 @@ import { EmailChips, type EmailChip } from '@/shared/ui/EmailChips'
 import { parseEmailChip } from '@/shared/ui/emailChipParse'
 import ui from '@/shared/ui/ui.module.css'
 import { billingMailBody, billingMailSubject, dueDayLabel, signatureHtml } from './billingRequestMail'
-import { requestDefaults, vatOfRequest } from './billingRequestMath'
+import { requestDefaults, supplyOfTotal, vatOfRequest } from './billingRequestMath'
 
 /** 받는 사람 기본값 (팀장님 2026-12-07). */
 const DEFAULT_TO = 'biz@lion-korea.com'
@@ -48,6 +49,10 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
   const signature = useMailSignature()
   const [method, setMethod] = useState('세금계산서')
   const [amount, setAmount] = useState<string | null>(null)
+  /** 청구액 입력 기준 — 공급가(기본) ⇄ 부·포 (팀장님 2026-12-10). 저장·메일은 언제나 공급가. */
+  const [inclInput, setInclInput] = useState(false)
+  /** 부·포로 치는 중인 글자 — 공급가로 바꿨다 되돌릴 때 반올림으로 숫자가 튀지 않게 그대로 보여 준다. */
+  const [inclTyped, setInclTyped] = useState<string | null>(null)
   const [dueDay, setDueDay] = useState('')
   const [memo, setMemo] = useState('')
   const [sendMail, setSendMail] = useState(true)
@@ -138,19 +143,16 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
       isDirty={method !== '세금계산서' || amount !== null || !!memo || !!dueDay || mailEdit !== null || cc.length > 0 || bcc.length > 0 || to.map((c) => c.email).join() !== DEFAULT_TO}
       footer={
         <>
-          {/* 메일 미리보기 | 청구 요청 | 취소 (팀장님 2026-12-07) */}
-          <button
-            type="button"
-            className={ui.btn}
-            onClick={() => setPreviewing(true)}
-            disabled={pending || !sendMail || !composed}
-            title={sendMail ? '경영지원부에 갈 메일을 보고 고칩니다' : '하이웍스 메일 보내기를 켜면 볼 수 있습니다'}
-          >
-            메일 미리보기
-          </button>
-          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => void submit()} disabled={!canSend}>
-            {pending ? '보내는 중…' : '청구 요청'}
-          </button>
+          {/* 메일을 보내면 반드시 미리보기를 거친다 (팀장님 2026-12-10) — 메일을 끄면 바로 청구 요청. */}
+          {sendMail ? (
+            <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => setPreviewing(true)} disabled={!canSend || !composed} title="보낼 메일을 확인한 뒤 청구 요청합니다">
+              메일 미리보기 ›
+            </button>
+          ) : (
+            <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => void submit()} disabled={!canSend}>
+              {pending ? '보내는 중…' : '청구 요청'}
+            </button>
+          )}
           <button type="button" className={ui.btn} onClick={onClose} disabled={pending}>
             취소
           </button>
@@ -189,18 +191,49 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
             </div>
             <div className={ui.field}>
               <label className={`${ui.label} ${ui.required}`} htmlFor="brq-amount">
-                청구액 (공급가)
+                청구액 ({inclInput ? '부가세 포함' : '공급가'})
               </label>
-              <NumberInput
-                id="brq-amount"
-                value={shown}
-                onValueChange={(v) => {
-                  const n = Number(v.replace(/,/g, ''))
-                  setAmount(v !== '' && n > d.left ? String(d.left) : v)
-                }}
-                disabled={pending}
-                title={`최대 ${won(d.left)}`}
-              />
+              <div style={{ display: 'flex', gap: 4, alignItems: 'stretch' }}>
+                <NumberInput
+                  id="brq-amount"
+                  style={{ flex: 1, minWidth: 0 }}
+                  value={inclInput ? (inclTyped ?? (shown === '' ? '' : String(amt + vat))) : shown}
+                  onValueChange={(v) => {
+                    const n = Number(v.replace(/,/g, ''))
+                    if (!inclInput) {
+                      setAmount(v !== '' && n > d.left ? String(d.left) : v)
+                      return
+                    }
+                    // 부·포로 친 금액 → 공급가로 바꿔 보관. 남은 금액(공급가)을 넘으면 남은 금액까지.
+                    const supply = v === '' ? 0 : supplyOfTotal(n, data!)
+                    if (v !== '' && supply > d.left) {
+                      setAmount(String(d.left))
+                      setInclTyped(null)
+                    } else {
+                      setAmount(v === '' ? '' : String(supply))
+                      setInclTyped(v)
+                    }
+                  }}
+                  disabled={pending}
+                  title={`최대 ${won(inclInput ? d.left + (data ? vatOfRequest(d.left, data) : 0) : d.left)}`}
+                />
+                {/* 공급가 ⇄ 부·포 — 다른 창(작업 창·IMC)과 같은 단추, 기본은 공급가 (팀장님 2026-12-10) */}
+                <button
+                  type="button"
+                  className={`${ui.vatBasisBtn} ${inclInput ? ui.vatIncl : ui.vatSupply}`}
+                  aria-pressed={inclInput}
+                  aria-label={`청구액 입력 기준: ${inclInput ? '부가세 포함' : '공급가'} (눌러서 바꾸기)`}
+                  title={`지금: ${inclInput ? '부가세 포함 금액으로 입력 — 공급가로 바꿔 요청합니다' : '공급가로 입력'} · 누르면 ${inclInput ? '공급가' : '부가세 포함'}로 바뀝니다`}
+                  disabled={pending}
+                  onClick={() => {
+                    setInclInput((x) => !x)
+                    setInclTyped(null)
+                  }}
+                >
+                  <span className={ui.vatBasisIcon}>⇄</span>
+                  {inclInput ? '부·포' : '공급가'}
+                </button>
+              </div>
               {/* +천만 +백만 +십만 +만 — 지금 금액에 더한다, 남은 금액을 넘으면 남은 금액까지 (팀장님 2026-12-07) */}
               <div style={{ display: 'flex', gap: 3, flexWrap: 'wrap', marginTop: 3 }}>
                 {(
@@ -216,14 +249,18 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
                     type="button"
                     className={`${ui.btn} ${ui.btnSm}`}
                     disabled={pending}
-                    onClick={() => setAmount(String(Math.min(d.left, amt + add)))}
+                    onClick={() => {
+                      // 보이는 금액에 더한다 — 부·포로 보고 있으면 포함 금액에 더해 공급가로 바꾼다.
+                      setInclTyped(null)
+                      setAmount(String(Math.min(d.left, inclInput ? supplyOfTotal(amt + vat + add, data!) : amt + add)))
+                    }}
                   >
                     {label}
                   </button>
                 ))}
               </div>
               <span className={ui.hint}>
-                부가세 {won(vat)} · 합계 {won(amt + vat)}
+                {inclInput ? `공급가 ${won(amt)} · 부가세 ${won(vat)}` : `부가세 ${won(vat)} · 합계 ${won(amt + vat)}`}
               </span>
             </div>
             <DateField id="brq-day" label={dueDayLabel(method)} value={dueDay} onChange={setDueDay} disabled={pending} />
@@ -343,81 +380,27 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
         </div>
       )}
       {previewing && mail ? (
-        <BillingMailPreview
+        <MailPreviewModal
           subject={mail.subject}
           html={mail.html}
+          to={to.map((c) => c.email)}
+          cc={cc.map((c) => c.email)}
+          bcc={bcc.map((c) => c.email)}
+          note="발송과 함께 경영지원부에 청구 요청이 등록됩니다."
+          sendLabel="청구 요청·발송"
+          canSend={canSend}
+          pending={pending}
           onClose={() => setPreviewing(false)}
-          onApply={(m) => {
+          onBack={(m) => {
             setMailEdit(m)
             setPreviewing(false)
           }}
-          canSend={canSend}
-          pending={pending}
-          onApplySend={(m) => {
+          onSend={(m) => {
             setMailEdit(m)
-            setPreviewing(false)
-            void submit(m)
+            void submit(m).finally(() => setPreviewing(false))
           }}
         />
       ) : null}
-    </Modal>
-  )
-}
-
-/** 메일 미리보기 — 제목과 본문(서명 포함)을 고칠 수 있다. [적용] 하면 그 메일로 보낸다. 인보이스 제출 메일도 같이 쓴다. */
-export function BillingMailPreview(props: {
-  subject: string
-  html: string
-  onClose: () => void
-  onApply: (m: { subject: string; html: string }) => void
-  /** [적용·청구요청] — 고친 메일로 바로 요청까지 (팀장님 2026-12-07). */
-  onApplySend: (m: { subject: string; html: string }) => void
-  canSend: boolean
-  pending: boolean
-  /** 첫 버튼 글자 — 기본 '적용·청구요청' (인보이스 제출 메일은 '적용·제출'). */
-  sendLabel?: string
-}) {
-  const [subject, setSubject] = useState(props.subject)
-  const [edited, setEdited] = useState(false)
-  const editor = useRef<HTMLDivElement>(null)
-  const { html } = props
-  useEffect(() => {
-    if (editor.current) editor.current.innerHTML = html
-  }, [html])
-  const current = () => ({ subject: subject.trim() || props.subject, html: editor.current?.innerHTML ?? props.html })
-  return (
-    <Modal
-      title="메일 미리보기"
-      onClose={props.onClose}
-      width={760}
-      isDirty={edited || subject !== props.subject}
-      footer={
-        <>
-          {/* 적용·청구요청 | 적용 | 취소 — 취소 말고는 색 (팀장님 2026-12-07) */}
-          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => props.onApplySend(current())} disabled={!props.canSend || props.pending}>
-            {props.sendLabel ?? '적용·청구요청'}
-          </button>
-          <button type="button" className={`${ui.btn} ${ui.btnBilling}`} onClick={() => props.onApply(current())} disabled={props.pending}>
-            적용
-          </button>
-          <button type="button" className={ui.btn} onClick={props.onClose}>
-            취소
-          </button>
-        </>
-      }
-    >
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="brq-mail-subject">
-            제목
-          </label>
-          <input id="brq-mail-subject" className={ui.input} value={subject} onChange={(e) => setSubject(e.target.value)} />
-        </div>
-        <div className={ui.field}>
-          <span className={ui.label}>본문 (바로 고칠 수 있습니다)</span>
-          <div ref={editor} className={ui.mailEditor} contentEditable suppressContentEditableWarning onInput={() => setEdited(true)} aria-label="메일 본문" />
-        </div>
-      </div>
     </Modal>
   )
 }

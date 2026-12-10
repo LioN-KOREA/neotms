@@ -4,6 +4,7 @@ import { groupNumberText, parseTimeText, shiftHour, stripNumberText } from "../f
 describe("24-hour time text", () => {
   it("accepts two digits as whole hours", () => {
     expect(parseTimeText("23")).toBe("23:00");
+    expect(parseTimeText("-")).toBe("");
     expect(parseTimeText("9")).toBe("09:00");
     expect(parseTimeText("0")).toBe("00:00");
   });

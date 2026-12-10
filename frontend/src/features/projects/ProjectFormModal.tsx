@@ -6,6 +6,7 @@ import {
   COIN_CODES,
   MONEY_STATE_UNPAID,
   PROJECT_MONEY_STATES,
+  PROJECT_STATE_ACTIVE,
   PROJECT_STATE_QUOTE,
   projectStatesFor,
   unsetPlaceholder,
@@ -34,7 +35,7 @@ import ui from '@/shared/ui/ui.module.css'
 import { CustomerPicker } from '@/features/customers/CustomerPicker'
 import { StaffPicker } from '@/features/staff/StaffPicker'
 import { useProjectBilling } from '@/apis/billing.api'
-import { mayProcessBilling } from '@/shared/billingAccess'
+import { mayHandleBillingRequests } from '@/shared/billingAccess'
 import { ProjectBillingTab } from './ProjectBillingTab'
 import { defaultCorpPrefix, PROJECT_CORPS } from './corps'
 import { askCloseUnconfirmed } from './billingClose'
@@ -92,6 +93,9 @@ interface Props {
  */
 /** 입금 칸을 보일지. 경영지원부 역할이 정해지면 그 역할 권한으로 바꾼다. */
 const SHOW_MONEY_STATE = false
+
+/** 새 프로젝트의 진행 상태 기본값 — IMC 는 보통 확정된 건을 등록하므로 '진행' (팀장님 2026-12-10), 나머지는 '견적'. */
+const defaultStateFor = (kind: ProjectKind) => (kind === 'imc' ? PROJECT_STATE_ACTIVE : PROJECT_STATE_QUOTE)
 
 export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'general' }: Props) {
   const isEdit = !!project
@@ -202,7 +206,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
     cusMgrName: project?.cusMgrName ?? '',
     prjField: project?.prjField ?? '',
     prjField2: project?.prjField2 ?? '',
-    prjState: project?.prjState ?? PROJECT_STATE_QUOTE,
+    prjState: project?.prjState ?? defaultStateFor(kind),
     prjMoneyState: project?.prjMoneyState ?? MONEY_STATE_UNPAID,
     /*
      * 신규는 시작일이 **지금**이다. 거의 모든 프로젝트가 등록하는 날 시작하므로, 비워 두고
@@ -238,6 +242,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
     if (!isEdit) {
       if (next !== 'translation') set('prjSdayTime', '')
       else if (!form.prjSdayTime) set('prjSdayTime', nowTimeKst())
+      // 진행 상태 기본값도 모양을 따라간다(IMC=진행) — 손으로 바꾼 값이면 그대로 둔다.
+      if (form.prjState === defaultStateFor(kind)) set('prjState', defaultStateFor(next))
     }
     // 총괄PM 은 어느 모양이든 한 명(팀장님 2026-12-09) — IMC·MICE 로 가면 담당PM 맨 앞에 넣는다.
     if (next !== 'translation') setPms((list) => withLead(list, pm, pm))
@@ -396,6 +402,59 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
     close()
   }
 
+  // IMC 등록 창 배치 (팀장님 2026-12-10): 진행 상태는 업체 담당자 오른쪽, 통화는 분야 왼쪽 — 같은 칸을 두 자리에서 쓴다.
+  const imc = kind === 'imc'
+  const stateField = (
+    <div className={ui.field}>
+      <label className={ui.label} htmlFor="prj-state">
+        진행 상태
+      </label>
+      <select
+        id="prj-state"
+        className={ui.select}
+        value={form.prjState}
+        onChange={(e) => set('prjState', e.target.value)}
+      >
+        {/*
+         * '선택 없음' 이 없다. 상태 없는 프로젝트는 업무상 존재하지 않고, 그 항목이 첫
+         * 번째에 있던 동안에는 기본값이 사실상 "상태 없음" 이었다 — 지금은 `견적` 이다.
+         *
+         * 이미 비어 있는 행을 수정할 때만 항목이 돌아온다(`unsetPlaceholder` 주석). 그
+         * 라벨이 '지정 없음' 인 것도 그 함수가 정한다.
+         */}
+        {unsetState ? <option value="">{unsetState}</option> : null}
+        {/* 목록에 없는 값이 저장되어 있어도 지워지지 않게 한다 — neotms.codes.ts */}
+        {codeOptions(projectStatesFor(kind === 'imc'), form.prjState).map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+  /* 통화 — 번역·MICE 는 진행 상태 바로 오른쪽 (팀장님 2026-12-07), IMC 는 분야 왼쪽 (2026-12-10). */
+  const coinField = (
+    <div className={ui.field}>
+      <label className={ui.label} htmlFor="prj-coin">
+        통화
+      </label>
+      <select
+        id="prj-coin"
+        className={ui.select}
+        value={form.coinCode}
+        onChange={(e) => set('coinCode', e.target.value)}
+      >
+        {/* '선택 없음' 이 없다 — 통화 없는 금액은 금액이 아니다. `unsetCoin` 주석 참고. */}
+        {unsetCoin ? <option value="">{unsetCoin}</option> : null}
+        {codeOptions(COIN_CODES, form.coinCode).map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+    </div>
+  )
+
   return (
     <Modal
       title={isEdit ? '프로젝트 수정' : '프로젝트 등록'}
@@ -474,7 +533,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
           inputs={billingInputs}
           onInputs={setBillingInputs}
           showRequests
-          canProcess={mayProcessBilling(profile)}
+          canProcess={mayHandleBillingRequests(profile)}
           onNotice={setBillingNotice}
           disabled={pending}
         />
@@ -533,6 +592,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
           모달 폭(720px)에서 셋을 한 줄에 놓는다. 좁은 화면에서는 둘 + 하나로 접히고, 그때도
           순서는 그대로다 — 고객사가 먼저인 것은 셋 중 유일한 필수 항목이기 때문이다.
         */}
+        {/* 같은 줄 칸끼리 입력란 높이를 맞춘다(.alignRow) — IMC 만, 나머지는 예전 자동 배치(.contentsBox) (팀장님 2026-12-10). */}
+        <div className={imc ? ui.alignRow : ui.contentsBox}>
         <div className={ui.field}>
           <CustomerPicker
             suggest
@@ -586,6 +647,9 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
               </button>
             </span>
           ) : null}
+        </div>
+
+        {imc ? stateField : null}
         </div>
 
         {askNewContact && showNewContact ? (
@@ -659,6 +723,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
           </p>
         ) : null}
 
+        {/* 총괄PM · 담당PM · 영업담당 한 줄 (IMC, 팀장님 2026-12-10) — 담당PM 설명·칩이 늘어도 입력란 줄은 맞는다. */}
+        <div className={imc ? ui.alignRow : ui.contentsBox}>
         <div className={ui.field}>
           <StaffPicker
             attribute={PM_ATTRIBUTE}
@@ -709,53 +775,10 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
           />
         </div>
 
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="prj-state">
-            진행 상태
-          </label>
-          <select
-            id="prj-state"
-            className={ui.select}
-            value={form.prjState}
-            onChange={(e) => set('prjState', e.target.value)}
-          >
-            {/*
-             * '선택 없음' 이 없다. 상태 없는 프로젝트는 업무상 존재하지 않고, 그 항목이 첫
-             * 번째에 있던 동안에는 기본값이 사실상 "상태 없음" 이었다 — 지금은 `견적` 이다.
-             *
-             * 이미 비어 있는 행을 수정할 때만 항목이 돌아온다(`unsetPlaceholder` 주석). 그
-             * 라벨이 '지정 없음' 인 것도 그 함수가 정한다.
-             */}
-            {unsetState ? <option value="">{unsetState}</option> : null}
-            {/* 목록에 없는 값이 저장되어 있어도 지워지지 않게 한다 — neotms.codes.ts */}
-            {codeOptions(projectStatesFor(kind === 'imc'), form.prjState).map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
         </div>
 
-        {/* 통화는 진행 상태 바로 오른쪽 (팀장님 2026-12-07) */}
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="prj-coin">
-            통화
-          </label>
-          <select
-            id="prj-coin"
-            className={ui.select}
-            value={form.coinCode}
-            onChange={(e) => set('coinCode', e.target.value)}
-          >
-            {/* '선택 없음' 이 없다 — 통화 없는 금액은 금액이 아니다. `unsetCoin` 주석 참고. */}
-            {unsetCoin ? <option value="">{unsetCoin}</option> : null}
-            {codeOptions(COIN_CODES, form.coinCode).map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </div>
+        {imc ? null : stateField}
+        {imc ? null : coinField}
 
         {/* 청구상태·정산상태 — 통화 아래 한 줄에 나란히 (팀장님 2026-12-07). (2026-12-04, db/027) 고치는 칸이 아니라 청구 요청·청구·정산 탭에서 자동으로 정해진다. */}
         {project ? (
@@ -827,6 +850,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
               value: form.prjSdayTime,
               onChange: (v) => set('prjSdayTime', v),
               ariaLabel: '시작 시각',
+              // IMC·MICE 는 시각을 보통 쓰지 않아 빈 칸을 '-' 로 (팀장님 2026-12-10).
+              emptyText: multiPm ? '-' : undefined,
             }}
           />
 
@@ -840,6 +865,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
               value: form.prjEdayTime,
               onChange: (v) => set('prjEdayTime', v),
               ariaLabel: '마감시각',
+              emptyText: multiPm ? '-' : undefined,
             }}
           >
             <span className={ui.hint}>시각을 비워 두면 '그날 중' 으로 봅니다.</span>
@@ -862,6 +888,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
          * 속하는지의 표가 있어야 하는데, 그 표는 이 회사가 정할 일이고 유지보수 화면에서 목록을
          * 고치면 곧 어긋난다 — 016 헤더가 같은 판단을 적어 두고 있다.
          */}
+        <div className={imc ? ui.alignRow : ui.contentsBox}>
+        {imc ? coinField : null}
         <div className={ui.field}>
           <label className={ui.label} htmlFor="prj-field">
             분야
@@ -875,17 +903,22 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
           />
         </div>
 
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="prj-field2">
-            세부 분야
-          </label>
-          <CodeSelect
-            id="prj-field2"
-            domain={CODE_DOMAIN.FIELD}
-            value={form.prjField2}
-            onChange={(v) => set('prjField2', v)}
-            placeholder={unsetPlaceholder(isEdit, form.prjField2)}
-          />
+        {/* 세부 분야 — IMC·MICE 창에서는 없앰 (팀장님 2026-12-10). 저장된 값은 그대로 둔다. */}
+        {multiPm ? null : (
+          <div className={ui.field}>
+            <label className={ui.label} htmlFor="prj-field2">
+              세부 분야
+            </label>
+            <CodeSelect
+              id="prj-field2"
+              domain={CODE_DOMAIN.FIELD}
+              value={form.prjField2}
+              onChange={(v) => set('prjField2', v)}
+              placeholder={unsetPlaceholder(isEdit, form.prjField2)}
+            />
+          </div>
+        )}
+
         </div>
 
         {/* 경로 — 프로젝트의 NAS 경로를 붙여 넣는 칸 (팀장님 2026-11-25). */}
