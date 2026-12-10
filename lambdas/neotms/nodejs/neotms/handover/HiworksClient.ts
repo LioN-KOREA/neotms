@@ -204,64 +204,155 @@ export interface HiworksAttachmentResult {
 }
 
 export async function fetchLargeDataHTTP(
-  url: string,
-  options: {
-    method?: string;
-    headers?: Record<string, string>;
-    body: ReadableStream<Uint8Array>;
-  }
+    url: string,
+    options: {
+        method?: string;
+        headers?: Record<string, string>;
+        body: ReadableStream<Uint8Array>;
+    }
 ) {
-  const parsedUrl = new URL(url);
-  const transport = parsedUrl.protocol === 'http:' ? http : https;
+    const parsedUrl = new URL(url);
+    const transport = parsedUrl.protocol === 'http:' ? http : https;
 
-  // Convert your existing Web ReadableStream to a Node Readable (zero buffering)
-  const nodeBody = Readable.fromWeb(options.body as any);
+    // Convert your existing Web ReadableStream to a Node Readable (zero buffering)
+    const nodeBody = Readable.fromWeb(options.body as any);
 
-  return new Promise<{
-    ok: boolean;
-    status: number;
-    text: () => Promise<string>;
-    json: () => Promise<any>;
-  }>((resolve, reject) => {
-    const req = transport.request(
-      parsedUrl,
-      {
-        method: options.method ?? 'POST',
-        headers: options.headers,
-      },
-      (res) => {
-        const chunks: Buffer[] = [];
-        res.on('data', (chunk) => chunks.push(chunk));
-        res.on('end', () => {
-          const raw = Buffer.concat(chunks).toString('utf8');
-          const status = res.statusCode ?? 500;
-          resolve({
-            ok: status >= 200 && status < 300,
-            status,
-            text: async () => raw,
-            json: async () => JSON.parse(raw),
-          });
+    return new Promise<{
+        ok: boolean;
+        status: number;
+        text: () => Promise<string>;
+        json: () => Promise<any>;
+    }>((resolve, reject) => {
+        const req = transport.request(
+            parsedUrl,
+            {
+                method: options.method ?? 'POST',
+                headers: options.headers,
+            },
+            (res) => {
+                const chunks: Buffer[] = [];
+                res.on('data', (chunk) => chunks.push(chunk));
+                res.on('end', () => {
+                    const raw = Buffer.concat(chunks).toString('utf8');
+                    const status = res.statusCode ?? 500;
+                    resolve({
+                        ok: status >= 200 && status < 300,
+                        status,
+                        text: async () => raw,
+                        json: async () => JSON.parse(raw),
+                    });
+                });
+            }
+        );
+
+        req.on('error', reject);
+
+        // Manually pump chunks with strict TCP 'drain' backpressure
+        (async () => {
+            try {
+                for await (const chunk of nodeBody) {
+                    if (!req.write(chunk)) {
+                        await new Promise<void>((r) => req.once('drain', r));
+                    }
+                }
+                req.end();
+            } catch (err) {
+                req.destroy(err as Error);
+                reject(err);
+            }
+        })();
+    });
+}
+
+export interface HiworksDocumentApproverUser {
+    groupNodeId: string,
+    groupName: string, // 부서명
+    userName: string, // 성명
+    userId: string,
+    userAccountId: string,
+    userPosition: string, //직책
+}
+export async function getCompanyDocumentApprovers({ sessionId, officeId }: HiworksAuthData)
+    : Promise<HiworksAPIResult<HiworksDocumentApproverUser[] | null>> {
+    try {
+        const res = await fetch("https://approval.office.hiworks.com/lion-korea.com/approval/universal_ajax/", {
+            "headers": {
+                ...REQUEST_HEADERS_BASE,
+                "accept": "*/*",
+                "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
+                "priority": "u=1, i",
+                "x-requested-with": "XMLHttpRequest",
+                "cookie": `h_officeid=${officeId}; PHPSESSID=${sessionId};`,
+                "Referer": "https://approval.office.hiworks.com/lion-korea.com/approval/document/write"
+            },
+            "body": "pMenu=members&pCallback=ApprovalUniversalTree.resultMembers",
+            "method": "POST"
         });
-      }
-    );
-
-    req.on('error', reject);
-
-    // Manually pump chunks with strict TCP 'drain' backpressure
-    (async () => {
-      try {
-        for await (const chunk of nodeBody) {
-          if (!req.write(chunk)) {
-            await new Promise<void>((r) => req.once('drain', r));
-          }
+        if (res.status !== 200) {
+            return { status: res.status, result: null }
         }
-        req.end();
-      } catch (err) {
-        req.destroy(err as Error);
-        reject(err);
-      }
-    })();
-  });
+        const results = await res.json();
+        if (!results || typeof results !== "object" || !("result" in results) || !Array.isArray(results.result)) {
+            return { status: 500, result: null }
+        }
+        const resArray: HiworksDocumentApproverUser[] = []
+        results.result.forEach(fe => {
+            const f = fe as Record<string, unknown>
+            const groupNodeId: string | null = typeof f['node_id'] === "string" ? f['node_id'] : null;
+            const groupName = typeof f['node_name'] === "string" ? f['node_name'] : null;
+            const userId = typeof f['user_no'] === "string" ? f['user_no'] : null;
+            const userName = typeof f['user_name'] === "string" ? f['user_name'] : null;
+            const userAccountId = typeof f['user_id'] === "string" ? f['user_id'] : null;
+            const userPosition = typeof f['position'] === "string" ? f['position'] : null;
+            if (groupNodeId && groupName && userId && userName && userAccountId && userPosition) {
+                resArray.push({ groupNodeId, groupName, userId, userName, userAccountId, userPosition });
+            }
+        })
+        return { status: 200, result: resArray }
+    } catch (err) {
+        return { status: -1, result: null }
+    }
+
+}
+
+export enum HiworksApprovalType {
+    APPROVAL_TYPE_APPROVER, // In Korean : 결재자
+    APPROVAL_TYPE_CONSENT, // In Korean : 합의
+    APPROVAL_TYPE_FINANCIAL_CONSENT, // In Korean : 재무합의
+    APPROVAL_TYPE_CC, // In Korean : 참조
+}
+
+export async function postCompanyDocumentForApproval({ sessionId, officeId }: HiworksAuthData, 
+    /* formId : number, */ senderNodeId: number, yearsPreserved: number, 
+    securityLevel: string /* S, A, etc.. */, 
+    approvers : { user : HiworksDocumentApproverUser, approvalType : HiworksApprovalType }[],
+    htmlContents : string) : Promise<HiworksAPIResult<number | null>> {
+    try {
+        const approvalLine = approvers.filter(fi => fi.approvalType !== HiworksApprovalType.APPROVAL_TYPE_CC).map((fi, idx) => ({user_no:fi.user.userAccountId,node_id:fi.user.groupNodeId,group:idx+1,seq:idx+1,approval_type:fi.approvalType===HiworksApprovalType.APPROVAL_TYPE_APPROVER?"A":fi.approvalType===HiworksApprovalType.APPROVAL_TYPE_CONSENT?"D":"E"}))
+        const res = await fetch("https://approval.office.hiworks.com/lion-korea.com/approval/document_ajax/", {
+            "headers": {
+                ...REQUEST_HEADERS_BASE,
+                "accept": "*/*",
+                "content-type": "application/x-www-form-urlencoded; charset=UTF-8",
+                "priority": "u=1, i",
+                "x-requested-with": "XMLHttpRequest",
+                "cookie": `h_officeid=${officeId}; PHPSESSID=${sessionId};`,
+                "Referer": "https://approval.office.hiworks.com/lion-korea.com/approval/document/write"
+            },
+            "body": `pMenu=save_document&pMode=WRITE&pExtraMode=&pDocumentNo=&pOriginalDocumentNo=&pFormNo=${1431}&pNodeId=${senderNodeId}&pPreservedTerm=${yearsPreserved}&pSecurityLevel=${securityLevel}&pFirstLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_APPROVER).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pSecondLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CONSENT).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pThirdLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_FINANCIAL_CONSENT).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pFourthLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CC).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pTitle=${htmlContents}&pCallback=ApprovalDocument.resultSaveDocument&pDocumentType=remittance&pApprovalMethod=ADEF&pDepartmentBox=%7B%22node_id%22%3A%22%22%2C%22node_name%22%3A%22%22%2C%22box_type%22%3A%22DEFAULT%22%7D&pSharedContent=&pUniversal=Y&pUniversalApprovalUsers=${encodeURIComponent(JSON.stringify([...approvalLine, ...approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CC).map((fi, idx) => ({user_no:fi.user.userAccountId,node_id:fi.user.groupNodeId,group:approvalLine.length+idx+1,seq:idx+1,approval_type:"F"}))]))}`,
+            "method": "POST"
+        });
+        if (!res || res.status !== 200) {
+            return { status : res?.status ?? -1, result : null }
+        }
+        const r = await res.json();
+        if (!r || typeof r !== "object" || !("document_no" in r) || typeof r.document_no !== "number") {
+            return { status : 204, result : null }
+        }
+        return { status : 200, result : r.document_no }
+    } catch (err) {
+        return { status: -1, result: null }
+    }
 }
 
 export async function attachFileToEmail({ sessionId, officeId }: HiworksAuthData, mailKey: string, fileToAttach: HiworksAttachmentSource): Promise<HiworksAPIResult<HiworksAttachmentResult | null>> {
@@ -318,7 +409,7 @@ export async function attachFileToEmail({ sessionId, officeId }: HiworksAuthData
     }
 }
 
-export const WRAP_ORIGINAL_EMAIL = (emailHtml : string) => `<div class="se-contents" role="textbox" style="box-sizing: content-box; font-family: &quot;맑은 고딕&quot;; font-size: 16px; line-height: 1.6;" data-document-fixed-width="false"><p style="margin: 0px;"><br></p><div id="reply_forward_body" class="se-div"><blockquote style="padding-left: 5px; padding-right: 0px; margin-left: 5px; margin-right: 0px; border-left: 2px solid rgb(0, 0, 0);">${emailHtml}</blockquote></div></div>`
+export const WRAP_ORIGINAL_EMAIL = (emailHtml: string) => `<div class="se-contents" role="textbox" style="box-sizing: content-box; font-family: &quot;맑은 고딕&quot;; font-size: 16px; line-height: 1.6;" data-document-fixed-width="false"><p style="margin: 0px;"><br></p><div id="reply_forward_body" class="se-div"><blockquote style="padding-left: 5px; padding-right: 0px; margin-left: 5px; margin-right: 0px; border-left: 2px solid rgb(0, 0, 0);">${emailHtml}</blockquote></div></div>`
 export const HIWORKS_ATTACHMENT_TEMPLATE: (files: HiworksLargeFileUploadResult[]) => string = (files) => `<div class="se-contents" role="textbox" style="box-sizing: content-box; font-family: &quot;맑은 고딕&quot;; font-size: 16px; line-height: 1.6;" data-document-fixed-width="false"><div class="se-div"><p style="margin: 0px;"><span>대용량 첨부파일 ${files.length}개 - 다운로드 기한 :&nbsp;</span><span>${`${files[0]?.deleteDate ?? "발송일로부터 14일"}`}</span><span>&nbsp;/ 최대&nbsp;</span><span>500</span><span>회 가능</span></p>${files.map(file => `<div class="se-div"><p style="margin: 0px;"><span class="se-drawing-object-wrapper se-image" style="text-indent: 0px; vertical-align: text-bottom; display: inline-block;"><img style="vertical-align: bottom; width: 16px; height: 16px;" src="https://static.hiworks.com/office/static/images/file_icon/pdf.png" width="16" height="16"></span><span>&nbsp;</span><a style="text-decoration: none; font-size: 14px; color: rgb(22, 63, 199);" data-href="${file.downloadUrl}" target="_blank" href="${file.downloadUrl}"><span>${file.fileName} (${file.fileSize}바이트)&nbsp;</span></a></p></div>`)}</div><hr><div class="se-div \&quot;se-contents\&quot;" data-document-fixed-width="\&quot;false\&quot;" role="\&quot;textbox\&quot;"><p style="margin: 0px;"><br></p></div></div>`
 export interface HiworksLargeFileUploadResult {
     deleteDate: string,
@@ -962,7 +1053,7 @@ export async function getHiworksEmailItem(
             textContent === null ||
             attachments === null
         ) { return { result: null, status: 500 } };
-        const mailAuth : HiworksEmailAuthInfoData = {
+        const mailAuth: HiworksEmailAuthInfoData = {
             authType: resultData.data.mail_auth?.auth_type ?? "",
             senderIp: resultData.data.mail_auth?.sender_ip ?? "",
             senderAddress: resultData.data.mail_auth?.sender_address ?? "",
