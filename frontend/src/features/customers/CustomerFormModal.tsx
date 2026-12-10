@@ -11,6 +11,7 @@ import { formatPhoneKr } from '@/shared/utils/inputText'
 import ui from '@/shared/ui/ui.module.css'
 import css from './customer.module.css'
 import { NumberInput } from '@/shared/ui/NumberInput'
+import { ContactListTable } from './ContactListTable'
 import { ContactSheet } from './ContactSheet'
 import { contactRowsOf, readContactRows, type ContactSheetRow } from './contactSheetModel'
 
@@ -253,36 +254,7 @@ export function CustomerFormModal({ customer, onClose, onSaved }: Props) {
          * 물어야 의미가 있는 질문이고, 그쪽은 `tranUpro` 로 남아 있다.
          */}
 
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="cus-mincost">
-            최소 수주 금액
-          </label>
-          <NumberInput
-            id="cus-mincost"
-            value={form.cusMincost}
-            onValueChange={(v) => set('cusMincost', v)}
-          />
-        </div>
-
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="cus-field">
-            분야
-          </label>
-          {/*
-           * 자유 입력란이었다. 그게 고객사를 등록할 수 없던 원인이다 — `customer.cus_field` 는
-           * `sys_code (code)` 를 참조하는 외래키이므로, 목록에 없는 값을 입력하면 저장이 23503
-           * 으로 거절되고 오류 메시지는 제약 이름만 말한다. 코드를 외워야 하는 입력란은
-           * 외우지 못하면 쓸 수 없는 입력란이다.
-           */}
-          <CodeSelect
-            id="cus-field"
-            domain={CODE_DOMAIN.FIELD}
-            value={form.cusField}
-            onChange={(v) => set('cusField', v)}
-            hint="이 고객사가 주로 의뢰하는 분야입니다. 비워 둘 수 있습니다."
-          />
-        </div>
-
+        {/* 우편번호 → 최소 수주 금액 → 분야 → 활성여부 순 (팀장님 2026-12-10). */}
         <div className={ui.field}>
           <label className={ui.label} htmlFor="cus-zip">
             우편번호
@@ -310,8 +282,37 @@ export function CustomerFormModal({ customer, onClose, onSaved }: Props) {
           </div>
         </div>
 
+        <div className={ui.field}>
+          <label className={ui.label} htmlFor="cus-mincost">
+            최소 수주 금액
+          </label>
+          <NumberInput
+            id="cus-mincost"
+            value={form.cusMincost}
+            onValueChange={(v) => set('cusMincost', v)}
+          />
+        </div>
+
+        <div className={ui.field}>
+          <label className={ui.label} htmlFor="cus-field">
+            분야
+          </label>
+          {/*
+           * 자유 입력란이었다. 그게 고객사를 등록할 수 없던 원인이다 — `customer.cus_field` 는
+           * `sys_code (code)` 를 참조하는 외래키이므로, 목록에 없는 값을 입력하면 저장이 23503
+           * 으로 거절되고 오류 메시지는 제약 이름만 말한다. 코드를 외워야 하는 입력란은
+           * 외우지 못하면 쓸 수 없는 입력란이다.
+           */}
+          <CodeSelect
+            id="cus-field"
+            domain={CODE_DOMAIN.FIELD}
+            value={form.cusField}
+            onChange={(v) => set('cusField', v)}
+          />
+        </div>
+
         {/*
-         * 활성여부 — 우편번호 오른쪽 (팀장님 2026-12-02, 예전 '거래 중' 체크박스). 이름표는 우편번호 이름표와,
+         * 활성여부 — 분야 오른쪽 (팀장님 2026-12-02 우편번호 오른쪽 → 2026-12-10 우편번호가 최소 수주 금액 앞으로 옮김, 예전 '거래 중' 체크박스). 이름표는 우편번호 이름표와,
          * [활성화|비활성화] 토글은 우편번호 입력란과 같은 줄·같은 높이. 설명은 마우스를 올리면.
          */}
         <div className={ui.field}>
@@ -371,12 +372,12 @@ export function CustomerFormModal({ customer, onClose, onSaved }: Props) {
         />
       </div>
 
-      {/* 담당자 목록 — 입력 파트와 떼어 아래에 (팀장님 2026-12-10). 저장된 담당자, 칸을 바로 고치거나 × 로 삭제. */}
+      {/* 담당자 목록 — 입력 파트와 떼어 아래에 (팀장님 2026-12-10). 시트가 아닌 일반 표, 줄마다 [수정]·[삭제]. */}
       <div className={`${ui.tgPanel} ${css.contacts}`} style={{ marginTop: 14 }}>
         <div className={ui.tgTitle}>
-          담당자 목록 <span className={ui.hint}>{readContactRows(listRows).contacts.length}명 · 칸을 눌러 바로 고치고, 줄 끝 × 로 삭제</span>
+          담당자 목록 <span className={ui.hint}>{readContactRows(listRows).contacts.length}명 · 줄 오른쪽 [수정]·[삭제] · 창 아래 [저장] 을 눌러야 저장됩니다</span>
         </div>
-        <ContactSheet
+        <ContactListTable
           rows={listRows}
           onChange={(next) => {
             setListRows(next)
@@ -384,9 +385,6 @@ export function CustomerFormModal({ customer, onClose, onSaved }: Props) {
           }}
           bad={listBad}
           disabled={pending}
-          height={260}
-          grow={false}
-          emptyText="아직 담당자가 없습니다."
         />
       </div>
       {contactError ? <div className={`${css.empty} ${css.error}`}>{contactError}</div> : null}

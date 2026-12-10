@@ -2,7 +2,8 @@
  * 입력창 시트 (팀장님 2026-12-10) — 등록창·수정창 안의 표 입력을 엑셀처럼. ReactGrid 4 한 장.
  * 원칙: `TMS 업데이트 프로젝트\neotms 시트 만들기 기본 원칙.md` 12장 '입력창 시트'.
  *
- *   - 모양: 맨 위 열 글자(A, B…) 줄 + 열 이름 줄(필수는 *) · 왼쪽 행 번호 · 눈금선 · 위쪽 수식 입력줄(주소 + 값)
+ *   - 모양: 맨 위 열 글자(A, B…) 줄 + 열 이름 줄(필수는 빨간 *) · 왼쪽 행 번호 · 눈금선 · 위쪽 수식 입력줄(주소 + 값)
+ *     열 글자·행 번호는 업무 워크시트처럼 가운데 정렬·회색 바탕 (팀장님 2026-12-10)
  *   - 칸: 한 번 누르기 = 선택, 바로 치기 = 통째로 바꿈, 더블클릭·F2 = 고치기, Enter/Tab/방향키, Esc = 취소, 한글 바로 치기
  *   - 범위: 끌기·Shift+방향키 선택, Ctrl+C 범위 복사(움직이는 점선), Delete 로 여러 칸 지우기, 채우기 손잡이
  *   - 붙여넣기: 엑셀·구글 시트에서 여러 줄 → 고른 칸부터 채우고 줄이 모자라면 늘림(grow), 남는 열은 버림
@@ -49,6 +50,12 @@ const RH = '__rh'
 const LETTER_ROW = '__letters'
 const NAME_ROW = '__names'
 const letter = (i: number) => String.fromCharCode(65 + i)
+/** 열 글자·행 번호 모양 — 업무 워크시트(PmSheet lettersRow·행 머리)와 같은 회색·가운데 (팀장님 2026-12-10). */
+const CORNER_BG = '#E8EAED'
+const LETTER_BG = '#F1F3F4'
+const ROWNO_BG = '#F8F9FA'
+const HEAD_INK = '#5F6368'
+const CENTER = { justifyContent: 'center', textAlign: 'center' } as const
 const ISO = /^\d{4}-\d{2}-\d{2}$/
 /** 날짜 칸 값 읽기 — 알아보면 `YYYY-MM-DD`, 아니면 그대로. */
 function readSheetDay(text: string): string {
@@ -139,11 +146,18 @@ export function InputSheet<R extends InputSheetRow>(props: {
   ]
   const head = (text: string, extra?: Partial<SheetHeaderCell>): SheetHeaderCell => ({ type: 'sheetHeader', text, nonEditable: true, ...extra })
   const gridRows: Row<SheetCell | SheetHeaderCell>[] = [
-    { rowId: LETTER_ROW, height: 20, cells: [head(''), ...columns.map((_, i) => head(letter(i), { inner: { color: '#888', fontSize: 11, fontWeight: 400 } }))] },
+    {
+      rowId: LETTER_ROW,
+      height: 20,
+      cells: [
+        head('', { style: { background: CORNER_BG } }),
+        ...columns.map((_, i) => head(letter(i), { inner: { ...CENTER, color: HEAD_INK, fontSize: 11, fontWeight: 400 }, style: { background: LETTER_BG } })),
+      ],
+    },
     {
       rowId: NAME_ROW,
       height: 26,
-      cells: [head(''), ...columns.map((c) => head(`${c.label}${c.required ? ' *' : ''}`))],
+      cells: [head('', { style: { background: ROWNO_BG } }), ...columns.map((c) => head(c.label, { required: c.required }))],
     },
     ...rows.map((row, r) => {
       const problem = props.bad?.get(r)
@@ -151,7 +165,7 @@ export function InputSheet<R extends InputSheetRow>(props: {
         rowId: row.key,
         height: 26,
         cells: [
-          head(String(r + 1), { inner: { color: problem ? '#d93025' : '#666', fontWeight: 400 } }),
+          head(String(r + 1), { inner: { ...CENTER, color: problem ? '#d93025' : HEAD_INK, fontSize: 11, fontWeight: 400 }, style: { background: problem ? '#FCE8E6' : ROWNO_BG } }),
           ...row.cells.map((v, c): SheetCell => {
             const col = columns[c]!
             const locked = disabled || !!col.readOnly

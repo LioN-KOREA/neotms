@@ -508,6 +508,8 @@ export interface SheetHeaderCell extends Cell {
   inner?: CSSProperties
   /** 왼쪽 위 모서리 칸: 누르면 시트 전체(모든 행·열)를 고른다 (팀장님 2026-12-03). */
   selectAll?: boolean
+  /** 필수 열 — 이름 뒤에 빨간 * (팀장님 2026-12-10, 입력창 시트). */
+  required?: boolean
 }
 
 /**
@@ -553,7 +555,7 @@ export class SheetHeaderTemplate implements CellTemplate<SheetHeaderCell> {
           cell.onMenu?.(e.clientX, e.clientY)
         }}
       >
-        {cell.onRename ? <HeaderName text={cell.text} onRename={cell.onRename} /> : <span className={css.headerText}>{cell.text}</span>}
+        {cell.onRename ? <HeaderName text={cell.text} onRename={cell.onRename} /> : <span className={css.headerText}>{cell.text}{cell.required ? <span style={{ color: '#d93025' }}> *</span> : null}</span>}
         {cell.onSettings ? (
           <button
             type="button"

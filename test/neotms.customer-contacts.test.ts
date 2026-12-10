@@ -64,10 +64,10 @@ describe("customer contacts: server", () => {
 describe("customer contacts: screens", () => {
   test("form: 활성여부 toggle right after 우편번호; contact input sheet + list sheet; contacts sent on save", () => {
     const f = read("frontend/src/features/customers/CustomerFormModal.tsx");
-    expect(f.indexOf("활성여부")).toBeGreaterThan(f.indexOf("set('cusZip'"));
+    expect(f.indexOf('id="cus-active-label"')).toBeGreaterThan(f.indexOf("set('cusZip'"));
     expect(f).toContain("{on ? '활성화' : '비활성화'}");
     expect(f).not.toContain('type="checkbox" checked={form.active}');
-    expect(f.indexOf("활성여부")).toBeLessThan(f.indexOf('htmlFor="cus-addr"'));
+    expect(f.indexOf('id="cus-active-label"')).toBeLessThan(f.indexOf('htmlFor="cus-addr"'));
     // 2026-12-10: 담당자는 입력창 시트 두 파트(담당자 입력 · 담당자 목록), 열 정의는 contactSheetModel.ts.
     const m = readFileSync(join(__dirname, "..", "frontend/src/features/customers/contactSheetModel.ts"), "utf8");
     for (const label of ["'이름'", "'부서'", "'직책'", "'연락처'", "'핸드폰'", "'이메일'", "'비고'"]) expect(m).toContain(label);
@@ -75,7 +75,18 @@ describe("customer contacts: screens", () => {
     expect(m).toContain("{ key: 'email', label: '이메일', required: true");
     expect(f).toContain("담당자 입력");
     expect(f).toContain("담당자 목록");
-    expect(f).toContain("grow={false}");
+    // 2026-12-10 (2): 목록은 시트가 아닌 일반 표(ContactListTable) — 줄마다 [수정]·[삭제], 머리글 색칠.
+    expect(f).toContain("<ContactListTable");
+    const t = read("frontend/src/features/customers/ContactListTable.tsx");
+    expect(t).toContain("<table");
+    expect(t).not.toContain("InputSheet");
+    expect(t).toContain("수정");
+    expect(t).toContain("background: CONTACT_LIST_HEADER_BG");
+    // 우편번호 → 최소 수주 금액 → 분야 → 활성여부, 분야 밑 설명 없음 (팀장님 2026-12-10).
+    expect(f.indexOf('htmlFor="cus-zip"')).toBeLessThan(f.indexOf('htmlFor="cus-mincost"'));
+    expect(f.indexOf('htmlFor="cus-mincost"')).toBeLessThan(f.indexOf('htmlFor="cus-field"'));
+    expect(f.indexOf('htmlFor="cus-field"')).toBeLessThan(f.indexOf('id="cus-active-label"'));
+    expect(f).not.toContain("이 고객사가 주로 의뢰하는 분야");
     expect(f).toContain("const list = [...listRead.contacts, ...newRead.contacts]");
     expect(f).toContain("...(listDirty ? { contacts: list } : {})");
   });
@@ -157,6 +168,11 @@ describe("담당자 입력창 시트 (팀장님 2026-12-10)", () => {
     const sheet = read("shared/ui/InputSheet.tsx");
     for (const s of ["<ReactGrid", "useImeTyping", "<CopyMarquee", "<FormulaBar", "enableFillHandle", "onPasteCapture", "redo()", "rowDelete"]) expect(sheet).toContain(s);
     expect(read("features/customers/ContactRegisterModal.tsx")).toContain("<ContactSheet");
+    // 열 글자·행 번호 가운데·회색, 필수 * 는 빨강 (팀장님 2026-12-10).
+    expect(sheet).toContain("const LETTER_BG = '#F1F3F4'");
+    expect(sheet).toContain("const ROWNO_BG = '#F8F9FA'");
+    expect(sheet).toContain("head(c.label, { required: c.required })");
+    expect(read("features/pmsheet/sheetCells.tsx")).toContain("cell.required ? <span style={{ color: '#d93025' }}> *</span> : null");
     expect(read("features/customers/CustomersView.tsx")).not.toContain("setSelectedId(row.id)");
   });
 });
