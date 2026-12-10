@@ -52,8 +52,37 @@ export function useCopyMark() {
       return true
     }
     if (k === 'v' || k === 'ㅍ') {
-      e.preventDefault()
-      void navigator.clipboard.readText().then((raw) => paste(raw), () => undefined)
+      /*
+       * 클립보드 읽기 권한 없이도 되게 (팀장님 2026-12-10 — 드롭다운 칸에 붙여넣기가 안 먹던 것): 키를 누르는 순간 보이지 않는
+       * 글 상자로 포커스를 옮겨 브라우저의 진짜 붙여넣기를 거기서 받고, 글을 넘긴 뒤 칸으로 포커스를 돌려준다.
+       */
+      const select = e.currentTarget
+      const box = document.createElement('textarea')
+      box.setAttribute('aria-hidden', 'true')
+      box.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0'
+      document.body.appendChild(box)
+      let done = false
+      const finish = (raw: string | null) => {
+        if (done) return
+        done = true
+        box.remove()
+        select.focus({ preventScroll: true })
+        if (raw !== null) paste(raw)
+      }
+      box.addEventListener('paste', (ev) => {
+        ev.preventDefault()
+        finish(ev.clipboardData?.getData('text/plain') ?? '')
+      })
+      box.addEventListener('blur', () => finish(null))
+      box.focus({ preventScroll: true })
+      // 붙여넣기 이벤트가 끝내 오지 않으면(브라우저가 막음) 클립보드 API 로 한 번 더.
+      setTimeout(() => {
+        if (done) return
+        void navigator.clipboard.readText().then(
+          (raw) => finish(raw),
+          () => finish(null),
+        )
+      }, 150)
       return true
     }
     return false

@@ -296,3 +296,12 @@
 .grid td.rowHead {
   position: sticky;
 }
+
+/*
+ * 고정 머리 줄 사이 틈 메우기 (팀장님 2026-12-10 — MICE PO 시트를 굴리면 머리 줄 사이 1px 틈·화면 배율에 따른 소수 픽셀 틈으로
+ * 아래 줄의 '부가세 공제'·달력 아이콘이 비쳤다). 머리 칸마다 위로 같은 색 그림자를 깔아 틈을 덮는다.
+ */
+.grid th.corner,
+.grid th.colHead {
+  box-shadow: 0 -3px 0 0 #f3f3f3;
+}

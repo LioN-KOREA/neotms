@@ -88,3 +88,26 @@ describe("MICE PO 창 연결·DB", () => {
     expect(m).toContain("revealCell(e.target)");
   });
 });
+
+describe("공제방식 붙여넣기·방향키 (팀장님 2026-12-10)", () => {
+  const src = (f: string) => readFileSync(path.join(__dirname, "..", f), "utf8");
+  it("목록 항목 글이면 그 항목, 아니면 그대로", () => {
+    const { deductFromText } = require("../frontend/src/features/imc/imc");
+    expect(deductFromText("부가세 공제")).toBe("vat");
+    expect(deductFromText("부가세공제")).toBe("vat");
+    expect(deductFromText("3.3% 공제")).toBe("wht");
+    expect(deductFromText("3.3%")).toBe("wht");
+    expect(deductFromText("미공제")).toBe("none");
+    expect(deductFromText("아무거나")).toBeNull();
+    expect(deductFromText("미국")).toBeNull();
+  });
+  it("드롭다운 칸도 방향키는 칸 이동, Alt+↓ 는 목록 열기", () => {
+    for (const f of ["frontend/src/features/mice/MicePoModal.tsx", "frontend/src/features/imc/ImcPoModal.tsx"]) {
+      expect(src(f)).toContain("e.key === 'ArrowDown') {");
+      expect(src(f)).toMatch(/e\.altKey/);
+    }
+  });
+  it("드롭다운 칸 Ctrl+V 는 숨은 글 상자로 진짜 붙여넣기를 받는다", () => {
+    expect(src("frontend/src/shared/ui/useCopyMark.ts")).toContain("box.addEventListener('paste'");
+  });
+});

@@ -5,7 +5,7 @@ import { formatMoney } from '@/shared/utils/money'
 import { computeMiceTotals, readCalc } from './miceCalc'
 
 interface Props {
-  job: Pick<JobRow, 'id' | 'jobSubtasks'>
+  job: Pick<JobRow, 'id' | 'jobSubtasks'> & Partial<Pick<JobRow, 'jobPriceKsum' | 'jobPriceVat'>>
   lead: number
   span: number
 }
@@ -28,7 +28,13 @@ export function MiceSubtaskTable({ job, lead, span }: Props) {
   const all = job.jobSubtasks ?? []
   const rows = visibleSubtasks(all)
   const calc = readCalc(all)
-  const t = computeMiceTotals(all, null)
+  /*
+   * 매출액에 맞춘 시트(맞춤 줄이 있음)는 작업 창과 같이 최종 총계 = 매출액(공급가액 + 세액) (팀장님 2026-12-10 —
+   * 목록이 절사 전 총계 60,000,001 을 최종 총계로 보였다).
+   */
+  const ksum = toCents(job.jobPriceKsum ?? '')
+  const sales = all.some((r) => r.kind === 'adjust') && ksum !== null ? ksum + (toCents(job.jobPriceVat ?? '') ?? 0n) : null
+  const t = computeMiceTotals(all, sales !== null && sales > 0n ? sales : null)
   const right = { textAlign: 'right' as const }
   const foot = (label: string, v: bigint, strong = false) => (
     <tr style={strong ? { fontWeight: 600 } : undefined}>
@@ -76,7 +82,7 @@ export function MiceSubtaskTable({ job, lead, span }: Props) {
             {calc.profitOn ? foot(`③ 이윤 ((①${calc.mgmtOn ? ' + ②' : ''}) × ${calc.profitRate}%)`, t.profit) : null}
             {foot('④ 부가세 (10%)', t.vat)}
             {foot('총계 (부가세 포함)', t.total)}
-            {foot(`최종 총계${calc.cut ? ` (${calc.cut === 1000 ? '천' : calc.cut === 10000 ? '만' : '십만'} 이하 절사)` : ''}`, t.final, true)}
+            {foot(`최종 총계${t.matched ? ' (매출액)' : calc.cut ? ` (${calc.cut === 1000 ? '천' : calc.cut === 10000 ? '만' : '십만'} 이하 절사)` : ''}`, t.final, true)}
           </tbody>
         </table>
       </td>

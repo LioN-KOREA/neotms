@@ -123,3 +123,13 @@ describe("금액 자동 맞춤 줄의 단가 (팀장님 2026-12-10)", () => {
     expect(toCents(last.unitPrice!)! * 2n).toBe(toCents(last.amount!)!);
   });
 });
+
+describe("작업 목록 MICE 표의 최종 총계 (팀장님 2026-12-10)", () => {
+  it("맞춤 줄이 있는 시트는 매출액(공급가액+세액)을 최종 총계로", () => {
+    const rows = finalizeMiceRows([row("40000000")], W(60_000_000), centsToText);
+    const t = computeMiceTotals(rows, W(60_000_000));
+    expect(t.final).toBe(W(60_000_000));
+    const src = require("fs").readFileSync(require("path").join(__dirname, "../frontend/src/features/mice/MiceSubtaskTable.tsx"), "utf8");
+    expect(src).toContain("all.some((r) => r.kind === 'adjust') && ksum !== null ? ksum + (toCents(job.jobPriceVat ?? '') ?? 0n) : null");
+  });
+});

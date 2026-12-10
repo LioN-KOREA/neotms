@@ -12,7 +12,7 @@ import { isMiceSubtaskList } from '@/features/mice/miceCalc'
 import { MiceSubtaskTable } from '@/features/mice/MiceSubtaskTable'
 
 interface Props {
-  job: Pick<JobRow, 'id' | 'jobSubtasks'>
+  job: Pick<JobRow, 'id' | 'jobSubtasks'> & Partial<Pick<JobRow, 'jobPriceKsum' | 'jobPriceVat'>>
   /** 표 앞의 빈 칸 수 (바깥 표의 선택·번호 열 자리). */
   lead: number
   /** 표가 차지할 바깥 표의 열 수. */

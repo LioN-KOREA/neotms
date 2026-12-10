@@ -36,7 +36,7 @@ import { isMultiCellPaste } from './subtaskGrid'
 import { PoJobPicker } from '@/features/purchaseorders/PoPickers'
 import { dayLabel, fillPoLines, lineIso, withDay, type Line } from './poGrid'
 import { imcPoInput } from './imcPoInput'
-import { centsToText, deduct, deductFromRate, DEDUCT_KINDS, toCents, type DeductKind } from './imc'
+import { centsToText, deduct, deductFromRate, deductFromText, DEDUCT_KINDS, toCents, type DeductKind } from './imc'
 
 export type PoKind = 'trans' | 'imc' | 'mice'
 const PO_KIND_LABEL: Record<PoKind, string> = { trans: '번역 PO', imc: 'IMC PO', mice: 'MICE PO' }
@@ -206,23 +206,25 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
   const onKey = (r: number, c: number) => (e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
     if (copy.onKey(e)) return
     if (copy.onSelectKey(e, r, c, () => cellText(r, c), (raw) => applyPaste(r, c, raw))) return
+    // Alt+↓ 는 드롭다운 목록 열기 — 그대로 둔다. 드롭다운 칸(작업·소분류·공제 분류)도 방향키는 칸 이동 (팀장님 2026-12-10).
+    if (e.altKey || e.nativeEvent.isComposing) return
     const el = e.currentTarget
     const text = el instanceof HTMLInputElement
     const atStart = !text || (el.selectionStart === 0 && el.selectionEnd === 0)
     const atEnd = !text || el.selectionStart === el.value.length
-    if ((e.key === 'Enter' && !e.shiftKey) || (text && e.key === 'ArrowDown')) {
+    if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'ArrowDown') {
       e.preventDefault()
       if (r === lines.length - 1) edit([...lines, blank(lines[r]?.jobId || (onlyJobId ?? ''))])
       setTimeout(() => focusCell(r + 1, c))
-    } else if ((e.key === 'Enter' && e.shiftKey) || (text && e.key === 'ArrowUp')) {
+    } else if ((e.key === 'Enter' && e.shiftKey) || e.key === 'ArrowUp') {
       e.preventDefault()
       focusCell(r - 1, c)
-    } else if (e.key === 'ArrowRight' && atEnd && c < 5 && text) {
+    } else if (e.key === 'ArrowRight' && atEnd) {
       e.preventDefault()
-      focusCell(r, c + 1)
-    } else if (e.key === 'ArrowLeft' && atStart && c > 0 && text) {
+      if (c < 5) focusCell(r, c + 1)
+    } else if (e.key === 'ArrowLeft' && atStart) {
       e.preventDefault()
-      focusCell(r, c - 1)
+      if (c > 0) focusCell(r, c - 1)
     }
   }
   /**
@@ -258,8 +260,8 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
         else if (col === 3) line.memo = v.trim()
         else if (col === 4) line.amount = t.replace(/[,원₩\s]/g, '')
         else if (col === 5) {
-          const hit = DEDUCT_KINDS.find((d) => d.label === t || t.replace(/\s/g, '').includes(d.label.replace(/\s/g, '').replace('공제', '')))
-          if (hit) line.kind = hit.value
+          const hit = deductFromText(t)
+          if (hit) line.kind = hit
         }
       })
     })

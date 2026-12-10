@@ -144,6 +144,19 @@ export const DEDUCT_KINDS: readonly { value: DeductKind; label: string; rate: st
   { value: 'wht', label: '3.3% 공제', rate: '3.3' },
 ]
 
+/**
+ * 붙여넣은 글 → 공제 분류 (팀장님 2026-12-10). 목록 항목 글이면(띄어쓰기·'%' 무시) 그 항목, 아니면 null.
+ * 예: '부가세 공제'·'부가세공제'·'부가세' → vat, '3.3% 공제'·'3.3%'·'3.3' → wht, '미공제'·'공제 없음' → none.
+ */
+export function deductFromText(text: string): DeductKind | null {
+  const t = text.replace(/[\s%]/g, '')
+  if (!t) return null
+  if (t === '미공제' || t === '공제없음' || t === '없음') return 'none'
+  if (t === '부가세공제' || t === '부가세' || t === 'VAT공제') return 'vat'
+  if (t === '3.3공제' || t === '3.3' || t === '원천공제' || t === '3.3원천') return 'wht'
+  return null
+}
+
 /** 저장된 po_tax(율) → 공제 분류. */
 export function deductFromRate(rate: string | number | null | undefined): DeductKind {
   const n = Number(rate ?? 0)

@@ -27,7 +27,7 @@ import { useCopyMark } from '@/shared/ui/useCopyMark'
 import { isMultiCellPaste } from '@/features/imc/subtaskGrid'
 import { PoJobPicker } from '@/features/purchaseorders/PoPickers'
 import { PoKindToggle, type PoKind } from '@/features/imc/ImcPoModal'
-import { centsToText, DEDUCT_KINDS, visibleSubtasks, type DeductKind } from '@/features/imc/imc'
+import { centsToText, deductFromText, DEDUCT_KINDS, visibleSubtasks, type DeductKind } from '@/features/imc/imc'
 import {
   blankMiceLine,
   checkMiceLines,
@@ -163,8 +163,8 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
         else if (col === 4) line.memo = t
         else if (col === 5) line.amount = t.replace(/[,원₩\s]/g, '')
         else if (col === 6) {
-          const hit = DEDUCT_KINDS.find((d) => d.label === t || t.replace(/\s/g, '').includes(d.label.replace(/\s/g, '').replace('공제', '')))
-          if (hit) line.kind = hit.value
+          const hit = deductFromText(t)
+          if (hit) line.kind = hit
         } else if (col === 8) Object.assign(line, payFromText(t))
         else if (col === 9) line.spender = t
       })
@@ -182,27 +182,29 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
   const onKey = (r: number, c: number) => (e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
     if (copy.onKey(e)) return
     if (copy.onSelectKey(e, r, c, () => cellText(r, c), (raw) => applyPaste(r, c, raw))) return
-    if (e.nativeEvent.isComposing) return
+    // Alt+↓ 는 드롭다운 목록 열기 — 그대로 둔다.
+    if (e.nativeEvent.isComposing || e.altKey) return
     const el = e.currentTarget
     const text = el instanceof HTMLInputElement
+    // 드롭다운 칸(공제방식·결제방식)도 방향키는 칸 이동 (팀장님 2026-12-10 — 값은 바뀌지 않는다).
     const atStart = !text || (el.selectionStart === 0 && el.selectionEnd === 0)
     const atEnd = !text || el.selectionStart === el.value.length
     const k = EDIT_COLS.indexOf(c)
-    if ((e.key === 'Enter' && !e.shiftKey) || (text && e.key === 'ArrowDown')) {
+    if ((e.key === 'Enter' && !e.shiftKey) || e.key === 'ArrowDown') {
       e.preventDefault()
       if (r === lines.length - 1 && !po) {
         addRows(1)
         setTimeout(() => focusCell(r + 1, c))
       } else focusCell(r + 1, c)
-    } else if ((e.key === 'Enter' && e.shiftKey) || (text && e.key === 'ArrowUp')) {
+    } else if ((e.key === 'Enter' && e.shiftKey) || e.key === 'ArrowUp') {
       e.preventDefault()
       focusCell(r - 1, c)
-    } else if (e.key === 'ArrowRight' && atEnd && text && k < EDIT_COLS.length - 1) {
+    } else if (e.key === 'ArrowRight' && (atEnd || !text)) {
       e.preventDefault()
-      focusCell(r, EDIT_COLS[k + 1]!)
-    } else if (e.key === 'ArrowLeft' && atStart && text && k > 0) {
+      if (k < EDIT_COLS.length - 1) focusCell(r, EDIT_COLS[k + 1]!)
+    } else if (e.key === 'ArrowLeft' && (atStart || !text)) {
       e.preventDefault()
-      focusCell(r, EDIT_COLS[k - 1]!)
+      if (k > 0) focusCell(r, EDIT_COLS[k - 1]!)
     }
   }
   /** 칸 공통 속성. */
