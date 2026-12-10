@@ -29,6 +29,7 @@ import { normalizeAmount, normalizeDay, parseClipboard } from '@/features/paymen
 import css from '@/features/payment/SettlementBulkModal.module.css'
 // 표 모양은 세부작업 표와 같게 (팀장님 2026-12-08 — '세부작업 입력창을 준용')
 import sub from './SubtaskEditor.module.css'
+import { useSheetUndo } from '@/shared/ui/useSheetUndo'
 import { useCopyMark } from '@/shared/ui/useCopyMark'
 import { isMultiCellPaste } from './subtaskGrid'
 import { PoJobPicker } from '@/features/purchaseorders/PoPickers'
@@ -146,12 +147,18 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
     if (lines.some((l) => !l.jobId)) setLines(lines.map((l) => (l.jobId ? l : { ...l, jobId: onlyJobId })))
   }
 
-  const edit = (next: Line[]) => {
+  /** 실행취소 (팀장님 2026-12-10, 모든 입력 시트) — 표를 바꾸는 일은 모두 edit 를 거친다. */
+  const undoer = useSheetUndo<Line[]>(lines, (next) => {
     setLines(next)
     setDirty(true)
     setError(null)
-  }
-  const patch = (r: number, p: Partial<Line>) => edit(lines.map((l, i) => (i === r ? { ...l, ...p } : l)))
+  })
+  const edit = (next: Line[], key?: string) => undoer.change(next, key)
+  const patch = (r: number, p: Partial<Line>) =>
+    edit(
+      lines.map((l, i) => (i === r ? { ...l, ...p } : l)),
+      `${String(r)}:${Object.keys(p).join(',')}`,
+    )
 
   /** 줄의 금액(센트)과 공제 결과. */
   const calc = (l: Line) => {
@@ -566,7 +573,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
               </span>
             )}
           </div>
-          <div className={sub.sheet}>
+          <div className={sub.sheet} onKeyDownCapture={undoer.onKeyDownCapture} onFocusCapture={undoer.breakGroup}>
             <table className={sub.grid}>
               <colgroup>
                 <col style={{ width: 40 }} />

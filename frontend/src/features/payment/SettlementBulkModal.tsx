@@ -16,6 +16,7 @@ import { emptyCells, pasteInto, readGrid, SETTLE_COLUMNS, type Cells } from './s
 import sh from './SettlementBulkModal.module.css'
 import sub from '@/features/imc/SubtaskEditor.module.css'
 import { useCopyMark } from '@/shared/ui/useCopyMark'
+import { useSheetUndo } from '@/shared/ui/useSheetUndo'
 
 const START_ROWS = 30
 const LETTERS = ['A', 'B', 'C', 'D'] as const
@@ -40,11 +41,13 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
   const [active, setActive] = useState<{ r: number; c: number }>({ r: 0, c: 0 })
   const filled = grid.filter((r) => r.some((c) => c.trim() !== '')).length
 
-  const update = (next: Cells[]) => {
+  /** 실행취소 (팀장님 2026-12-10, 모든 입력 시트). 한 칸에 이어 치는 글자는 한 단계. */
+  const undoer = useSheetUndo<Cells[]>(grid, (next) => {
     setGrid(next)
     setMarks({})
     setError(null)
-  }
+  })
+  const update = (next: Cells[], key?: string) => undoer.change(next, key)
 
   /** 칸 복사·점선 테두리 (팀장님 2026-12-10). */
   const copy = useCopyMark()
@@ -205,7 +208,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
             </b>
             <span>{grid[active.r]?.[active.c] || <span style={{ color: '#aaa' }}>엑셀·구글 시트에서 네 열을 복사해 A1 칸에서 Ctrl+V</span>}</span>
           </div>
-          <div className={sh.sheet}>
+          <div className={sh.sheet} onKeyDownCapture={undoer.onKeyDownCapture} onFocusCapture={undoer.breakGroup}>
             <table className={sh.grid}>
               <colgroup>
                 <col style={{ width: 40 }} />
@@ -249,7 +252,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
                             onKeyDown={onKey(r, c)}
                             onPaste={onPaste(r, c)}
                             onCopy={copy.onCopy(r, c, () => grid[r]?.[c] ?? '')}
-                            onChange={(e) => update(grid.map((row, i) => (i === r ? (row.map((x, j) => (j === c ? e.target.value : x)) as Cells) : row)))}
+                            onChange={(e) => update(grid.map((row, i) => (i === r ? (row.map((x, j) => (j === c ? e.target.value : x)) as Cells) : row)), `${String(r)}:${String(c)}`)}
                             disabled={busy}
                           />
                         </td>

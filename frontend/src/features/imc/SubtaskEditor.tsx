@@ -9,6 +9,7 @@
 import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useRowDeselect } from './useRowDeselect'
+import { useSheetUndo } from '@/shared/ui/useSheetUndo'
 import type { JobSubtask } from '@/apis/neotms.types'
 import { NumberInput } from '@/shared/ui/NumberInput'
 import ui from '@/shared/ui/ui.module.css'
@@ -70,7 +71,7 @@ interface Props {
   moreMinors?: readonly string[]
 }
 
-export function SubtaskEditor({ rows, onChange, salesSupply, salesIncl = null, disabled = false, faceDefault = false, realDefault = false, diffDefault = false, onPref, moreMajors = [], moreMinors = [] }: Props) {
+export function SubtaskEditor({ rows, onChange: applyRows, salesSupply, salesIncl = null, disabled = false, faceDefault = false, realDefault = false, diffDefault = false, onPref, moreMajors = [], moreMinors = [] }: Props) {
   /** 차액을 부가세 포함으로 볼지. null = 아직 안 누름 → 기억한 값. */
   const [diffPick, setDiffPick] = useState<boolean | null>(null)
   const diffIncl = diffPick ?? diffDefault
@@ -101,9 +102,13 @@ export function SubtaskEditor({ rows, onChange, salesSupply, salesIncl = null, d
   /** 끌어서 복사 중 — 시작 칸과 지금 닿은 끝 칸. */
   const [fill, setFill] = useState<{ from: Pos; to: Pos } | null>(null)
   const sheetRef = useRef<HTMLDivElement>(null)
+  const onChange = (next: JobSubtask[]) => undoer.change(next)
 
   const update = (i: number, patch: Partial<JobSubtask>) => {
-    onChange(list.map((r, k) => (k === i ? { ...r, ...patch } : r)))
+    undoer.change(
+      list.map((r, k) => (k === i ? { ...r, ...patch } : r)),
+      `${String(i)}:${Object.keys(patch).join(',')}`,
+    )
   }
   const addRows = (n: number) => onChange([...list, ...Array.from({ length: n }, () => blankSubtask(faceIncl, realIncl))])
 
@@ -117,6 +122,8 @@ export function SubtaskEditor({ rows, onChange, salesSupply, salesIncl = null, d
 
   /** 편집 중인 칸 — 없으면 고른 칸은 선택 상태. */
   const [editing, setEditing] = useState<Editing | null>(null)
+  /** 실행취소 (팀장님 2026-12-10) — 바꾸는 모든 일이 이 change 를 거친다. */
+  const undoer = useSheetUndo<JobSubtask[]>([...list], applyRows, () => setEditing(null))
   /** 복사한 칸 — 점선 테두리 (Esc 나 다른 칸 입력 때 사라진다). */
   const [copied, setCopied] = useState<Pos | null>(null)
   const isEditing = (r: number, c: number) => editing?.r === r && editing.c === c
@@ -308,7 +315,10 @@ export function SubtaskEditor({ rows, onChange, salesSupply, salesIncl = null, d
     'data-sub-cell': `${String(r)}:${String(c)}`,
     disabled,
     'data-editing': isEditing(r, c) ? 'true' : undefined,
-    onFocus: () => setActive({ r, c }),
+    onFocus: () => {
+      setActive({ r, c })
+      undoer.breakGroup()
+    },
     onBlur: () => {
       if (isEditing(r, c)) setEditing(null)
     },
@@ -438,7 +448,7 @@ export function SubtaskEditor({ rows, onChange, salesSupply, salesIncl = null, d
           ))}
         </span>
       </div>
-      <div className={css.sheet} ref={sheetRef}>
+      <div className={css.sheet} ref={sheetRef} onKeyDownCapture={undoer.onKeyDownCapture}>
         <table className={css.grid}>
           <colgroup>
             <col style={{ width: 36 }} />
