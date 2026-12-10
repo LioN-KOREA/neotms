@@ -124,7 +124,7 @@ async function extraPmRefusal(extra: readonly string[] | undefined): Promise<str
   const n = (await pgQuery(ExtraPmEligibleCountOps(unique))).data;
   return n === unique.length
     ? null
-    : "고른 총괄PM 중 PM 이나 IMC 매니저 속성이 없는 사람이 있습니다. 사용자 관리에서 속성을 확인해 주세요.";
+    : "고른 담당PM 중 PM·IMC 매니저·MICE 매니저 속성이 없는 사람이 있습니다. 사용자 관리에서 속성을 확인해 주세요.";
 }
 
 async function assigneeRefusal(

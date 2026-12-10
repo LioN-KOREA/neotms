@@ -35,6 +35,7 @@ import {
 } from "../../utils/PostgresUtils.js";
 import {
   NEOTMS_USER_ATTRIBUTE_IMC,
+  NEOTMS_USER_ATTRIBUTE_MICE,
   NEOTMS_USER_ATTRIBUTE_PM,
   NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
 } from "../../auth/NeotmsAuthorities.js";
@@ -51,6 +52,13 @@ export type AssignableStaff = {
    * `created_by` on everything they touch, so it is also the value somebody would use to check.
    */
   mgrId: string;
+  /**
+   * 역할 이름·팀·직위 (팀장님 2026-12-10, MICE 프로젝트 창) — MICE 창은 역할이 'MICE' 인 사람만 보여 주고,
+   * 총괄PM 기본값을 등록하는 사람 팀의 '팀장' 으로 잡는다. 연락처·이메일은 여전히 보내지 않는다.
+   */
+  roleName: string | null;
+  team: string | null;
+  position: string | null;
 };
 
 /**
@@ -77,7 +85,10 @@ export const AssignableStaffOps: (attribute: string) => SqlOps<AssignableStaff[]
   sql: `
     SELECT s.id       AS staff_id,
            s.mgr_name AS staff_name,
-           s.mgr_id   AS mgr_id
+           s.mgr_id   AS mgr_id,
+           (SELECT r.role_name FROM sys_role r WHERE r.id = s.role_id) AS role_name,
+           s.mgr_team AS team,
+           s.mgr_position AS position
       FROM staff s
      WHERE s.deleted = false
        AND s.active = true
@@ -88,7 +99,8 @@ export const AssignableStaffOps: (attribute: string) => SqlOps<AssignableStaff[]
                 WHERE a.staff_id = s.id
                   AND (a.attribute = :attribute
                        -- IMC 매니저도 PM 칸에 둘 수 있다 (db/031, 팀장님 2026-12-07)
-                       OR (:attribute = :pm_attribute AND a.attribute = :imc_attribute))
+                       -- MICE 매니저도 (팀장님 2026-12-10 — MICE 프로젝트 총괄PM·담당PM)
+                       OR (:attribute = :pm_attribute AND a.attribute IN (:imc_attribute, :mice_attribute)))
              )
           OR (:attribute = :sales_attribute
               AND EXISTS (SELECT 1 FROM sys_role r WHERE r.id = s.role_id AND r.role_code = :sales_role))
@@ -99,6 +111,7 @@ export const AssignableStaffOps: (attribute: string) => SqlOps<AssignableStaff[]
     param("attribute", attribute, "text"),
     param("pm_attribute", NEOTMS_USER_ATTRIBUTE_PM, "text"),
     param("imc_attribute", NEOTMS_USER_ATTRIBUTE_IMC, "text"),
+    param("mice_attribute", NEOTMS_USER_ATTRIBUTE_MICE, "text"),
     param("sales_attribute", NEOTMS_USER_ATTRIBUTE_SALES_MANAGER, "text"),
     param("sales_role", SALES_ROLE_CODE, "text"),
   ],
@@ -107,6 +120,9 @@ export const AssignableStaffOps: (attribute: string) => SqlOps<AssignableStaff[]
       id: readId(row, "staff_id") ?? "",
       name: readText(row, "staff_name"),
       mgrId: readText(row, "mgr_id") ?? "",
+      roleName: readText(row, "role_name"),
+      team: readText(row, "team"),
+      position: readText(row, "position"),
     })),
 });
 
@@ -145,7 +161,7 @@ export const ProjectAssigneeCheckOps: (
       (SELECT count(*) FROM staff s
          JOIN staff_attribute a ON a.staff_id = s.id
         WHERE s.id = :pm_id AND s.deleted = false
-          AND a.attribute IN (:pm_attribute, :imc_attribute))         AS pm_eligible,
+          AND a.attribute IN (:pm_attribute, :imc_attribute, :mice_attribute))         AS pm_eligible,
       (SELECT count(*) FROM staff s
         WHERE s.id = :mgr_id AND s.deleted = false)                    AS mgr_exists,
       (SELECT count(*) FROM staff s
@@ -160,6 +176,7 @@ export const ProjectAssigneeCheckOps: (
     param("mgr_id", mgrId, "id"),
     param("pm_attribute", NEOTMS_USER_ATTRIBUTE_PM, "text"),
     param("imc_attribute", NEOTMS_USER_ATTRIBUTE_IMC, "text"),
+    param("mice_attribute", NEOTMS_USER_ATTRIBUTE_MICE, "text"),
     param("mgr_attribute", NEOTMS_USER_ATTRIBUTE_SALES_MANAGER, "text"),
     param("sales_role", SALES_ROLE_CODE, "text"),
   ],
@@ -180,7 +197,7 @@ export const ProjectAssigneeCheckOps: (
 
 /**
  * 추가 총괄PM (db/031) — 배열에는 외래 키가 없으므로 저장 전에 확인한다. 고른 사람 중
- * 있고(삭제 안 됨) PM 또는 IMC 매니저 속성을 가진 사람의 수. 고른 수와 같아야 통과.
+ * 있고(삭제 안 됨) PM·IMC 매니저·MICE 매니저(2026-12-10) 속성을 가진 사람의 수. 고른 수와 같아야 통과.
  */
 export const ExtraPmEligibleCountOps: (ids: readonly string[]) => SqlOps<number> = (ids) => ({
   sql: `
@@ -189,12 +206,13 @@ export const ExtraPmEligibleCountOps: (ids: readonly string[]) => SqlOps<number>
       JOIN staff_attribute a ON a.staff_id = s.id
      WHERE s.id = ANY(:ids)
        AND s.deleted = false
-       AND a.attribute IN (:pm_attribute, :imc_attribute)
+       AND a.attribute IN (:pm_attribute, :imc_attribute, :mice_attribute)
   `,
   parameters: [
     param("ids", [...ids], "idArray"),
     param("pm_attribute", NEOTMS_USER_ATTRIBUTE_PM, "text"),
     param("imc_attribute", NEOTMS_USER_ATTRIBUTE_IMC, "text"),
+    param("mice_attribute", NEOTMS_USER_ATTRIBUTE_MICE, "text"),
   ],
   mapper: (rows) => readInt(rows[0] ?? {}, "n") ?? 0,
 });
