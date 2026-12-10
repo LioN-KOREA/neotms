@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { useNavigate } from 'react-router'
 import { useAddCustomerContact, useCreateProject, useUpdateProject } from '@/apis/queries/neotms.mutation'
 import {
   CODE_DOMAIN,
@@ -95,11 +96,12 @@ interface Props {
 /** 입금 칸을 보일지. 경영지원부 역할이 정해지면 그 역할 권한으로 바꾼다. */
 const SHOW_MONEY_STATE = false
 
-/** 새 프로젝트의 진행 상태 기본값 — IMC 는 보통 확정된 건을 등록하므로 '진행' (팀장님 2026-12-10), 나머지는 '견적'. */
-const defaultStateFor = (kind: ProjectKind) => (kind === 'imc' ? PROJECT_STATE_ACTIVE : PROJECT_STATE_QUOTE)
+/** 새 프로젝트의 진행 상태 기본값 — IMC·MICE 는 보통 확정된 건을 등록하므로 '진행' (팀장님 2026-12-10), 번역은 '견적'. */
+const defaultStateFor = (kind: ProjectKind) => (kind === 'imc' || kind === 'mice' ? PROJECT_STATE_ACTIVE : PROJECT_STATE_QUOTE)
 
 export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'general' }: Props) {
   const isEdit = !!project
+  const navigate = useNavigate()
   const createProject = useCreateProject()
   const updateProject = useUpdateProject()
   /*
@@ -424,6 +426,10 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
     } else {
       const created = await createProject.mutateAsync(input)
       onSaved(`${name} 프로젝트를 등록했습니다. (코드: ${created.prjCode})`)
+      // 등록하면 그 프로젝트 상세 화면으로 간다 — 어디서 열었든 (팀장님 2026-12-10, 전체 공통).
+      onClose()
+      void navigate(`/projects/${created.id}`)
+      return
     }
     close()
   }
@@ -593,9 +599,19 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
       ) : null}
 
       <div className={ui.formGrid}>
-        {/* 프로젝트명 + 오른쪽 법인 (팀장님 2026-12-08) */}
-        <div className={ui.fieldWide} style={{ display: 'flex', gap: 12, alignItems: 'flex-end' }}>
-          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
+        {/*
+         * 프로젝트명 + 오른쪽 법인 (팀장님 2026-12-08). IMC·MICE 창은 아래 줄들(.alignRow 3칸)과 단을 맞춘다 —
+         * 프로젝트명 = 1~2칸, 법인 = 3칸(영업담당과 같은 단) (팀장님 2026-12-10).
+         */}
+        <div
+          className={ui.fieldWide}
+          style={
+            aligned
+              ? { display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', columnGap: 14, alignItems: 'end' }
+              : { display: 'flex', gap: 12, alignItems: 'flex-end' }
+          }
+        >
+          <div style={aligned ? { gridColumn: '1 / 3', minWidth: 0, display: 'flex', flexDirection: 'column' } : { flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
             <label className={`${ui.label} ${ui.required}`} htmlFor="prj-name">
               프로젝트명
             </label>
@@ -607,7 +623,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
               required
             />
           </div>
-          <div style={{ width: 190, flex: 'none', display: 'flex', flexDirection: 'column' }}>
+          <div style={aligned ? { minWidth: 0, display: 'flex', flexDirection: 'column' } : { width: 190, flex: 'none', display: 'flex', flexDirection: 'column' }}>
             <label className={`${ui.label} ${ui.required}`} htmlFor="prj-corp">
               법인
             </label>
