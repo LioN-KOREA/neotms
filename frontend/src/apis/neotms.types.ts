@@ -829,6 +829,10 @@ export interface AssignableStaff {
   name: string | null
   /** The legacy readable key, shown as the picker's subtitle so two two namesakes can be told apart. */
   mgrId: string
+  /** 역할 이름·팀·직위 (팀장님 2026-12-10 — MICE 창: MICE 역할만, 총괄PM 기본 = 내 팀 팀장). */
+  roleName?: string | null
+  team?: string | null
+  position?: string | null
 }
 
 export interface AssignableStaffView {

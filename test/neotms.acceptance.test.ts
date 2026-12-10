@@ -439,7 +439,7 @@ describe("a project's two assignees must carry the matching attribute", () => {
     const form = repoFile("frontend", "src", "features", "projects", "ProjectFormModal.tsx");
     expect(form).toContain("profile?.attributes.includes(SALES_MANAGER_ATTRIBUTE)");
     // Both seats are always sent, including as null - that is how an assignee is cleared.
-    expect(form).toContain("prjPmId: pm?.id ?? null");
+    expect(form).toContain("prjPmId: lead?.id ?? null");
     expect(form).toContain("prjMgrId: salesManager?.id ?? null");
   });
 });

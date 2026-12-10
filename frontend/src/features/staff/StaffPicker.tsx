@@ -30,6 +30,8 @@ interface Props {
   disabled?: boolean
   /** 입력하면서 고르는 칸(드롭다운 추천·Tab). 프로젝트 창에서 쓴다. */
   suggest?: boolean
+  /** 목록을 더 좁힌다 (예: MICE 창 — 역할이 'MICE' 인 사람만, 팀장님 2026-12-10). */
+  filter?: (row: AssignableStaff) => boolean
 }
 
 /**
@@ -64,6 +66,7 @@ export function StaffPicker({
   required = false,
   disabled = false,
   suggest = false,
+  filter,
 }: Props) {
   const [keyword, setKeyword] = useState('')
   const [submitted, setSubmitted] = useState('')
@@ -71,7 +74,7 @@ export function StaffPicker({
   const staffQuery = useAssignableStaff(attribute)
 
   const options = useMemo(() => {
-    const all = (staffQuery.data?.items ?? []).map(assignableOption)
+    const all = (staffQuery.data?.items ?? []).filter((row) => !filter || filter(row)).map(assignableOption)
     const needle = (suggest ? keyword : submitted).trim().toLowerCase()
     if (!needle) return all
     /*
@@ -84,7 +87,7 @@ export function StaffPicker({
         option.title.toLowerCase().includes(needle) ||
         (option.subtitle ?? '').toLowerCase().includes(needle),
     )
-  }, [staffQuery.data, submitted, suggest, keyword])
+  }, [staffQuery.data, submitted, suggest, keyword, filter])
 
   if (suggest) {
     // 이름이 검색어로 시작하는 사람을 먼저 (회색 미리보기·Tab 이 그 사람을 넣는다).

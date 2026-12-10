@@ -6,7 +6,7 @@
  * 권한·수락·시트에서는 모두 똑같이 다룬다.
  */
 import { useState } from 'react'
-import type { AssignableAttribute } from '@/apis/neotms.types'
+import type { AssignableAttribute, AssignableStaff } from '@/apis/neotms.types'
 import type { PickerOption } from '@/shared/ui/RecordPicker'
 import ui from '@/shared/ui/ui.module.css'
 import { StaffPicker } from './StaffPicker'
@@ -22,9 +22,13 @@ interface Props {
   value: readonly PickerOption[]
   onChange: (next: PickerOption[]) => void
   disabled?: boolean
+  /** 목록을 더 좁힌다 (StaffPicker filter). */
+  filter?: (row: AssignableStaff) => boolean
+  /** false = 첫 사람을 '대표 PM' 으로 보지 않는다 (MICE 창 — 총괄PM 이 따로 있음, 팀장님 2026-12-10). */
+  firstIsLead?: boolean
 }
 
-export function MultiStaffPicker({ attribute, id, label, labelNote, chipsBeside = false, value, onChange, disabled = false }: Props) {
+export function MultiStaffPicker({ attribute, id, label, labelNote, chipsBeside = false, value, onChange, disabled = false, filter, firstIsLead = true }: Props) {
   // 고를 때마다 칸을 새로 그려 입력한 글자를 비운다.
   const [round, setRound] = useState(0)
   return (
@@ -44,6 +48,7 @@ export function MultiStaffPicker({ attribute, id, label, labelNote, chipsBeside 
           )
         }
         suggest
+        filter={filter}
         value={null}
         disabled={disabled}
         onChange={(option) => {
@@ -56,7 +61,7 @@ export function MultiStaffPicker({ attribute, id, label, labelNote, chipsBeside 
         <div
           style={{ display: 'flex', flexWrap: 'wrap', gap: 4, ...(chipsBeside ? { flex: 1, minWidth: 0, paddingBottom: 4 } : { marginTop: 4 }) }} aria-label={`${label} 목록`}>
           {value.map((v, i) => (
-            <span key={v.id} className={ui.mailChip} title={i === 0 ? '대표 PM (목록·인계에 먼저 보이는 이름)' : undefined}>
+            <span key={v.id} className={ui.mailChip} title={i === 0 && firstIsLead ? '대표 PM (목록·인계에 먼저 보이는 이름)' : undefined}>
               {v.title}
               <button
                 type="button"

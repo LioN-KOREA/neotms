@@ -12,7 +12,7 @@ import {
   unsetPlaceholder,
 } from '@/apis/neotms.codes'
 import { ASSIGNABLE_ATTRIBUTES, type ProjectInput, type ProjectRow } from '@/apis/neotms.types'
-import { useCodes, useCustomer, useProfile } from '@/apis/queries/neotms.query'
+import { useAssignableStaff, useCodes, useCustomer, useProfile } from '@/apis/queries/neotms.query'
 import { NEOTMS_PERMISSION_CUSTOMER_UPDATE } from '@/apis/neotms.authorities'
 import { isImcUser, isMiceUser, may } from '@/shared/permissions'
 import {
@@ -24,6 +24,7 @@ import {
 } from '@/features/imc/imc'
 import { MultiStaffPicker } from '@/features/staff/MultiStaffPicker'
 import { withLead } from './leadPm'
+import { contactGhost, isMiceRole, MICE_ROLE_NAME, teamLeadOf } from './miceForm'
 import { CodeSelect } from '@/shared/ui/CodeSelect'
 import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
@@ -166,28 +167,44 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
     kindChoice ??
     (project
       ? kindOfField(project.prjField, codeItems)
-      : isImcUser(profile)
-        ? 'imc'
-        : isMiceUser(profile)
-          ? 'mice'
-          : 'translation')
+      : isMiceRole(profile?.roleName)
+        ? 'mice' // MICE 역할 사용자는 언제나 MICE 로 (팀장님 2026-12-10)
+        : isImcUser(profile)
+          ? 'imc'
+          : isMiceUser(profile)
+            ? 'mice'
+            : 'translation')
   const multiPm = kind !== 'translation'
+  /**
+   * MICE 창 (팀장님 2026-12-10): 총괄PM 한 명(prjPmId)과 담당PM 여러 명(prjPmExtra)을 **따로** 고른다 —
+   * IMC 처럼 총괄PM 을 담당PM 에 자동으로 넣지 않고, 같은 사람을 두 칸에 다 넣어도 된다.
+   * 두 칸 모두 역할이 'MICE' 인 사람만 보이고(회색 추천·Tab), 새 프로젝트의 총괄PM 기본값은 등록하는 사람 팀의 팀장.
+   */
+  const mice = kind === 'mice'
   /**
    * 법인 (팀장님 2026-12-08, db/032) — 필수. 기본: IMC·MICE 매니저 (주)워드캣, 나머지 (주)라이온코리아.
    * 프로젝트 코드 앞 글자가 법인에서 나온다(PRJ·LPJ·BPJ·WPJ·JPJ·TRJ). 수정 때 바꿔도 코드는 그대로.
    */
   const [corpPrefix, setCorpPrefix] = useState<string>(
-    () => project?.corpPrefix ?? (project ? '' : defaultCorpPrefix(isImcUser(profile) || isMiceUser(profile))),
+    () => project?.corpPrefix ?? (project ? '' : defaultCorpPrefix(isImcUser(profile) || isMiceUser(profile) || isMiceRole(profile?.roleName))),
   )
+  /** 법인을 손으로 고른 적이 있는지 — 없으면 [번역 ⇄] 으로 모양을 바꿀 때 기본 법인도 따라간다(MICE·IMC = (주)워드캣). */
+  const [corpTouched, setCorpTouched] = useState(false)
   /** 담당PM (IMC·MICE) — 총괄PM 이 늘 맨 앞에 있다. */
+  /*
+   * 담당PM — 저장된 추가 PM 그대로로 시작한다. IMC 창은 화면·저장 때 총괄PM 을 맨 앞에 붙이고(예전과 같음),
+   * MICE 창은 총괄PM 을 자동으로 넣지 않는다 (팀장님 2026-12-10).
+   */
   const [pms, setPms] = useState<PickerOption[]>(() => {
-    if (!project?.prjPmId) return []
-    const names = project.prjPmExtraNames ?? []
-    return [
-      { id: project.prjPmId, title: project.prjPmName ?? project.prjPmId },
-      ...(project.prjPmExtra ?? []).map((id, i) => ({ id, title: names[i] ?? id })),
-    ]
+    const names = project?.prjPmExtraNames ?? []
+    return (project?.prjPmExtra ?? []).map((id, i) => ({ id, title: names[i] ?? id }))
   })
+  /** 총괄PM 칸을 건드렸는지 — 건드리지 않은 새 MICE 프로젝트는 내 팀 팀장이 기본값. */
+  const [pmTouched, setPmTouched] = useState(isEdit)
+  const pmCandidates = useAssignableStaff(PM_ATTRIBUTE).data?.items
+  const defaultLead = mice && !pmTouched ? teamLeadOf(pmCandidates, profile?.team) : null
+  const lead = pm ?? defaultLead
+  const onlyMice = (row: { roleName?: string | null }) => row.roleName === MICE_ROLE_NAME
   const [salesManager, setSalesManager] = useState<PickerOption | null>(() => {
     if (project) {
       return project.prjMgrId
@@ -245,8 +262,11 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
       // 진행 상태 기본값도 모양을 따라간다(IMC=진행) — 손으로 바꾼 값이면 그대로 둔다.
       if (form.prjState === defaultStateFor(kind)) set('prjState', defaultStateFor(next))
     }
-    // 총괄PM 은 어느 모양이든 한 명(팀장님 2026-12-09) — IMC·MICE 로 가면 담당PM 맨 앞에 넣는다.
-    if (next !== 'translation') setPms((list) => withLead(list, pm, pm))
+    // 법인 기본값도 모양을 따라간다 — 손으로 고른 법인은 그대로 (팀장님 2026-12-10).
+    if (!isEdit && !corpTouched) setCorpPrefix(defaultCorpPrefix(next !== 'translation'))
+    // 총괄PM 은 어느 모양이든 한 명(팀장님 2026-12-09) — IMC 로 가면 담당PM 맨 앞에 넣는다. MICE 는 따로 고른다.
+    if (next === 'imc') setPms((list) => withLead(list, lead, lead))
+    else if (next === 'mice') setPms((list) => list.filter((o) => o.id !== lead?.id))
   }
 
   /**
@@ -276,6 +296,9 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
   /** 목록에 없는 이름 — 고객사 담당자를 다 불러온 뒤에만 판단한다. */
   const unknownName = !!customer && mgrName !== '' && !matchedContact && customerDetail.isSuccess
   const [newContact, setNewContact] = useState({ dept: '', position: '', phone: '', mobile: '', email: '', note: '' })
+  /** 업체 담당자 회색 추천 (팀장님 2026-12-10, 모든 창) — 칸에 있을 때만, 친 글자로 시작하는 담당자 이름. Tab 으로 완성. */
+  const [mgrFocused, setMgrFocused] = useState(false)
+  const mgrGhost = mgrFocused && !pending ? contactGhost(form.cusMgrName, contacts.map((c) => c.name)) : null
   const [showNewContact, setShowNewContact] = useState(false)
   /** [추가하지 않기] 를 누른 이름 — 그 이름은 목록에 넣지 않고 이름만 저장한다. */
   const [skipName, setSkipName] = useState<string | null>(null)
@@ -385,10 +408,13 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
        * server compares the id against the stored one and resets `acceptance_status` only when it
        * actually differs (see `ProjectUpdateOps`), so saving a typo fix does not re-ask the PM.
        */
-      prjPmId: pm?.id ?? null,
+      prjPmId: lead?.id ?? null,
       prjMgrId: salesManager?.id ?? null,
-      // IMC·MICE 창 — 총괄PM 한 명 + 담당PM(총괄PM 빼고)을 추가 PM 으로 (팀장님 2026-12-09).
-      ...(multiPm ? { prjPmId: pm?.id ?? null, prjPmExtra: pms.filter((o) => o.id !== pm?.id).map((o) => o.id) } : {}),
+      // IMC 창 — 총괄PM 한 명 + 담당PM(총괄PM 빼고)을 추가 PM 으로 (팀장님 2026-12-09).
+      // MICE 창 — 담당PM 은 고른 그대로 (총괄PM 과 같은 사람이어도 됨, 팀장님 2026-12-10).
+      ...(multiPm
+        ? { prjPmId: lead?.id ?? null, prjPmExtra: [...new Set((mice ? pms : pms.filter((o) => o.id !== lead?.id)).map((o) => o.id))] }
+        : {}),
     }
 
     if (project) {
@@ -432,7 +458,26 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
       </select>
     </div>
   )
-  /* 통화 — 번역·MICE 는 진행 상태 바로 오른쪽 (팀장님 2026-12-07), IMC 는 분야 왼쪽 (2026-12-10). */
+  /* 영업담당 — 번역·IMC 는 총괄PM 줄 끝, MICE 는 업체 담당자 오른쪽 (팀장님 2026-12-10). */
+  const salesField = (
+    <div className={ui.field}>
+      <StaffPicker
+        attribute={SALES_MANAGER_ATTRIBUTE}
+        id="prj-sales-manager"
+        label="영업담당"
+        suggest
+        value={salesManager}
+        onChange={(option) => {
+          setDirty(true)
+          setSalesManager(option)
+        }}
+        disabled={pending}
+      />
+    </div>
+  )
+  /** 줄 맞춤(.alignRow) — IMC·MICE 창 (팀장님 2026-12-10: MICE 도 입력란 수평 단이 언제나 맞게). */
+  const aligned = imc || mice
+  /* 통화 — 번역은 진행 상태 바로 오른쪽 (팀장님 2026-12-07), IMC 는 분야 왼쪽 (2026-12-10), MICE 는 진행 상태 · 통화 · 분야 한 줄 (2026-12-10). */
   const coinField = (
     <div className={ui.field}>
       <label className={ui.label} htmlFor="prj-coin">
@@ -572,6 +617,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
               value={corpPrefix}
               onChange={(e) => {
                 setDirty(true)
+                setCorpTouched(true)
                 setCorpPrefix(e.target.value)
               }}
               required
@@ -592,8 +638,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
           모달 폭(720px)에서 셋을 한 줄에 놓는다. 좁은 화면에서는 둘 + 하나로 접히고, 그때도
           순서는 그대로다 — 고객사가 먼저인 것은 셋 중 유일한 필수 항목이기 때문이다.
         */}
-        {/* 같은 줄 칸끼리 입력란 높이를 맞춘다(.alignRow) — IMC 만, 나머지는 예전 자동 배치(.contentsBox) (팀장님 2026-12-10). */}
-        <div className={imc ? ui.alignRow : ui.contentsBox}>
+        {/* 같은 줄 칸끼리 입력란 높이를 맞춘다(.alignRow) — IMC·MICE, 번역은 예전 자동 배치(.contentsBox) (팀장님 2026-12-10). */}
+        <div className={aligned ? ui.alignRow : ui.contentsBox}>
         <div className={ui.field}>
           <CustomerPicker
             suggest
@@ -612,23 +658,42 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
           <label className={ui.label} htmlFor="prj-cus-mgr">
             업체 담당자
           </label>
-          <input
-            id="prj-cus-mgr"
-            className={ui.input}
-            maxLength={100}
-            value={form.cusMgrName}
-            onChange={(e) => {
-              set('cusMgrName', e.target.value)
-              setContactError(null)
-            }}
-            onBlur={() => {
-              if (askNewContact && confirmedName !== mgrName) setShowNewContact(true)
-            }}
-            disabled={pending}
-            list="prj-cus-mgr-list"
-            autoComplete="off"
-            placeholder={customer ? (contacts.length > 0 ? '담당자 이름 — 목록에서 고르기' : '예: 홍길동') : '고객사를 먼저 고르세요'}
-          />
+          <div className={ui.suggestWrap}>
+            <input
+              id="prj-cus-mgr"
+              className={ui.input}
+              maxLength={100}
+              value={form.cusMgrName}
+              onChange={(e) => {
+                set('cusMgrName', e.target.value)
+                setContactError(null)
+              }}
+              onFocus={() => setMgrFocused(true)}
+              onKeyDown={(e) => {
+                // 회색 추천을 Tab 으로 받아들인다 — 이름을 채우고 칸에 머문다(다시 Tab 이면 다음 칸).
+                if (e.key === 'Tab' && !e.shiftKey && mgrGhost) {
+                  e.preventDefault()
+                  set('cusMgrName', mgrGhost)
+                  setContactError(null)
+                }
+              }}
+              onBlur={() => {
+                setMgrFocused(false)
+                if (askNewContact && confirmedName !== mgrName) setShowNewContact(true)
+              }}
+              disabled={pending}
+              list="prj-cus-mgr-list"
+              autoComplete="off"
+              placeholder={customer ? (contacts.length > 0 ? '담당자 이름 — 목록에서 고르기' : '예: 홍길동') : '고객사를 먼저 고르세요'}
+            />
+            {mgrGhost ? (
+              <div className={`${ui.input} ${ui.suggestGhost}`} aria-hidden="true">
+                <span style={{ color: 'transparent' }}>{form.cusMgrName}</span>
+                <span>{mgrGhost.slice(form.cusMgrName.length)}</span>
+                <span className={ui.suggestTab}>Tab</span>
+              </div>
+            ) : null}
+          </div>
           <datalist id="prj-cus-mgr-list">
             {contacts.map((c) => (
               <option key={c.id ?? ''} value={c.name ?? ''}>
@@ -649,7 +714,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
           ) : null}
         </div>
 
-        {imc ? stateField : null}
+        {imc ? stateField : mice ? salesField : null}
         </div>
 
         {askNewContact && showNewContact ? (
@@ -723,62 +788,68 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
           </p>
         ) : null}
 
-        {/* 총괄PM · 담당PM · 영업담당 한 줄 (IMC, 팀장님 2026-12-10) — 담당PM 설명·칩이 늘어도 입력란 줄은 맞는다. */}
-        <div className={imc ? ui.alignRow : ui.contentsBox}>
+        {/* 총괄PM · 담당PM (· 영업담당) 한 줄 — 담당PM 설명·칩이 늘어도 입력란 줄은 맞는다 (IMC 2026-12-10, MICE 2026-12-10). */}
+        <div className={aligned ? ui.alignRow : ui.contentsBox}>
         <div className={ui.field}>
           <StaffPicker
             attribute={PM_ATTRIBUTE}
             id="prj-pm"
             label="총괄PM"
             suggest
-            value={pm}
+            filter={mice ? onlyMice : undefined}
+            value={lead}
             onChange={(option) => {
               setDirty(true)
+              setPmTouched(true)
               setPm(option)
-              // IMC·MICE — 총괄PM 은 담당PM 맨 앞에 자동으로 (바꾸면 옛 총괄PM 자리를 새 사람으로).
-              if (multiPm) setPms((list) => withLead(list, pm, option))
+              // IMC — 총괄PM 은 담당PM 맨 앞에 자동으로 (바꾸면 옛 총괄PM 자리를 새 사람으로). MICE 는 따로.
+              if (imc) setPms((list) => withLead(list, lead, option))
             }}
             disabled={pending}
           />
         </div>
 
-        {multiPm ? (
+        {mice ? (
+          <div className={ui.field}>
+            <MultiStaffPicker
+              attribute={PM_ATTRIBUTE}
+              id="prj-pm-members"
+              label="담당PM"
+              labelNote="*여러 명 선택 가능"
+              filter={onlyMice}
+              firstIsLead={false}
+              value={pms}
+              onChange={(next) => {
+                setDirty(true)
+                setPms(next)
+              }}
+              disabled={pending}
+            />
+          </div>
+        ) : multiPm ? (
           <div className={ui.field}>
             <MultiStaffPicker
               attribute={PM_ATTRIBUTE}
               id="prj-pm-members"
               label="담당PM"
               labelNote="*단일 또는 다수 선택 가능 · 총괄PM 은 자동으로 들어갑니다"
-              value={pm && !pms.some((o) => o.id === pm.id) ? [pm, ...pms] : pms}
+              value={lead && !pms.some((o) => o.id === lead.id) ? [lead, ...pms] : pms}
               onChange={(next) => {
                 setDirty(true)
                 // 총괄PM 은 뺄 수 없다 — 담당PM 에 늘 들어 있다.
-                setPms(pm && !next.some((o) => o.id === pm.id) ? [pm, ...next] : next)
+                setPms(lead && !next.some((o) => o.id === lead.id) ? [lead, ...next] : next)
               }}
               disabled={pending}
             />
           </div>
         ) : null}
 
-        <div className={ui.field}>
-          <StaffPicker
-            attribute={SALES_MANAGER_ATTRIBUTE}
-            id="prj-sales-manager"
-            label="영업담당"
-            suggest
-            value={salesManager}
-            onChange={(option) => {
-              setDirty(true)
-              setSalesManager(option)
-            }}
-            disabled={pending}
-          />
-        </div>
+        {mice ? null : salesField}
 
         </div>
 
-        {imc ? null : stateField}
-        {imc ? null : coinField}
+        {aligned ? null : stateField}
+        {aligned ? null : coinField}
 
         {/* 청구상태·정산상태 — 통화 아래 한 줄에 나란히 (팀장님 2026-12-07). (2026-12-04, db/027) 고치는 칸이 아니라 청구 요청·청구·정산 탭에서 자동으로 정해진다. */}
         {project ? (
@@ -888,8 +959,9 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
          * 속하는지의 표가 있어야 하는데, 그 표는 이 회사가 정할 일이고 유지보수 화면에서 목록을
          * 고치면 곧 어긋난다 — 016 헤더가 같은 판단을 적어 두고 있다.
          */}
-        <div className={imc ? ui.alignRow : ui.contentsBox}>
-        {imc ? coinField : null}
+        <div className={aligned ? ui.alignRow : ui.contentsBox}>
+        {mice ? stateField : null}
+        {aligned ? coinField : null}
         <div className={ui.field}>
           <label className={ui.label} htmlFor="prj-field">
             분야
