@@ -28,6 +28,11 @@ import {
   replyRecipients,
   replySubject,
 } from "../lambdas/neotms/nodejs/neotms/hiworks/NeotmsHiworksMailbox.js";
+import {
+  MAIL_HTML_MAX,
+  mailBodyTooLong,
+  threadedMailBody,
+} from "../frontend/src/features/projects/handoverThread";
 import * as v from "valibot";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -172,7 +177,7 @@ describe("the feature is only for a registered account", () => {
     }
   });
 
-  test("both dialogs hide the button unless credentials are stored", () => {
+  test("every dialog hides the button unless credentials are stored", () => {
     /*
      * The console half of the same rule, and it is about more than tidiness: the mailbox is read
      * with the STORED account while the mail goes out from the TYPED one, so if the two differ the
@@ -184,6 +189,10 @@ describe("the feature is only for a registered account", () => {
     for (const file of [
       ["features", "projects", "HandoverMailModal.tsx"],
       ["features", "purchaseorders", "PoRequestMailModal.tsx"],
+      ["features", "invoices", "InvoiceMailModal.tsx"],
+      // 인계정보 입력 (2026-12-11) - the job handover's own send, which is a different screen
+      // from 인계메일 발송 above and had no thread button until now.
+      ["features", "projects", "JobHandoverFlow.tsx"],
     ]) {
       const modal = client(...file);
       expect(modal).toContain("답장으로 전송");
@@ -208,7 +217,9 @@ describe("what the console may and may not compose", () => {
     for (const file of [
       ["features", "mail", "ReplyThreadPicker.tsx"],
       ["features", "projects", "HandoverMailModal.tsx"],
+      ["features", "projects", "JobHandoverFlow.tsx"],
       ["features", "purchaseorders", "PoRequestMailModal.tsx"],
+      ["features", "invoices", "InvoiceMailModal.tsx"],
     ]) {
       const source = client(...file);
       expect(source).not.toContain("WRAP_ORIGINAL_EMAIL");
@@ -262,6 +273,104 @@ describe("what the console may and may not compose", () => {
     const manager = lambda("neotms", "handover", "NeotmsHandoverManager.ts");
     // cc and bcc now reach the send call, which took two empty arrays before.
     expect(manager).toMatch(/input\.bcc,\s*\n\s*input\.cc,/);
+  });
+});
+
+describe("인계정보 입력 — the quote is attached when the preview is built (2026-12-11)", () => {
+  /*
+   * This screen is unlike the other three: its body is composed BY THE SERVER and only arrives
+   * when the preview is opened, so there is nothing to append a quote to at the moment somebody
+   * picks a thread. The thread is therefore held on its own and applied in `openPreview`.
+   *
+   * No server change was needed. The mandatory preview already sends the whole body back as
+   * `mailSubject` / `mailHtml`, which is the same path the PO and invoice mails use - the console
+   * sends the body it showed the person.
+   */
+  const flow = () => client("features", "projects", "JobHandoverFlow.tsx");
+
+  test("the thread is held apart from the edited mail, so content edits do not lose it", () => {
+    /*
+     * `mailEdit` is thrown away whenever 포맷·레이아웃·기타요청·경로 change, because an edited body
+     * no longer matches the handover. Choosing a thread is NOT one of those things - it is who the
+     * mail is answering - so storing the quote inside `mailEdit` would make a change to 기타요청
+     * silently drop the quote, and the send would go out as a non-reply that still says RE:.
+     */
+    const source = flow();
+    expect(source).toContain("const [thread, setThread] = useState<{ subject: string; quotedHtml: string } | null>(null)");
+    expect(source).toContain("useEffect(() => setMailEdit(null), [contentKey])");
+    expect(source).not.toMatch(/contentKey[\s\S]{0,80}setThread\(null\)/);
+  });
+
+  test("the quote goes below the server's body, and an edited body still wins", () => {
+    /*
+     * Run, not read. Three inputs overlap here and the whole rule is which one wins, so the test
+     * asks the function instead of matching the source it is written in.
+     */
+    const composed = { subject: "[인계] PRJ-1", html: "<p>본문</p><table>서명</table>" };
+    const thread = { subject: "RE: 지난 건", quotedHtml: "<blockquote>원문</blockquote>" };
+    const edited = { subject: "손으로 고친 제목", html: "<p>손으로 고친 본문</p>" };
+
+    // No thread: the server's mail, untouched.
+    expect(threadedMailBody(composed, null, null)).toEqual(composed);
+
+    // Threaded: the RE: subject, and the quote AFTER the body - which already ends in the
+    // signature, so the order is 양식 → 서명 → 인용문.
+    const replied = threadedMailBody(composed, thread, null);
+    expect(replied.subject).toBe("RE: 지난 건");
+    expect(replied.html).toBe("<p>본문</p><table>서명</table><blockquote>원문</blockquote>");
+    expect(replied.html.indexOf("서명")).toBeLessThan(replied.html.indexOf("원문"));
+
+    // Edited in the preview: that body wins outright, because it is the one a person looked at.
+    expect(threadedMailBody(composed, thread, edited)).toEqual(edited);
+    expect(threadedMailBody(composed, null, edited)).toEqual(edited);
+  });
+
+  test("picking or releasing a thread discards a body edited without it", () => {
+    /*
+     * Both directions, and both matter. An edit made BEFORE picking has no quote in it and would
+     * win over `base`, so the reply would go out unquoted. An edit made WHILE threaded contains the
+     * quote, so releasing has to drop it too or 해제 leaves the quote in the mail.
+     */
+    const source = flow();
+    expect(source).toMatch(/setThread\(\{ subject: reply\.replySubject[\s\S]{0,200}setMailEdit\(null\)/);
+    expect(source).toMatch(/setThread\(null\)[\s\S]{0,200}setMailEdit\(null\)/);
+  });
+
+  test("recipients are merged and de-duplicated by address", () => {
+    // The handover is already addressed to the 담당PM; picking a thread means "in addition to".
+    const source = flow();
+    expect(source).toContain("changeTo(mergeChips(to, reply.to))");
+    expect(source).toContain("setCc((current) => mergeChips(current, reply.cc))");
+    // changeTo, not setTo: it also sets `toTouched`, which is what stops the 담당PM default from
+    // being refilled over the merged list.
+    expect(source).not.toContain("setTo(mergeChips(");
+  });
+
+  test("a quote too long for the server is refused with a sentence, not a 400", () => {
+    /*
+     * `quotedHtml` may be 400,000 characters and `signatureHtml` another 100,000, against a
+     * `mailHtml` ceiling of 500,000 - so the sum can exceed it. Left to the server that is a
+     * valibot message about a string length, which tells the sender nothing about what to do.
+     */
+    expect(MAIL_HTML_MAX).toBe(500_000);
+    expect(mailBodyTooLong({ subject: "x", html: "y".repeat(MAIL_HTML_MAX) })).toBe(false);
+    expect(mailBodyTooLong({ subject: "x", html: "y".repeat(MAIL_HTML_MAX + 1) })).toBe(true);
+
+    // A 400,000-character quote on a body that was already long is over the line, and that is the
+    // case this exists for - not a hypothetical one.
+    const huge = threadedMailBody(
+      { subject: "[인계]", html: "y".repeat(120_000) },
+      { subject: "RE:", quotedHtml: "q".repeat(400_000) },
+      null,
+    );
+    expect(mailBodyTooLong(huge)).toBe(true);
+
+    const source = flow();
+    expect(source).toContain("if (mailBodyTooLong(mail))");
+    expect(source).toContain("인용한 원문이 너무 길어");
+    // And the ceiling is the server's, not a number somebody picked.
+    const schema = lambda("neotms", "neotms.schemas.ts");
+    expect(schema).toContain("mailHtml: v.optional(v.pipe(v.string(), v.maxLength(500_000)))");
   });
 });
 

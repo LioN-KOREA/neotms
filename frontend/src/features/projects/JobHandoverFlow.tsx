@@ -4,7 +4,8 @@
  * 1. 작업 선택 — 선택 / 작업명 / 작업종류 / 언어(출발어 → 도착어) / 담당PM / 납기.
  *    여기서 고친 값은 [확인] 을 누를 때 실제 작업에 저장된다. [취소] 는 아무것도 바꾸지 않는다.
  *    고른 작업 중 담당PM 이 빈 것이 있으면 넘어가지 않는다.
- * 2. 인계정보 입력 — 편집포맷·레이아웃(고르거나 직접 입력), 기타요청, 참조 메일, 하이웍스 로그인.
+ * 2. 인계정보 입력 — 편집포맷·레이아웃(고르거나 직접 입력), 기타요청, 참조 메일, 하이웍스 로그인,
+ *    그리고 답장으로 전송(저장된 하이웍스 계정이 있을 때만).
  *    [인계] 는 각 작업의 담당PM 에게 인계만, [인계·발송] 은 PM 마다 인계 메일까지 보낸다.
  *    받는 PM 이 인계를 받으면 그 내용이 PM 의 '나의 업무' 비고 칸에 들어간다(서버 handoverRemark).
  *
@@ -24,6 +25,7 @@ import { CodeSelect } from '@/shared/ui/CodeSelect'
 import { LangCombo } from '@/shared/ui/LangCombo'
 import { EmailChips, type EmailChip } from '@/shared/ui/EmailChips'
 import { parseEmailChip } from '@/shared/ui/emailChipParse'
+import { ReplyThreadPicker } from '@/features/mail/ReplyThreadPicker'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import { MailPreviewModal } from '@/shared/ui/MailPreviewModal'
@@ -34,6 +36,7 @@ import { PmPickCell } from '@/features/jobs/TargetLanguages'
 import { DateTextInput } from '@/shared/ui/DateField'
 import { TimeInput } from '@/shared/ui/TimeInput'
 import { CcFavorites } from './CcFavorites'
+import { mailBodyTooLong, threadedMailBody } from './handoverThread'
 
 type Draft = {
   jobName: string
@@ -73,6 +76,24 @@ function changesOf(job: JobRow, d: Draft): Partial<JobUpdate> | null {
 }
 
 const DEFAULT_CC = 'work <work1@lion-korea.com>'
+
+/**
+ * 받는 사람·참조에 **더한다**(덮어쓰지 않는다). PO·의뢰메일 창과 같은 규칙.
+ *
+ * 인계메일의 받는 사람은 이미 담당PM 으로 채워져 있고, 스레드를 고른 것은 "여기에 더해서" 라는
+ * 뜻이다. 주소로 중복을 지운다 — 같은 사람이 `이름 <주소>` 와 주소로 두 번 들어가면 두 번 받는다.
+ */
+function mergeChips(current: readonly EmailChip[], incoming: readonly string[]): EmailChip[] {
+  const seen = new Set(current.map((c) => c.email.toLowerCase()))
+  const added: EmailChip[] = []
+  for (const address of incoming) {
+    const chip = parseEmailChip(address)
+    if (!chip || seen.has(chip.email.toLowerCase())) continue
+    seen.add(chip.email.toLowerCase())
+    added.push(chip)
+  }
+  return [...current, ...added]
+}
 
 export function JobHandoverFlow(props: {
   projectId: string
@@ -350,6 +371,15 @@ function HandoverInfo(props: {
   const [previewing, setPreviewing] = useState(false)
   /** 미리보기에서 고친 메일 (팀장님 2026-12-10) — 인계 내용(포맷·레이아웃·기타요청·경로)을 바꾸면 버린다. */
   const [mailEdit, setMailEdit] = useState<{ subject: string; html: string } | null>(null)
+  /*
+   * 스레드로 답장 (팀장님 2026-12-11) — PO·의뢰·인계메일 창과 같은 기능, 같은 고르기 창.
+   *
+   * `mailEdit` 와 **따로** 들고 있다. 본문은 서버가 양식으로 만들므로 인용문을 지금 붙일 수
+   * 없다 — 미리보기를 열 때 그때의 본문 아래에 붙인다. 따로 두면 포맷·기타요청을 고쳐
+   * `mailEdit` 가 버려져도 고른 스레드는 남는다(스레드는 인계 내용이 아니다).
+   */
+  const [thread, setThread] = useState<{ subject: string; quotedHtml: string } | null>(null)
+  const [picking, setPicking] = useState(false)
   const [cc, setCc] = useState<EmailChip[]>(() => [parseEmailChip(DEFAULT_CC)!])
   /*
    * 받는 사람 (팀장님 2026-12-02) — 기본은 인계 받을 담당PM 메일(서버 미리보기의 pmEmails), 손으로 더하거나 뺄 수 있다.
@@ -432,7 +462,16 @@ function HandoverInfo(props: {
     setPreviewError(null)
     try {
       const r = await previewJobHandover(props.projectId, inputOf(false))
-      setPreview(mailEdit ? { ...r, ...mailEdit } : r)
+      // 양식 → 스레드 인용문 → 미리보기에서 고친 본문. 겹치는 규칙은 handoverThread.ts 에.
+      const mail = threadedMailBody(r, thread, mailEdit)
+      if (mailBodyTooLong(mail)) {
+        setPreviewError(
+          '인용한 원문이 너무 길어 메일을 만들 수 없습니다. 답장 대상을 해제하고 보내거나, ' +
+            '원문이 짧은 메일을 골라 주세요.',
+        )
+        return
+      }
+      setPreview({ ...r, ...mail })
     } catch (e) {
       setPreviewError(e)
     } finally {
@@ -459,7 +498,7 @@ function HandoverInfo(props: {
     <Modal
       title="인계정보 입력"
       onClose={props.onClose}
-      isDirty={hiworksPassword.length > 0 || note.trim().length > 0}
+      isDirty={hiworksPassword.length > 0 || note.trim().length > 0 || thread !== null}
       width={600}
       footer={
         <>
@@ -580,6 +619,52 @@ function HandoverInfo(props: {
           {bccBad ? <p className={`${ui.hint} ${ui.hintWarn}`}>메일 주소가 아닌 항목(빨간색)이 있습니다. 고치거나 지워 주세요.</p> : null}
           <CcFavorites value={bcc} onChange={setBcc} disabled={busy} />
         </div>
+      ) : null}
+
+      {/*
+       * 스레드로 답장.
+       *
+       * **저장된 계정이 있을 때만 보인다**(`useStored`). 직접 입력으로 바꾸면 사라지는데, 그게
+       * 맞다: 메일함은 저장된 계정으로 읽고 발송은 입력한 계정으로 나가므로, 둘이 다르면 받는
+       * 사람은 모르는 사람이 보낸, 자기 메일을 인용한 답장을 받는다. PO·인계메일 창과 같은 규칙.
+       */}
+      {useStored ? (
+        <div className={ui.filterNote}>
+          {thread ? (
+            <>
+              답장 대상: <strong>{thread.subject}</strong>
+              <button
+                type="button"
+                className={ui.btnLink}
+                onClick={() => {
+                  setThread(null)
+                  /* 고친 본문에는 인용문이 들어 있다 — 스레드를 풀면 그것도 버려야 한다. */
+                  setMailEdit(null)
+                }}
+                disabled={busy}
+              >
+                해제
+              </button>
+            </>
+          ) : (
+            <button type="button" className={ui.btnLink} onClick={() => setPicking(true)} disabled={busy}>
+              답장으로 전송
+            </button>
+          )}
+        </div>
+      ) : null}
+
+      {picking ? (
+        <ReplyThreadPicker
+          onClose={() => setPicking(false)}
+          onPick={(reply) => {
+            changeTo(mergeChips(to, reply.to))
+            setCc((current) => mergeChips(current, reply.cc))
+            setThread({ subject: reply.replySubject, quotedHtml: reply.quotedHtml })
+            /* 고르기 전에 미리보기에서 고쳐 둔 본문은 인용문이 없는 본문이다 — 양식으로 되돌린다. */
+            setMailEdit(null)
+          }}
+        />
       ) : null}
 
       <InfoNotice>

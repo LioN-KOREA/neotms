@@ -1738,9 +1738,11 @@ writes raw UTF-8 inside the quotes rather than RFC 2231 and that is what Hiworks
 
 ### 6.10 Sending into an existing thread — 답장으로 전송
 
-Both mail dialogs can send their mail as a reply inside a thread from the sender's own Hiworks
+Every mail dialog can send its mail as a reply inside a thread from the sender's own Hiworks
 mailbox: pick a message, and its recipients are **added**, its body is quoted below the new one, and
-the subject becomes `RE: <original>`.
+the subject becomes `RE: <original>`. Four screens now offer it — PO 발주 요청, 인계메일 발송,
+인보이스 메일, and 인계정보 입력 — all through the one `ReplyThreadPicker`, because separate copies
+would drift on the recipient-merge rule and that drift only shows up after a mail has gone out.
 
 **Registered accounts only** (`GET /api/v0/me/hiworks-mails`, `…/:id`, both `anyStaff`). Three
 reasons the server refuses a typed credential here rather than accepting one:
@@ -1774,6 +1776,29 @@ remove content the sender can see in their own mailbox.
 The handover mail gained `cc`, `bcc`, `quotedHtml` and a `subject` override to make this possible —
 it had a single recipient before, and a reply that dropped the rest of the thread would be worse
 than not threading at all.
+
+#### 인계정보 입력 attaches the quote when the preview is built
+
+The job handover (2026-12-11) is the one screen where the body is composed **by the server** and
+only arrives when the mandatory preview is opened — so at the moment somebody picks a thread there
+is nothing to append a quote to. The chosen thread is therefore held on its own and merged in
+`openPreview`, by `frontend/src/features/projects/handoverThread.ts`. Precedence is **edited body >
+thread > template**, and the quote lands after the body, which already ends in the signature.
+
+Holding the thread *apart from* the edited body is the point: `mailEdit` is discarded whenever
+편집포맷·레이아웃·기타요청·경로 change, because an edited body no longer matches the handover —
+and picking a thread is not one of those things. Stored inside `mailEdit`, a later edit to 기타요청
+would silently drop the quote while leaving `RE:` on the subject, and the mail would go out claiming
+to be a reply to a thread it no longer quotes. Conversely, picking *or* releasing a thread discards
+`mailEdit`, since a body edited before picking has no quote in it and one edited while threaded
+has the quote baked in.
+
+No server change was needed: the preview already returns the whole body and the send already accepts
+it back as `mailSubject` / `mailHtml`, the same path the PO and invoice mails use. The one thing the
+console adds is a length check — `quotedHtml` may be 400,000 characters and `signatureHtml` another
+100,000 against a `mailHtml` ceiling of 500,000, so the sum can exceed it. Left to the server that
+is a valibot message about a string length; the dialog says instead that the quoted original is too
+long and what to do about it.
 
 > **Two defects fixed in the supplied client code.** `getHiworksEmailList` read
 > `typeof fi.no === "string"` while checking for `address_no`; `no` is the numeric mail number, so
