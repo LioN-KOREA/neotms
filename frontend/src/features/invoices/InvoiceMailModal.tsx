@@ -5,6 +5,7 @@
  *   제목·본문은 invoiceMail.ts 양식, [메일 미리보기] 에서 고칠 수 있다. 하이웍스 계정은 저장된 계정 또는 직접 입력.
  */
 import { useState } from 'react'
+import { ReplyThreadPicker } from '@/features/mail/ReplyThreadPicker'
 import type { InvoiceSubmission, InvoiceSubmitMail } from '@/apis/invoiceSubmission.api'
 import { useHiworksCredential, useMailSignature } from '@/apis/queries/neotms.query'
 import koTemplate from '@/features/purchaseorders/mail/requestMail.ko.html?raw'
@@ -41,6 +42,19 @@ export function InvoiceMailModal({ sub, pending, error, onClose, onSend }: Props
   const [hiworksPassword, setHiworksPassword] = useState('')
   const [mailEdit, setMailEdit] = useState<{ subject: string; html: string } | null>(null)
   const [previewing, setPreviewing] = useState(false)
+
+  /*
+   * 스레드로 답장(2026-12-10) — PO 발주 요청 메일과 같은 기능을 인보이스 메일에도.
+   *
+   * 고른 메일의 제목·본문은 `mailEdit` 에 들어간다. 이 화면의 본문은 서식에서 만들어지므로
+   * (`composed`), 인용문을 붙이는 순간부터 "고친 메일" 로 다루는 것이 맞다 — 그래야 아래의
+   * '양식대로 되돌리기' 가 인용까지 함께 되돌린다.
+   *
+   * `thread` 는 라벨용이다. `mailEdit` 만으로는 미리보기에서 손으로 고친 것과 스레드를 고른
+   * 것을 구분할 수 없다.
+   */
+  const [thread, setThread] = useState<{ subject: string } | null>(null)
+  const [picking, setPicking] = useState(false)
   /** 메일의 '0월' 기준 시각 — 창을 연 때. */
   const [now] = useState(() => new Date())
 
@@ -137,6 +151,61 @@ export function InvoiceMailModal({ sub, pending, error, onClose, onSend }: Props
           </div>
         ) : null}
         {to.length === 0 ? <span className={ui.hint}>받는 사람을 한 명 이상 넣어 주세요.</span> : null}
+        {/*
+          * 스레드로 답장. **저장된 계정이 있을 때만 보인다**(`useStored`) — 메일함은 저장된
+          * 계정으로 읽고 발송은 입력한 계정으로 나가면, 받는 사람은 모르는 사람이 보낸, 자기
+          * 메일을 인용한 답장을 받는다.
+          */}
+        {useStored ? (
+          <div className={ui.filterNote}>
+            {thread ? (
+              <>
+                답장 대상: <strong>{thread.subject}</strong>
+                <button
+                  type="button"
+                  className={ui.btnLink}
+                  onClick={() => {
+                    setThread(null)
+                    setMailEdit(null)
+                  }}
+                  disabled={pending}
+                >
+                  해제
+                </button>
+              </>
+            ) : (
+              <button type="button" className={ui.btnLink} onClick={() => setPicking(true)} disabled={pending}>
+                답장으로 전송
+              </button>
+            )}
+          </div>
+        ) : null}
+
+        {picking ? (
+          <ReplyThreadPicker
+            onClose={() => setPicking(false)}
+            onPick={(reply) => {
+              /*
+               * 받는 사람은 **합친다**(지우지 않는다). 이 메일은 이미 경리 담당 주소로 채워져
+               * 있고(INVOICE_MAIL_TO), 스레드를 고른 것은 "여기에 더해서" 라는 뜻이다. 중복은
+               * 주소로 지운다 — 같은 사람이 `이름 <주소>` 와 주소로 두 번 들어가면 두 번 받는다.
+               */
+              const merge = (current: EmailChip[], incoming: string[]) => {
+                const seen = new Set(current.map((c) => c.email.toLowerCase()))
+                const added = incoming
+                  .map(parseEmailChip)
+                  .filter((c): c is EmailChip => !!c && !seen.has(c.email.toLowerCase()))
+                return [...current, ...added]
+              }
+              setTo((current) => merge(current, reply.to))
+              setCc((current) => merge(current, reply.cc))
+              /* 인용문은 본문 **아래**에 붙는다 — 답장이 읽히는 순서다. */
+              setMailEdit({ subject: reply.replySubject, html: mail.html + reply.quotedHtml })
+              setThread({ subject: reply.subject })
+            }}
+          />
+        ) : null}
+
         <div className={ui.field}>
           <span className={ui.label}>제목</span>
           <span>{mail.subject}</span>

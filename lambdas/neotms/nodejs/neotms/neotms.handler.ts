@@ -305,6 +305,11 @@ import {
   listHiworksMails,
 } from "./hiworks/NeotmsHiworksMailbox.js";
 import {
+  ExpenseDocumentSchema,
+  listDocumentApprovers,
+  submitPoExpenseDocument,
+} from "./hiworks/NeotmsCompanyDocument.js";
+import {
   createRole,
   deleteRole,
   listRolesForAdmin,
@@ -1230,6 +1235,21 @@ const handleListHiworksMails: RRHandler = async (request) =>
     request.queryParams["offset"],
   );
 
+/*
+ * 품의 올리기 - the company's approver tree, and raising a 지출결의서 against purchase orders.
+ *
+ * The POST carries no `writeContext`: nothing in THIS database changes. The document is created in
+ * Hiworks, and stamping a created_by on a row we did not write would assert a record that does not
+ * exist.
+ */
+const handleListDocumentApprovers: RRHandler = async (request) =>
+  listDocumentApprovers(callerOf(request));
+
+const handleSubmitExpenseDocument: RRHandler = async (request) => {
+  const parsed = parseBody(ExpenseDocumentSchema, request.body);
+  return parsed.ok ? submitPoExpenseDocument(callerOf(request), parsed.value) : parsed.response;
+};
+
 const handleGetHiworksMail: RRHandler = async (request) => {
   const mailNo = recordId(request);
   return mailNo ? getHiworksMailForReply(callerOf(request), mailNo) : NOT_A_RECORD_ID;
@@ -1357,6 +1377,22 @@ export type NeotmsRoute = {
    * now name a permission of their own.
    */
   permission?: NeotmsPermission;
+  /**
+   * Any ONE of these permissions is enough.
+   *
+   * Added for 품의 올리기 (2026-12-10), which is reachable from the PO list in 업무 and from
+   * PO 승인·정산 in 결제 - two screens behind two different grants, and somebody in accounting may
+   * hold the second without the first. A single `permission` could only name one of them, and
+   * naming the wrong one would hide the feature from exactly the people who raise these documents.
+   *
+   * The alternative was `anyStaff` plus a check inside the handler, and it was rejected: this
+   * table is the only place authorization is declared, and a route whose real gate lives in its
+   * body is a route nobody can audit by reading the table.
+   *
+   * Use one or the other, never both - `anyPermission` is checked first, and a test asserts that no
+   * route sets the two together.
+   */
+  anyPermission?: readonly NeotmsPermission[];
   /**
    * Only a superuser may call this - `NeotmsCaller.isSuperuser`, which is the
    * `NEOTMS_USER_ATTRIBUTE_SUPERUSER` attribute or the bootstrap authority.
@@ -1517,6 +1553,15 @@ const HIWORKS_CREDENTIAL = "/api/v0/me/hiworks-credential";
  * mailbox to read.
  */
 const HIWORKS_MAILS = "/api/v0/me/hiworks-mails";
+/** The company's approval-line candidates. Under `/me/` because it is read as the caller. */
+const DOCUMENT_APPROVERS = "/api/v0/me/hiworks-approvers";
+/**
+ * Raising a 지출결의서 against purchase orders.
+ *
+ * Under `/purchase-orders/` rather than `/me/`: unlike the mailbox, what this acts on is company
+ * data, and the POs it covers are authorized through their own row scope.
+ */
+const EXPENSE_DOCUMENTS = "/api/v0/purchase-orders/expense-document";
 const WORKSPACE = "/api/v0/workspace";
 const WORKSPACE_COLUMNS = "/api/v0/workspace/columns";
 const WORKSPACE_CELLS = "/api/v0/workspace/cells";
@@ -1808,6 +1853,24 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
    * their own inbox", which needs no grant from anybody. What gates it instead is having
    * registered a Hiworks account, which the person does to themselves and can undo.
    */
+  /*
+   * 품의 올리기. Reachable from the PO list in 업무 and from PO 승인·정산 in 결제, so EITHER grant
+   * opens it - see `NeotmsRoute.anyPermission`. Somebody in accounting may hold the payment side
+   * without the work side, and they are the people who raise these documents.
+   *
+   * The approver list is `anyStaff` rather than permissioned: it is the company's own staff
+   * directory, which 사용자 관리 already shows, and it discloses nothing a colleague could not read
+   * off the org chart. What actually gates the feature is the submission below, plus having
+   * registered a Hiworks account.
+   */
+  { path: DOCUMENT_APPROVERS, method: "GET", handler: handleListDocumentApprovers, anyStaff: true },
+  {
+    path: EXPENSE_DOCUMENTS,
+    method: "POST",
+    handler: handleSubmitExpenseDocument,
+    anyPermission: [NEOTMS_PERMISSION_PO_READ, NEOTMS_PERMISSION_INVOICE_READ],
+  },
+
   { path: HIWORKS_MAILS, method: "GET", handler: handleListHiworksMails, anyStaff: true },
   { path: `${HIWORKS_MAILS}/:id`, method: "GET", handler: handleGetHiworksMail, anyStaff: true },
 
@@ -1889,6 +1952,20 @@ function routeAllows(route: NeotmsRoute, caller: NeotmsCaller): ResponseData<str
           body:
             "This action is reserved for a system administrator. Editing what a role permits is " +
             "not itself a role permission - see NeotmsRoute.superuser.",
+        };
+  }
+  /*
+   * Any one of several, for a screen reachable from two menus. Checked before the single-permission
+   * branch so that a route carrying this is never caught by the "declares no permission" refusal.
+   */
+  if (route.anyPermission && route.anyPermission.length > 0) {
+    return route.anyPermission.some((permission) => hasPermission(caller, permission))
+      ? null
+      : {
+          status: 403,
+          body:
+            "Your role does not permit this action. It needs one of: " +
+            route.anyPermission.join(", "),
         };
   }
   if (!route.permission) {

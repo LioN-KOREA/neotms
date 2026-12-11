@@ -18,6 +18,9 @@ import type {
   HandoverMailSent,
   HiworksCredentialSaveInput,
   HiworksCredentialView,
+  DocumentApprover,
+  ExpenseDocumentInput,
+  ExpenseDocumentPosted,
   HiworksMailListView,
   HiworksMailReplyView,
   InvoiceInput,
@@ -341,6 +344,28 @@ export const fetchHiworksMails = (limit: number, offset: number, signal?: AbortS
     `/api/v0/me/hiworks-mails?limit=${String(limit)}&offset=${String(offset)}`,
     { signal },
   )
+
+/**
+ * 결재선에 세울 수 있는 사람 목록(회사 조직도).
+ *
+ * 한 번의 호출에 Hiworks 로그인 한 번이 들어 있어 빠르지 않다. 창을 열 때 한 번만 부르고,
+ * 목록은 화면에서 걸러 쓴다 — 서버에 검색어를 보내지 않는 이유다.
+ */
+export const fetchDocumentApprovers = (signal?: AbortSignal) =>
+  neotmsApi<{ items: DocumentApprover[] }>('/api/v0/me/hiworks-approvers', { signal })
+
+/**
+ * 지출결의서 품의를 올린다.
+ *
+ * 금액·업체명·날짜는 **보내지 않는다.** 서버가 PO 행에서 직접 읽는다 — 돈이 얼마나 나가는지를
+ * 말하는 문서이고, 그 숫자는 화면이 아니라 서버가 가진 값이어야 한다. 화면이 보내는 것은 사람이
+ * 타이핑한 제목·적요·비고와 결재선뿐이다.
+ */
+export const submitExpenseDocument = (input: ExpenseDocumentInput) =>
+  neotmsApi<ExpenseDocumentPosted>('/api/v0/purchase-orders/expense-document', {
+    method: 'POST',
+    body: input,
+  })
 
 /** 고른 메일 하나 — 받는 사람·제목·감싼 원문까지 서버가 계산해서 준다. */
 export const fetchHiworksMailForReply = (mailNo: string, signal?: AbortSignal) =>

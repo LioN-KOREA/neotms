@@ -2437,19 +2437,43 @@ describe("tables and the PO명 removal", () => {
      * of its eleven. Two bugs using the right pair of numbers, and the comment had the tables the
      * wrong way round.
      */
+    /*
+     * ## Widened 2026-12-10, after a false positive
+     *
+     * This used to take the FIRST `colSpan` after a `<thead>` and require it to equal the column
+     * count - which assumes the only merged cell in a table is its empty-state row. The 지출결의서
+     * preview has a 합 계 row (`colSpan={3}` + two cells, in a five-column table): correct, and
+     * reported as a bug.
+     *
+     * So the rule is now the one that was always meant: EVERY row carrying a `colSpan` must add up
+     * to the width of its own table. That still catches the original defect - an empty-state cell
+     * spanning nine of ten columns leaves a gap, eleven of ten pushes the table past its container -
+     * and it also catches a totals row that merges one cell too many, which the old form could not
+     * see at all.
+     *
+     * Rows with conditional cells are skipped: `{x ? <td/> : null}` has no width that can be read
+     * from the source, and guessing one would make this test report tables that are fine.
+     */
     const mismatches: string[] = [];
 
     for (const file of walkTsx(frontendSrc)) {
       const source = readFileSync(file, "utf8");
       for (const head of source.matchAll(/<thead>([\s\S]*?)<\/thead>/g)) {
         const columns = (head[1]!.match(/<th[\s/>]/g) ?? []).length;
-        // The empty-state cell belongs to the table whose header it follows.
         const after = source.slice(head.index! + head[0].length);
-        const span = /colSpan=\{(\d+)\}/.exec(after);
-        if (!span) continue;
-        const declared = Number(span[1]);
-        if (declared !== columns) {
-          mismatches.push(`${path.basename(file)}: ${String(columns)} columns, colSpan=${span[1]}`);
+        const body = /<tbody>([\s\S]*?)<\/tbody>/.exec(after)?.[1] ?? "";
+        for (const row of body.matchAll(/<tr[\s>][\s\S]*?<\/tr>/g)) {
+          const markup = row[0];
+          if (!/colSpan=\{(\d+)\}/.test(markup)) continue;
+          if (/\?\s*\(?\s*<td|&&\s*<td/.test(markup)) continue;
+          let width = 0;
+          for (const cell of markup.matchAll(/<td\b([^>]*)>/g)) {
+            const span = /colSpan=\{(\d+)\}/.exec(cell[1]!);
+            width += span ? Number(span[1]) : 1;
+          }
+          if (width !== columns) {
+            mismatches.push(`${path.basename(file)}: ${String(columns)} columns, row spans ${String(width)}`);
+          }
         }
       }
     }

@@ -1782,6 +1782,64 @@ than not threading at all.
 > comparison — always truthy — so a non-string body would have been concatenated into an outgoing
 > mail as `[object Object]`. Both are pinned by regression tests.
 
+### 6.11 품의 올리기 — raising a 지출결의서 from purchase orders
+
+A PM or someone in accounting selects one or more POs — on the PO list in **업무** or on **PO
+승인·정산** in 결제 — and raises a 지출결의서 (form `1779`) into Hiworks approval, with one row per
+PO and a 합계. Retention and security level are fixed at 5년 / `S`, so the dialog does not ask.
+
+**The console sends no money.** It sends PO ids, the 품의 제목, the 적요 and 비고 a person typed, and
+the approval line. Every amount, vendor and date is read server-side from the PO rows — the figures are what the
+rest of the application already shows, and a browser that could state an amount could state a
+different one. The dialog's amount column is therefore plain text, never an input: a field that
+looks editable is a field whose value people believe ends up in the document.
+
+Row mapping (팀장님 2026-12-10): 지출일자 ← the settlement date when the PO has one, else its
+deadline; 업체명 ← the translator; 지출금액 ← `poPriceKrw`; 적요 ← blank, typed by the submitter;
+비고 ← the PO code, editable, so finance can trace a line back.
+
+**품의 제목** is typed in the dialog and required. It is pre-filled as `지출결의서 - <PO코드>`
+(`외 N건` for several) exactly as the mail window pre-fills its subject, so "required" costs the
+submitter nothing — while an untitled document, which is all the approval queue would show, cannot
+be raised at all. The server collapses any whitespace in it to single spaces: that list renders the
+title on one line regardless, so a pasted title with a newline in it is not a two-line title, it is
+a title with a gap in the middle.
+
+**Every PO goes through its row scope first**, before the approver list is fetched and before
+anything is signed in to — the same ordering as the PO request mail, so a PO the caller cannot see
+ends the request with a 404 rather than confirming that their Hiworks account works.
+
+**Approvers are re-fetched on submit**, not trusted from the request body. An id the console
+invented, or one that was valid when the dialog opened and has since left the company, is refused
+here with a sentence instead of being posted into an approval line that routes to nobody.
+
+**Stored credentials only**, like the mail thread, and for a sharper reason: the document is raised
+in the caller's own name, so a typed account would put somebody else's name on it.
+
+#### `anyPermission` — the first route gated on either of two grants
+
+The feature is reachable from two menus behind two different grants, and somebody in accounting may
+hold `INVOICE_READ` without `PO_READ` — which is exactly the person who raises these documents. The
+route table could only name one permission, so it gained `anyPermission?: readonly NeotmsPermission[]`,
+checked before the single-permission branch. The alternative was `anyStaff` plus a check inside the
+handler, and it was rejected: this table is the only place authorization is declared, and a route
+whose real gate lives in its body cannot be audited by reading the table. A test asserts no route
+carries both forms.
+
+> **How the title and the body reach Hiworks.** `postCompanyDocumentForApproval` first posted the
+> document HTML as `pTitle`, **unencoded** — two problems at once. The body is
+> `application/x-www-form-urlencoded` and this form is full of `&nbsp;`, so every `&` ended the
+> parameter: the document truncated at the first entity and the rest parsed as junk parameters.
+> And with the body in `pTitle` the document had no title, which is the one thing an approver sees
+> before opening it. It is now `pTitle` (the 품의 제목) and `pContent` (the markup), both
+> `encodeURIComponent`-ed — a title needs it just as badly, since somebody typing `A & B` is enough
+> to lose everything after it.
+>
+> `test/neotms.expensedoc.test.ts` posts a title and a document that between them carry `&`, `"`,
+> `%` and `+` against a stubbed `fetch`, then parses the body back with `URLSearchParams` and asks
+> for both. Removing either `encodeURIComponent` fails it — verified by doing so: the title came
+> back as `지출결의서 - A `.
+
 ### 6.3 `003_access_control.sql` — moving a live database to named permissions
 
 The only file in `db/` that changes an existing database rather than building a new one, and the

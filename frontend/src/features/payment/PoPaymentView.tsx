@@ -39,6 +39,7 @@ import ui from '@/shared/ui/ui.module.css'
 import { ALL_ALREADY_APPROVED, approvalPrompt, unapprovedOf } from './poBulkApprove'
 import { SettlementModal } from './SettlementModal'
 import { BulkSettleModal } from './BulkSettleModal'
+import { ExpenseDocumentModal } from '@/features/purchaseorders/ExpenseDocumentModal'
 import { askConfirmText, showAlert } from '@/shared/ui/dialogs'
 
 /**
@@ -127,6 +128,11 @@ export function PoPaymentView() {
   } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [bulkError, setBulkError] = useState<unknown>(null)
+  /*
+   * 품의 올리기(2026-12-10). 고른 PO 들로 지출결의서 하나를 만든다 — 한 건이든 여러 건이든
+   * 문서 하나에 행으로 들어간다.
+   */
+  const [expenseDoc, setExpenseDoc] = useState<readonly PurchaseOrderRow[] | null>(null)
   const [downloading, setDownloading] = useState(false)
 
   const query: PurchaseOrderListQuery = {
@@ -504,6 +510,15 @@ export function PoPaymentView() {
                 <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkApproval(false)} title="선택한 PO 의 승인을 해제합니다">
                   미승인{countSuffix}
                 </button>
+                <button
+                  type="button"
+                  className={`${ui.btn} ${ui.btnSm}`}
+                  disabled={busy}
+                  onClick={() => setExpenseDoc(sel.selected)}
+                  title="선택한 PO 로 지출결의서 품의를 올립니다"
+                >
+                  품의 올리기{countSuffix}
+                </button>
                 <span className={ui.payActionsSep} aria-hidden="true">
                   |
                 </span>
@@ -599,6 +614,14 @@ export function PoPaymentView() {
       </div>
 
       {settling ? <SettlementModal purchaseOrder={settling} onClose={() => setSettling(null)} onSaved={setNotice} /> : null}
+      {expenseDoc ? (
+        <ExpenseDocumentModal
+          pos={expenseDoc}
+          onClose={() => setExpenseDoc(null)}
+          onDone={(message) => setNotice(message)}
+        />
+      ) : null}
+
       {bulkSettle ? (
         <BulkSettleModal
           count={bulkSettle.targets.length}

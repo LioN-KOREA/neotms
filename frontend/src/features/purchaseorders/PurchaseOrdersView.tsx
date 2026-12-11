@@ -33,6 +33,7 @@ import { DateField } from '@/shared/ui/DateField'
 import { DateKindToggle, SearchFieldPick } from '@/shared/ui/SearchFieldPick'
 import { searchHint } from '@/shared/utils/searchHint'
 import { PoRequestMailModal } from './PoRequestMailModal'
+import { ExpenseDocumentModal } from './ExpenseDocumentModal'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
 import ui from '@/shared/ui/ui.module.css'
 import { PoDocButtons, type PoPrintRequest } from '@/features/payment/print/PoDocButtons'
@@ -147,6 +148,8 @@ export function PurchaseOrdersView() {
   /** 선택 열 (팀장님 2026-12-02) — 하나 또는 여럿. 승인/미승인 단추가 이것을 쓴다. */
   const sel = useRowSelection(rows)
   const [bulkError, setBulkError] = useState<unknown>(null)
+  /* 품의 올리기(2026-12-10) — 결제 화면과 같은 기능, 같은 창. PO 한 건이든 여러 건이든 문서 하나다. */
+  const [expenseDoc, setExpenseDoc] = useState<readonly PurchaseOrderRow[] | null>(null)
 
   /**
    * 화면에 올라온 행들의 원화 환산 원가 합계. 전체 합계가 아니라는 사실을 라벨에 쓴다.
@@ -463,6 +466,15 @@ export function PurchaseOrdersView() {
                 <button type="button" className={ui.btn} disabled={approve.isPending} onClick={() => void onBulkApproval(false)} title="선택한 PO 의 승인을 모두 해제합니다">
                   미승인{sel.selected.length > 0 ? ` (${String(sel.selected.length)})` : ''}
                 </button>
+                <button
+                  type="button"
+                  className={ui.btn}
+                  disabled={approve.isPending || sel.selected.length === 0}
+                  onClick={() => setExpenseDoc(sel.selected)}
+                  title="선택한 PO 로 지출결의서 품의를 올립니다"
+                >
+                  품의 올리기{sel.selected.length > 0 ? ` (${String(sel.selected.length)})` : ''}
+                </button>
               </>
             ) : null}
           </div>
@@ -640,6 +652,14 @@ export function PurchaseOrdersView() {
           purchaseOrder={editing}
           onClose={() => setEditing(undefined)}
           onSaved={setNotice}
+        />
+      ) : null}
+
+      {expenseDoc ? (
+        <ExpenseDocumentModal
+          pos={expenseDoc}
+          onClose={() => setExpenseDoc(null)}
+          onDone={setNotice}
         />
       ) : null}
 

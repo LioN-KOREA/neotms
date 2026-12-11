@@ -534,6 +534,54 @@ export interface HiworksMailReplyView {
   receivedAt: string
 }
 
+/* -------------------------------------------------------------------------- */
+/* 품의 올리기 — 지출결의서 (2026-12-10)                                        */
+/* -------------------------------------------------------------------------- */
+//
+// 메일 스레드 기능과 같은 조건이다: **내 정보에 계정을 저장한 사람만** 쓸 수 있다. 결재는 내
+// 이름으로 올라가므로, 직접 입력한 계정으로 올리면 올린 사람과 결재선에 찍히는 사람이 달라진다.
+
+/** 결재선에 세울 수 있는 사람. 사실상 회사의 정직원 전체다. */
+export interface DocumentApprover {
+  userId: string
+  userName: string
+  /** 부서명. 동명이인을 가려내는 유일한 단서라서 목록에 같이 보여 준다. */
+  groupName: string
+  userPosition: string
+}
+
+/** 결재 역할. 순서는 결재가 도는 순서다. */
+export type ApprovalRole = 'approver' | 'consent' | 'financial' | 'cc'
+
+export const APPROVAL_ROLE_LABEL: Record<ApprovalRole, string> = {
+  approver: '결재자',
+  consent: '합의',
+  financial: '재무합의',
+  cc: '참조',
+}
+
+/** 한 PO 에 대한 자유 입력. 적요는 비어 있는 채로 시작하고, 비고는 PO 코드로 시작한다. */
+export interface ExpenseDocumentLineInput {
+  poId: string
+  summary?: string
+  remark?: string
+}
+
+export interface ExpenseDocumentInput {
+  /** 품의 제목. 결재 목록에 보이는 이름이라 빈 제목은 서버가 거절한다. */
+  title: string
+  poIds: string[]
+  lines: ExpenseDocumentLineInput[]
+  approvers: { userId: string; role: ApprovalRole }[]
+}
+
+export interface ExpenseDocumentPosted {
+  documentNo: number
+  poCodes: string[]
+  /** 원화 합계, 천 단위 구분 포함. 화면이 다시 계산하지 않도록 서버가 문자열로 준다. */
+  total: string
+}
+
 export interface HiworksCredentialSaveInput {
   hiworksId: string
   hiworksPassword: string
