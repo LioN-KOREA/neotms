@@ -109,7 +109,11 @@ export async function fetchHiworksAccountData({ sessionId, officeId }: HiworksAu
     if (!res || res.status !== 200) {
         return { status: res?.status ?? -1, result: null };
     }
-    const resData = await res.json().catch(_ => null)
+    const resJson = await res.json().catch(_ => null)
+    if (!resJson || typeof resJson !== "object" || !("data" in resJson) || typeof resJson.data !== "object" || !resJson.data) {
+        return { status : 500, result : null };
+    }
+    const resData : Record<string, unknown> = resJson.data as Record<string, unknown>
     if (!resData || typeof resData !== "object" ||
         !("id" in resData && typeof resData.id === "string") ||
         !("attributes" in resData && typeof resData.attributes === "object" && resData.attributes !== null) ||
@@ -322,13 +326,22 @@ export enum HiworksApprovalType {
     APPROVAL_TYPE_CC, // In Korean : 참조
 }
 
+/*
+ * NOTE (2026-12-10): `pTitle` and `pContent` are both URL-ENCODED, and must stay that way.
+ *
+ * The body is `application/x-www-form-urlencoded` and the 지출결의서 form HTML is full of `&nbsp;`
+ * and `&quot;`: unencoded, every `&` ends the parameter, so the document would be truncated at the
+ * first entity and the remainder parsed as junk parameters. The same holds for a title - a person
+ * typing `A & B` is enough to lose everything after it.
+ */
 export async function postCompanyDocumentForApproval({ sessionId, officeId }: HiworksAuthData, 
-    /* formId : number, */ senderNodeId: number, yearsPreserved: number, 
+    title : string,
+    formId : number, senderNodeId: number, yearsPreserved: number, 
     securityLevel: string /* S, A, etc.. */, 
     approvers : { user : HiworksDocumentApproverUser, approvalType : HiworksApprovalType }[],
     htmlContents : string) : Promise<HiworksAPIResult<number | null>> {
     try {
-        const approvalLine = approvers.filter(fi => fi.approvalType !== HiworksApprovalType.APPROVAL_TYPE_CC).map((fi, idx) => ({user_no:fi.user.userAccountId,node_id:fi.user.groupNodeId,group:idx+1,seq:idx+1,approval_type:fi.approvalType===HiworksApprovalType.APPROVAL_TYPE_APPROVER?"A":fi.approvalType===HiworksApprovalType.APPROVAL_TYPE_CONSENT?"D":"E"}))
+        const approvalLine = approvers.filter(fi => fi.approvalType !== HiworksApprovalType.APPROVAL_TYPE_CC).map((fi, idx) => ({user_no:fi.user.userId,node_id:fi.user.groupNodeId,group:idx+1,seq:idx+1,approval_type:fi.approvalType===HiworksApprovalType.APPROVAL_TYPE_APPROVER?"A":fi.approvalType===HiworksApprovalType.APPROVAL_TYPE_CONSENT?"D":"E"}))
         const res = await fetch("https://approval.office.hiworks.com/lion-korea.com/approval/document_ajax/", {
             "headers": {
                 ...REQUEST_HEADERS_BASE,
@@ -339,7 +352,7 @@ export async function postCompanyDocumentForApproval({ sessionId, officeId }: Hi
                 "cookie": `h_officeid=${officeId}; PHPSESSID=${sessionId};`,
                 "Referer": "https://approval.office.hiworks.com/lion-korea.com/approval/document/write"
             },
-            "body": `pMenu=save_document&pMode=WRITE&pExtraMode=&pDocumentNo=&pOriginalDocumentNo=&pFormNo=${1431}&pNodeId=${senderNodeId}&pPreservedTerm=${yearsPreserved}&pSecurityLevel=${securityLevel}&pFirstLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_APPROVER).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pSecondLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CONSENT).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pThirdLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_FINANCIAL_CONSENT).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pFourthLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CC).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pTitle=${htmlContents}&pCallback=ApprovalDocument.resultSaveDocument&pDocumentType=remittance&pApprovalMethod=ADEF&pDepartmentBox=%7B%22node_id%22%3A%22%22%2C%22node_name%22%3A%22%22%2C%22box_type%22%3A%22DEFAULT%22%7D&pSharedContent=&pUniversal=Y&pUniversalApprovalUsers=${encodeURIComponent(JSON.stringify([...approvalLine, ...approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CC).map((fi, idx) => ({user_no:fi.user.userAccountId,node_id:fi.user.groupNodeId,group:approvalLine.length+idx+1,seq:idx+1,approval_type:"F"}))]))}`,
+            "body": `pMenu=save_document&pMode=WRITE&pExtraMode=&pDocumentNo=&pOriginalDocumentNo=&pFormNo=${formId}&pNodeId=${senderNodeId}&pPreservedTerm=${yearsPreserved}&pSecurityLevel=${securityLevel}&pFirstLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_APPROVER).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pSecondLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CONSENT).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pThirdLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_FINANCIAL_CONSENT).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pFourthLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CC).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pTitle=${encodeURIComponent(title)}&pContent=${encodeURIComponent(htmlContents)}&pCallback=ApprovalDocument.resultSaveDocument&pDocumentType=remittance&pApprovalMethod=ADEF&pDepartmentBox=%7B%22node_id%22%3A%22%22%2C%22node_name%22%3A%22%22%2C%22box_type%22%3A%22DEFAULT%22%7D&pSharedContent=&pUniversal=Y&pUniversalApprovalUsers=${encodeURIComponent(JSON.stringify([...approvalLine, ...approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CC).map((fi, idx) => ({user_no:fi.user.userId,node_id:fi.user.groupNodeId,group:approvalLine.length+idx+1,seq:idx+1,approval_type:"F"}))]))}`,
             "method": "POST"
         });
         if (!res || res.status !== 200) {
