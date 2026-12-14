@@ -56,9 +56,11 @@ export async function buildSheetXlsx(sheet: XSheetIn): Promise<ArrayBuffer> {
       }
       cell.alignment = x.align
       if (x.note) cell.note = x.note
-      if (x.colspan > 1) {
+      const down = Math.max(1, x.rowspan ?? 1)
+      if (x.colspan > 1 || down > 1) {
         const end = Math.min(sheet.columns.length, ci + x.colspan)
-        if (end > ci + 1) merges.push([ri + 1, ci + 1, ri + 1, end])
+        const bottom = ri + down
+        if (end > ci + 1 || down > 1) merges.push([ri + 1, ci + 1, bottom, end])
       }
     }
     row.commit()

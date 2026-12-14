@@ -234,6 +234,16 @@ export function buildMiceEstGrid(input: MiceEstInput): { rows: GridRowModel[]; t
     else c.B = { text: '', editable: false, base: {}, colspan: 3 }
     c.E = { text: l2, editable: false, base: LABEL, colspan: 2 }
     if (v2) c.G = { ...v2, colspan: 4 }
+    // 행사명 줄과 그 아래 빈 줄(전화번호 줄)의 A·B 는 세로로 합친 모양, 가운데 (팀장님 2026-12-14 A6:A7·B6:B7).
+    const nextEmpty = pairs[i + 1] && pairs[i + 1]![0] === '' && pairs[i + 1]![1] === null
+    if (nextEmpty) {
+      c.A = { ...c.A, joinBottom: true, down: 2 }
+      c.B = { ...c.B!, joinBottom: true, down: 2 }
+    }
+    if (l1 === '' && v1 === null && i > 0) {
+      c.A = { ...c.A, joinTop: true }
+      c.B = { ...c.B!, joinTop: true }
+    }
     push(`me:info${String(i + 1)}`, 'info', c)
   })
   push('me:gap1', 'gap', empty())

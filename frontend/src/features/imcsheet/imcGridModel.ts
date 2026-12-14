@@ -137,6 +137,8 @@ export interface GridCellModel {
    * 엑셀 '선택 영역의 가운데로' (팀장님 2026-12-14, 작업 라벨 줄) — 칸을 합치지 않고, 이 칸부터 n 열 폭 가운데에 글자를 보인다.
    */
   across?: number
+  /** 세로로 합친 것처럼 — 칸은 그대로 두고 이 칸부터 n 줄 높이 가운데에 글자를 보인다 (아래 칸은 joinTop). */
+  down?: number
 }
 
 export interface GridRowModel {

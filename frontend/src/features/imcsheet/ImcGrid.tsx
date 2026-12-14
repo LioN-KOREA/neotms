@@ -1998,9 +1998,9 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const widthKey = (c: ColId) => (isMice ? `${onMest ? 'me' : onMcost ? 'mr' : 'ms'}:${c}` : onEst ? `${EST_PREFIX}${c}` : c)
   const widthOf = (c: ColId) =>
     st.cols[widthKey(c)] ?? (isMice ? (onMest ? MICE_EST_WIDTH : onMcost ? MICE_COST_WIDTH : MICE_SPEND_WIDTH)[c] : onEst ? EST_DEFAULT_WIDTH[c] : DEFAULT_WIDTH[c]) ?? EXTRA_COL_WIDTH
-  /* 틀 고정 — 시트마다 따로. MICE 산출내역서 기본 13행(표 머리까지), 원가보고서 기본 표 머리까지 (팀장님 2026-12-14). */
+  /* 틀 고정 — 시트마다 따로. MICE 산출내역서 기본 13행(표 머리까지), 지출상세내역 기본 9행, 원가보고서 기본 표 머리까지 (팀장님 2026-12-14). */
   const costHeadRows = onMcost ? model.findIndex((r) => r.id === 'mr:head') + 1 : 0
-  const freezeRowsNow = onMest ? (view.mestFreezeRows ?? 13) : onMcost ? (view.mcostFreezeRows ?? costHeadRows) : ((estLike ? view.estFreezeRows : view.freezeRows) ?? 0)
+  const freezeRowsNow = onMest ? (view.mestFreezeRows ?? 13) : onMcost ? (view.mcostFreezeRows ?? costHeadRows) : estLike ? (view.estFreezeRows ?? 0) : (view.freezeRows ?? (isMice ? 9 : 0))
   const freezeColsNow = (onMest ? view.mestFreezeCols : onMcost ? view.mcostFreezeCols : estLike ? view.estFreezeCols : view.freezeCols) ?? 0
   const setFreezeRows = (n: number) =>
     saveView(onMest ? { ...view, mestFreezeRows: n } : onMcost ? { ...view, mcostFreezeRows: n } : estLike ? { ...view, estFreezeRows: n } : { ...view, freezeRows: n })
@@ -2096,7 +2096,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     ],
   }
   /** 칸 만들기 — `hideSet` 숨긴 열 (엑셀 다운로드는 빈 집합으로 모든 열을, 2026-12-09). */
-  const buildRows = (hideSet: Set<string>): Row<SheetCell | SheetHeaderCell>[] => model.map((row) => {
+  const rowHeightOf = (row: GridRowModel) => Math.round((row.kind === 'title' ? 40 : row.kind === 'gap' && isMice ? 12 : 24 * (row.lines ?? 1)) * z)
+  const buildRows = (hideSet: Set<string>): Row<SheetCell | SheetHeaderCell>[] => model.map((row, ri) => {
     const n = rowNo.get(row.id) ?? 0
     const rowMenu = mayEdit && !onEst ? (x: number, y: number) => setMenu({ rowId: row.id, x, y }) : undefined
     const cells: (SheetCell | SheetHeaderCell)[] = [headCell(String(n), rowMenu ? { onMenu: rowMenu } : {})]
@@ -2170,6 +2171,13 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         const total = fullCols.slice(ci, ci + m.across).filter((c) => !hideSet.has(c)).reduce((a, c) => a + Math.round(widthOf(c) * z), 0)
         cell.className = pm.acrossCell
         cell.inner = { ...cell.inner, position: 'absolute', left: 0, top: 0, bottom: 0, width: total, justifyContent: 'center', textAlign: 'center', background: s.bg ?? 'transparent', pointerEvents: 'none' }
+      }
+      if (m.down && m.down > 1) {
+        // 세로로 합친 것처럼 (팀장님 2026-12-14 산출내역서 A6:A7·B6:B7) — 칸은 그대로, 글자만 n 줄 높이 가운데.
+        const h = model.slice(ri, ri + m.down).reduce((a, r) => a + rowHeightOf(r), 0)
+        cell.className = pm.acrossCell
+        cell.rowspan = m.down
+        cell.inner = { ...cell.inner, position: 'absolute', left: 0, top: 0, right: 0, height: h, alignItems: 'center', background: s.bg ?? '#FFFFFF', pointerEvents: 'none' }
       }
       // 원가보고서 내용 단추 (팀장님 2026-12-14) — 고른 줄의 대항목·소항목에 맞는 산출내역서 내용을 고른 첫 줄부터 아래로.
       if (onMcost && col === 'J' && mayEdit && costOptAt >= 0) {
@@ -2262,7 +2270,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       }
       cells.push(cell)
     }
-    return { rowId: row.id, height: Math.round((row.kind === 'title' ? 40 : row.kind === 'gap' && isMice ? 12 : 24 * (row.lines ?? 1)) * z), cells }
+    return { rowId: row.id, height: rowHeightOf(row), cells }
   })
   const gridRows = buildRows(hideSet)
 
