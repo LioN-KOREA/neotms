@@ -3,6 +3,7 @@ import { blankMiceRow } from "../frontend/src/features/mice/miceSubtasks";
 import {
   autoUnitPrice,
   computeMiceTotals,
+  miceCalcLabels,
   cutDown,
   DEFAULT_CALC,
   finalizeMiceRows,
@@ -48,6 +49,20 @@ describe("계산 칸", () => {
 });
 
 describe("매출액이 있으면 맞춤 줄로 최종 총계 = 매출액", () => {
+  it("일반관리비·이윤을 빼면 맞춤 줄 계산도 그 계산법으로 (2026-12-14)", () => {
+    const calcRow = (on: { mgmtOn: boolean; profitOn: boolean }) => ({ ...blankMiceRow(), kind: "calc" as const, mgmtRate: "5", profitRate: "10", ...on, cut: 0 as const });
+    for (const on of [{ mgmtOn: false, profitOn: true }, { mgmtOn: true, profitOn: false }, { mgmtOn: false, profitOn: false }]) {
+      const res = computeMiceTotals([row("500000"), calcRow(on)], W(2_200_000));
+      expect(res.total).toBe(W(2_200_000));
+      expect(res.mgmt).toBe(on.mgmtOn ? res.mgmt : W(0));
+      expect(res.profit).toBe(on.profitOn ? res.profit : W(0));
+      expect(res.subtotal).toBe(res.base + res.mgmt + res.profit);
+      expect(res.subtotal).toBe(W(2_000_000)); // 공급가 2,000,000 에 맞춰짐
+    }
+    // 둘 다 빼면 맞춤 금액 = 2,000,000 − 500,000 (① 이 곧 합계)
+    const both = computeMiceTotals([row("500000"), calcRow({ mgmtOn: false, profitOn: false })], W(2_200_000));
+    expect(both.adjustAmount).toBe(W(1_500_000));
+  });
   it("총계 = 매출액 딱 — 합계는 매출액 공급가(÷1.1 반올림)에 가장 가깝게, 부가세가 끝전을 맞춘다 (2026-12-14)", () => {
     for (const sales of [2_000_000, 60_000_000, 12_345_678, 999_999]) {
       const res = computeMiceTotals([row("500000")], W(sales));
@@ -140,5 +155,20 @@ describe("작업 목록 MICE 표의 최종 총계 (팀장님 2026-12-10)", () =>
     expect(t.final).toBe(W(60_000_000));
     const src = require("fs").readFileSync(require("path").join(__dirname, "../frontend/src/features/mice/MiceSubtaskTable.tsx"), "utf8");
     expect(src).toContain("all.some((r) => r.kind === 'adjust') && ksum !== null ? ksum + (toCents(job.jobPriceVat ?? '') ?? 0n) : null");
+  });
+});
+
+describe("계산 칸 번호 — 뺀 줄만큼 당김 (팀장님 2026-12-14)", () => {
+  it("둘 다 있으면 ①②③④, 합계 줄 있음", () => {
+    expect(miceCalcLabels({ mgmtOn: true, profitOn: true })).toEqual({ mgmt: "②", profit: "③", vat: "④", profitBase: "① + ②", showSubtotal: true, subtotalSum: "① + ② + ③" });
+  });
+  it("일반관리비만 빼면 이윤 ②·부가세 ③", () => {
+    expect(miceCalcLabels({ mgmtOn: false, profitOn: true })).toEqual({ mgmt: null, profit: "②", vat: "③", profitBase: "①", showSubtotal: true, subtotalSum: "① + ②" });
+  });
+  it("이윤만 빼면 일반관리비 ②·부가세 ③", () => {
+    expect(miceCalcLabels({ mgmtOn: true, profitOn: false })).toMatchObject({ mgmt: "②", profit: null, vat: "③", subtotalSum: "① + ②" });
+  });
+  it("둘 다 빼면 부가세 ②, 합계 줄 없음", () => {
+    expect(miceCalcLabels({ mgmtOn: false, profitOn: false })).toMatchObject({ mgmt: null, profit: null, vat: "②", showSubtotal: false });
   });
 });

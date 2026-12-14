@@ -32,6 +32,29 @@ export interface MiceCalcSettings {
 
 export const DEFAULT_CALC: MiceCalcSettings = { mgmtRate: '5', profitRate: '10', mgmtOn: true, profitOn: true, cut: 0 }
 
+/**
+ * 아래 계산 칸 번호 (팀장님 2026-12-14) — 뺀 줄은 번호를 건너뛰지 않고 다음 줄이 당겨 받는다.
+ * 예) 일반관리비만 빼면 ① 합계 · ② 이윤 (①) · 합계 (① + ②) · ③ 부가세, 둘 다 빼면 ① 합계 · ② 부가세 (합계 줄 없음).
+ */
+export function miceCalcLabels(s: Pick<MiceCalcSettings, 'mgmtOn' | 'profitOn'>) {
+  const C = ['①', '②', '③', '④']
+  let n = 1
+  const mgmt = s.mgmtOn ? C[n++]! : null
+  const profit = s.profitOn ? C[n++]! : null
+  const vat = C[n]!
+  return {
+    mgmt,
+    profit,
+    vat,
+    /** 이윤 계산 바탕 — '①' 또는 '① + ②'. */
+    profitBase: ['①', mgmt].filter(Boolean).join(' + '),
+    /** 합계 줄이 필요한가 — 둘 다 빼면 합계 = ① 이라 없앤다. */
+    showSubtotal: mgmt !== null || profit !== null,
+    /** 합계 줄 식 — '① + ② + ③' 등. */
+    subtotalSum: ['①', mgmt, profit].filter(Boolean).join(' + '),
+  }
+}
+
 /** 설정 줄 → 설정. 없으면 기본값. */
 export function readCalc(rows: readonly JobSubtask[]): MiceCalcSettings {
   const c = rows.find((r) => r.kind === 'calc')

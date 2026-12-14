@@ -2,6 +2,7 @@
  * MICE 작업의 세부작업 시트 (팀장님 2026-12-10) — 계산 규칙은 miceSubtasks.ts · miceCalc.ts.
  *   대분류 | 소분류 | 내용 | 산출내용(단가 · 수량 · 단위 [· 수량 · 단위]) | 금액(공급가 ⇄ 부·포) | 비고
  *   아래: ① 합계 · ② 일반관리비 · ③ 이윤 · 합계 · ④ 부가세 · 총계 · 최종 총계(절사) — 금액 앞 열까지 합친 이름 칸.
+ *   일반관리비·이윤은 빼고 다시 넣을 수 있고, 빼면 번호가 당겨지고(miceCalcLabels) 둘 다 빼면 합계 줄은 없다 (팀장님 2026-12-14).
  *   매출액이 있으면 ① 바로 위에 '맞춤 줄' — 금액이 자동으로 정해져 최종 총계 = 매출액.
  *   맞춤 줄은 행 우클릭으로 더 넣을 수 있다 (팀장님 2026-12-10): 마지막 맞춤 줄만 금액 자동(지울 수 없음),
  *   그 위 맞춤 줄은 보통 줄처럼 모두 고치고, 그만큼 마지막 맞춤 줄 금액이 다시 맞춰진다.
@@ -23,7 +24,7 @@ import { useSheetRowMenu } from '@/shared/ui/useSheetRowMenu'
 import { formatMoney } from '@/shared/utils/money'
 import { groupDigits } from '@/shared/utils/format'
 import { autoFillBlanks, readMiceNumber, blankMiceRow, hasQty2, MICE_NUMERIC, miceKeys, miceText, pasteMice, setMiceCell, toggleQty2, type MiceKey } from './miceSubtasks'
-import { autoUnitPrice, computeMiceTotals, joinMiceRows, splitMiceRows, type CutUnit, type MiceCalcSettings } from './miceCalc'
+import { autoUnitPrice, computeMiceTotals, joinMiceRows, miceCalcLabels, splitMiceRows, type CutUnit, type MiceCalcSettings } from './miceCalc'
 
 const LETTERS = 'ABCDEFGHIJ'
 const NAMES: Record<MiceKey, string> = {
@@ -87,6 +88,7 @@ export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, 
   const sales = salesIncl !== null && salesIncl > 0n
   const adjusts: JobSubtask[] = sales && split.adjusts.length === 0 ? [{ ...blankMiceRow(vatIncl), kind: 'adjust' }] : split.adjusts
   const totals = computeMiceTotals(joinMiceRows(body, adjusts, calc), sales ? salesIncl : null)
+  const nums = miceCalcLabels(calc)
 
   const [active, setActive] = useState<{ r: number; c: number }>({ r: 0, c: 0 })
   const fx = useFormulaDraft()
@@ -216,9 +218,16 @@ export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, 
       }}
     />
   )
+  // 일반관리비·이윤 빼기/다시 넣기 (팀장님 2026-12-14) — 뺀 줄도 그 자리에 흐리게 남아 [+ 추가] 로 바로 되살린다.
+  // 맞춤 줄 금액은 빼고 넣은 계산법(computeMiceTotals → totalsFromBase)으로 다시 맞춰진다. Ctrl+Z 로도 되돌린다.
   const removeBtn = (label: string, onClick: () => void) => (
-    <button type="button" className={css.del} style={{ marginLeft: 8, width: 'auto', height: 20, padding: '0 4px', verticalAlign: 'middle' }} aria-label={`${label} 빼기`} title={`${label} 빼기`} disabled={disabled} onClick={onClick}>
-      ✕
+    <button type="button" className={`${ui.btn} ${ui.btnSm}`} style={{ marginLeft: 8, verticalAlign: 'middle' }} aria-label={`${label} 빼기`} title={`${label} 줄을 계산에서 뺍니다 (맞춤 줄 금액이 다시 맞춰집니다)`} disabled={disabled} onClick={onClick}>
+      ✕ 빼기
+    </button>
+  )
+  const addBtn = (label: string, onClick: () => void) => (
+    <button type="button" className={`${ui.btn} ${ui.btnSm}`} style={{ marginLeft: 8, verticalAlign: 'middle', color: '#1b8a4b', borderColor: '#22a55b' }} aria-label={`${label} 추가`} title={`${label} 줄을 다시 계산에 넣습니다`} disabled={disabled} onClick={onClick}>
+      + 추가
     </button>
   )
 
@@ -406,43 +415,40 @@ export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, 
             {calc.mgmtOn
               ? footRow(
                   <>
-                    ② 일반관리비 (① × {rateInput(calc.mgmtRate, (v) => setCalc({ mgmtRate: v }, 'mgmtRate'), '일반관리비 %')} %)
+                    {nums.mgmt} 일반관리비 (① × {rateInput(calc.mgmtRate, (v) => setCalc({ mgmtRate: v }, 'mgmtRate'), '일반관리비 %')} %)
                     {removeBtn('일반관리비', () => setCalc({ mgmtOn: false }))}
                   </>,
                   totals.mgmt,
                 )
-              : null}
+              : footRow(
+                  <>
+                    <span style={{ color: '#9aa0a6', textDecoration: 'line-through' }}>일반관리비</span>
+                    <span style={{ color: '#9aa0a6' }}> (뺌)</span>
+                    {addBtn('일반관리비', () => setCalc({ mgmtOn: true }))}
+                  </>,
+                  null,
+                  { tone: '#9aa0a6' },
+                )}
             {calc.profitOn
               ? footRow(
                   <>
-                    ③ 이윤 ((①{calc.mgmtOn ? ' + ②' : ''}) × {rateInput(calc.profitRate, (v) => setCalc({ profitRate: v }, 'profitRate'), '이윤 %')} %)
+                    {nums.profit} 이윤 (({nums.profitBase}) × {rateInput(calc.profitRate, (v) => setCalc({ profitRate: v }, 'profitRate'), '이윤 %')} %)
                     {removeBtn('이윤', () => setCalc({ profitOn: false }))}
                   </>,
                   totals.profit,
                 )
-              : null}
-            {footRow(
-              <>
-                합계 (①{calc.mgmtOn ? ' + ②' : ''}
-                {calc.profitOn ? ' + ③' : ''})
-                {!calc.mgmtOn || !calc.profitOn ? (
-                  <span style={{ marginLeft: 10, display: 'inline-flex', gap: 4 }}>
-                    {!calc.mgmtOn ? (
-                      <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={disabled} onClick={() => setCalc({ mgmtOn: true })}>
-                        + 일반관리비
-                      </button>
-                    ) : null}
-                    {!calc.profitOn ? (
-                      <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={disabled} onClick={() => setCalc({ profitOn: true })}>
-                        + 이윤
-                      </button>
-                    ) : null}
-                  </span>
-                ) : null}
-              </>,
-              totals.subtotal,
-            )}
-            {footRow('④ 부가세 (10%)', totals.vat)}
+              : footRow(
+                  <>
+                    <span style={{ color: '#9aa0a6', textDecoration: 'line-through' }}>이윤</span>
+                    <span style={{ color: '#9aa0a6' }}> (뺌)</span>
+                    {addBtn('이윤', () => setCalc({ profitOn: true }))}
+                  </>,
+                  null,
+                  { tone: '#9aa0a6' },
+                )}
+            {/* 일반관리비·이윤을 다 빼면 합계 = ① 이라 줄째 숨긴다 (팀장님 2026-12-14). */}
+            {nums.showSubtotal ? footRow(`합계 (${nums.subtotalSum})`, totals.subtotal) : null}
+            {footRow(`${nums.vat} 부가세 (10%)`, totals.vat)}
             {footRow('총계 (부가세 포함)', totals.total)}
             {footRow(
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, width: '100%' }}>
@@ -472,7 +478,7 @@ export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, 
       </div>
       {rowMenu.menuNode}
       <span className={ui.hint}>
-        금액 = 단가 × 수량{withQty2 ? ' × 수량' : ''} (원 미만 반올림, 금액 칸에서 직접 고칠 수 있음) · 대분류·소분류·내용은 아래 줄에 값을 넣으면 그 사이 빈칸이 위 값으로 채워집니다 · 부가세는 원 미만
+        수량·단위{withQty2 ? '(둘째 수량·단위를 쓰면 그것까지)' : ''}를 다 넣으면 단가 → 금액 = 단가 × 수량{withQty2 ? ' × 수량' : ''}, 금액 → 단가 = 금액 ÷ 수량{withQty2 ? ' ÷ 수량' : ''} 로 자동 계산 (원 단위 반올림) · 대분류·소분류·내용은 아래 줄에 값을 넣으면 그 사이 빈칸이 위 값으로 채워집니다 · 부가세는 원 미만
         반올림 · 엑셀에서 여러 칸을 복사해 붙일 수 있고, Ctrl+Z 로 되돌립니다.
         {sales && totals.total !== totals.final ? ` 총계가 매출액과 딱 맞지 않아 ${won(totals.total - totals.final)}원 차이를 최종 총계에서 절사합니다.` : ''}
       </span>

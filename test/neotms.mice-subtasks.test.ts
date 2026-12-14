@@ -51,11 +51,44 @@ describe("MICE 세부작업 시트", () => {
     expect(computeMiceAmount(row({ unitPrice: "1000" }), false)).toBeNull();
   });
   it("단가·수량을 바꾸면 금액이 다시 계산되고, 금액은 직접 고칠 수 있다", () => {
-    let rows = setMiceCell([row({ unitPrice: "1,000" })], 0, "qty1", "2", false, false);
+    let rows = setMiceCell([row({ unitPrice: "1,000", unit1: "명" })], 0, "qty1", "2", false, false);
     expect(rows[0]!.amount).toBe("2000");
     rows = setMiceCell(rows, 0, "amount", "1,900", false, false);
     expect(rows[0]!.amount).toBe("1900");
+    expect(rows[0]!.unitPrice).toBe("950"); // 금액을 고치면 단가가 따라감 (2026-12-14)
     expect(setMiceCell(rows, 0, "qty1", "abc", false, false)[0]!.qty1).toBe("2"); // 숫자 아닌 글은 거절
+  });
+  it("단가 ⇄ 금액 — 수량·단위가 다 차야 자동 (팀장님 2026-12-14)", () => {
+    // 단위가 없으면 아무것도 자동으로 바꾸지 않는다.
+    let rows = setMiceCell([row({ unitPrice: "1,000" })], 0, "qty1", "3", false, false);
+    expect(rows[0]!.amount).toBeNull();
+    // 단위까지 넣으면 금액 = 단가 × 수량
+    rows = setMiceCell(rows, 0, "unit1", "명", false, false);
+    expect(rows[0]!.amount).toBe("3000");
+    // 금액을 넣으면 단가 = 금액 ÷ 수량 (원 단위 반올림)
+    rows = setMiceCell(rows, 0, "amount", "1,000,000", false, false);
+    expect(rows[0]!.unitPrice).toBe("333333");
+    expect(rows[0]!.amount).toBe("1000000");
+    // 단가를 넣으면 다시 금액
+    rows = setMiceCell(rows, 0, "unitPrice", "500", false, false);
+    expect(rows[0]!.amount).toBe("1500");
+    // 단가가 비어 있으면 수량·단위를 넣는 순간 금액에서 단가
+    let r2 = setMiceCell([row({ amount: "90000" })], 0, "qty1", "3", false, false);
+    expect(r2[0]!.unitPrice).toBeNull();
+    r2 = setMiceCell(r2, 0, "unit1", "개", false, false);
+    expect(r2[0]!.unitPrice).toBe("30000");
+  });
+  it("둘째 수량·단위 — 쓰면 둘 다 차야 자동, 계산에 곱함", () => {
+    let rows = setMiceCell([row({ unitPrice: "10000", qty1: "2", unit1: "명", amount: "20000" })], 0, "qty2", "3", true, false);
+    expect(rows[0]!.amount).toBe("20000"); // 둘째 단위가 비어 있으면 아직 그대로
+    rows = setMiceCell(rows, 0, "unit2", "일", true, false);
+    expect(rows[0]!.amount).toBe("60000");
+    rows = setMiceCell(rows, 0, "amount", "600000", true, false);
+    expect(rows[0]!.unitPrice).toBe("100000");
+  });
+  it("붙여넣기 — 단가·금액이 함께 오면 단가 기준", () => {
+    const out = pasteMice([row({})], 0, 3, [["2,000", "5", "개", "999"]], false, false);
+    expect(out[0]).toMatchObject({ unitPrice: "2000", qty1: "5", unit1: "개", amount: "10000" });
   });
   it("대분류 빈칸 자동 채우기 — 5행에 새 대분류를 넣으면 2~4행이 1행 값", () => {
     const rows = [row({ major: "숙박", content: "a" }), row({ content: "b" }), row({ content: "c" }), row({ content: "d" }), row({ content: "e" })];
@@ -84,7 +117,7 @@ describe("MICE 세부작업 시트", () => {
     expect(out.map((r) => r.amount)).toEqual(["200000", "80000", "500000"]);
   });
   it("둘째 수량·단위를 빼면 값이 지워지고 금액이 다시 계산된다", () => {
-    const out = toggleQty2([row({ unitPrice: "100", qty1: "2", qty2: "3", unit2: "일", amount: "600" })], false);
+    const out = toggleQty2([row({ unitPrice: "100", qty1: "2", unit1: "명", qty2: "3", unit2: "일", amount: "600" })], false);
     expect(out[0]).toMatchObject({ qty2: null, unit2: "", amount: "200" });
   });
   it("저장 전 정리 — 빈 줄 빼기, 끝의 '.' 정리", () => {

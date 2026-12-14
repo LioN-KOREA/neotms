@@ -23,7 +23,7 @@ import type { ImcExtraRow, ImcSheetJob, ImcSheetMiceInfo } from '../../apis/imcS
 import type { JobSubtask } from '../../apis/neotms.types'
 import type { PmStyle } from '../../apis/pmsheet.types'
 import { splitInclusive } from '../jobs/vat'
-import { autoUnitPrice, computeMiceTotals, splitMiceRows, type MiceTotals } from '../mice/miceCalc'
+import { autoUnitPrice, computeMiceTotals, miceCalcLabels, splitMiceRows, type MiceTotals } from '../mice/miceCalc'
 import { toCents } from '../imc/imc'
 import { afterCents, isBlankSpend, poLocked, spendCents, type SpendRow } from './imcSheetCalc'
 import {
@@ -309,12 +309,14 @@ export function buildMiceEstGrid(input: MiceEstInput): { rows: GridRowModel[]; t
     })
     // 계산 칸
     const s = splitMiceRows(list).calc
+    // 뺀 줄은 번호를 당기고, 둘 다 빼면 합계 줄은 없다 (팀장님 2026-12-14).
+    const nb = miceCalcLabels(s)
     const lines: [string, bigint, PmStyle][] = [
       ['① 소계 합계', t.base, SUM],
-      ...(s.mgmtOn ? ([[`② 일반관리비(①x${s.mgmtRate}%)`, t.mgmt, {}]] as [string, bigint, PmStyle][]) : []),
-      ...(s.profitOn ? ([[`③ 이윤((①+②)x${s.profitRate}%)`, t.profit, {}]] as [string, bigint, PmStyle][]) : []),
-      ['합계(①+②+③)', t.subtotal, SUM],
-      ['④ 부가세(10%)', t.vat, {}],
+      ...(nb.mgmt ? ([[`${nb.mgmt} 일반관리비(①x${s.mgmtRate}%)`, t.mgmt, {}]] as [string, bigint, PmStyle][]) : []),
+      ...(nb.profit ? ([[`${nb.profit} 이윤((${nb.profitBase.replace(/ /g, '')})x${s.profitRate}%)`, t.profit, {}]] as [string, bigint, PmStyle][]) : []),
+      ...(nb.showSubtotal ? ([[`합계(${nb.subtotalSum.replace(/ /g, '')})`, t.subtotal, SUM]] as [string, bigint, PmStyle][]) : []),
+      [`${nb.vat} 부가세(10%)`, t.vat, {}],
       ['총계(부가세 포함)', t.total, BLUE],
       [t.matched ? '최종 총계 (작업 매출액)' : '최종 총계(단위 절사)', t.final, BLUE],
     ]

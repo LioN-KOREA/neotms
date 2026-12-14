@@ -3,8 +3,11 @@
  *
  *   열: 대분류 | 소분류 | 내용 | 산출내용(단가 · 수량 · 단위 [· 수량 · 단위]) | 금액(공급가 ⇄ 부·포) | 비고
  *   - 둘째 수량·단위는 넣고 뺄 수 있다(시트 단위).
- *   - 금액 = 단가 × 수량 [× 둘째 수량] 자동 계산 (원 미만 반올림). 금액 칸에 직접 쳐서 고칠 수 있고,
- *     단가·수량을 다시 바꾸면 다시 계산된다.
+ *   - 단가 ⇄ 금액 자동 계산 (팀장님 2026-12-14) — 수량·단위(둘째 수량·단위를 쓰면 그것까지)가 다 차 있을 때만:
+ *     단가를 넣으면 금액 = 단가 × 수량 [× 둘째 수량] (원 미만 반올림),
+ *     금액을 넣으면 단가 = 금액 ÷ 수량 [÷ 둘째 수량] (원 단위 반올림, 자연수),
+ *     수량·단위를 바꾸면 단가가 있으면 금액을, 단가가 비었으면 금액에서 단가를 다시 낸다.
+ *     수량이나 단위가 비어 있으면 아무것도 자동으로 바꾸지 않는다.
  *   - 대분류 · 소분류 · 내용 빈칸 자동 채우기: 아래 줄에 값을 넣으면, 바로 위 값이 있는 줄과 그 사이의
  *     빈칸을 위 값으로 채운다. 소분류는 같은 대분류 안에서만, 내용은 같은 대분류·소분류 안에서만.
  *     아무것도 없는 빈 줄은 채우지 않는다.
@@ -12,6 +15,7 @@
  */
 import type { JobSubtask } from '../../apis/neotms.types'
 import { centsToText, toCents } from '../imc/imc'
+import { autoUnitPrice } from './miceCalc'
 
 export type MiceKey = 'major' | 'minor' | 'content' | 'unitPrice' | 'qty1' | 'unit1' | 'qty2' | 'unit2' | 'amount' | 'note'
 
@@ -111,6 +115,40 @@ export function computeMiceAmount(row: JobSubtask, withQty2: boolean): string | 
   return centsToText((neg ? -won : won) * 100n)
 }
 
+/**
+ * 수량·단위가 다 찼는가 (팀장님 2026-12-14) — 수량1·단위1 은 꼭, 둘째 수량·단위는 열을 쓰고 둘 중 하나라도 적었으면 둘 다.
+ * 다 찼으면 계산에 쓸 둘째 수량(안 쓰면 null), 아니면 undefined.
+ */
+function qtyReady(row: JobSubtask, withQty2: boolean): { qty2: string | null } | undefined {
+  if (toCents(row.qty1) === null || !(row.unit1 ?? '').trim()) return undefined
+  const q2 = (row.qty2 ?? '').trim()
+  const u2 = (row.unit2 ?? '').trim()
+  if (!withQty2 || (!q2 && !u2)) return { qty2: null }
+  if (toCents(q2) === null || !u2) return undefined
+  return { qty2: q2 }
+}
+
+/**
+ * 단가 ⇄ 금액 자동 계산 (팀장님 2026-12-14). `edited` = 이번에 바뀐 칸들.
+ * 단가를 고쳤으면 금액을, 금액만 고쳤으면 단가를, 수량·단위만 고쳤으면 단가가 있으면 금액·없으면 단가를 다시 낸다.
+ */
+export function recalcMiceRow(row: JobSubtask, withQty2: boolean, edited: ReadonlySet<MiceKey>): JobSubtask {
+  const touched = ['unitPrice', 'qty1', 'unit1', 'qty2', 'unit2', 'amount'].some((k) => edited.has(k as MiceKey))
+  if (!touched) return row
+  const ready = qtyReady(row, withQty2)
+  if (!ready) return row
+  const hasPrice = toCents(row.unitPrice) !== null
+  const forward = edited.has('unitPrice') || (!edited.has('amount') && hasPrice)
+  if (forward) {
+    if (!hasPrice && !edited.has('unitPrice')) return row
+    return { ...row, amount: computeMiceAmount({ ...row, qty2: ready.qty2 }, ready.qty2 !== null) }
+  }
+  const amount = toCents(row.amount)
+  if (amount === null) return edited.has('amount') ? { ...row, unitPrice: null } : row
+  const price = autoUnitPrice(amount, row.qty1, ready.qty2)
+  return { ...row, unitPrice: price === null ? null : centsToText(price) }
+}
+
 /** 금액 합계(센트) — 보이는 기준 그대로(공급가 또는 부·포). */
 export function sumMiceAmount(rows: readonly JobSubtask[]): bigint {
   return rows.reduce((a, r) => a + (toCents(r.amount) ?? 0n), 0n)
@@ -157,6 +195,8 @@ export function setMiceCells(
 ): JobSubtask[] {
   const out = rows.map((x) => ({ ...x }))
   const done: { r: number; key: MiceKey }[] = []
+  /** 줄마다 바뀐 칸 — 값을 다 넣은 뒤 줄마다 한 번 단가 ⇄ 금액을 맞춘다(붙여넣기에서 단가·금액이 함께 오면 단가 기준). */
+  const editedByRow = new Map<number, Set<MiceKey>>()
   for (const e of edits) {
     while (out.length <= e.r) out.push(blankMiceRow(vatIncl))
     let value: string | null = e.text
@@ -165,13 +205,13 @@ export function setMiceCells(
       if (n === null) continue
       value = n === '' ? null : n
     }
-    const row: JobSubtask = { ...out[e.r]!, [e.key]: value ?? (MICE_NUMERIC.has(e.key) ? null : '') }
-    if (e.key === 'unitPrice' || e.key === 'qty1' || e.key === 'qty2') {
-      row.amount = computeMiceAmount(row, withQty2)
-    }
-    out[e.r] = row
+    out[e.r] = { ...out[e.r]!, [e.key]: value ?? (MICE_NUMERIC.has(e.key) ? null : '') }
     done.push({ r: e.r, key: e.key })
+    const set = editedByRow.get(e.r) ?? new Set<MiceKey>()
+    set.add(e.key)
+    editedByRow.set(e.r, set)
   }
+  for (const [r, keys] of editedByRow) out[r] = recalcMiceRow(out[r]!, withQty2, keys)
   return autoFillBlanks(out, done)
 }
 
@@ -193,7 +233,7 @@ export function toggleQty2(rows: readonly JobSubtask[], on: boolean): JobSubtask
   return rows.map((r) => {
     if (on) return r
     const next = { ...r, qty2: null, unit2: '' }
-    return { ...next, amount: computeMiceAmount(next, false) ?? r.amount ?? null }
+    return recalcMiceRow(next, false, new Set<MiceKey>(['qty2']))
   })
 }
 
