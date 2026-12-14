@@ -14,9 +14,13 @@ import type { LabelSpan } from './labels'
 import { CAT_STRIP_H, CAT_STRIP_PNG, CAT_STRIP_W } from './catDividerImage'
 import { YOGA_STRIP_H, YOGA_STRIP_PNG, YOGA_STRIP_W } from './yogaDividerImage'
 import { COOLCAT_STRIP_H, COOLCAT_STRIP_PNG, COOLCAT_STRIP_W } from './coolCatDividerImage'
+import { FLOWER_STRIP_PNG, FLOWER_STRIP_W } from './flowerDividerImage'
+import { BLOSSOM_STRIP_PNG, BLOSSOM_STRIP_W } from './blossomDividerImage'
+import { RIBBON_STRIP_PNG, RIBBON_STRIP_W } from './ribbonDividerImage'
+import { TOMATO_STRIP_PNG, TOMATO_STRIP_W } from './tomatoDividerImage'
 import { isFreeRowId } from './freeRows'
 
-export type DividerStyle = 'rainbow' | 'sea' | 'wind' | 'rain' | 'animals' | 'peek' | 'yoga' | 'coolcat'
+export type DividerStyle = 'rainbow' | 'sea' | 'wind' | 'rain' | 'animals' | 'peek' | 'yoga' | 'coolcat' | 'flower' | 'blossom' | 'ribbon' | 'tomato'
 
 export const DIVIDER_STYLES: readonly { value: DividerStyle; name: string }[] = [
   { value: 'rainbow', name: '무지개' },
@@ -27,6 +31,10 @@ export const DIVIDER_STYLES: readonly { value: DividerStyle; name: string }[] = 
   { value: 'peek', name: '빼꼼냥이' },
   { value: 'yoga', name: '요가 친구들' },
   { value: 'coolcat', name: '선글라스 냥이' },
+  { value: 'flower', name: '분홍 꽃밭' },
+  { value: 'blossom', name: '흰 꽃 물결' },
+  { value: 'ribbon', name: '꽃 물결선' },
+  { value: 'tomato', name: '토마토 칸' },
 ]
 
 /** 정렬·필터 중 구역 행 테두리 색 — 무늬의 대표 색. */
@@ -39,6 +47,10 @@ export const DIVIDER_COLOR: Record<DividerStyle, string> = {
   peek: '#f0a04b',
   yoga: '#5f6368',
   coolcat: '#5b7be0',
+  flower: '#1f9c7a',
+  blossom: '#008081',
+  ribbon: '#297bdf',
+  tomato: '#f0491f',
 }
 
 /** 무늬 그림의 높이(px) — 아래 SVG 들의 viewBox 높이. */
@@ -247,7 +259,19 @@ export function dividerBackground(style: DividerStyle, x: number, z = 1): { back
           : style === 'coolcat'
             ? // 선글라스 냥이 (팀장님 2026-12-03) — 팀장님 그림 두 마리(오른쪽 보기) + 색 바꾼 한 쌍, 네 마리 반복. 아래 선에 앉힌다.
               { img: `url("${COOLCAT_STRIP_PNG}")`, size: `${String(COOLCAT_STRIP_W * z)}px ${String(COOLCAT_STRIP_H * z)}px`, pos: `${String(-x)}px ${String(band - line - COOLCAT_STRIP_H * z)}px`, rep: 'repeat-x' }
-            : { img: { sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style as Exclude<DividerStyle, 'rainbow' | 'peek' | 'yoga' | 'coolcat'>], size: `${String((style === 'animals' ? ANIMALS_W : 120) * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
+            : style === 'flower'
+              ? // 꽃밭 (팀장님 2026-12-14) — 팀장님 그림의 분홍 꽃을 초록 바탕에 불규칙하게. 띠 전체(아래 선 위까지)를 채운다.
+                { img: `url("${FLOWER_STRIP_PNG}")`, size: `${String(FLOWER_STRIP_W * z)}px ${String(band - line)}px`, pos: `${String(-x)}px 0px`, rep: 'repeat-x' }
+            : style === 'blossom'
+              ? // 흰 꽃 물결 (팀장님 2026-12-14) — 청록 바탕·연보라 물결 위에 흰 꽃을 불규칙하게. 띠 전체를 채운다.
+                { img: `url("${BLOSSOM_STRIP_PNG}")`, size: `${String(BLOSSOM_STRIP_W * z)}px ${String(band - line)}px`, pos: `${String(-x)}px 0px`, rep: 'repeat-x' }
+            : style === 'ribbon'
+              ? // 꽃 물결선 (팀장님 2026-12-14) — 팀장님 세로 그림을 옆으로 눕혀 가로 띠로. 띠 전체를 채운다.
+                { img: `url("${RIBBON_STRIP_PNG}")`, size: `${String(RIBBON_STRIP_W * z)}px ${String(band - line)}px`, pos: `${String(-x)}px 0px`, rep: 'repeat-x' }
+            : style === 'tomato'
+              ? // 토마토 칸 (팀장님 2026-12-14) — 팀장님 바둑판 그림의 가로 한 줄(물결 테두리 칸 → 토마토) 반복. 띠 전체를 채운다.
+                { img: `url("${TOMATO_STRIP_PNG}")`, size: `${String(TOMATO_STRIP_W * z)}px ${String(band - line)}px`, pos: `${String(-x)}px 0px`, rep: 'repeat-x' }
+            : { img: { sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style as Exclude<DividerStyle, 'rainbow' | 'peek' | 'yoga' | 'coolcat' | 'flower' | 'blossom' | 'ribbon' | 'tomato'>], size: `${String((style === 'animals' ? ANIMALS_W : 120) * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
   return {
     backgroundImage: [solid(BAND_EDGE), pattern.img].join(', '),
     backgroundSize: [`100% ${String(line)}px`, pattern.size].join(', '),

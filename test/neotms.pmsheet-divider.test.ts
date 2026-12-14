@@ -65,7 +65,7 @@ describe("divider zone layout (2026-11-30)", () => {
   });
 
   test("three thin patterns that join across cells", () => {
-    expect(DIVIDER_STYLES.map((d) => d.name)).toEqual(["무지개", "바다", "바람", "빗줄기", "동물 친구들", "빼꼼냥이", "요가 친구들", "선글라스 냥이"]);
+    expect(DIVIDER_STYLES.map((d) => d.name)).toEqual(["무지개", "바다", "바람", "빗줄기", "동물 친구들", "빼꼼냥이", "요가 친구들", "선글라스 냥이", "분홍 꽃밭", "흰 꽃 물결", "꽃 물결선", "토마토 칸"]);
     expect(DIVIDER_H).toBe(37); // 무늬 28px(처음의 두 배) + 여백 4·4 + 행 사이 선 1
     expect(dividerBackground("sea", 100).backgroundPosition).toBe("0 36px, -100px 4px");
     expect(dividerBackground("sea", 0).backgroundSize).toBe("100% 1px, 240px 28px");
@@ -396,7 +396,7 @@ test("animals divider: cat, fluffy dog, running rabbit — same stroke, pastel c
   const d = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/divider.ts"), "utf8");
   expect(d).toContain("{ value: 'animals', name: '동물 친구들' }");
   expect(d).toContain("const ANIMAL_COLORS = { cat: '#a99be0', dog: '#f2a39b', rabbit: '#76c9a8' } as const");
-  expect(d).toContain("{ sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style as Exclude<DividerStyle, 'rainbow' | 'peek' | 'yoga' | 'coolcat'>]");
+  expect(d).toContain("{ sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style as Exclude<DividerStyle, 'rainbow' | 'peek' | 'yoga' | 'coolcat' | 'flower' | 'blossom' | 'ribbon' | 'tomato'>]");
   // 강아지는 오른쪽으로 뛰는 모습, 셋을 더 붙여 한 벌 84 (2026-12-01 다시)
   expect(d).toContain("const ANIMALS_W = 84");
   expect(dividerBackground("animals", 0).backgroundSize).toBe("100% 1px, 168px 28px");
@@ -478,4 +478,39 @@ test("선글라스 냥이 구분선 (2026-12-03) — 네 마리 띠 반복, 아�
   expect(bg.backgroundImage).toContain("data:image/png;base64,");
   expect(bg.backgroundRepeat).toBe("no-repeat, repeat-x");
   expect(bg.backgroundSize.split(", ")[1]).toBe("163px 30px");
+});
+
+test("분홍 꽃밭 구분선 (2026-12-14) — 팀장님 그림의 분홍 꽃을 초록 띠 전체에 불규칙하게", () => {
+  expect(DIVIDER_STYLES.map((d) => d.value)).toContain("flower");
+  const bg = dividerBackground("flower", 20, 1);
+  expect(bg.backgroundImage).toContain("data:image/png;base64,");
+  expect(bg.backgroundRepeat).toBe("no-repeat, repeat-x");
+  // 띠 37px 중 아래 선 1px 을 뺀 36px 전체를 꽃밭으로.
+  expect(bg.backgroundSize).toBe("100% 1px, 280px 36px");
+  expect(bg.backgroundPosition).toBe("0 36px, -20px 0px");
+  expect(dividerBackground("flower", 0, 2).backgroundSize).toBe("100% 2px, 560px 72px");
+});
+
+test("흰 꽃 물결 구분선 (2026-12-14) — 청록·연보라 물결 위 흰 꽃, 띠 전체", () => {
+  expect(DIVIDER_STYLES.map((d) => d.value)).toContain("blossom");
+  const bg = dividerBackground("blossom", 20, 1);
+  expect(bg.backgroundImage).toContain("data:image/png;base64,");
+  expect(bg.backgroundSize).toBe("100% 1px, 280px 36px");
+  expect(bg.backgroundPosition).toBe("0 36px, -20px 0px");
+});
+
+test("꽃 물결선 구분선 (2026-12-14) — 팀장님 세로 그림을 눕혀 가로 띠로, 띠 전체", () => {
+  expect(DIVIDER_STYLES.map((d) => d.value)).toContain("ribbon");
+  const bg = dividerBackground("ribbon", 20, 1);
+  expect(bg.backgroundImage).toContain("data:image/png;base64,");
+  expect(bg.backgroundSize).toBe("100% 1px, 90px 36px");
+  expect(bg.backgroundPosition).toBe("0 36px, -20px 0px");
+});
+
+test("토마토 칸 구분선 (2026-12-14) — 물결 테두리 칸·토마토 한 벌 반복, 띠 전체", () => {
+  expect(DIVIDER_STYLES.map((d) => d.value)).toContain("tomato");
+  const bg = dividerBackground("tomato", 20, 1);
+  expect(bg.backgroundImage).toContain("data:image/png;base64,");
+  expect(bg.backgroundSize).toBe("100% 1px, 63px 36px");
+  expect(bg.backgroundPosition).toBe("0 36px, -20px 0px");
 });
