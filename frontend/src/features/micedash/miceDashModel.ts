@@ -59,7 +59,8 @@ export const monthDay = (iso: string | null | undefined) => {
 export const contractCents = (p: Pick<MiceDashProject, 'salesSupply' | 'salesVat'>) => (toCents(p.salesSupply) ?? 0n) + (toCents(p.salesVat) ?? 0n)
 
 const HEAD: PmStyle = { bg: '#F2F2F2', bold: true, align: 'center', valign: 'middle' }
-const GROUP: PmStyle = { bg: '#D9E1F2', bold: true, align: 'center', valign: 'middle' }
+/** 상위 구분도 머리와 같은 회색 (팀장님 2026-12-14). */
+const GROUP: PmStyle = HEAD
 const CENTER: PmStyle = { align: 'center', valign: 'middle' }
 const MID: PmStyle = { valign: 'middle' }
 const NUM: PmStyle = { align: 'right', valign: 'middle' }
@@ -135,8 +136,9 @@ export function buildMiceGrid(input: MiceBuildInput): DashRowModel[] {
     c.D = ro(p.customer ?? '', MID)
     c.E = ro(p.prjName ?? '', MID, { href, tip: '누르면 프로젝트 상세' })
     c.F = ro(money(contractCents(p)), NUM, { tip: '작업들의 부가세 포함가 합계 (취소 작업 제외)' })
-    c.G = ro(p.sday ?? '', CENTER, { tip: '프로젝트 시작일' })
-    c.H = ro(p.eday ?? '', CENTER, { tip: '프로젝트 종료일' })
+    // 계약일·만료일도 'm월 d일' (팀장님 2026-12-14) — 연도까지는 말풍선에.
+    c.G = ro(monthDay(p.sday), CENTER, { tip: `프로젝트 시작일${p.sday ? ` ${p.sday}` : ''}` })
+    c.H = ro(monthDay(p.eday), CENTER, { tip: `프로젝트 종료일${p.eday ? ` ${p.eday}` : ''}` })
     c.J = ro(starts.join('\n'), WRAP)
     c.K = ro(ends.join('\n'), WRAP)
     c.L = ro(p.extraPmNames.join(', '), MID, { tip: '담당PM' })
@@ -193,6 +195,8 @@ export function miceDashSpec(data: { projects: readonly MiceDashProject[] }): Da
     queryKey: ['mice-dashboard'],
     xlsxTitle: '대시보드(MICE)',
     teamLabel: 'MICE',
+    // A~E(순번~행사명) 열 고정이 기본 (팀장님 2026-12-14)
+    defaultFreezeCols: 5,
     width: MICE_WIDTH,
     isBaseCol: isMiceBaseCol,
     normalizeCols: normalizeMiceCols,

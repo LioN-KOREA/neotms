@@ -194,9 +194,10 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl, spec }: { data: DashShe
 
   const [view, setView] = useState<ViewPref>(() => {
     try {
-      return JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as ViewPref
+      const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as ViewPref
+      return { freezeCols: spec.defaultFreezeCols, ...saved }
     } catch {
-      return {}
+      return { freezeCols: spec.defaultFreezeCols }
     }
   })
   const saveView = (v: ViewPref) => {
@@ -512,18 +513,22 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl, spec }: { data: DashShe
   /* --- 행·열 --- */
   const [menu, setMenu] = useState<{ rowId: string; x: number; y: number; col?: string; inSel?: boolean } | null>(null)
   const [colMenu, setColMenu] = useState<{ colId: string; x: number; y: number } | null>(null)
+  /** 목록 칸(구분 등) — 한 번 누르면 바로 뜨는 목록 (팀장님 2026-12-14, 말풍선 추천창 금지). */
+  const [choicePick, setChoicePick] = useState<{ rowId: string; col: string; x: number; y: number } | null>(null)
   const popRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    if (!menu && !colMenu) return
+    if (!menu && !colMenu && !choicePick) return
     const onDown = (e: PointerEvent) => {
       if (popRef.current && popRef.current.contains(e.target as Node)) return
       setMenu(null)
       setColMenu(null)
+      setChoicePick(null)
     }
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setMenu(null)
         setColMenu(null)
+        setChoicePick(null)
       }
     }
     window.addEventListener('pointerdown', onDown, true)
@@ -532,7 +537,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl, spec }: { data: DashShe
       window.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('keydown', onKey)
     }
-  }, [menu, colMenu])
+  }, [menu, colMenu, choicePick])
   const insertCol = (colId: string, where: 'left' | 'right') => {
     setColMenu(null)
     act(where === 'left' ? '왼쪽에 열 추가' : '오른쪽에 열 추가', (d) => {
@@ -895,9 +900,11 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl, spec }: { data: DashShe
         ...(m.down && m.down > 1 ? { rowspan: m.down } : {}),
         onMenu: (x, y) => openCellMenu(row.id, col, x, y),
       }
-      if (m.choices) {
-        cell.choices = m.choices
-        cell.free = true
+      if (m.choices && m.editable) {
+        // 한 번 누르면 목록, 더블클릭하면 직접 입력 (팀장님 2026-12-14).
+        const open = (x: number, y: number) => setChoicePick({ rowId: row.id, col, x, y })
+        cell.onQuickPick = open
+        cell.onCaret = open
       }
       if (m.copy) {
         const text = m.copy
@@ -1107,6 +1114,31 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl, spec }: { data: DashShe
         />
         <CopyMarquee />
       </div>
+
+      {choicePick
+        ? (() => {
+            const cur = rowById.get(choicePick.rowId)?.cells[choicePick.col]
+            const list = cur?.choices ?? []
+            const now = cur?.text ?? ''
+            const pickIt = (text: string) => {
+              setChoicePick(null)
+              if (text !== now) writeCells('칸 고치기', [{ rowId: choicePick.rowId, col: choicePick.col, text }])
+            }
+            return createPortal(
+              <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(choicePick.x, window.innerWidth - 220), top: Math.min(choicePick.y, window.innerHeight - (list.length + 1) * 32 - 16) }} role="listbox">
+                <button type="button" role="option" aria-selected={now === ''} style={{ color: '#6b7280' }} onClick={() => pickIt('')}>
+                  (비우기)
+                </button>
+                {list.map((c) => (
+                  <button key={c} type="button" role="option" aria-selected={c === now} style={c === now ? { fontWeight: 700 } : undefined} onClick={() => pickIt(c)}>
+                    {c}
+                  </button>
+                ))}
+              </div>,
+              document.body,
+            )
+          })()
+        : null}
 
       {menu
         ? createPortal(

@@ -185,6 +185,8 @@ export interface DashSheetSpec {
   xlsxTitle: string
   /** 제목·파일 이름에 보일 이름 (없으면 팀 이름). */
   teamLabel?: string
+  /** 개인 설정이 없을 때 고정할 열 수. */
+  defaultFreezeCols?: number
   width: Record<string, number>
   isBaseCol: (c: string) => boolean
   normalizeCols: (order?: readonly string[]) => string[]
