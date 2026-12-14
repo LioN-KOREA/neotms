@@ -762,6 +762,12 @@
   letter-spacing: -0.02em;
   cursor: pointer;
   white-space: nowrap;
+  /*
+   * `<a>` 에도 이 클래스를 쓸 수 있게 (내 정보의 '계정관리 시스템 페이지로 이동', 2026-12-14).
+   * `<button>` 에는 밑줄이 없으므로 이 한 줄은 단추의 모양을 바꾸지 않는다 — 링크로 만든 단추만
+   * 밑줄이 그어지던 것을 없앤다.
+   */
+  text-decoration: none;
   transition: background-color 0.12s ease, border-color 0.12s ease;
 }
 
