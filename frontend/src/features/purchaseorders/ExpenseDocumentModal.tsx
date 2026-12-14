@@ -1,15 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
-import { fetchDocumentApprovers, submitExpenseDocument } from '@/apis/neotms.api'
-import {
-  APPROVAL_ROLE_LABEL,
-  type ApprovalRole,
-  type DocumentApprover,
-  type ExpenseDocumentPosted,
-} from '@/apis/neotms.types'
+import { useMemo, useState } from 'react'
+import { submitExpenseDocument } from '@/apis/neotms.api'
+import { type ExpenseDocumentPosted } from '@/apis/neotms.types'
 import { useHiworksCredential } from '@/apis/queries/neotms.query'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
+import { ApprovalLinePicker, type ChosenApprover } from './ApprovalLinePicker'
 
 /**
  * 품의 올리기 — 지출결의서를 PO 한 건 또는 여러 건으로 올린다.
@@ -59,11 +55,6 @@ const previewWon = (value: string | null): string => {
   return Number.isFinite(parsed) ? Math.round(parsed).toLocaleString('ko-KR') : ''
 }
 
-interface Chosen {
-  user: DocumentApprover
-  role: ApprovalRole
-}
-
 /**
  * 제목의 기본값 — `지출결의서 - PO코드` (여러 건이면 `외 N건`).
  *
@@ -84,61 +75,16 @@ export function ExpenseDocumentModal({ pos, onClose, onDone }: Props) {
 
   const initialTitle = useMemo(() => defaultTitle(pos.map((p) => p.poCode)), [pos])
   const [title, setTitle] = useState(initialTitle)
-  const [approvers, setApprovers] = useState<DocumentApprover[]>([])
-  const [loadingApprovers, setLoadingApprovers] = useState(false)
-  const [search, setSearch] = useState('')
-  const [chosen, setChosen] = useState<Chosen[]>([])
+  const [chosen, setChosen] = useState<ChosenApprover[]>([])
   const [lines, setLines] = useState<Record<string, { summary: string; remark: string }>>(() =>
     Object.fromEntries(pos.map((p) => [p.id, { summary: '', remark: p.poCode }])),
   )
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>(null)
 
-  useEffect(() => {
-    if (!hasStored) return
-    let live = true
-    setLoadingApprovers(true)
-    fetchDocumentApprovers()
-      .then((res) => {
-        if (live) setApprovers(res.items)
-      })
-      .catch((err: unknown) => {
-        if (live) setError(err)
-      })
-      .finally(() => {
-        if (live) setLoadingApprovers(false)
-      })
-    return () => {
-      live = false
-    }
-  }, [hasStored])
-
-  /* 이름·부서·직책 어느 것으로도 찾을 수 있다. 동명이인이 흔하므로 부서가 사실상의 구분자다. */
-  const candidates = useMemo(() => {
-    const term = search.trim().toLowerCase()
-    const picked = new Set(chosen.map((c) => c.user.userId))
-    return approvers
-      .filter((a) => !picked.has(a.userId))
-      .filter(
-        (a) =>
-          term.length === 0 ||
-          `${a.userName} ${a.groupName} ${a.userPosition}`.toLowerCase().includes(term),
-      )
-      .slice(0, 40)
-  }, [approvers, search, chosen])
-
   const total = pos.reduce((sum, p) => sum + Number((p.poPriceKrw ?? '').trim() || 0), 0)
 
-  const move = (index: number, by: number) => {
-    setChosen((current) => {
-      const next = [...current]
-      const target = index + by
-      if (target < 0 || target >= next.length) return current
-      const [item] = next.splice(index, 1)
-      if (item) next.splice(target, 0, item)
-      return next
-    })
-  }
+
 
   const submit = async () => {
     if (chosen.length === 0 || title.trim().length === 0 || pending) return
@@ -230,7 +176,7 @@ export function ExpenseDocumentModal({ pos, onClose, onDone }: Props) {
         PO 에 저장된 값으로 서버가 채웁니다.
       </p>
 
-      <div className={ui.tableWrap}>
+      <div className={ui.tableWrap} style={{ minHeight: 0 }}>
         <table className={ui.table}>
           <thead>
             <tr>
@@ -288,96 +234,7 @@ export function ExpenseDocumentModal({ pos, onClose, onDone }: Props) {
         </table>
       </div>
 
-      <div className={ui.field} style={{ marginTop: 12 }}>
-        <span className={`${ui.label} ${ui.required}`}>결재선</span>
-        <span className={ui.hint}>
-          위에서부터 결재가 도는 순서입니다. 사람마다 역할을 정하고, ▲▼ 로 순서를 바꿉니다.
-        </span>
-      </div>
-
-      {chosen.length === 0 ? (
-        <p className={ui.placeholder}>결재선이 비어 있습니다. 아래에서 사람을 골라 주세요.</p>
-      ) : (
-        <div className={ui.tableWrap}>
-          <table className={ui.table}>
-            <tbody>
-              {chosen.map((c, index) => (
-                <tr key={c.user.userId}>
-                  <td style={{ width: 28 }}>{index + 1}</td>
-                  <td className={ui.cellClamp}>
-                    {c.user.userName} <span className={ui.cellMuted}>{c.user.groupName} · {c.user.userPosition}</span>
-                  </td>
-                  <td style={{ width: 130 }}>
-                    <select
-                      className={ui.select}
-                      value={c.role}
-                      onChange={(e) =>
-                        setChosen((current) =>
-                          current.map((x, i) => (i === index ? { ...x, role: e.target.value as ApprovalRole } : x)),
-                        )
-                      }
-                      disabled={pending}
-                    >
-                      {(Object.keys(APPROVAL_ROLE_LABEL) as ApprovalRole[]).map((role) => (
-                        <option key={role} value={role}>
-                          {APPROVAL_ROLE_LABEL[role]}
-                        </option>
-                      ))}
-                    </select>
-                  </td>
-                  <td style={{ width: 120 }}>
-                    <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => move(index, -1)} disabled={pending || index === 0}>
-                      ▲
-                    </button>{' '}
-                    <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => move(index, 1)} disabled={pending || index === chosen.length - 1}>
-                      ▼
-                    </button>{' '}
-                    <button
-                      type="button"
-                      className={`${ui.btn} ${ui.btnSm} ${ui.btnGhost}`}
-                      onClick={() => setChosen((current) => current.filter((_, i) => i !== index))}
-                      disabled={pending}
-                    >
-                      빼기
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <div className={ui.field} style={{ marginTop: 10 }}>
-        <input
-          className={ui.input}
-          value={search}
-          placeholder="이름·부서·직책으로 찾기"
-          onChange={(e) => setSearch(e.target.value)}
-          disabled={pending || !hasStored}
-        />
-      </div>
-      {loadingApprovers ? <p className={ui.placeholder}>결재자 목록을 불러오는 중…</p> : null}
-      <div style={{ maxHeight: 180, overflowY: 'auto' }}>
-        {candidates.map((user) => (
-          <button
-            key={user.userId}
-            type="button"
-            className={ui.suggestItem}
-            style={{ display: 'block', width: '100%', textAlign: 'left' }}
-            onClick={() =>
-              /* 처음 고른 사람은 결재자. 가장 흔한 경우를 기본으로 두고, 바꾸려면 한 번만 고른다. */
-              setChosen((current) => [...current, { user, role: 'approver' }])
-            }
-            disabled={pending}
-          >
-            {user.userName} <span className={ui.cellMuted}>{user.groupName} · {user.userPosition}</span>
-          </button>
-        ))}
-        {!loadingApprovers && candidates.length === 0 && approvers.length > 0 ? (
-          <p className={ui.placeholder}>찾는 사람이 없습니다.</p>
-        ) : null}
-      </div>
+      <ApprovalLinePicker enabled={hasStored} chosen={chosen} onChange={setChosen} disabled={pending} onError={setError} />
     </Modal>
   )
 }

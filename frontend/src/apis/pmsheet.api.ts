@@ -137,6 +137,8 @@ export interface PmViewPref {
   langFav?: LangFav
   /** 인계정보 입력의 자주쓰는 참조 메일 (나만 적용, 팀장님 2026-11-26). */
   ccFav?: CcFavorite[]
+  /** 품의 기안·지출결의서 창의 자주 쓰는 결재선 (나만 적용, 팀장님 2026-12-14). */
+  approvalFav?: ApprovalFavorite[]
   /** 별도 관리 프로젝트 라벨 (팀장님 2026-11-30). 묶음의 시작·끝 자리는 행(작업 id·빈 줄 표시)이 정한다. */
   labels?: PmLabel[]
   /** 아래 탭 줄에 열어 둔 타PM 시트 묶음 — 직원 id 순서대로 (나만 적용, 팀장님 2026-12-02). */
@@ -148,6 +150,17 @@ export interface PmViewPref {
    * price = 매출액 입력 기준, face = 세부작업 액면 예산 기준, real = 세부작업 실 예산 기준, diff = 차액 보기 기준. true = 부가세 포함.
    */
   imcVat?: { price?: boolean; face?: boolean; real?: boolean; diff?: boolean }
+}
+
+/** 자주 쓰는 결재선 하나 — 사람·순서·역할(결재자/합의/재무합의/참조)을 통째로 (팀장님 2026-12-14). */
+export interface ApprovalFavorite {
+  id: string
+  /** 우클릭으로 바꾼 이름. 없으면 `auto`. */
+  label?: string | null
+  /** 만들 때의 이름 — 첫 사람, 여럿이면 '… 외 n명'. */
+  auto: string
+  /** 위에서부터 결재 순서. name·group·position 은 단추 설명용(하이웍스 목록에서 사람이 빠졌을 때도 이름을 보이려고). */
+  items: { userId: string; role: 'approver' | 'consent' | 'financial' | 'cc'; name: string; group?: string; position?: string }[]
 }
 
 export interface CcFavorite {
@@ -484,6 +497,21 @@ export function useSaveCcFav() {
     },
     onMutate: (ccFav) => {
       qc.setQueryData<PmPrefs>(myPrefsKey, (old) => ({ ...(old ?? {}), view: { ...(old?.view ?? {}), ccFav } }))
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: pmKeys.all }),
+  })
+}
+
+/** 자주 쓰는 결재선 저장 — 참조 메일 즐겨찾기와 같은 방식(최신 `view` 를 다시 읽고 그 안의 이 값만 바꾼다). */
+export function useSaveApprovalFav() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (approvalFav: ApprovalFavorite[]) => {
+      const fresh = await fetchMyPmPrefs()
+      await writePmPref(undefined, 'view', { ...(fresh.view ?? {}), approvalFav })
+    },
+    onMutate: (approvalFav) => {
+      qc.setQueryData<PmPrefs>(myPrefsKey, (old) => ({ ...(old ?? {}), view: { ...(old?.view ?? {}), approvalFav } }))
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: pmKeys.all }),
   })

@@ -9,6 +9,8 @@ export interface ApprovalTexts {
   task: string
   purpose: string
   rows: { poId: string; date: string; vendor: string; pay: string }[]
+  /** 비고 (팀장님 2026-12-14) — 비워 두면 문서에 '비고' 제목도 없다. */
+  remark?: string
   attachments: string[]
 }
 

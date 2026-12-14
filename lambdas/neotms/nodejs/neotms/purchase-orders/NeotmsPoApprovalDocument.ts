@@ -61,6 +61,8 @@ export interface ApprovalTexts {
   readonly task: string;
   readonly purpose: string;
   readonly rows: readonly { readonly poId: string; readonly date: string; readonly vendor: string; readonly pay: string }[];
+  /** 비고 under the request table (팀장님 2026-12-14). Blank leaves the heading out as well. */
+  readonly remark?: string;
   readonly attachments: readonly string[];
 }
 
@@ -133,6 +135,7 @@ export function approvalDefaults(pos: readonly ApprovalPo[], ctx: ApprovalContex
     task: `${first?.jobName ?? ""}${more}`,
     purpose: `${join(first?.subtask ?? "", first?.name ?? "")}${more}`,
     rows: pos.map((po) => ({ poId: po.poId, date: shortDay(po.day), vendor: po.vendor, pay: po.pay })),
+    remark: "",
     attachments: ["주문내역"],
   };
 }
@@ -199,6 +202,18 @@ export function buildApprovalDocumentHtml(
     .join("");
   const budgetRow = (label: string, value: string) =>
     `<tr style="height: 33.9375px;">${centerTd(label)}${centerTd(value)}${centerTd("VAT 별도")}</tr>`;
+  // 비고: bold heading, then the text from the next line; nothing at all when blank.
+  const remarkLines = (texts.remark ?? "").replace(/\r\n?/g, "\n").split("\n");
+  while (remarkLines.length > 0 && remarkLines[remarkLines.length - 1]!.trim() === "") remarkLines.pop();
+  while (remarkLines.length > 0 && remarkLines[0]!.trim() === "") remarkLines.shift();
+  const remark =
+    remarkLines.length === 0
+      ? ""
+      : blank +
+        `<p style="margin: 0px;">${span("비고", true)}</p>` +
+        remarkLines
+          .map((line) => `<p style="margin: 0px; display: block; overflow-wrap: break-word;">${line.trim() ? span(line) : "<br>"}</p>`)
+          .join("");
   const attachments = texts.attachments
     .filter((line) => line.trim().length > 0)
     .map((line) => `<p style="margin: 0px; display: block; overflow-wrap: break-word;">${span(`- ${line.trim()}`)}</p>`)
@@ -223,6 +238,7 @@ export function buildApprovalDocumentHtml(
     `<tr>${headTd("날짜(지급일)")}${headTd("거래처 명")}${headTd("금액")}${headTd("결제방법")}</tr>` +
     requestRows +
     `</tbody></table>` +
+    remark +
     blank +
     `<p style="margin: 0px;">${span("2. 예산 현황", true)}</p>` +
     `<table style="border-collapse: collapse; vertical-align: text-bottom; line-height: normal; width: 725.5px; word-break: break-all;" data-template-id="0">` +

@@ -122,7 +122,8 @@ function AddModal(props: { onClose: () => void; onAdd: (chips: EmailChip[]) => v
   )
 }
 
-function RenameMenu(props: {
+/** 즐겨찾기 단추 우클릭 — 이름 바꾸기·기본 이름·삭제 (자주 쓰는 결재선도 같이 쓴다). */
+export function RenameMenu(props: {
   x: number
   y: number
   label: string

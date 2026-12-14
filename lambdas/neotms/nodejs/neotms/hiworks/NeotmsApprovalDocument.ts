@@ -68,6 +68,8 @@ export const ApprovalDocumentSchema = v.object({
     v.array(v.object({ poId: v.pipe(v.string(), v.minLength(1), v.maxLength(40)), date: Line(40), vendor: Line(200), pay: Line(100) })),
     v.maxLength(50),
   ),
+  /** 비고 (팀장님 2026-12-14) — several lines allowed; blank = no 비고 in the document. */
+  remark: v.optional(v.pipe(v.string(), v.maxLength(2000)), ""),
   attachments: v.pipe(v.array(v.pipe(v.string(), v.maxLength(200))), v.maxLength(20)),
   approvers: v.pipe(
     v.array(v.object({ userId: v.pipe(v.string(), v.minLength(1), v.maxLength(40)), role: v.picklist(APPROVAL_ROLES) })),
@@ -272,7 +274,7 @@ export async function submitApprovalDocument(
     title,
     loaded.ctx.today,
     loaded.pos,
-    { task: input.task, purpose: input.purpose, rows: input.rows, attachments: input.attachments },
+    { task: input.task, purpose: input.purpose, rows: input.rows, remark: input.remark, attachments: input.attachments },
     approvalNumbers(loaded.pos, loaded.ctx),
   );
   const posted = await postCompanyDocumentForApproval(

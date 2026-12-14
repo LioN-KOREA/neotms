@@ -130,7 +130,8 @@ export function PoApprovalModal({
             </label>
             <input id="approval-doc-title" className={ui.input} value={title} maxLength={150} onChange={(e) => setTitle(e.target.value)} disabled={pending} />
           </div>
-          <div className={ui.tableWrap}>
+          {/* 최소 높이 없이 PO 줄 수만큼만 (팀장님 2026-12-14 — 빈 공간 없애기). */}
+          <div className={ui.tableWrap} style={{ minHeight: 0 }}>
             <table className={ui.table}>
               <thead>
                 <tr>
@@ -268,6 +269,20 @@ function ApprovalDocPreview({
                   ))}
                 </tbody>
               </table>
+              {/* 비고 (팀장님 2026-12-14): 굵은 '비고' 다음 줄부터 글. 비워 두면 문서에는 '비고' 제목까지 빠진다. */}
+              <div style={{ marginTop: 8, opacity: (texts.remark ?? '').trim() ? 1 : 0.6 }}>
+                <b>비고</b>
+                {(texts.remark ?? '').trim() ? null : <span className={ui.hint}> (비워 두면 문서에서 빠집니다)</span>}
+              </div>
+              <textarea
+                style={{ ...field, display: 'block', minHeight: 48, resize: 'vertical' }}
+                value={texts.remark ?? ''}
+                maxLength={2000}
+                placeholder="비고를 적으면 문서에 넣습니다 (여러 줄 가능)"
+                onChange={(e) => onTexts((t) => (t ? { ...t, remark: e.target.value } : t))}
+                disabled={disabled}
+                aria-label="비고"
+              />
               <br />
               <b>2. 예산 현황</b>
               <table style={{ borderCollapse: 'collapse', width: '100%' }}>

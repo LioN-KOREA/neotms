@@ -89,6 +89,25 @@ describe("품의서 HTML", () => {
     expect(html).toContain("1. 품의 요청 내역");
     expect(html).toContain("2. 예산 현황");
     expect(html).toContain("3. 첨부파일");
+    expect(html).not.toMatch(/font-weight: bold;[^>]*>비고</); // 비고를 안 쓰면 굵은 제목째 없음
+  });
+
+  it("비고 — 굵은 제목 다음 줄부터 글, 표와 예산 현황 사이", () => {
+    const list = [po("1")];
+    const html = buildApprovalDocumentHtml(
+      "제목",
+      "2026-12-05",
+      list,
+      { task: "과업", purpose: "목적", rows: [], remark: "\n첫 줄 <i>\n둘째 줄\n\n", attachments: [] },
+      approvalNumbers(list, ctx),
+    );
+    const at = html.search(/font-weight: bold;[^>]*>비고</);
+    expect(at).toBeGreaterThan(html.indexOf("결제방법"));
+    expect(at).toBeLessThan(html.indexOf("2. 예산 현황"));
+    expect(html).toContain('font-weight: bold; ');
+    expect(html).toContain("첫 줄 &lt;i&gt;");
+    expect(html.indexOf("첫 줄")).toBeLessThan(html.indexOf("둘째 줄"));
+    expect(html.indexOf("첫 줄")).toBeGreaterThan(at);
   });
 });
 
