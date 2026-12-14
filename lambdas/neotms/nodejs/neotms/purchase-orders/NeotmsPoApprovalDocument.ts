@@ -64,6 +64,9 @@ export interface ApprovalTexts {
   /** 비고 under the request table (팀장님 2026-12-14). Blank leaves the heading out as well. */
   readonly remark?: string;
   readonly attachments: readonly string[];
+  /** 언어 PO 품의서만 (NeotmsLingApprovalDocument). */
+  readonly subject?: string;
+  readonly background?: string;
 }
 
 /** The fixed numbers, formatted. */

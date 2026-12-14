@@ -34,6 +34,7 @@ import { DateKindToggle, SearchFieldPick } from '@/shared/ui/SearchFieldPick'
 import { searchHint } from '@/shared/utils/searchHint'
 import { PoRequestMailModal } from './PoRequestMailModal'
 import { ExpenseDocumentModal } from './ExpenseDocumentModal'
+import { PoApprovalModal } from './PoApprovalModal'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
 import ui from '@/shared/ui/ui.module.css'
 import { PoDocButtons, type PoPrintRequest } from '@/features/payment/print/PoDocButtons'
@@ -170,6 +171,8 @@ export function PurchaseOrdersView() {
   // 이 화면의 최근 검색어. scope 는 이 화면의 라우트 경로다.
   const recent = useRecentSearch('purchase-orders')
   const [mailing, setMailing] = useState<PurchaseOrderRow | null>(null)
+  /** 품의 기안 (팀장님 2026-12-14) — 줄의 [품의]. 언어 및 통번역은 품의서(1431), IMC·MICE 는 품의서(지출/예산). */
+  const [approvalOf, setApprovalOf] = useState<string | null>(null)
   /*
    * 의뢰 메일을 보낼 수 있는가. 수정 권한과 별개다 — 발주서를 고치는 일과 회사 밖으로 파일을
    * 내보내는 일은 다른 결정이고, 그래서 `NEOTMS_PERMISSION_PO_EMAIL` 이 따로 있다. 이 권한은
@@ -613,6 +616,14 @@ export function PurchaseOrdersView() {
                           의뢰메일
                         </button>
                       ) : null}
+                      <button
+                        type="button"
+                        className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+                        onClick={() => setApprovalOf(row.id)}
+                        title="이 PO 로 하이웍스 품의를 올립니다 — 미리보기에서 확인·수정 후 제출"
+                      >
+                        품의
+                      </button>
                       {mayUpdate ? (
                         <button
                           type="button"
@@ -661,6 +672,10 @@ export function PurchaseOrdersView() {
           onClose={() => setExpenseDoc(null)}
           onDone={setNotice}
         />
+      ) : null}
+
+      {approvalOf ? (
+        <PoApprovalModal poIds={[approvalOf]} onClose={() => setApprovalOf(null)} onDone={(message) => setNotice(message)} />
       ) : null}
 
       {mailing ? (

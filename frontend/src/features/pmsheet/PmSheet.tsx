@@ -167,6 +167,7 @@ import { isLinguistic } from '@/apis/neotms.codes'
 import { LedgerModal } from '@/features/prepayments/PrepaymentsView'
 import { PortalJump, type PortalTarget } from './PortalJump'
 import { PoRequestMailFlow } from '@/features/purchaseorders/PoRequestMailFlow'
+import { PoApprovalModal } from '@/features/purchaseorders/PoApprovalModal'
 import { useImeTyping } from './imeTyping'
 import { fetchProjects, updateProject } from '@/apis/neotms.api'
 import { askConfirm, askText } from '@/shared/ui/dialogs'
@@ -1134,6 +1135,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
   /** 번역가·감수자 칸 우클릭 "의뢰메일 보내기" — 그 PO 가 골라진 PO 선택창 (팀장님 2026-12-01). */
   const [sheetMail, setSheetMail] = useState<{ poId: string; projectId: string } | null>(null)
+  /** 번역가·감수자 칸 우클릭 [품의 기안] (팀장님 2026-12-14) — 그 칸의 PO 로 품의서(1431). */
+  const [sheetApproval, setSheetApproval] = useState<string | null>(null)
   /** 우클릭한 칸이 PO 가 발행된 번역가·감수자 칸이면 그 PO. */
   const menuPo = (m: { key: string; jobId: string | null }): { poId: string; projectId: string } | null => {
     if (!m.jobId) return null
@@ -3409,6 +3412,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           }}
         />
       ) : null}
+      {sheetApproval ? (
+        <PoApprovalModal poIds={[sheetApproval]} onClose={() => setSheetApproval(null)} onDone={(message) => onNotice(message)} />
+      ) : null}
       {sheetMail ? (
         <PoRequestMailFlow poId={sheetMail.poId} projectId={sheetMail.projectId} onClose={() => setSheetMail(null)} onSent={onNotice} />
       ) : null}
@@ -3606,6 +3612,14 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             menuPo(colMenu)
               ? () => {
                   setSheetMail(menuPo(colMenu))
+                  setColMenu(null)
+                }
+              : undefined
+          }
+          onApproval={
+            menuPo(colMenu)
+              ? () => {
+                  setSheetApproval(menuPo(colMenu)?.poId ?? null)
                   setColMenu(null)
                 }
               : undefined
@@ -4360,6 +4374,8 @@ function ColumnMenu(props: {
   onCopyPath?: () => void
   /** PO 가 발행된 번역가·감수자 칸이면 [의뢰메일 보내기] (팀장님 2026-12-01). */
   onRequestMail?: () => void
+  /** PO 가 있는 번역가·감수자 칸이면 [품의 기안] — 의뢰메일 바로 밑 (팀장님 2026-12-14). */
+  onApproval?: () => void
   /** PO 가 있는 번역가·감수자 칸이면 [PO 추가 발행] — 의뢰메일 보내기 바로 밑 (팀장님 2026-12-03). */
   onAddPo?: () => void
   /** 작업 행의 칸이면 [수정 기록 보기] (팀장님 2026-12-02). */
@@ -4399,6 +4415,11 @@ function ColumnMenu(props: {
       {props.onRequestMail ? (
         <>
           <button type="button" className={css.ctxItem} onClick={props.onRequestMail}>✉ 의뢰메일 보내기</button>
+          {props.onApproval ? (
+            <button type="button" className={css.ctxItem} onClick={props.onApproval} title="이 칸의 PO 로 하이웍스 품의서를 올립니다">
+              📝 품의 기안
+            </button>
+          ) : null}
           {props.onAddPo ? (
             <button type="button" className={css.ctxItem} onClick={props.onAddPo} title="이 칸의 값을 채운 새 PO 창을 엽니다">
               ＋ PO 추가 발행

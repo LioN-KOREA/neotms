@@ -378,6 +378,8 @@ export function ProjectDetailView() {
   const approvalProject = approvalKind === 'imc' || approvalKind === 'mice'
   const isApprovalPo = (po: PurchaseOrderRow) => po.poType === 'IMC' || po.poType === 'MICE'
   const approvalPos = pos.filter(isApprovalPo)
+  /** 언어 및 통번역 PO — 어느 프로젝트든 한 건씩 품의서(1431)를 올린다 (팀장님 2026-12-14). */
+  const isLingPo = (po: PurchaseOrderRow) => isLinguistic(po.poType)
   const mayUpdatePo = may(profile, NEOTMS_PERMISSION_PO_UPDATE)
   const mayDeletePo = may(profile, NEOTMS_PERMISSION_PO_DELETE)
   /*
@@ -1371,15 +1373,22 @@ export function ProjectDetailView() {
               의뢰메일
             </button>
           ) : null}
-          {mayReadPo && project && approvalProject && approvalPos.length > 0 ? (
+          {mayReadPo && project && ((approvalProject && approvalPos.length > 0) || pos.some(isLingPo)) ? (
             <button
               type="button"
               className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
-              title="고른 IMC·MICE PO 로 하이웍스 품의서(지출/예산)를 올립니다 — 미리보기에서 확인·수정 후 제출"
+              title="고른 PO 로 하이웍스 품의를 올립니다 (IMC·MICE 는 여러 건, 언어 및 통번역은 한 건씩) — 미리보기에서 확인·수정 후 제출"
               onClick={() => {
+                const lingPicked = poSel.selected.filter(isLingPo)
+                if (lingPicked.length > 0) {
+                  if (lingPicked.length === 1 && poSel.selected.length === 1) setApprovalIds([lingPicked[0]!.id])
+                  else setBulkError('언어 및 통번역 PO 는 품의를 한 건씩 올립니다. PO 하나만 골라 주세요.')
+                  return
+                }
                 const picked = poSel.selected.filter((p) => isApprovalPo(p)).map((p) => p.id)
                 if (picked.length > 0) setApprovalIds(picked)
-                else setApprovalPick([])
+                else if (approvalProject && approvalPos.length > 0) setApprovalPick([])
+                else setBulkError('품의를 올릴 PO 를 하나 골라 주세요.')
               }}
               disabled={poBusy}
             >
@@ -1612,11 +1621,11 @@ export function ProjectDetailView() {
                              * `PoDocButtons` 에 있다 — 세 화면이 같은 컴포넌트를 쓴다.
                              */}
                             <PoDocButtons po={po} onPick={setPrinting} />
-                            {approvalProject && isApprovalPo(po) ? (
+                            {(approvalProject && isApprovalPo(po)) || isLingPo(po) ? (
                               <button
                                 type="button"
                                 className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
-                                title="이 PO 로 하이웍스 품의서(지출/예산)를 올립니다 — 미리보기에서 확인·수정 후 제출"
+                                title="이 PO 로 하이웍스 품의를 올립니다 — 미리보기에서 확인·수정 후 제출"
                                 onClick={() => setApprovalIds([po.id])}
                               >
                                 품의

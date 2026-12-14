@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react'
-import { previewApprovalDocument, submitApprovalDocument, type ApprovalPreview, type ApprovalTexts } from '@/apis/approvalDocument.api'
+import { lingTitle, previewApprovalDocument, submitApprovalDocument, type ApprovalPreview, type ApprovalTexts, type LingApprovalFacts } from '@/apis/approvalDocument.api'
 import { useHiworksCredential } from '@/apis/queries/neotms.query'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
@@ -13,6 +13,9 @@ import { ApprovalLinePicker, type ChosenApprover } from './ApprovalLinePicker'
  * 흐름: 품의 창(제목·결재선) → [미리보기 ›] → 미리보기(문서 모양 그대로, 글 칸은 고칠 수 있음) → [제출].
  * 바로 올리는 단추는 없다. 금액(지출금액·예산 현황)은 서버가 PO 와 작업에서 읽은 값이라 고칠 수 없고,
  * 제출 때도 서버가 다시 읽는다 — 화면이 보내는 것은 글뿐이다.
+ *
+ * 언어 및 통번역 PO 한 건이면(팀장님 2026-12-14) 하이웍스 '품의서'(1431) 모양 — 제목은
+ * '{고객사명} {품의 항목} 비용 지급 요청 건 ({작업자명})' 로 자동, 품의 항목(기본 '공증')·요청 배경·첨부서류만 고친다.
  */
 export function PoApprovalModal({
   poIds,
@@ -52,10 +55,13 @@ export function PoApprovalModal({
     }
   }, [idsKey])
 
-  const ready = !!data && !!texts && title.trim().length > 0 && chosen.length > 0 && hasStored
+  const ling = data?.ling ?? null
+  /** 언어 품의서는 제목을 품의 항목으로 만든다 (서버도 같은 규칙으로 다시 만든다). */
+  const docTitle = ling ? lingTitle(ling, texts?.subject ?? '') : title
+  const ready = !!data && !!texts && docTitle.trim().length > 0 && chosen.length > 0 && hasStored
   const why = !hasStored
     ? '내 정보에 Hiworks 계정을 저장해야 합니다'
-    : title.trim().length === 0
+    : docTitle.trim().length === 0
       ? '품의 제목을 입력해 주세요'
       : chosen.length === 0
         ? '결재선을 한 명 이상 지정해 주세요'
@@ -67,7 +73,7 @@ export function PoApprovalModal({
     setError(null)
     try {
       const posted = await submitApprovalDocument({
-        title: title.trim(),
+        title: docTitle.trim(),
         poIds,
         ...texts,
         attachments: texts.attachments.filter((a) => a.trim().length > 0),
@@ -108,10 +114,16 @@ export function PoApprovalModal({
 
   return (
     <Modal
-      title={step === 'form' ? `품의 기안 — 품의서(지출/예산) (PO ${String(poIds.length)}건)` : '품의 미리보기 — 확인·수정 후 제출'}
+      title={
+        step === 'form'
+          ? ling
+            ? '품의 기안 — 품의서 (언어 및 통번역)'
+            : `품의 기안 — 품의서(지출/예산) (PO ${String(poIds.length)}건)`
+          : '품의 미리보기 — 확인·수정 후 제출'
+      }
       onClose={onClose}
       width={step === 'form' ? 820 : 900}
-      isDirty={chosen.length > 0 || (!!data && title !== data.title)}
+      isDirty={chosen.length > 0 || (!!data && !ling && title !== data.title) || (!!ling && (texts?.subject !== ling.subject || texts?.background !== ling.background))}
       footer={footer}
     >
       {!hasStored && !credential.isLoading ? (
@@ -122,6 +134,25 @@ export function PoApprovalModal({
       <ErrorNotice error={error} />
       {!data || !texts ? (
         error ? null : <p className={ui.placeholder}>품의 내용을 불러오는 중…</p>
+      ) : step === 'form' && ling ? (
+        <>
+          <LingFormSummary
+            ling={ling}
+            poCode={data.pos[0]?.poCode ?? ''}
+            subject={texts.subject ?? ''}
+            onSubject={(v) => setTexts((t) => (t ? { ...t, subject: v } : t))}
+            title={docTitle}
+            disabled={pending}
+          />
+          <ApprovalLinePicker enabled={hasStored} chosen={chosen} onChange={setChosen} disabled={pending} onError={setError} />
+          <AttachmentDrop
+            lines={texts.attachments}
+            onLines={(next) => setTexts((t) => (t ? { ...t, attachments: next } : t))}
+            disabled={pending}
+          />
+        </>
+      ) : step === 'preview' && ling ? (
+        <LingDocPreview title={docTitle} ling={ling} texts={texts} onTexts={setTexts} approvers={chosen} disabled={pending} />
       ) : step === 'form' ? (
         <>
           <div className={ui.field}>
@@ -332,6 +363,161 @@ function ApprovalDocPreview({
           </tr>
         </tbody>
       </table>
+    </div>
+  )
+}
+
+/** "2026-11-10" → "2026년 11월 10일" */
+const koreanDay = (ymd: string): string => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd)
+  return m ? `${m[1]}년 ${String(Number(m[2]))}월 ${String(Number(m[3]))}일` : ''
+}
+
+/** 언어 품의서 — 품의 창 위쪽: PO 요약과 품의 항목(제목에 들어감). */
+function LingFormSummary({
+  ling,
+  poCode,
+  subject,
+  onSubject,
+  title,
+  disabled,
+}: {
+  ling: LingApprovalFacts
+  poCode: string
+  subject: string
+  onSubject: (v: string) => void
+  title: string
+  disabled: boolean
+}) {
+  return (
+    <>
+      <div className={ui.tableWrap} style={{ minHeight: 0 }}>
+        <table className={ui.table}>
+          <thead>
+            <tr>
+              <th>PO코드</th>
+              <th>프로젝트 코드</th>
+              <th>고객사</th>
+              <th>작업자</th>
+              <th>납기일</th>
+              <th style={{ textAlign: 'right' }}>지급 비용(VAT 포함)</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>{poCode}</td>
+              <td>{ling.projectCode || '-'}</td>
+              <td className={ui.cellClamp}>{ling.customerName || '-'}</td>
+              <td className={ui.cellClamp}>{ling.worker || '-'}</td>
+              <td>{koreanDay(ling.due) || '-'}</td>
+              <td style={{ textAlign: 'right' }}>{ling.amount}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div className={ui.field} style={{ marginTop: 10 }}>
+        <label className={ui.label} htmlFor="ling-approval-subject">
+          품의 항목 <span className={ui.hint}>(제목에 들어갑니다)</span>
+        </label>
+        <input id="ling-approval-subject" className={ui.input} value={subject} maxLength={100} onChange={(e) => onSubject(e.target.value)} disabled={disabled} />
+      </div>
+      <p className={ui.hint}>
+        제목: <b>{title}</b> — 요청 배경·첨부서류 글은 [미리보기]에서 고칠 수 있습니다. 지급 비용은 PO 합계에 부가세 10% 를 더한 값입니다.
+      </p>
+    </>
+  )
+}
+
+/** 언어 품의서 모양 그대로 (하이웍스 '품의서' 1431) — 점선 칸만 고친다. */
+function LingDocPreview({
+  title,
+  ling,
+  texts,
+  onTexts,
+  approvers,
+  disabled,
+}: {
+  title: string
+  ling: LingApprovalFacts
+  texts: ApprovalTexts
+  onTexts: (fn: (t: ApprovalTexts | null) => ApprovalTexts | null) => void
+  approvers: ChosenApprover[]
+  disabled: boolean
+}) {
+  const due = koreanDay(ling.due)
+  const headCell: CSSProperties = { ...td, background: '#f2f2f2', textAlign: 'center', fontWeight: 700 }
+  return (
+    <div style={{ fontFamily: '"맑은 고딕", sans-serif', fontSize: 14, lineHeight: 1.6 }}>
+      <p className={ui.hint}>주황 점선 칸은 고칠 수 있습니다. 작업자·납기일·프로젝트 코드·지급 비용은 서버가 PO 에서 다시 읽어 넣습니다. 결재선: {approvers.map((a) => a.user.userName).join(' → ')}</p>
+      <table style={{ borderCollapse: 'collapse', width: '100%' }}>
+        <colgroup>
+          <col style={{ width: 90 }} />
+          <col />
+        </colgroup>
+        <tbody>
+          <tr>
+            <td style={headCell}>제&nbsp;&nbsp;목</td>
+            <td style={{ ...center, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 4, flexWrap: 'wrap' }}>
+              {ling.customerName}
+              <input
+                style={{ ...field, width: 120, textAlign: 'center' }}
+                value={texts.subject ?? ''}
+                maxLength={100}
+                onChange={(e) => onTexts((t) => (t ? { ...t, subject: e.target.value } : t))}
+                disabled={disabled}
+                aria-label="품의 항목"
+              />
+              비용 지급 요청 건{ling.worker ? ` (${ling.worker})` : ''}
+            </td>
+          </tr>
+          <tr>
+            <td style={headCell}>일&nbsp;&nbsp;자</td>
+            <td style={center}>{due}</td>
+          </tr>
+          <tr>
+            <td style={headCell}>품의 내용</td>
+            <td style={{ ...td, verticalAlign: 'top' }}>
+              <br />
+              1. 품의 요청 배경
+              <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                - {due}
+                <input
+                  style={{ ...field, flex: 1 }}
+                  value={texts.background ?? ''}
+                  maxLength={300}
+                  onChange={(e) => onTexts((t) => (t ? { ...t, background: e.target.value } : t))}
+                  disabled={disabled}
+                  aria-label="품의 요청 배경"
+                />
+                진행
+              </div>
+              <div>- 프로젝트 코드: {ling.projectCode}</div>
+              <br />
+              2. 지급 요청 비용
+              <div>- 지급 대상: {ling.worker}</div>
+              <div>- 지급 비용: {ling.amount} (VAT 포함)</div>
+              <br />
+              3. 첨부서류
+              <textarea
+                style={{ ...field, display: 'block', minHeight: 48, resize: 'vertical' }}
+                value={texts.attachments.join('\n')}
+                onChange={(e) => onTexts((t) => (t ? { ...t, attachments: e.target.value.split('\n') } : t))}
+                disabled={disabled}
+                aria-label="첨부서류 (한 줄에 하나)"
+                title="한 줄에 하나 — 문서에는 '- ' 를 붙여 넣습니다"
+              />
+            </td>
+          </tr>
+          <tr>
+            <td colSpan={2} style={{ ...center, padding: '20px 5px' }}>
+              &nbsp;- <b>위와 같이 품의 드리오니 허가하여 주시기 바랍니다. -</b>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+      <p className={ui.hint} style={{ marginTop: 6 }}>
+        올라가는 제목: <b>{title}</b>
+      </p>
     </div>
   )
 }

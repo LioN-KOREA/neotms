@@ -38,11 +38,20 @@ import {
   type ApprovalPo,
   type ApprovalTexts,
 } from "../purchase-orders/NeotmsPoApprovalDocument.js";
+import {
+  buildLingApprovalHtml,
+  lingAmountText,
+  lingDefaults,
+  lingTitle,
+  type LingApprovalFacts,
+} from "../purchase-orders/NeotmsLingApprovalDocument.js";
 import { resolveHiworksCredentials } from "./NeotmsHiworksManager.js";
 import { APPROVAL_ROLES, documentTitle, type ApprovalRole } from "./NeotmsCompanyDocument.js";
 
 /** 품의서(지출/예산) — the Hiworks form number (팀장님 2026-12-14, read off the 기안하기 form list). */
 export const APPROVAL_FORM_ID = 16540;
+/** 품의서 — 언어 및 통번역 PO 의 양식 (팀장님 2026-12-14, 기안하기 목록의 '품의서' = 1431). */
+export const LING_APPROVAL_FORM_ID = 1431;
 const YEARS_PRESERVED = 5;
 const SECURITY_LEVEL = "S";
 
@@ -68,6 +77,9 @@ export const ApprovalDocumentSchema = v.object({
     v.array(v.object({ poId: v.pipe(v.string(), v.minLength(1), v.maxLength(40)), date: Line(40), vendor: Line(200), pay: Line(100) })),
     v.maxLength(50),
   ),
+  /** 언어 PO 품의서 (팀장님 2026-12-14): 제목의 품의 항목(기본 '공증')과 1. 품의 요청 배경의 글. IMC·MICE 는 쓰지 않는다. */
+  subject: Line(100),
+  background: Line(300),
   /** 비고 (팀장님 2026-12-14) — several lines allowed; blank = no 비고 in the document. */
   remark: v.optional(v.pipe(v.string(), v.maxLength(2000)), ""),
   attachments: v.pipe(v.array(v.pipe(v.string(), v.maxLength(200))), v.maxLength(20)),
@@ -86,6 +98,8 @@ export type ApprovalPreview = {
   texts: ApprovalTexts;
   numbers: ApprovalNumbers;
   pos: { poId: string; poCode: string; jobName: string; subtask: string; name: string }[];
+  /** 언어 및 통번역 PO 한 건이면 — 품의서(1431) 모양. 화면은 이것이 있으면 언어 품의서로 그린다. */
+  ling?: LingApprovalFacts & { amount: string; subject: string; background: string };
 };
 
 export type ApprovalDocumentPosted = {
@@ -95,7 +109,18 @@ export type ApprovalDocumentPosted = {
   marked: string[];
 };
 
-type LoadedPo = ApprovalPo & { kind: string; projectId: string | null };
+type LoadedPo = ApprovalPo & {
+  kind: string;
+  projectId: string | null;
+  /** 언어 PO 품의서에 쓰는 값. */
+  worker: string;
+  due: string;
+  projectCode: string;
+  priceKsum: string | null;
+};
+
+/** 빈 구분은 언어 및 통번역 (po_type 의 DEFAULT). */
+const isLingKind = (kind: string): boolean => kind === "" || kind === "LINGUISTICS";
 
 /** 지출상세내역 품의 진행 칸 (프론트 ImcGrid extKeyOf: 'po:<PO id>:ext', 값 = JSON {approval}). */
 export const approvalCellKey = (poId: string): string => `po:${poId}:ext`;
@@ -177,6 +202,10 @@ const toApprovalPo = (row: PurchaseOrderRow): LoadedPo => ({
   amountIncl: row.poTaxSum,
   tax: row.poTax,
   priceSum: row.poPriceSum,
+  worker: row.poTranName ?? "",
+  due: (row.poEday ?? "").slice(0, 10),
+  projectCode: row.prjCode ?? "",
+  priceKsum: row.poPriceKsum ?? row.poPriceSum,
 });
 
 /** Read the POs through their row scope (404 on any the caller cannot see), then the first job's context. */
@@ -193,11 +222,15 @@ async function load(
     });
     if (res.status !== 200) return { ok: false, response: res as ResponseData<string> };
     const row = res.body as PurchaseOrderRow;
-    const kind = (row.poType ?? "").toUpperCase();
-    if (kind !== "IMC" && kind !== "MICE") {
-      return { ok: false, response: badRequest(`품의 기안은 IMC·MICE PO 만 올릴 수 있습니다 (${row.poCode}).`) };
+    const kind = (row.poType ?? "").trim().toUpperCase();
+    if (kind !== "IMC" && kind !== "MICE" && !isLingKind(kind)) {
+      return { ok: false, response: badRequest(`품의를 올릴 수 없는 PO 구분입니다 (${row.poCode}).`) };
     }
     pos.push(toApprovalPo(row));
+  }
+  // 언어 및 통번역 PO 는 한 건씩 (팀장님 2026-12-14 — 양식이 작업자 한 명·납기일 하나 기준).
+  if (pos.some((p) => isLingKind(p.kind)) && pos.length > 1) {
+    return { ok: false, response: badRequest("언어 및 통번역 PO 는 품의를 한 건씩 올립니다. PO 하나만 골라 주세요.") };
   }
   const first = pos[0]!;
   const ctxRes = await runDb("read the job budget for the approval document", async () => {
@@ -209,12 +242,33 @@ async function load(
   return { ok: true, pos, ctx: { ...c, today: todayKst() } };
 }
 
+const lingFacts = (po: LoadedPo, customerName: string): LingApprovalFacts => ({
+  customerName,
+  worker: po.worker,
+  due: po.due,
+  projectCode: po.projectCode,
+  priceKsum: po.priceKsum,
+});
+
 export async function previewApprovalDocument(
   caller: NeotmsCaller,
   input: v.InferOutput<typeof ApprovalPreviewSchema>,
 ): Promise<ResponseData<ApprovalPreview | string>> {
   const loaded = await load(caller, input.poIds);
   if (!loaded.ok) return loaded.response;
+  const first = loaded.pos[0]!;
+  if (isLingKind(first.kind)) {
+    const facts = lingFacts(first, loaded.ctx.customerName);
+    const t = lingDefaults();
+    return ok({
+      title: lingTitle(facts, t.subject),
+      today: loaded.ctx.today,
+      texts: { task: "", purpose: "", rows: [], remark: "", attachments: [...t.attachments], subject: t.subject, background: t.background },
+      numbers: { amounts: { [first.poId]: lingAmountText(facts.priceKsum) }, budget: "", used: "", cumulative: "", remain: "" },
+      pos: [{ poId: first.poId, poCode: first.poCode, jobName: first.jobName, subtask: first.subtask, name: first.name }],
+      ling: { ...facts, amount: lingAmountText(facts.priceKsum), subject: t.subject, background: t.background },
+    });
+  }
   const { title, ...texts } = approvalDefaults(loaded.pos, loaded.ctx);
   return ok({
     title,
@@ -270,8 +324,14 @@ export async function submitApprovalDocument(
     return { status: 502, body: "결재 조직도에서 본인 부서를 찾지 못했습니다. 관리자에게 알려 주세요." };
   }
 
-  const title = documentTitle(input.title);
-  const html = buildApprovalDocumentHtml(
+  const first = loaded.pos[0]!;
+  const ling = isLingKind(first.kind);
+  const facts = ling ? lingFacts(first, loaded.ctx.customerName) : null;
+  // 언어 품의서의 제목은 서버가 PO 값과 품의 항목으로 다시 만든다 (화면 제목은 미리보기일 뿐).
+  const title = documentTitle(facts ? lingTitle(facts, input.subject) : input.title);
+  const html = facts
+    ? buildLingApprovalHtml(title, facts, { subject: input.subject, background: input.background, attachments: input.attachments })
+    : buildApprovalDocumentHtml(
     title,
     loaded.ctx.today,
     loaded.pos,
@@ -281,7 +341,7 @@ export async function submitApprovalDocument(
   const posted = await postCompanyDocumentForApproval(
     session.session,
     title,
-    APPROVAL_FORM_ID,
+    ling ? LING_APPROVAL_FORM_ID : APPROVAL_FORM_ID,
     Number(me.groupNodeId),
     YEARS_PRESERVED,
     SECURITY_LEVEL,
