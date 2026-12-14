@@ -1276,9 +1276,11 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
 
       <div className={ui.formGrid}>
         {/* 업무 구분 토글(언어 및 통번역 / MICE / IMC)을 프로젝트 왼쪽에 (팀장님 2026-12-14). 기본값은 사용자 역할. */}
-        <div className={ui.fieldWide} style={{ display: 'grid', gridTemplateColumns: 'max-content minmax(0, 1fr)', gap: 14, alignItems: 'end' }}>
+        {/* 두 이름표는 같은 높이(위 맞춤), 토글은 오른쪽 프로젝트 칸 상자의 상하 가운데 (팀장님 2026-12-14). */}
+        <div className={ui.fieldWide} style={{ display: 'grid', gridTemplateColumns: 'max-content minmax(0, 1fr)', gap: 14, alignItems: 'stretch' }}>
           <div className={ui.field}>
             <span className={ui.label}>업무 구분</span>
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center' }}>
             <span className={ui.jobTabs} style={{ whiteSpace: 'nowrap' }} role="group" aria-label="업무 구분">
               {JOB_TYPE_TOGGLE.map(([value, label]) => (
                 <button
@@ -1294,6 +1296,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
                 </button>
               ))}
             </span>
+            </div>
           </div>
           <div>
           {/* 수정·고정 상태에서는 선택란을 그리지 않는다. 위 `project` 주석 참고. */}
