@@ -54,6 +54,7 @@ import {
   NEOTMS_PERMISSION_MAINTENANCE_UPDATE,
   NEOTMS_PERMISSION_PO_APPROVE,
   NEOTMS_PERMISSION_DASHBOARD_IMC_READ,
+  NEOTMS_PERMISSION_DASHBOARD_MICE_READ,
   NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ,
   NEOTMS_PERMISSION_ROLE_ADMIN,
   NEOTMS_PERMISSION_PO_CREATE,
@@ -260,6 +261,7 @@ import {
   updateImcSheetLine,
 } from "./imcsheet/NeotmsImcSheet.js";
 import { ImcDashHistoryPostSchema, listImcDashHistory, patchImcDashFormat, postImcDashHistory, readImcDashboard } from "./imcsheet/NeotmsImcDashboard.js";
+import { listMiceDashHistory, patchMiceDashFormat, postMiceDashHistory, readMiceDashboard } from "./imcsheet/NeotmsMiceDashboard.js";
 import {
   PmCellsSchema,
   PmHandoverAnswerSchema,
@@ -1039,6 +1041,18 @@ const handlePostImcDashHistory: RRHandler = async (request) => {
   return parsed.ok ? postImcDashHistory(callerOf(request), request, parsed.value) : parsed.response;
 };
 const handleListImcDashHistory: RRHandler = async (request) => listImcDashHistory(callerOf(request), request);
+// 대시보드(MICE) (팀장님 2026-12-14, db/043). 모든 MICE 프로젝트 한 장 — 고치기는 MICE 사람·관리자 (매니저가 본다).
+const MICE_DASHBOARD = "/api/v0/mice-dashboard";
+const handleReadMiceDashboard: RRHandler = async (request) => readMiceDashboard(callerOf(request), request);
+const handlePatchMiceDashFormat: RRHandler = async (request) => {
+  const parsed = parseBody(ImcSheetFormatPatchSchema, request.body);
+  return parsed.ok ? patchMiceDashFormat(callerOf(request), request, parsed.value) : parsed.response;
+};
+const handlePostMiceDashHistory: RRHandler = async (request) => {
+  const parsed = parseBody(ImcDashHistoryPostSchema, request.body);
+  return parsed.ok ? postMiceDashHistory(callerOf(request), request, parsed.value) : parsed.response;
+};
+const handleListMiceDashHistory: RRHandler = async (request) => listMiceDashHistory(callerOf(request), request);
 // 인보이스 확인·제출 (팀장님 2026-12-07, db/029). 누가 무엇을 할 수 있는지는 매니저가 줄마다 거른다.
 const INVOICE_SUBMISSIONS = "/api/v0/invoice-submissions";
 const handleMatchInvoicePos: RRHandler = async (request) => {
@@ -1773,6 +1787,10 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${IMC_DASHBOARD}/format`, method: "PATCH", handler: handlePatchImcDashFormat, permission: NEOTMS_PERMISSION_DASHBOARD_IMC_READ },
   { path: `${IMC_DASHBOARD}/history`, method: "POST", handler: handlePostImcDashHistory, permission: NEOTMS_PERMISSION_DASHBOARD_IMC_READ },
   { path: `${IMC_DASHBOARD}/history`, method: "GET", handler: handleListImcDashHistory, permission: NEOTMS_PERMISSION_DASHBOARD_IMC_READ },
+  { path: MICE_DASHBOARD, method: "GET", handler: handleReadMiceDashboard, permission: NEOTMS_PERMISSION_DASHBOARD_MICE_READ },
+  { path: `${MICE_DASHBOARD}/format`, method: "PATCH", handler: handlePatchMiceDashFormat, permission: NEOTMS_PERMISSION_DASHBOARD_MICE_READ },
+  { path: `${MICE_DASHBOARD}/history`, method: "POST", handler: handlePostMiceDashHistory, permission: NEOTMS_PERMISSION_DASHBOARD_MICE_READ },
+  { path: `${MICE_DASHBOARD}/history`, method: "GET", handler: handleListMiceDashHistory, permission: NEOTMS_PERMISSION_DASHBOARD_MICE_READ },
   { path: INVOICE_SUBMISSIONS, method: "GET", handler: handleListInvoiceSubmissions, anyStaff: true },
   { path: INVOICE_SUBMISSIONS, method: "POST", handler: handleCreateInvoiceSubmission, permission: NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ },
   { path: `${INVOICE_SUBMISSIONS}/:id`, method: "PATCH", handler: handleActOnInvoiceSubmission, anyStaff: true },

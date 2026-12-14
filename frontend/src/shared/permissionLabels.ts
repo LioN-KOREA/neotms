@@ -14,6 +14,7 @@ import {
   NEOTMS_PERMISSION_CUSTOMER_READ,
   NEOTMS_PERMISSION_CUSTOMER_UPDATE,
   NEOTMS_PERMISSION_DASHBOARD_IMC_READ,
+  NEOTMS_PERMISSION_DASHBOARD_MICE_READ,
   NEOTMS_PERMISSION_DASHBOARD_PM_READ,
   NEOTMS_PERMISSION_DASHBOARD_SALES_READ,
   NEOTMS_PERMISSION_INVOICE_CREATE,
@@ -73,6 +74,7 @@ export interface PermissionLabel {
 export const PERMISSION_LABELS: readonly PermissionLabel[] = [
   { name: NEOTMS_PERMISSION_DASHBOARD_SALES_READ, label: '대시보드(영업)', hint: '영업 담당자용 요약 화면을 연다.' },
   { name: NEOTMS_PERMISSION_DASHBOARD_PM_READ, label: '대시보드(PM)', hint: 'PM 용 요약 화면을 연다.' },
+  { name: NEOTMS_PERMISSION_DASHBOARD_MICE_READ, label: '대시보드(MICE)', hint: '모든 MICE 프로젝트 현황 시트를 연다. MICE 역할·시스템관리자가 함께 고친다.' },
   { name: NEOTMS_PERMISSION_DASHBOARD_IMC_READ, label: '대시보드(IMC)', hint: '팀 IMC 프로젝트 관리 현황 시트를 연다. 같은 팀 사람들이 함께 보고 고친다.' },
   { name: NEOTMS_PERMISSION_WORKSPACE_READ, label: '나의 업무', hint: '업무 워크시트(PM·영업·IMC 시트)를 연다. 어떤 시트가 보이는지는 그 사람의 속성(영업담당·IMC 등)이 정한다.' },
   { name: NEOTMS_PERMISSION_PROJECT_READ, label: '프로젝트', hint: '프로젝트 목록과 상세를 연다.' },
@@ -145,6 +147,7 @@ export const PERMISSION_TABS: readonly PermissionTab[] = [
     [NEOTMS_PERMISSION_DASHBOARD_SALES_READ, []],
     [NEOTMS_PERMISSION_DASHBOARD_PM_READ, []],
     [NEOTMS_PERMISSION_DASHBOARD_IMC_READ, []],
+    [NEOTMS_PERMISSION_DASHBOARD_MICE_READ, []],
   ]),
   tab('sheet', '업무 워크시트', [
     [NEOTMS_PERMISSION_WORKSPACE_READ, []],

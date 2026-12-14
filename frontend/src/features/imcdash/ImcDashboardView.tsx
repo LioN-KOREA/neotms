@@ -6,7 +6,7 @@
  *
  * 맨 위 = 공급가/부·포 토글(두 곳 금액 모두), 연도(기본 올해), 관리자는 팀 고르기.
  */
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { useImcDashboard } from '@/apis/imcDashboard.api'
 import { ErrorNotice } from '@/shared/ui/Feedback'
@@ -14,7 +14,7 @@ import { formatMoney } from '@/shared/utils/money'
 import { centsToText } from '@/features/imc/imc'
 import ui from '@/shared/ui/ui.module.css'
 import pm from '@/features/pmsheet/PmSheet.module.css'
-import { dashTotals } from './imcDashModel'
+import { dashTotals, imcDashSpec } from './imcDashModel'
 import { ImcDashGrid } from './ImcDashGrid'
 
 const INCL_KEY = 'neotms.imcDash.incl'
@@ -37,6 +37,7 @@ export function ImcDashboardView() {
     else next.delete(k)
     setParams(next, { replace: true })
   }
+  const spec = useMemo(() => (data ? imcDashSpec(data) : null), [data])
   const t = data ? dashTotals(data.projects, incl) : null
   const basis = incl ? '부·포' : '공급가'
 
@@ -115,9 +116,9 @@ export function ImcDashboardView() {
           ) : null}
         </div>
       </div>
-      {data && data.team ? (
+      {data && data.team && spec ? (
         <div className={ui.card} style={{ flex: '1 1 auto', display: 'flex', flexDirection: 'column', minHeight: 520 }}>
-          <ImcDashGrid key={`${data.team}|${String(data.year)}`} data={data} dataUpdatedAt={q.dataUpdatedAt} incl={incl} />
+          <ImcDashGrid key={`${data.team}|${String(data.year)}`} data={data} dataUpdatedAt={q.dataUpdatedAt} incl={incl} spec={spec} />
         </div>
       ) : data && data.teams.length > 0 ? (
         <p className={ui.hint}>위에서 팀을 고르면 그 팀의 현황판이 보입니다.</p>

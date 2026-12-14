@@ -7,13 +7,13 @@ import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
 
-export function ImcDashHistoryModal(props: { team: string; cellKey: string; title: string; onClose: () => void }) {
-  const q = useImcDashHistory(props.team, props.cellKey)
+export function ImcDashHistoryModal(props: { team: string; cellKey: string; title: string; onClose: () => void; apiBase?: string; teamLabel?: string }) {
+  const q = useImcDashHistory(props.team, props.cellKey, props.apiBase)
   const rows = q.data?.items ?? []
   const all = !props.cellKey
   return (
     <Modal
-      title={all ? `최근 수정 — ${props.team}` : `수정 기록 — ${props.title}`}
+      title={all ? `최근 수정 — ${props.teamLabel ?? props.team}` : `수정 기록 — ${props.title}`}
       onClose={props.onClose}
       width={all ? 760 : 640}
       footer={

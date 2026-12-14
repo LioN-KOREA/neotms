@@ -251,7 +251,7 @@ const toProject = (r: SqlRow): ImcDashProject => {
   };
 };
 
-const FormatOps = (team: string): SqlOps<{ format: ImcSheetFormat; updatedAt: string | null; updatedByName: string | null }> => ({
+export const FormatOps = (team: string): SqlOps<{ format: ImcSheetFormat; updatedAt: string | null; updatedByName: string | null }> => ({
   sql: `
     SELECT d.data, to_char(d.updated_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI:SS') AS updated_at,
            (SELECT s.mgr_name FROM staff s WHERE s.mgr_id = d.updated_by AND s.deleted = false LIMIT 1) AS updated_by_name
@@ -284,6 +284,9 @@ export function pickTeam(who: { admin: boolean; ownTeam: string | null }, asked:
 
 /** 이 팀 문서를 고칠 수 있는가 — 그 팀 사람이나 관리자. 순수 함수(시험용). */
 export const mayEditImcDash = (who: { admin: boolean; ownTeam: string | null }, team: string): boolean => who.admin || (!!who.ownTeam && who.ownTeam === team);
+
+/** 시트 문서를 고르는 방법 — IMC 는 팀, MICE 대시보드(NeotmsMiceDashboard)는 MICE 전체 문서 한 장. */
+export type DashResolver = (caller: NeotmsCaller, request: RequestData) => Promise<{ team: string; admin: boolean; mayEdit: boolean } | null>;
 
 async function resolve(caller: NeotmsCaller, request: RequestData): Promise<{ team: string; admin: boolean; mayEdit: boolean } | null> {
   const admin = isSheetAdmin(caller);
@@ -337,11 +340,16 @@ export async function readImcDashboard(caller: NeotmsCaller, request: RequestDat
 /* PATCH /api/v0/imc-dashboard/format?team=                                    */
 /* -------------------------------------------------------------------------- */
 
-export async function patchImcDashFormat(caller: NeotmsCaller, request: RequestData, input: ImcSheetFormatPatch): Promise<ResponseData<ImcSheetFormat | string>> {
+export async function patchImcDashFormat(
+  caller: NeotmsCaller,
+  request: RequestData,
+  input: ImcSheetFormatPatch,
+  pick: DashResolver = resolve,
+): Promise<ResponseData<ImcSheetFormat | string>> {
   // 볼 수 있는지는 길(route)의 DASHBOARD_IMC_READ 권한이 정한다 (팀장님 2026-12-10, db/039 — 예전에는 IMC 속성).
   if (input.estimate !== undefined || input.blankTail !== undefined) return badRequest("대시보드에는 산출내역서·끝 빈 줄이 없습니다.");
   return runDb("imc dashboard format", async () => {
-    const who = await resolve(caller, request);
+    const who = await pick(caller, request);
     if (!who) return NO_TEAM;
     if (!who.mayEdit) return FORBIDDEN_EDIT;
     const cells = splitPatch(input.cells);
@@ -427,10 +435,10 @@ export const ImcDashHistoryPostSchema = v.object({
 export type ImcDashHistoryPost = v.InferOutput<typeof ImcDashHistoryPostSchema>;
 
 /** POST /api/v0/imc-dashboard/history?team= — 화면이 바꾼 칸들을 남긴다 (같은 값이면 남기지 않음). */
-export async function postImcDashHistory(caller: NeotmsCaller, request: RequestData, input: ImcDashHistoryPost): Promise<ResponseData<string>> {
+export async function postImcDashHistory(caller: NeotmsCaller, request: RequestData, input: ImcDashHistoryPost, pick: DashResolver = resolve): Promise<ResponseData<string>> {
   // 볼 수 있는지는 길(route)의 DASHBOARD_IMC_READ 권한이 정한다 (팀장님 2026-12-10, db/039 — 예전에는 IMC 속성).
   return runDb("imc dashboard history", async () => {
-    const who = await resolve(caller, request);
+    const who = await pick(caller, request);
     if (!who) return NO_TEAM;
     if (!who.mayEdit) return FORBIDDEN_EDIT;
     await pgExecuteCount({
@@ -450,12 +458,16 @@ export async function postImcDashHistory(caller: NeotmsCaller, request: RequestD
  * GET /api/v0/imc-dashboard/history?team=&key= — 한 칸의 기록(최대 200), key 가 없으면 팀 전체의 최근 수정(최대 100).
  * 다른 사람이 고친 것을 보는 곳 (팀장님 2026-12-09 '다른 사람의 수정도 내가 볼 수 있게').
  */
-export async function listImcDashHistory(caller: NeotmsCaller, request: RequestData): Promise<ResponseData<{ items: ImcDashHistoryEntry[] } | string>> {
+export async function listImcDashHistory(
+  caller: NeotmsCaller,
+  request: RequestData,
+  pick: DashResolver = resolve,
+): Promise<ResponseData<{ items: ImcDashHistoryEntry[] } | string>> {
   // 볼 수 있는지는 길(route)의 DASHBOARD_IMC_READ 권한이 정한다 (팀장님 2026-12-10, db/039 — 예전에는 IMC 속성).
   const key = (request.queryParams["key"] ?? "").trim();
   if (key.length > 300) return badRequest("key 가 올바르지 않습니다.");
   return runDb("imc dashboard history list", async () => {
-    const who = await resolve(caller, request);
+    const who = await pick(caller, request);
     if (!who) return NO_TEAM;
     const rows = await pgQuery({
       sql: `

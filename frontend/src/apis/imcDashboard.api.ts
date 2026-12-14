@@ -38,8 +38,8 @@ export function useImcDashboard(team: string, year: number | null) {
 }
 
 /** 팀 문서 고치기 — 열쇠마다 덮어쓰고, null 은 지운다 (IMC 시트 서식과 같은 모양). */
-export const patchImcDashFormat = (team: string, patch: ImcSheetFormatPatch) =>
-  neotmsApi<ImcSheetFormat>(`${BASE}/format${query(team, null)}`, { method: 'PATCH', body: patch })
+export const patchImcDashFormat = (team: string, patch: ImcSheetFormatPatch, base: string = BASE) =>
+  neotmsApi<ImcSheetFormat>(`${base}/format${query(team, null)}`, { method: 'PATCH', body: patch })
 
 export interface ImcDashHistoryItem {
   key: string
@@ -56,18 +56,18 @@ export interface ImcDashHistoryEntry {
   oldValue: string | null
   newValue: string | null
 }
-export const postImcDashHistory = (team: string, entries: ImcDashHistoryItem[]) =>
-  neotmsApi<void>(`${BASE}/history${query(team, null)}`, { method: 'POST', body: { entries } })
+export const postImcDashHistory = (team: string, entries: ImcDashHistoryItem[], base: string = BASE) =>
+  neotmsApi<void>(`${base}/history${query(team, null)}`, { method: 'POST', body: { entries } })
 
 /** 한 칸의 기록 — key 가 빈 글이면 팀 전체 최근 수정(최대 100). */
-export function useImcDashHistory(team: string, key: string) {
+export function useImcDashHistory(team: string, key: string, base: string = BASE) {
   return useQuery({
-    queryKey: ['imc-dashboard', 'history', team, key] as const,
+    queryKey: ['imc-dashboard', 'history', base, team, key] as const,
     queryFn: ({ signal }) => {
       const q = new URLSearchParams()
       if (team) q.set('team', team)
       if (key) q.set('key', key)
-      return neotmsApi<{ items: ImcDashHistoryEntry[] }>(`${BASE}/history?${q.toString()}`, { signal })
+      return neotmsApi<{ items: ImcDashHistoryEntry[] }>(`${base}/history?${q.toString()}`, { signal })
     },
     staleTime: 0,
   })

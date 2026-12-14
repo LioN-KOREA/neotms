@@ -1,5 +1,5 @@
 // 대시보드(IMC) (팀장님 2026-12-09, db/037) — 칸 배치·금액·정렬·팀/권한.
-import { buildDashGrid, dashKey, dashTotals, projectMoney, rateText, shortDay, sortDashProjects, weekLabel } from "../frontend/src/features/imcdash/imcDashModel";
+import { buildDashGrid, DASH_TAIL_ROWS, dashKey, normalizeDashCols, dashTotals, projectMoney, rateText, shortDay, sortDashProjects, weekLabel } from "../frontend/src/features/imcdash/imcDashModel";
 import { withLead } from "../frontend/src/features/projects/leadPm";
 import type { ImcDashProject } from "../frontend/src/apis/imcDashboard.types";
 import { mayEditImcDash, pickTeam, readDashFormat } from "../lambdas/neotms/nodejs/neotms/imcsheet/NeotmsImcDashboard";
@@ -95,6 +95,35 @@ describe("대시보드(IMC) 칸 배치", () => {
     expect(dashKey(memo[0]!, "J")).toBe("v:7:J");
     expect(memo[0]!.cells.J!.text).toBe("2/10 반차");
     expect(dashKey(memo[0]!, "A")).toBe("m:0:A");
+  });
+  it("L열부터 자유 열 · 메모 한 칸 · 휴가 칸 왼쪽 · 아래 빈 줄 (팀장님 2026-12-14)", () => {
+    const rows = buildDashGrid({
+      team: "팀",
+      when: "",
+      projects,
+      members: [{ id: "7", name: "김하연", position: null }],
+      incl: false,
+      mayEdit: true,
+      values: { "title:x1": "=1+1", "m:0:A": "첫 줄" },
+    });
+    // A~Z 26열, L 은 첫 자유 열 x1
+    expect(normalizeDashCols(undefined)).toHaveLength(26);
+    expect(normalizeDashCols(undefined)[11]).toBe("x1");
+    expect(normalizeDashCols(["A", "x1", "x3"]).slice(0, 3)).toEqual(["A", "x1", "x3"]);
+    expect(new Set(normalizeDashCols(["A", "x1", "x3"])).size).toBe(26);
+    expect(rows[0]!.cells.x1!.editable).toBe(true);
+    expect(rows[0]!.cells.x1!.text).toBe("2");
+    const memo = rows.filter((r) => r.kind === "memo");
+    expect(memo[0]!.cells.A!.down).toBe(memo.length);
+    expect(memo[0]!.cells.A!.colspan).toBe(8);
+    expect(memo[0]!.cells.A!.base).toEqual({ align: "left", valign: "top", wrap: "wrap" });
+    expect(memo[0]!.cells.A!.text).toBe("첫 줄");
+    expect(memo[1]!.cells.A!.editable).toBe(false);
+    expect(memo[0]!.cells.J!.base.align).toBe("left");
+    expect(memo[0]!.cells.J!.colspan).toBe(2);
+    const tail = rows.filter((r) => r.id.startsWith("t:"));
+    expect(tail).toHaveLength(DASH_TAIL_ROWS);
+    expect(tail[0]!.cells.A!.editable).toBe(true);
   });
   it("부·포 머리 · 보기 전용이면 자유 칸도 잠김", () => {
     const rows = buildDashGrid({ team: "팀", when: "", projects, members: [], incl: true, mayEdit: false });

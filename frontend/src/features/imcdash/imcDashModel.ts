@@ -19,7 +19,7 @@
  * 칸 열쇠: 프로젝트 줄 'p:<id>:<열>' · 참여인력 줄 'w:<id>:<열>' · 메모 'm:<n>:<열>' · 휴가 'v:<staff id>:J' — 내용을 따라간다.
  */
 import type { ImcDashMember, ImcDashProject } from '../../apis/imcDashboard.types'
-import type { ImcExtraRow } from '../../apis/imcSheet.types'
+import type { ImcExtraRow, ImcSheetFormat } from '../../apis/imcSheet.types'
 import type { PmStyle } from '../../apis/pmsheet.types'
 import { toCents } from '../imc/imc'
 import { vatOf } from '../jobs/vat'
@@ -30,8 +30,27 @@ const BASE_SET = new Set<string>(DASH_COLS)
 export const isDashBaseCol = (c: string) => BASE_SET.has(c)
 export const DASH_WIDTH: Record<string, number> = { A: 56, B: 90, C: 100, D: 240, E: 70, F: 100, G: 100, H: 130, I: 130, J: 130, K: 130 }
 
-/** 저장된 열 순서를 정리한다 — 기본 열 A~K 가 빠지지 않게. */
+/**
+ * 시트의 최소 열 수 — A~Z (팀장님 2026-12-14: L열부터 오른쪽은 사용자가 함수·글을 마음대로). 기본 열 A~K 뒤로 자유 열
+ * 'x1'·'x2'… 를 채워 둔다 (열 추가와 같은 이름 규칙). 저장하지 않아도 같은 순서·이름이 나오므로 그 칸 값이 따라간다.
+ */
+export const DASH_MIN_COLS = 26
+
+/** 저장된 열 순서를 정리한다 — 기본 열 A~K 가 빠지지 않게, 적어도 DASH_MIN_COLS 열. */
 export function normalizeDashCols(order?: readonly string[]): string[] {
+  const out = baseDashCols(order)
+  const set = new Set(out)
+  let n = 1
+  while (out.length < DASH_MIN_COLS) {
+    while (set.has(`x${String(n)}`)) n++
+    const id = `x${String(n)}`
+    set.add(id)
+    out.push(id)
+  }
+  return out
+}
+
+function baseDashCols(order?: readonly string[]): string[] {
   if (!order || order.length === 0) return [...DASH_COLS]
   const seen = new Set<string>()
   const out: string[] = []
@@ -63,7 +82,10 @@ const c0 = (t: string | null | undefined) => toCents(t ?? '') ?? 0n
  * 프로젝트 한 건의 금액 (팀장님 2026-12-09, 이어가기 안내 8장).
  * 부·포 = 수주는 공급가 + 작업 세액, 원가는 지출금액(서버가 준 costIncl), 발생 금액은 공급가 + 10%(원 미만 반올림).
  */
-export function projectMoney(p: ImcDashProject, incl: boolean): DashMoney {
+/** 금액 칸만 — 대시보드(MICE) 프로젝트도 같은 이름이라 같이 쓴다. */
+export type DashMoneyFields = Pick<ImcDashProject, 'salesSupply' | 'salesVat' | 'costSupply' | 'costIncl' | 'issuedSupply'>
+
+export function projectMoney(p: DashMoneyFields, incl: boolean): DashMoney {
   const salesSupply = c0(p.salesSupply)
   const sales = incl ? salesSupply + c0(p.salesVat) : salesSupply
   const cost = incl ? c0(p.costIncl) : c0(p.costSupply)
@@ -122,6 +144,10 @@ export interface DashCellModel extends GridCellModel {
   key?: string
   /** 누르면 갈 곳. */
   href?: string
+  /** 드롭다운 값 (목록 밖 글도 적을 수 있음). */
+  choices?: string[]
+  /** 마우스를 올리면 오른쪽 복사 단추 — 복사할 글. */
+  copy?: string
 }
 export type DashRowKind = 'title' | 'head' | 'proj' | 'psum' | 'gap' | 'band' | 'whead' | 'work' | 'memo' | 'extra'
 export interface DashRowModel extends Omit<GridRowModel, 'kind' | 'cells'> {
@@ -129,6 +155,40 @@ export interface DashRowModel extends Omit<GridRowModel, 'kind' | 'cells'> {
   cells: Record<string, DashCellModel>
   /** 완료 프로젝트 줄 (회색). */
   done?: boolean
+  /** 여러 줄 칸이 있는 줄 — 그 줄 수만큼 높인다. */
+  lines?: number
+}
+
+/** 시트 한 장의 저장 문서·권한 — 대시보드(IMC)·대시보드(MICE) 공통. */
+export interface DashSheetData {
+  team: string
+  year: number
+  mayEdit: boolean
+  format: ImcSheetFormat
+  updatedAt: string | null
+  updatedByName: string | null
+}
+export interface DashBuildOpts {
+  incl: boolean
+  mayEdit: boolean
+  colOrder?: readonly string[]
+  extraRows?: readonly ImcExtraRow[]
+  hiddenRows?: readonly string[]
+  values?: Readonly<Record<string, string | undefined>>
+}
+/** 대시보드 시트 종류 — 칸 배치·기본 열·저장 길 (ImcDashGrid 가 받는다). */
+export interface DashSheetSpec {
+  /** localStorage 열쇠 머리 ('imc' → neotms.imcDash.*). */
+  id: string
+  apiBase: string
+  queryKey: readonly unknown[]
+  xlsxTitle: string
+  /** 제목·파일 이름에 보일 이름 (없으면 팀 이름). */
+  teamLabel?: string
+  width: Record<string, number>
+  isBaseCol: (c: string) => boolean
+  normalizeCols: (order?: readonly string[]) => string[]
+  build: (o: DashBuildOpts) => DashRowModel[]
 }
 
 export const dashKey = (row: Pick<DashRowModel, 'fmtRow' | 'cells'>, col: string) => row.cells[col]?.key ?? fmtKey(row, col)
@@ -141,6 +201,9 @@ const CENTER: PmStyle = { align: 'center' }
 const DONE_BG = '#BFBFBF'
 const BLUE = '#0070C0'
 const LIVE_YELLOW = '#FFF2CC'
+const MEMO_BOX: PmStyle = { align: 'left', valign: 'top', wrap: 'wrap' }
+/** 메모·휴가 아래 빈 줄 수 (팀장님 2026-12-14). */
+export const DASH_TAIL_ROWS = 20
 
 export interface DashBuildInput {
   team: string
@@ -262,17 +325,25 @@ export function buildDashGrid(input: DashBuildInput): DashRowModel[] {
   const n = input.memoRows ?? Math.max(8, input.members.length + 2)
   for (let i = 0; i < n; i++) {
     const c = empty()
-    c.A = { text: '', editable: mayEdit, free: true, base: {}, colspan: span('A', 'H') }
+    // 메모는 A~H × 메모 줄 전체가 한 칸 — 왼쪽 위 맞춤, 자동 줄바꿈 (팀장님 2026-12-14). 아래 줄의 A 는 덮인 칸.
+    c.A =
+      i === 0
+        ? { text: '', editable: mayEdit, free: true, base: MEMO_BOX, colspan: span('A', 'H'), down: n }
+        : { text: '', editable: false, base: {}, colspan: span('A', 'H') }
     const who = input.members[i]
     if (who) {
       c.I = ro(who.name ?? '', { ...CENTER, bg: '#F2F2F2' })
-      c.J = { text: '', editable: mayEdit, free: true, base: CENTER, colspan: span('J', 'K'), key: `v:${who.id}:J` }
+      // 휴가 칸 J~K 합친 한 칸, 왼쪽 맞춤 (팀장님 2026-12-14).
+      c.J = { text: '', editable: mayEdit, free: true, base: { align: 'left' }, colspan: span('J', 'K'), key: `v:${who.id}:J` }
     } else {
       c.I = { text: '', editable: mayEdit, free: true, base: {} }
       c.J = { text: '', editable: mayEdit, free: true, base: {}, colspan: span('J', 'K') }
     }
     rows.push({ id: `m:${String(i)}`, kind: 'memo', fmtRow: `m:${String(i)}`, cells: c })
   }
+
+  // 아래 빈 줄 — 마음대로 쓰는 칸 (팀장님 2026-12-14 '그 외 빈 셀들도'). 줄 이름이 고정이라 값이 따라간다.
+  for (let i = 0; i < DASH_TAIL_ROWS; i++) rows.push({ id: `t:${String(i)}`, kind: 'extra', fmtRow: `t:${String(i)}`, cells: empty() })
 
   // 자유 행 끼우기 · 지운 빈 줄 빼기
   const extras = input.extraRows ?? []
@@ -302,7 +373,22 @@ export function buildDashGrid(input: DashBuildInput): DashRowModel[] {
 }
 
 /** 위쪽 숫자 칸 다섯 — 총 수주금액·발생 금액·원가·수익·수익률 (보이는 해·팀 프로젝트 전체). */
-export function dashTotals(projects: readonly ImcDashProject[], incl: boolean): DashMoney & { rate: string } {
+export function dashTotals(projects: readonly DashMoneyFields[], incl: boolean): DashMoney & { rate: string } {
   const t = sumMoney(projects.map((p) => projectMoney(p, incl)))
   return { ...t, rate: rateText(t.profit, t.sales) }
+}
+
+/** 대시보드(IMC) 시트 종류 — 팀 프로젝트·팀 사람으로 칸을 만든다. */
+export function imcDashSpec(data: { team: string; projects: readonly ImcDashProject[]; members: readonly ImcDashMember[] }): DashSheetSpec {
+  return {
+    id: 'imc',
+    apiBase: '/api/v0/imc-dashboard',
+    queryKey: ['imc-dashboard'],
+    xlsxTitle: '대시보드(IMC)',
+    width: DASH_WIDTH,
+    isBaseCol: isDashBaseCol,
+    normalizeCols: normalizeDashCols,
+    // 제목 옆 '(m월 n주차)' 괄호는 뺐다 (팀장님 2026-12-10)
+    build: (o) => buildDashGrid({ ...o, team: data.team, when: '', projects: data.projects, members: data.members }),
+  }
 }

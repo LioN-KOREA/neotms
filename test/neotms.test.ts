@@ -1015,6 +1015,8 @@ describe("the LPX access authority", () => {
  */
 const DB039_ADDED = [
   "NEOTMS_PERMISSION_DASHBOARD_IMC_READ",
+  // db/043 (팀장님 2026-12-14) — 같은 방식으로 CHECK 를 넓힌 이름.
+  "NEOTMS_PERMISSION_DASHBOARD_MICE_READ",
   "NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ",
   "NEOTMS_PERMISSION_PAYMENT_PO_READ",
   "NEOTMS_PERMISSION_PREPAYMENT_READ",
@@ -1485,8 +1487,8 @@ describe("the empty-database bootstrap", () => {
     const check = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlAll());
     expect(check).not.toBeNull();
     expect([...check![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual(PERMISSIONS_BEFORE_039());
-    // 그 뒤에 더한 이름까지 — db/039 의 CHECK 가 지금의 전체 목록이다.
-    const latest = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("039_menu_permissions.sql"));
+    // 그 뒤에 더한 이름까지 — 마지막으로 CHECK 를 다시 만든 db/043 이 지금의 전체 목록이다.
+    const latest = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("043_mice_dashboard_permission.sql"));
     expect([...latest![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual([...NEOTMS_PERMISSIONS].sort());
   });
 
@@ -4106,7 +4108,7 @@ describe("the 대시보드 aggregate", () => {
       (m) => m[1],
     );
     // 대시보드(IMC) (팀장님 2026-12-09) — IMC 사용자·관리자에게만, 영업·PM 뒤라 첫 화면은 그대로.
-    expect(inGroup).toEqual(["/dashboard/sales", "/dashboard/pm", "/dashboard/imc"]);
+    expect(inGroup).toEqual(["/dashboard/sales", "/dashboard/pm", "/dashboard/imc", "/dashboard/mice"]);
   });
 
   test("the client's menu ids are the server's", () => {

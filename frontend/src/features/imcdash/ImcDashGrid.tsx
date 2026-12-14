@@ -17,7 +17,7 @@ import { ReactGrid, type CellChange, type CellLocation, type CellStyle, type Col
 import '@silevis/reactgrid/styles.css'
 import type { PmStyle } from '@/apis/pmsheet.types'
 import type { ImcExtraRow, ImcSheetFormat } from '@/apis/imcSheet.api'
-import { imcDashKeys, patchImcDashFormat, postImcDashHistory, type ImcDashView } from '@/apis/imcDashboard.api'
+import { patchImcDashFormat, postImcDashHistory } from '@/apis/imcDashboard.api'
 import { askConfirm, askText } from '@/shared/ui/dialogs'
 import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { todayKst } from '@/shared/utils/format'
@@ -35,7 +35,7 @@ import { useImeTyping } from '@/features/pmsheet/imeTyping'
 import pm from '@/features/pmsheet/PmSheet.module.css'
 import css from '@/features/imcsheet/ImcSheetView.module.css'
 import { colIndexToLetter, remapFormulaColumns } from '@/features/imcsheet/imcFormula'
-import { DASH_WIDTH, buildDashGrid, dashKey, isDashBaseCol, normalizeDashCols, type DashRowModel } from './imcDashModel'
+import { dashKey, type DashRowModel, type DashSheetData, type DashSheetSpec } from './imcDashModel'
 import { ImcDashHistoryModal } from './ImcDashHistoryModal'
 import { XlsxDownloadButton } from '@/features/pmsheet/XlsxDownloadButton'
 import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
@@ -45,7 +45,6 @@ const RH = 'RH'
 const FILL = '__fill:'
 const LETTERS = 'letters'
 const EXTRA_COL_WIDTH = 110
-const VIEW_KEY = 'neotms.imcDash.view'
 /** 우클릭 '행 지우기' 로 숨길 수 있는 줄 — 빈 줄. */
 const BLANK_KINDS = new Set<string>(['gap'])
 /** 조건부 서식을 칠하는 줄 — 프로젝트·참여인력·메모·추가 행. */
@@ -73,24 +72,24 @@ interface ViewPref {
   freezeCols?: number
 }
 
-const hiddenColsKey = (team: string) => `neotms.imcDash.hiddenCols.${team}`
-function readHiddenCols(team: string): string[] {
+const hiddenColsKey = (spec: string, team: string) => `neotms.${spec}Dash.hiddenCols.${team}`
+function readHiddenCols(spec: string, team: string): string[] {
   try {
-    const v = JSON.parse(localStorage.getItem(hiddenColsKey(team)) ?? '[]') as unknown
+    const v = JSON.parse(localStorage.getItem(hiddenColsKey(spec, team)) ?? '[]') as unknown
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []
   } catch {
     return []
   }
 }
 const clean = (s: PmStyle): PmStyle => Object.fromEntries(Object.entries(s).filter(([, v]) => v !== null && v !== undefined && v !== false)) as PmStyle
-const fromServer = (f: ImcSheetFormat, team: string): Draft => ({
+const fromServer = (f: ImcSheetFormat, team: string, spec: DashSheetSpec): Draft => ({
   cells: { ...(f.cells ?? {}) },
   cols: { ...(f.cols ?? {}) },
-  colOrder: normalizeDashCols(f.colOrder),
+  colOrder: spec.normalizeCols(f.colOrder),
   extraRows: [...(f.extraRows ?? [])],
   hidden: [...(f.hiddenRows ?? [])],
   cf: f.cf ?? null,
-  hideCols: readHiddenCols(team),
+  hideCols: readHiddenCols(spec.id, team),
 })
 /** 서버와 견줄 몫 — 사람별 보기(숨긴 열)는 빼고. */
 const sharedOf = (d: Draft) => JSON.stringify([d.cells, d.cols, d.colOrder, d.extraRows, d.hidden, d.cf])
@@ -137,7 +136,8 @@ function innerStyle(st: PmStyle): CSSProperties {
   return out
 }
 
-export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; dataUpdatedAt: number; incl: boolean }) {
+export function ImcDashGrid({ data, dataUpdatedAt, incl, spec }: { data: DashSheetData; dataUpdatedAt: number; incl: boolean; spec: DashSheetSpec }) {
+  const VIEW_KEY = `neotms.${spec.id}Dash.view`
   const navigate = useNavigate()
   const qc = useQueryClient()
   const team = data.team
@@ -150,7 +150,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
     return () => window.clearTimeout(t)
   }, [notice])
 
-  const [st, setSt] = useState<Draft>(() => fromServer(data.format, team))
+  const [st, setSt] = useState<Draft>(() => fromServer(data.format, team, spec))
   const stRef = useRef<Draft>(st)
   const setAll = (next: Draft) => {
     stRef.current = next
@@ -177,7 +177,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
     }
     // 내 저장 전에 읽은 값 — 저장 뒤 새로 읽을 때까지 기다린다.
     if (dataUpdatedAt < savedAt.current) return
-    const server = fromServer(data.format, team)
+    const server = fromServer(data.format, team, spec)
     const shared = sharedOf(server)
     if (shared === lastShared.current) return
     lastShared.current = shared
@@ -218,24 +218,28 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
     const extraChanged = JSON.stringify(from.extraRows) !== JSON.stringify(to.extraRows)
     const hiddenChanged = JSON.stringify(from.hidden) !== JSON.stringify(to.hidden)
     const cfChanged = JSON.stringify(from.cf) !== JSON.stringify(to.cf)
-    if (JSON.stringify(from.hideCols) !== JSON.stringify(to.hideCols)) localStorage.setItem(hiddenColsKey(team), JSON.stringify(to.hideCols))
+    if (JSON.stringify(from.hideCols) !== JSON.stringify(to.hideCols)) localStorage.setItem(hiddenColsKey(spec.id, team), JSON.stringify(to.hideCols))
     if (Object.keys(cells).length === 0 && Object.keys(cols).length === 0 && !orderChanged && !extraChanged && !hiddenChanged && !cfChanged) return
     lastShared.current = sharedOf(to)
     pending.current += 1
-    patchImcDashFormat(team, {
+    patchImcDashFormat(
+      team,
+      {
       ...(Object.keys(cells).length > 0 ? { cells: cells as Record<string, { s?: Record<string, string | number | boolean | null>; n?: string; v?: string } | null> } : {}),
       ...(Object.keys(cols).length > 0 ? { cols } : {}),
       ...(orderChanged ? { colOrder: to.colOrder } : {}),
       ...(extraChanged ? { extraRows: to.extraRows } : {}),
       ...(hiddenChanged ? { hiddenRows: to.hidden } : {}),
       ...(cfChanged ? { cf: to.cf ?? null } : {}),
-    })
+      },
+      spec.apiBase,
+    )
       .catch((err: unknown) => setError(err))
       .finally(() => {
         pending.current -= 1
         if (pending.current === 0) {
           savedAt.current = Date.now()
-          void qc.invalidateQueries({ queryKey: imcDashKeys.all })
+          void qc.invalidateQueries({ queryKey: spec.queryKey })
         }
       })
   }
@@ -291,11 +295,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
   }, [st.cells])
   const model = useMemo(
     () =>
-      buildDashGrid({
-        team,
-        when: '', // 제목 옆 '(m월 n주차)' 괄호는 뺐다 (팀장님 2026-12-10)
-        projects: data.projects,
-        members: data.members,
+      spec.build({
         incl,
         mayEdit,
         colOrder: st.colOrder,
@@ -303,7 +303,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
         hiddenRows: st.hidden,
         values,
       }),
-    [team, data.projects, data.members, incl, mayEdit, st.colOrder, st.extraRows, st.hidden, values],
+    [spec, incl, mayEdit, st.colOrder, st.extraRows, st.hidden, values],
   )
   const fullCols = st.colOrder
   const hideSet = new Set(st.hideCols)
@@ -336,8 +336,8 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
       if (was !== now.v) out.push({ key: k, addr: now.addr, old: was, new: now.v })
     }
     if (out.length === 0 || out.length > 500) return
-    void postImcDashHistory(team, out).catch(() => undefined)
-  }, [model, fullCols, mayEdit, team])
+    void postImcDashHistory(team, out, spec.apiBase).catch(() => undefined)
+  }, [model, fullCols, mayEdit, team, spec.apiBase])
 
   const styleAt = (row: DashRowModel, col: string): PmStyle => {
     const m = row.cells[col]
@@ -542,7 +542,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
   }
   const deleteCol = (colId: string) => {
     setColMenu(null)
-    if (isDashBaseCol(colId)) return
+    if (spec.isBaseCol(colId)) return
     act('열 지우기', (d) => {
       d.colOrder = d.colOrder.filter((c) => c !== colId)
       delete d.cols[colId]
@@ -830,7 +830,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
   const [hist, setHist] = useState<{ key: string; title: string } | null>(null)
 
   /* --- ReactGrid --- */
-  const widthOf = (c: string) => st.cols[c] ?? DASH_WIDTH[c] ?? EXTRA_COL_WIDTH
+  const widthOf = (c: string) => st.cols[c] ?? spec.width[c] ?? EXTRA_COL_WIDTH
   const columns: Column[] = [{ columnId: RH, width: Math.round(44 * z) }, ...sheetCols.map((c) => ({ columnId: c, width: Math.round(widthOf(c) * z), resizable: true }))]
   const headCell = (text: string, extra: Partial<SheetHeaderCell> = {}): SheetHeaderCell => ({
     type: 'sheetHeader',
@@ -891,7 +891,21 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
         note: f?.n,
         tooltip: m.formulaError ?? m.tip,
         colspan: span,
+        // 세로로 합친 칸 (메모 A~H × 메모 줄, 팀장님 2026-12-14) — ReactGrid 가 진짜로 합친다, 엑셀 받기도 합친 칸.
+        ...(m.down && m.down > 1 ? { rowspan: m.down } : {}),
         onMenu: (x, y) => openCellMenu(row.id, col, x, y),
+      }
+      if (m.choices) {
+        cell.choices = m.choices
+        cell.free = true
+      }
+      if (m.copy) {
+        const text = m.copy
+        cell.onCopyText = () =>
+          void navigator.clipboard.writeText(text).then(
+            () => setNotice('경로를 복사했습니다.'),
+            (err: unknown) => setError(err),
+          )
       }
       if (m.href) {
         cell.href = m.href
@@ -900,7 +914,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
       }
       cells.push(cell)
     }
-    return { rowId: row.id, height: Math.round((row.kind === 'title' ? 34 : 24) * z), cells }
+    return { rowId: row.id, height: Math.round((row.kind === 'title' ? 34 : row.lines && row.lines > 1 ? 6 + 18 * row.lines : 24) * z), cells }
   })
   const gridRows = buildRows(hideSet)
 
@@ -927,8 +941,8 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
   const downloadXlsx = async () => {
     const { downloadSheetXlsx } = await import('@/shared/sheetXlsx')
     const rows = buildRows(new Set())
-    await downloadSheetXlsx(xlsxFileName(['대시보드(IMC)', team, `${String(data.year)}년`]), {
-      name: `${team} 현황`,
+    await downloadSheetXlsx(xlsxFileName([spec.xlsxTitle, spec.teamLabel ?? team, `${String(data.year)}년`]), {
+      name: `${spec.teamLabel ?? team} 현황`,
       zoom: z,
       origin: window.location.origin,
       columns: fullCols.map((c) => ({ width: Math.round(widthOf(c) * z), hidden: hideSet.has(c) })),
@@ -1199,7 +1213,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
                   <button type="button" role="menuitem" onClick={() => insertCol(colMenu.colId, 'right')}>
                     오른쪽에 열 추가
                   </button>
-                  {!isDashBaseCol(colMenu.colId) ? (
+                  {!spec.isBaseCol(colMenu.colId) ? (
                     <button
                       type="button"
                       role="menuitem"
@@ -1231,7 +1245,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl }: { data: ImcDashView; 
           )
         : null}
 
-      {hist ? <ImcDashHistoryModal team={team} cellKey={hist.key} title={hist.title} onClose={() => setHist(null)} /> : null}
+      {hist ? <ImcDashHistoryModal team={team} teamLabel={spec.teamLabel} apiBase={spec.apiBase} cellKey={hist.key} title={hist.title} onClose={() => setHist(null)} /> : null}
       {cfOpen ? (
         <CondFormatModal
           other

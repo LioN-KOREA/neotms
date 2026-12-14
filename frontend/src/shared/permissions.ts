@@ -4,6 +4,7 @@ import {
   NEOTMS_PERMISSION_BILLING_REQUEST_READ,
   NEOTMS_PERMISSION_CUSTOMER_READ,
   NEOTMS_PERMISSION_DASHBOARD_IMC_READ,
+  NEOTMS_PERMISSION_DASHBOARD_MICE_READ,
   NEOTMS_PERMISSION_DASHBOARD_PM_READ,
   NEOTMS_PERMISSION_DASHBOARD_SALES_READ,
   NEOTMS_PERMISSION_INVOICE_READ,
@@ -256,6 +257,15 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
     path: '/dashboard/imc',
     label: '대시보드(IMC)',
     hint: '팀 IMC 프로젝트 관리 현황',
+    group: 'dashboard',
+  },
+  {
+    // 대시보드(MICE) (팀장님 2026-12-14, db/043) — 모든 MICE 프로젝트 현황 시트 한 장.
+    menuId: NeotmsMenuId.WORKSPACE,
+    readPermission: NEOTMS_PERMISSION_DASHBOARD_MICE_READ,
+    path: '/dashboard/mice',
+    label: '대시보드(MICE)',
+    hint: 'MICE 프로젝트 관리 현황',
     group: 'dashboard',
   },
   /*

@@ -8,6 +8,7 @@ import {
   NEOTMS_PERMISSION_BILLING_REQUEST_READ,
   NEOTMS_PERMISSION_CUSTOMER_READ,
   NEOTMS_PERMISSION_DASHBOARD_IMC_READ,
+  NEOTMS_PERMISSION_DASHBOARD_MICE_READ,
   NEOTMS_PERMISSION_DASHBOARD_PM_READ,
   NEOTMS_PERMISSION_DASHBOARD_SALES_READ,
   NEOTMS_PERMISSION_INVOICE_READ,
@@ -33,6 +34,7 @@ import { DashboardView } from '@/features/dashboard/DashboardView'
 import { PmSheetView } from '@/features/pmsheet/PmSheetView'
 import { ImcSheetView } from '@/features/imcsheet/ImcSheetView'
 import { ImcDashboardView } from '@/features/imcdash/ImcDashboardView'
+import { MiceDashboardView } from '@/features/micedash/MiceDashboardView'
 import { JobsView } from '@/features/jobs/JobsView'
 import { MaintenanceView } from '@/features/maintenance/MaintenanceView'
 import { MyInfoView } from '@/features/me/MyInfoView'
@@ -254,6 +256,15 @@ export const neotmsRouter = createBrowserRouter([
         element: (
           <RequireMenu permission={NEOTMS_PERMISSION_DASHBOARD_IMC_READ}>
             <ImcDashboardView />
+          </RequireMenu>
+        ),
+      },
+      {
+        // 대시보드(MICE) (팀장님 2026-12-14, db/043) — 모든 MICE 프로젝트 한 장.
+        path: 'dashboard/mice',
+        element: (
+          <RequireMenu permission={NEOTMS_PERMISSION_DASHBOARD_MICE_READ}>
+            <MiceDashboardView />
           </RequireMenu>
         ),
       },
