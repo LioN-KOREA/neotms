@@ -113,7 +113,8 @@ describe("금액 자동 맞춤 줄의 단가 (팀장님 2026-12-10)", () => {
   it("수량을 넣으면 단가 = 금액 ÷ 수량, 둘째 수량도 곱해 나눔", () => {
     expect(autoUnitPrice(W(300_000), "3", "")).toBe(W(100_000));
     expect(autoUnitPrice(W(300_000), "3", "2")).toBe(W(50_000));
-    expect(autoUnitPrice(W(100_000), "3", undefined)).toBe(3_333_333n); // 33,333.33
+    expect(autoUnitPrice(W(100_000), "3", undefined)).toBe(3_333_300n); // 33,333.33 → 33,333 (원 단위 반올림, 2026-12-14)
+    expect(autoUnitPrice(W(200_000), "3", undefined)).toBe(W(66_667)); // 66,666.67 → 66,667
     expect(autoUnitPrice(W(100_000), "", "")).toBeNull();
     expect(autoUnitPrice(null, "3", "")).toBeNull();
   });

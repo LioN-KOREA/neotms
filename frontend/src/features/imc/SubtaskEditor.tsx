@@ -449,7 +449,7 @@ export function SubtaskEditor({ rows, onChange: applyRows, salesSupply, salesInc
           ))}
         </span>
       </div>
-      <div className={css.sheet} style={sheetScrollPad(56, 34)} ref={sheetRef} onKeyDownCapture={undoer.onKeyDownCapture} onFocusCapture={(e) => revealCell(e.target)}>
+      <div className={css.sheet} data-fx-sheet="" style={sheetScrollPad(56, 34)} ref={sheetRef} onKeyDownCapture={undoer.onKeyDownCapture} onFocusCapture={(e) => revealCell(e.target)}>
         <table className={css.grid}>
           <colgroup>
             <col style={{ width: 36 }} />

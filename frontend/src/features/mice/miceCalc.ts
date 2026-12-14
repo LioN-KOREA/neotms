@@ -192,7 +192,7 @@ export function finalizeMiceRows(rows: readonly JobSubtask[], salesIncl: bigint 
 }
 
 /**
- * 금액 자동 맞춤 줄의 단가 (팀장님 2026-12-10) — 수량을 넣으면 단가 = 금액 ÷ 수량(× 둘째 수량), 센트 아래 반올림.
+ * 금액 자동 맞춤 줄의 단가 (팀장님 2026-12-10) — 수량을 넣으면 단가 = 금액 ÷ 수량(× 둘째 수량), 원 단위 반올림(자연수, 팀장님 2026-12-14).
  * 수량이 비었거나 0 이면 null (단가 칸 비움).
  */
 export function autoUnitPrice(amount: bigint | null, qty1: string | null | undefined, qty2: string | null | undefined): bigint | null {
@@ -207,8 +207,9 @@ export function autoUnitPrice(amount: bigint | null, qty1: string | null | undef
   const neg = num < 0n !== den < 0n
   const a = num < 0n ? -num : num
   const d = den < 0n ? -den : den
-  const v = (a * 2n + d) / (d * 2n)
-  return neg ? -v : v
+  // 원 단위 반올림 (팀장님 2026-12-14 — 자동 계산 단가는 자연수로).
+  const won = (a * 2n + d * 100n) / (d * 200n)
+  return (neg ? -won : won) * 100n
 }
 
 /** MICE 세부작업 줄인가 — MICE 칸(내용·단가·금액 등)이나 맞춤 줄이 있으면 (팀장님 2026-12-10). */

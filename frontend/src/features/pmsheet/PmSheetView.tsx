@@ -15,6 +15,7 @@
  * 'PO 시트(이전)' 탭은 없앴다. PO 한 건이 한 행이던 개편 전 시트이고, 이 시트가 그 일을
  * 대신한다 — 비교할 것이 없어진 뒤로는 같은 일을 하는 화면이 둘 있다는 사실만 남았다.
  */
+import { SelectionStatSlot } from '@/shared/ui/SelectionStat'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { useMyPmPrefs, usePendingHandovers, usePmStaff, useSaveOtherPms, useSheetOf } from '@/apis/pmsheet.api'
 import { ERROR_HIDE_MS, ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
@@ -112,6 +113,7 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
       {opened.map((id) => (
         <PmGroupTabs key={id} kinds={kinds} sales={sales} staffId={id} name={nameOf(id)} tag={tagOf(id)} tab={view} onTab={setTab} onClose={() => closePm(id)} />
       ))}
+      <SelectionStatSlot />
     </div>
   )
 

@@ -23,13 +23,14 @@ import type { ImcExtraRow, ImcSheetJob, ImcSheetMiceInfo } from '../../apis/imcS
 import type { JobSubtask } from '../../apis/neotms.types'
 import type { PmStyle } from '../../apis/pmsheet.types'
 import { splitInclusive } from '../jobs/vat'
-import { computeMiceTotals, splitMiceRows, type MiceTotals } from '../mice/miceCalc'
+import { autoUnitPrice, computeMiceTotals, splitMiceRows, type MiceTotals } from '../mice/miceCalc'
 import { toCents } from '../imc/imc'
 import { afterCents, isBlankSpend, poLocked, spendCents, type SpendRow } from './imcSheetCalc'
 import {
   DEDUCT_BG,
   applyFreeValuesAndFormulas,
   deductLabel,
+  labelRowCells,
   makeEmpty,
   money,
   spendFmtRow,
@@ -56,6 +57,8 @@ export const MICE_TOP_FIELD: Record<string, 'major' | 'minor' | 'content' | 'uni
   I: 'amount',
   J: 'note',
 }
+/** 산출내역서 세부작업 줄에서 '=' 수식을 둘 수 있는 칸 (대분류·소분류는 묶음 이름이라 뺀다). */
+export const MICE_FX_COLS = ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'] as const
 /** 지출상세내역 칸 → 줄 값 (ext = 덧붙은 칸). */
 export const MICE_SPEND_FIELD: Record<string, 'major' | 'subtask' | 'day' | 'vendor' | 'memo' | 'amount' | 'kind' | 'pay' | 'spender' | 'approval'> = {
   B: 'major',
@@ -80,7 +83,7 @@ const SUM: PmStyle = { bg: '#E6E6E6', bold: true }
 const BLUE: PmStyle = { bg: '#0070C0', fg: '#FFFFFF', bold: true }
 const NUM: PmStyle = { align: 'right' }
 const CENTER: PmStyle = { align: 'center' }
-const JOB: PmStyle = { bold: true, bg: '#DBE9F7' }
+const JOB: PmStyle = { bold: true, bg: '#A6C9EB' }
 const GRAY: PmStyle = { fg: '#7F7F7F', size: 11 }
 
 /** 'yyyy-mm-dd' → 'yyyy. m. d.' (엑셀 계약 기간 모양). */
@@ -249,15 +252,15 @@ export function buildMiceEstGrid(input: MiceEstInput): { rows: GridRowModel[]; t
   })
   push('me:head', 'head1', head)
 
-  const labels = input.jobLabels ?? input.jobs.length > 1
+  // 작업 라벨 줄은 작업이 둘 이상일 때만 (팀장님 2026-12-14).
+  const labels = input.jobs.length > 1 && (input.jobLabels ?? true)
   for (const j of input.jobs) {
     const list = input.subs[j.id] ?? []
     const t = totalsByJob.get(j.id)!
     const { body } = splitMiceRows(list)
     const vatIncl = body.length > 0 && body.every((r) => !!r.amountVatIncl)
     if (labels) {
-      const c = empty()
-      c.A = { text: `작업 ${j.jobName || j.jobCode || ''}${vatIncl ? '  (금액 부·포 기준)' : ''}`, editable: false, base: JOB, colspan: cols.length }
+      const c = labelRowCells(cols, `${j.jobName || j.jobCode || ''}${vatIncl ? '  (금액 부·포 기준)' : ''}`, JOB)
       push(`me:job:${j.id}`, 'job', c, { jobId: j.id })
     }
     // 보이는 줄 = 계산 설정 줄을 뺀 모든 줄 (맞춤 줄 포함). index 는 job_subtasks 안 자리.
@@ -272,7 +275,11 @@ export function buildMiceEstGrid(input: MiceEstInput): { rows: GridRowModel[]; t
       c.A = { text: gA[k]!.label ? r.major : '', raw: r.major, editable: mayEdit, base: CENTER, role: 'major', joinTop: !gA[k]!.first, joinBottom: !gA[k]!.last }
       c.B = { text: gB[k]!.label ? r.minor : '', raw: r.minor, editable: mayEdit, base: CENTER, role: 'minor', joinTop: !gB[k]!.first, joinBottom: !gB[k]!.last }
       c.C = { text: r.content ?? '', editable: mayEdit, base: {}, ...(tip ? { tip } : {}) }
-      c.D = { text: money(toCents(r.unitPrice ?? null)), raw: r.unitPrice ?? '', editable: mayEdit, base: NUM }
+      // 맞춤 줄 자동 단가는 지금 금액으로 다시 계산 — 원 단위 자연수 (팀장님 2026-12-14).
+      const autoPrice = autoAdjust ? autoUnitPrice(t.adjustAmount, r.qty1, r.qty2) : null
+      c.D = autoAdjust
+        ? { text: money(autoPrice), raw: autoPrice === null ? '' : money(autoPrice).replace(/,/g, ''), editable: false, base: { ...NUM, bg: '#FFF4E5' } }
+        : { text: money(toCents(r.unitPrice ?? null)), raw: r.unitPrice ?? '', editable: mayEdit, base: NUM }
       c.E = { text: r.qty1 ?? '', editable: mayEdit, base: CENTER }
       c.F = { text: r.unit1 ?? '', editable: mayEdit, base: CENTER }
       c.G = { text: r.qty2 ?? '', editable: mayEdit, base: CENTER }
@@ -286,6 +293,8 @@ export function buildMiceEstGrid(input: MiceEstInput): { rows: GridRowModel[]; t
         ...(tip ? { tip } : {}),
       }
       c.J = { text: r.note ?? '', editable: mayEdit, base: {} }
+      // '=' 수식도 둘 수 있다 (팀장님 2026-12-14 — =I15/E15 처럼). 수식은 서식 칸, 계산 값은 세부작업으로.
+      for (const k of MICE_FX_COLS) if (c[k]!.editable) c[k] = { ...c[k]!, fx: true }
       push(`mt:${j.id}:${String(i)}`, 'mtop', c, { jobId: j.id, index: i, groupFirst: gA[k]!.first, groupLast: gA[k]!.last })
     })
     // 계산 칸
@@ -479,11 +488,10 @@ export function buildMiceSpendGrid(input: MiceSpendInput): GridRowModel[] {
   const labels = input.jobLabels ?? input.jobs.length > 1
   if (labels && input.jobs.length > 0) {
     const known = new Set(input.jobs.map((j) => j.id))
-    const gs: { id: string; title: string }[] = input.jobs.map((j) => ({ id: j.id, title: `작업 ${j.jobName || j.jobCode || ''}` }))
+    const gs: { id: string; title: string }[] = input.jobs.map((j) => ({ id: j.id, title: `${j.jobName || j.jobCode || ''}` }))
     if (input.spend.some((r) => !known.has(r.jobId))) gs.push({ id: '', title: '작업 미지정' })
     for (const g of gs) {
-      const h = empty()
-      h.A = { text: g.title, editable: false, base: JOB, colspan: cols.length }
+      const h = labelRowCells(cols, g.title, JOB)
       push(`sj:${g.id}`, 'spendJob', h, g.id ? { jobId: g.id } : {})
       for (const r of input.spend) if (g.id ? r.jobId === g.id : !known.has(r.jobId)) pushSpend(r)
     }

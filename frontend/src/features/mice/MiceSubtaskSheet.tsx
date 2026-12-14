@@ -8,6 +8,7 @@
  * 칸 이동은 엑셀처럼(방향키는 글자 끝에서, Enter 아래, Tab 오른쪽), 여러 칸 붙여넣기, Ctrl+C 칸 복사(점선),
  * Ctrl+Z / Ctrl+Y 실행취소·다시 하기 (모든 입력 시트 공통, useSheetUndo — 아래 계산 칸 설정도 포함).
  */
+import { useFormulaDraft } from '@/shared/ui/useFormulaDraft'
 import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type ReactNode } from 'react'
 import type { JobSubtask } from '@/apis/neotms.types'
 import { parseClipboard } from '@/features/payment/settlePaste'
@@ -88,6 +89,7 @@ export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, 
   const totals = computeMiceTotals(joinMiceRows(body, adjusts, calc), sales ? salesIncl : null)
 
   const [active, setActive] = useState<{ r: number; c: number }>({ r: 0, c: 0 })
+  const fx = useFormulaDraft()
   const sheetRef = useRef<HTMLDivElement>(null)
   const copy = useCopyMark()
   const undoer = useSheetUndo<JobSubtask[]>(joinMiceRows(body, adjusts, calc), applyRows)
@@ -142,6 +144,12 @@ export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, 
 
   const onKey = (r: number, c: number) => (e: KeyboardEvent<HTMLInputElement>) => {
     if (copy.onKey(e) || e.nativeEvent.isComposing) return
+    if (e.key === 'Escape' && fx.editing) {
+      e.preventDefault()
+      e.stopPropagation()
+      fx.cancel()
+      return
+    }
     const el = e.currentTarget
     const atStart = el.selectionStart === 0 && el.selectionEnd === 0
     const atEnd = el.selectionStart === el.value.length && el.selectionEnd === el.value.length
@@ -232,7 +240,7 @@ export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, 
           ))}
         </span>
       </div>
-      <div className={css.sheet} style={sheetScrollPad(78)} ref={sheetRef} onKeyDownCapture={undoer.onKeyDownCapture} onFocusCapture={(e) => {
+      <div className={css.sheet} data-fx-sheet="" style={sheetScrollPad(78)} ref={sheetRef} onKeyDownCapture={undoer.onKeyDownCapture} onFocusCapture={(e) => {
           undoer.breakGroup()
           revealCell(e.target)
         }}>
@@ -335,12 +343,12 @@ export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, 
                           ? priceText(autoUnitPrice(totals.adjustAmount, row.qty1, row.qty2))
                           : miceText(row, k)
                     return (
-                      <td key={k} className={copy.isCopied(r, c) ? css.copied : undefined} style={{ position: 'relative' }}>
+                      <td key={k} data-fx-pos={`${String(r)}:${String(c)}`} className={copy.isCopied(r, c) ? css.copied : undefined} style={{ position: 'relative' }}>
                         <input
                           id={cellId(r, c)}
                           className={`${css.cell} ${num ? css.num : ''}`}
                           style={auto ? { color: k === 'amount' ? (totals.adjustAmount !== null && totals.adjustAmount < 0n ? '#d93025' : '#b06000') : '#999', fontWeight: k === 'amount' ? 600 : undefined } : undefined}
-                          value={num ? groupDigits(raw) : raw}
+                          value={num ? fx.show(`${String(r)}:${k}`, groupDigits(raw)) : raw}
                           inputMode={num ? 'decimal' : undefined}
                           aria-label={`${isAdjust ? '맞춤 줄' : `${String(r + 1)}행`} ${NAMES[k]}`}
                           title={auto && k === 'amount' ? '매출액에 맞춰 자동으로 정해지는 금액' : auto && k === 'unitPrice' ? '수량을 넣으면 금액 ÷ 수량으로 자동' : undefined}
@@ -355,8 +363,18 @@ export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, 
                           onKeyDown={onKey(r, c)}
                           onPaste={onPaste(r, c)}
                           onCopy={copy.onCopy(r, c, () => raw)}
+                          onBlur={(e) => {
+                            const el = e.currentTarget
+                            if (num && !auto)
+                              fx.commit(`${String(r)}:${k}`, (v) => {
+                                if (isAuto) setAutoText(k, v)
+                                else setShown(setMiceCell(shown, r, k, v, withQty2, vatIncl), `${String(r)}:${k}`)
+                              }, el)
+                          }}
                           onChange={(e) => {
                             if (auto) return
+                            // 산술 수식 '=…' — 칸을 떠날 때 계산 (팀장님 2026-12-14).
+                            if (num && fx.typing(`${String(r)}:${k}`, e.target.value, e.currentTarget)) return
                             if (isAuto) setAutoText(k, e.target.value)
                             else setShown(setMiceCell(shown, r, k, e.target.value, withQty2, vatIncl), `${String(r)}:${k}`)
                           }}
