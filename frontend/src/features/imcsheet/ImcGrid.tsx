@@ -383,7 +383,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     const miceData = data.kind === 'MICE'
     const cellsNow = st?.cells ?? data.format.cells ?? {}
     const built0 = buildSpendRows(data.lines, data.pos, fallbackJob)
-    const built = miceData ? built0.map((r) => withExt(r, cellsNow)) : built0
+    // IMC 는 PO 줄의 품의 완료 표시만 서식 칸에서 읽는다 (팀장님 2026-12-14 — I열 품의).
+    const built = built0.map((r) => (miceData || r.po ? withExt(r, cellsNow) : r))
     const local = (st?.rows ?? []).filter((r) => !r.po && !r.lineId && !isBlankSpend(r))
     const rows = [...built, ...local]
     const tailNow = st ? st.tail : (data.format.blankTail ?? null)
@@ -2735,9 +2736,9 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
                     )
                   })()
                 : null}
-              {isMice && !onMest && !onMcost
+              {!onMest && !onMcost && !onEst
                 ? (() => {
-                    // 품의 기안 (팀장님 2026-12-14) — 고른 행·칸이 걸친 PO 줄 전부, 고른 곳 밖을 누르면 그 줄만.
+                    // 품의 기안 (팀장님 2026-12-14, IMC 도 같이) — 고른 행·칸이 걸친 PO 줄 전부, 고른 곳 밖을 누르면 그 줄만.
                     const picked = new Set(ranges.flatMap((r) => r.rowIds))
                     const inPick = picked.has(menu.rowId) || menu.inSel
                     const ids = (inPick ? model.filter((r) => picked.has(r.id) || r.id === menu.rowId) : model.filter((r) => r.id === menu.rowId))

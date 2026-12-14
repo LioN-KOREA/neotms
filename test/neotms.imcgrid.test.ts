@@ -146,6 +146,20 @@ describe("PO 줄 바로 고치기 (2026-12-08)", () => {
     expect(["B", "C", "D", "E", "F"].map((c) => g(po(false, null)).cells[c as "B"].editable)).toEqual([true, true, true, true, true]);
     expect(g(po(true, null)).cells.E.editable).toBe(false);
   });
+  test("I열 품의 (팀장님 2026-12-14) — PO 줄은 품의 단추 칸, 완료면 '완료', 시트 줄은 빈칸", () => {
+    const build = (spendRows: SpendRow[]) =>
+      buildGrid({ title: "", jobs: [], spend: spendRows, viewIncl: true, mayEdit: true, readAmount: read, readDay: day }).filter((r) => r.kind === "spend");
+    const head = buildGrid({ title: "", jobs: [], spend: [], viewIncl: true, mayEdit: true, readAmount: read, readDay: day }).find((r) => r.cells.H?.text === "TMS 등록")!;
+    expect(head.cells.I.text).toBe("품의");
+    const [open, done] = build([
+      spend("po:9", "1000", { po: po(true, null) }),
+      spend("po:10", "1000", { po: { ...po(true, null), id: "10" }, ext: { major: "", vendor: "", pay: "", spender: "", approval: "완료" } }),
+    ]);
+    expect(open!.cells.I).toMatchObject({ text: "", role: "approval", editable: false });
+    expect(done!.cells.I).toMatchObject({ text: "완료", role: "approval" });
+    const [plain] = build([spend("k1", "1000")]);
+    expect(plain!.cells.I.role).toBeUndefined();
+  });
   test("PO 저장 내용 — 부가세 공제 11,000원", () => {
     const i = imcPoInput({ memo: " 점심 ", subtask: "케이터링", kind: "vat", day: "2025-12-08", amount: 1100000n }, { moneyState: null, content: null });
     expect(i).toMatchObject({ poName: "점심", poSubtask: "케이터링", poSday: "2025-12-08", poTax: "10", poTaxSum: "11000", poPriceSum: "10000" });

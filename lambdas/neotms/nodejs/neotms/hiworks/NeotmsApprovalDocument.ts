@@ -91,7 +91,7 @@ export type ApprovalPreview = {
 export type ApprovalDocumentPosted = {
   documentNo: number;
   poCodes: string[];
-  /** 지출상세내역 품의 진행 칸에 '완료' 를 적은 MICE PO id (적지 못하면 빈 배열 — 문서는 이미 올라갔다). */
+  /** 시트 품의 칸에 '완료' 를 적은 IMC·MICE PO id (적지 못하면 빈 배열 — 문서는 이미 올라갔다). */
   marked: string[];
 };
 
@@ -103,13 +103,14 @@ export const approvalCellKey = (poId: string): string => `po:${poId}:ext`;
 export const APPROVAL_DONE_VALUE = JSON.stringify({ approval: `완료` });
 
 /**
- * 품의를 올린 MICE PO 의 지출상세내역 '품의 진행' 칸을 '완료' 로 (팀장님 2026-12-14: 프로젝트 상세에서든 시트에서든).
+ * 품의를 올린 IMC·MICE PO 의 시트 품의 칸(MICE 지출상세내역 M열·IMC 프로젝트 시트 I열)을 '완료' 로 (팀장님 2026-12-14: 프로젝트 상세에서든 시트에서든).
  * 그 칸의 서식(s)·메모(n)는 그대로 두고 값(v)만 바꾼다. 시트 편집 권한과 상관없이 — 결재를 올린 사실의 기록이다.
  */
 async function markApprovalDone(caller: NeotmsCaller, pos: readonly LoadedPo[]): Promise<string[]> {
   const done: string[] = [];
   for (const p of pos) {
-    if (p.kind !== "MICE" || !p.projectId) continue;
+    // IMC 도 같이 (팀장님 2026-12-14 — IMC 시트 I열 품의). 두 시트 모두 imc_sheet_format 의 'po:<id>:ext' 칸을 읽는다.
+    if ((p.kind !== "MICE" && p.kind !== "IMC") || !p.projectId) continue;
     const key = approvalCellKey(p.poId);
     await pgExecuteCount({
       sql: `

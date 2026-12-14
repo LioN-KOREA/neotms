@@ -11,7 +11,7 @@
  *      합계
  *      (빈 줄 — 모든 칸 자유 입력)
  *      [예산 사용내역 (A~I)]
- *      순번 | 소분류 | 지출일자 | 지출내역 | 지출금액 | 공제 분류 | 공제 후 금액 | TMS 등록 | 상태
+ *      순번 | 소분류 | 지출일자 | 지출내역 | 지출금액 | 공제 분류 | 공제 후 금액 | TMS 등록 | 품의(PO 줄 [품의 기안]·완료 표시)
  *      사용내역 줄 (IMC PO + PO 없는 줄) · 빈 줄
  *      합계
  *
@@ -24,7 +24,7 @@ import type { PmStyle } from '../../apis/pmsheet.types'
 import { DEDUCT_KINDS, centsToText } from '../imc/imc'
 import { asNumber, formatNumber } from '../pmsheet/sheetFormat'
 import { evaluateImcFormula, isFormula, type FormulaValue } from './imcFormula'
-import { afterCents, poLocked, poStatus, shownMoney, spendCents, summary, topRows, topTotals, type SpendRow } from './imcSheetCalc'
+import { afterCents, poLocked, shownMoney, spendCents, summary, topRows, topTotals, type SpendRow } from './imcSheetCalc'
 
 export const COLS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'] as const
 export type BaseColId = (typeof COLS)[number]
@@ -505,7 +505,7 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
   for (const c of cols) {
     if (!isBaseCol(c)) head2[c] = { text: '', editable: mayEdit, free: true, base: HEAD }
   }
-  ;(['순번', '소분류', '지출일자', '지출내역', '지출금액', '공제 분류', '공제 후 금액', 'TMS 등록', '상태'] as const).forEach((t, i) => {
+  ;(['순번', '소분류', '지출일자', '지출내역', '지출금액', '공제 분류', '공제 후 금액', 'TMS 등록', '품의'] as const).forEach((t, i) => {
     head2[COLS[i]!] = { text: t, editable: false, base: HEAD }
   })
   rows.push({ id: 'head2', kind: 'head2', fmtRow: 'head2', cells: head2 })
@@ -543,7 +543,8 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
     }
     c.G = { text: blank ? '' : money(after), editable: false, base: NUM }
     c.H = { text: '', editable: false, base: CENTER, role: blank && !mayEdit ? undefined : 'register' }
-    c.I = { text: r.po ? poStatus(r.po) : '', editable: false, base: CENTER }
+    // I열 품의 (팀장님 2026-12-14 — 예전 PO 상태): PO 줄은 [품의 기안] / '✓ 품의 완료' 단추(MICE M열과 같음), 시트 줄은 빈칸.
+    c.I = { text: r.po ? (r.ext?.approval ?? '') : '', editable: false, base: CENTER, ...(r.po ? { role: 'approval' as const } : {}) }
     rows.push({ id: `s:${r.key}`, kind: 'spend', fmtRow: spendFmtRow(r), cells: c, spend: r })
   }
   if (labels && jobs.length > 0) {
