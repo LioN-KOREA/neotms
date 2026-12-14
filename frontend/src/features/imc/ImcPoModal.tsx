@@ -11,6 +11,7 @@
  *   po_tax_sum = 지출금액(공제 전) · po_tax_price = 세액 · po_price_sum = po_price_ksum = 공제 후 금액(PO 비용)
  *   po_sday = po_eday = po_money_day = 지출일자.
  */
+import { useFormulaDraft } from '@/shared/ui/useFormulaDraft'
 import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useRowDeselect } from './useRowDeselect'
@@ -117,6 +118,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
   const updatePo = useUpdatePurchaseOrder()
   const pending = createPo.isPending || updatePo.isPending
   const [error, setError] = useState<string | null>(null)
+  const fx = useFormulaDraft()
   const [dirty, setDirty] = useState(false)
 
   /** 고치는 PO 들 — 'PO 수정'(여러 건) 또는 PO 한 건 수정. 없으면 새로 등록. */
@@ -363,6 +365,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
     ) : null
   const tdProps = (r: number, c: number) => ({
     'data-po-pos': `${String(r)}:${String(c)}`,
+    'data-fx-pos': `${String(r)}:${String(c)}`,
     className: [inFill(r, c) ? sub.fillRange : '', copy.isCopied(r, c) ? sub.copied : ''].join(' ').trim() || undefined,
   })
 
@@ -589,6 +592,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
           </div>
           <div
             className={sub.sheet}
+            data-fx-sheet=""
             style={sheetScrollPad(56, 34)}
             onKeyDownCapture={undoer.onKeyDownCapture}
             onFocusCapture={(e) => {
@@ -752,14 +756,19 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
                           id={cellId(r, 4)}
                           autoComplete="off"
                           className={`${sub.cell} ${sub.num}`}
-                          value={l.amount === '' ? '' : (normalizeAmount(l.amount) ? formatMoney(normalizeAmount(l.amount)) : l.amount)}
+                          value={fx.show(`${String(r)}:amount`, l.amount === '' ? '' : (normalizeAmount(l.amount) ? formatMoney(normalizeAmount(l.amount)) : l.amount))}
                           disabled={pending}
                           inputMode="decimal"
                           onFocus={() => setActive({ r, c: 4 })}
                           onKeyDown={onKey(r, 4)}
                           onPaste={onPaste(r, 4)}
                           onCopy={copy.onCopy(r, 4, () => cellText(r, 4))}
-                          onChange={(e) => patch(r, { amount: e.target.value.replace(/,/g, '') })}
+                          onChange={(e) => {
+                            // 산술 수식 '=…' — 칸을 떠날 때 계산 (팀장님 2026-12-14).
+                            if (fx.typing(`${String(r)}:amount`, e.target.value, e.currentTarget)) return
+                            patch(r, { amount: e.target.value.replace(/,/g, '') })
+                          }}
+                          onBlur={(e) => fx.commit(`${String(r)}:amount`, (v) => patch(r, { amount: v }), e.currentTarget)}
                           aria-label={`${String(r + 1)}행 지출금액`}
                         />
                         {handle(r, 4)}
@@ -786,7 +795,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
                         </select>
                         {handle(r, 5)}
                       </td>
-                      <td className={sub.calc} title={c && l.kind === 'wht' ? `소득세 ${view(c.incomeTax)} + 지방소득세 ${view(c.localTax)}` : undefined}>
+                      <td className={sub.calc} data-fx-pos={`${String(r)}:6`} title={c && l.kind === 'wht' ? `소득세 ${view(c.incomeTax)} + 지방소득세 ${view(c.localTax)}` : undefined}>
                         {c ? view(c.after) : ''}
                       </td>
                     </tr>

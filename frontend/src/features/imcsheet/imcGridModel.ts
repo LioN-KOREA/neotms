@@ -127,6 +127,16 @@ export interface GridCellModel {
   /** 위·아래 칸과 합친 것처럼 (사이 가로선을 칸 색으로 덮는다). */
   joinTop?: boolean
   joinBottom?: boolean
+  /**
+   * 이어진 칸이지만 '=' 수식을 둘 수 있다 (MICE 산출내역서 세부작업 칸, 팀장님 2026-12-14) — 수식은 서식 칸 v 에 두고,
+   * 계산한 값을 화면이 세부작업에 저장한다.
+   */
+  fx?: boolean
+  /** 글자 안 줄바꿈을 그대로 (원가보고서 협력업체 여럿). */
+  multiline?: boolean  /**
+   * 엑셀 '선택 영역의 가운데로' (팀장님 2026-12-14, 작업 라벨 줄) — 칸을 합치지 않고, 이 칸부터 n 열 폭 가운데에 글자를 보인다.
+   */
+  across?: number
 }
 
 export interface GridRowModel {
@@ -146,8 +156,20 @@ export interface GridRowModel {
   groupLast?: boolean
   /** 산출내역서 줄 — est.lines 안 순서. */
   estIndex?: number
-  /** MICE 원가보고서 줄 (2026-12-10) — 합칠 수 있는 줄의 열쇠들·합친 묶음 id·지금 내용. */
-  cost?: { members: string[]; groupId?: string; content: string; contentEditable: boolean }
+  /** 줄 높이 배수 (원가보고서 협력업체 여럿, 없으면 1). */
+  lines?: number
+  /** MICE 원가보고서 줄 (2026-12-14) — 지출 줄·아직 쓰지 않은 내용 줄·합친 묶음의 내용 줄 (costGridModel.ts). */
+  costInfo?: {
+    kind: 'spend' | 'content' | 'group'
+    jobId: string
+    major: string
+    minor: string
+    /** 지출 줄: 서식 행 열쇠 ('po:…'·'line:…'). */
+    spendKey?: string
+    /** 내용 줄: 산출내역서 내용 열쇠. */
+    contentKey?: string
+    groupId?: string
+  }
 }
 
 export const money = (c: bigint | null) => (c === null ? '' : formatThousands(centsToText(c)))
@@ -159,6 +181,13 @@ export function formatThousands(t: string): string {
   const int = m[2]!.replace(/\B(?=(\d{3})+(?!\d))/g, ',')
   const frac = (m[3] ?? '').replace(/0+$/, '')
   return `${m[1]!}${int}${frac ? `.${frac}` : ''}`
+}
+
+/** 작업 라벨 줄 (팀장님 2026-12-14) — 칸은 합치지 않고 모든 열에 같은 음영, 글자는 모든 열의 가운데. */
+export function labelRowCells(cols: readonly string[], text: string, base: PmStyle): Record<ColId, GridCellModel> {
+  const out = Object.fromEntries(cols.map((c) => [c, { text: '', editable: false, base }])) as Record<ColId, GridCellModel>
+  out[cols[0]!] = { text, editable: false, base: { ...base, align: 'center' }, across: cols.length }
+  return out
 }
 
 export const makeEmpty = (cols: readonly string[], mayEdit: boolean): Record<ColId, GridCellModel> =>
@@ -244,8 +273,13 @@ export function applyFreeValuesAndFormulas(
       for (const col of cols) {
         if (covered.has(col)) continue
         const cell = row.cells[col]
-        if (!cell || !cell.free) continue
+        if (!cell) continue
         const val = freeValues[fmtKey(row, col)]
+        if (cell.fx && !cell.free) {
+          if (val !== undefined && isFormula(val)) cell.raw = val
+          continue
+        }
+        if (!cell.free) continue
         if (val !== undefined && val !== '') {
           cell.text = val
           cell.raw = val
@@ -284,7 +318,7 @@ export function applyFreeValuesAndFormulas(
     const cell = row.cells[col]
     if (!cell) return ''
     const raw = cell.raw ?? cell.text
-    if (cell.free && isFormula(raw)) {
+    if ((cell.free || cell.fx) && isFormula(raw)) {
       const res = evalCell(rowIdx, colIdx, raw)
       if (!res.ok) throw new Error(res.reason)
       return res.value
@@ -327,7 +361,7 @@ export function applyFreeValuesAndFormulas(
       const col = cols[c]!
       if (coveredByRow[r]!.has(col)) continue
       const cell = row.cells[col]
-      if (!cell || !cell.free) continue
+      if (!cell || !(cell.free || cell.fx)) continue
       const raw = cell.raw ?? cell.text
       if (!isFormula(raw)) continue
       const res = evalCell(r, c, raw)
@@ -420,7 +454,7 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
   for (const j of jobs) {
     if (labels) {
       const c = empty()
-      c.A = { text: `작업 ${j.jobName || j.jobCode || ''}`, editable: false, base: { bold: true, bg: '#DBE9F7' }, colspan: spanBetween(cols, 'A', 'E') }
+      c.A = { text: `${j.jobName || j.jobCode || ''}`, editable: false, base: { bold: true, bg: '#A6C9EB' }, colspan: spanBetween(cols, 'A', 'E') }
       withLeft(c)
       rows.push({ id: `job:${j.id}`, kind: 'job', fmtRow: `job:${j.id}`, cells: c, jobId: j.id })
     }
@@ -513,11 +547,11 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
   if (labels && jobs.length > 0) {
     // 작업마다 하늘색 제목 줄 + 그 작업의 지출 줄 (보이는 순서 그대로). 어느 작업에도 없는 줄은 '작업 미지정' 아래.
     const known = new Set(jobs.map((j) => j.id))
-    const groups: { id: string; title: string }[] = jobs.map((j) => ({ id: j.id, title: `작업 ${j.jobName || j.jobCode || ''}` }))
+    const groups: { id: string; title: string }[] = jobs.map((j) => ({ id: j.id, title: `${j.jobName || j.jobCode || ''}` }))
     if (spend.some((r) => !known.has(r.jobId))) groups.push({ id: '', title: '작업 미지정' })
     for (const g of groups) {
       const head = empty()
-      head.A = { text: g.title, editable: false, base: { bold: true, bg: '#DBE9F7' }, colspan: spanBetween(cols, 'A', 'I') }
+      head.A = { text: g.title, editable: false, base: { bold: true, bg: '#A6C9EB' }, colspan: spanBetween(cols, 'A', 'I') }
       rows.push({ id: `sj:${g.id}`, kind: 'spendJob', fmtRow: `sj:${g.id}`, cells: head, ...(g.id ? { jobId: g.id } : {}) })
       for (const r of spend) if (g.id ? r.jobId === g.id : !known.has(r.jobId)) pushSpend(r)
     }

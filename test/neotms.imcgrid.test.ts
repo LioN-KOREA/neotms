@@ -238,7 +238,7 @@ describe("작업별 라벨링 (2026-12-09)", () => {
   test("켜면 위·아래 모두 작업 제목 줄 아래로 묶고, 없는 작업 줄은 '작업 미지정'", () => {
     const g = buildGrid({ ...base, jobLabels: true });
     const tail = g.slice(g.findIndex((r) => r.kind === "head2") + 1).filter((r) => r.kind === "spendJob" || r.kind === "spend");
-    expect(tail.map((r) => (r.kind === "spendJob" ? r.cells.A.text : r.spend!.key))).toEqual(["작업 작업1", "b", "작업 작업2", "a", "작업 미지정", "c"]);
+    expect(tail.map((r) => (r.kind === "spendJob" ? r.cells.A.text : r.spend!.key))).toEqual(["작업1", "b", "작업2", "a", "작업 미지정", "c"]);
     expect(tail.filter((r) => r.kind === "spend").map((r) => r.cells.A.text)).toEqual(["1", "2", "3"]);
     expect(g.filter((r) => r.kind === "job")).toHaveLength(2);
   });

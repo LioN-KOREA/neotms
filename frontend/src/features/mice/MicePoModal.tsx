@@ -10,6 +10,7 @@
  *   지급·비고는 PO 마다 값을 지키고, 다르면 '줄마다 다름' — 바꾸면 모든 PO 에 적용.
  * 업무 워크시트 [등록] (seed): 시트 줄 값을 채운 등록창.
  */
+import { useFormulaDraft } from '@/shared/ui/useFormulaDraft'
 import { Fragment, useRef, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
 import { useCreatePurchaseOrder, useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import { useJob, useJobs, useProfile } from '@/apis/queries/neotms.query'
@@ -84,6 +85,8 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
   const updatePo = useUpdatePurchaseOrder()
   const pending = createPo.isPending || updatePo.isPending
   const [error, setError] = useState<string | null>(null)
+  // 금액 칸 산술 수식 (팀장님 2026-12-14).
+  const fx = useFormulaDraft()
   const [dirty, setDirty] = useState(false)
   const [tried, setTried] = useState(false)
   const me = useProfile().data?.name ?? ''
@@ -247,6 +250,7 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
   /** 칸 공통 속성. */
   const cellProps = (r: number, c: number) => ({
     id: cellId(r, c),
+    'data-fx-pos': `${String(r)}:${String(c)}`,
     disabled: pending,
     onFocus: () => setActive({ r, c }),
     onKeyDown: onKey(r, c),
@@ -492,6 +496,7 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
           </div>
           <div
             className={sub.sheet}
+            data-fx-sheet=""
             style={sheetScrollPad(56, 34)}
             onKeyDownCapture={undoer.onKeyDownCapture}
             onFocusCapture={(e) => {
@@ -625,8 +630,12 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
                           className={`${sub.cell} ${sub.num}`}
                           autoComplete="off"
                           inputMode="decimal"
-                          value={amountText(l.amount)}
-                          onChange={(e) => patch(r, { amount: e.target.value.replace(/,/g, '') })}
+                          value={fx.show(`${String(r)}:amount`, amountText(l.amount))}
+                          onChange={(e) => {
+                            if (fx.typing(`${String(r)}:amount`, e.target.value, e.currentTarget)) return
+                            patch(r, { amount: e.target.value.replace(/,/g, '') })
+                          }}
+                          onBlur={(e) => fx.commit(`${String(r)}:amount`, (v) => patch(r, { amount: v }), e.currentTarget)}
                         />
                       </td>
                       <td className={copy.isCopied(r, 6) ? sub.copied : undefined}>
@@ -638,7 +647,7 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
                           ))}
                         </select>
                       </td>
-                      <td className={sub.calc} title={c && l.kind === 'wht' ? `소득세 ${view(c.incomeTax)} + 지방소득세 ${view(c.localTax)}` : undefined}>
+                      <td className={sub.calc} data-fx-pos={`${String(r)}:7`} title={c && l.kind === 'wht' ? `소득세 ${view(c.incomeTax)} + 지방소득세 ${view(c.localTax)}` : undefined}>
                         {c ? view(c.after) : ''}
                       </td>
                       <td

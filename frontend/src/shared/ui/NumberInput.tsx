@@ -1,5 +1,8 @@
-import { useLayoutEffect, useRef, useState, type InputHTMLAttributes } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type InputHTMLAttributes } from 'react'
 import { groupNumberText, stripNumberText, trimZeroFraction } from '@/shared/utils/inputText'
+import { evalArithmetic, isArithmetic } from '@/shared/sheetArithmetic'
+import { showAlert } from './dialogs'
+import { attachAddressPick, sheetCellReader } from './formulaCells'
 import ui from './ui.module.css'
 
 /**
@@ -13,6 +16,9 @@ import ui from './ui.module.css'
  *
  * - `bare`: 앱 입력칸 모양(ui.input) 없이 `className` 만 — 견적서처럼 문서 모양 칸.
  * - `allowText`: 숫자가 아닌 글(예: '추후 협의')도 적을 수 있다 — 글이면 쉼표 없이 그대로.
+ *
+ * 산술 수식 (팀장님 2026-12-14 — 모든 등록창 시트 숫자 칸): '=' 로 시작하면 칸이 그 글을 들고 있다가
+ * 칸을 떠날 때(또는 Enter) 계산한 숫자를 넣는다 ('=1500*3' → 4,500). Esc 면 버린다. 계산할 수 없으면 안내 창.
  */
 export function NumberInput({
   value,
@@ -33,6 +39,36 @@ export function NumberInput({
   const keepSelect = useRef(false)
   /** 마지막으로 친 값 — 이 값이면 친 그대로(끝의 0·점 포함) 보여 준다. */
   const [typed, setTyped] = useState<string | null>(null)
+  /** 치는 중인 '=' 수식. */
+  const [formula, setFormulaState] = useState<string | null>(null)
+  // Enter 로 계산한 뒤 곧바로 오는 blur 가 두 번 계산하지 않게 — 지금 값은 ref 로.
+  const formulaRef = useRef<string | null>(null)
+  const setFormula = (v: string | null) => {
+    formulaRef.current = v
+    setFormulaState(v)
+  }
+  const commitFormula = () => {
+    const text = formulaRef.current
+    if (text === null) return
+    setFormula(null)
+    const r = evalArithmetic(text, sheetCellReader(ref.current))
+    if (!r) return
+    if (r.ok) {
+      setTyped(null)
+      onValueChange(r.value)
+    } else void showAlert({ title: '수식', message: `'${text.trim()}' 을(를) 계산할 수 없습니다.`, detail: r.reason, tone: 'warn' })
+  }
+  // 수식을 치는 동안 같은 시트의 다른 칸을 누르면 주소를 넣는다 (시트 안 숫자 칸만, 2026-12-14).
+  const formulaOn = formula !== null
+  useEffect(() => {
+    const el = ref.current
+    if (!formulaOn || !el) return
+    return attachAddressPick(
+      el,
+      () => formulaRef.current ?? '',
+      (next) => setFormula(next),
+    )
+  }, [formulaOn])
   const isText = allowText && isWordy(value)
   const shown = isText ? value : groupNumberText(value === typed ? value : trimZeroFraction(value))
 
@@ -56,7 +92,18 @@ export function NumberInput({
       ref={ref}
       className={bare ? (className ?? '') : `${ui.input} ${ui.inputNum} ${className ?? ''}`}
       inputMode={allowText ? undefined : 'decimal'}
-      value={shown}
+      value={formula ?? shown}
+      title={formula !== null ? '수식 — 칸을 떠나거나 Enter 를 누르면 계산합니다 (Esc: 취소)' : rest.title}
+      onKeyDown={(e) => {
+        if (formula !== null && e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          setFormula(null)
+          return
+        }
+        if (formula !== null && e.key === 'Enter') commitFormula()
+        rest.onKeyDown?.(e)
+      }}
       /*
        * 값이 0 인 칸에 들어오면 전체 선택 — 누르자마자 새 숫자를 치면 0 이 바뀐다 (팀장님 2026-12-08, 숫자 칸 공통).
        * 마우스로 누르면 브라우저가 mouseup 에서 커서를 다시 놓으므로 그 한 번을 막는다.
@@ -77,10 +124,16 @@ export function NumberInput({
       }}
       onBlur={(e) => {
         keepSelect.current = false
+        commitFormula()
         rest.onBlur?.(e)
       }}
       onChange={(e) => {
         const text = e.target.value
+        if (!e.currentTarget.readOnly && isArithmetic(text)) {
+          setFormula(text)
+          return
+        }
+        if (formula !== null) setFormula(null)
         if (allowText && isWordy(text)) {
           setTyped(text)
           onValueChange(text)
