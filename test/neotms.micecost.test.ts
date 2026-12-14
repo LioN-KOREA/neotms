@@ -75,6 +75,12 @@ describe("MICE 원가보고서 — 처음 모양", () => {
     expect(["E", "F", "G", "H"].map((c) => sign.cells[c]!.text)).toEqual(["-", "김팀장", "김준희", "이경민"]);
     expect(sign.cells.E.free).toBe(true);
   });
+  it("대항목·소항목 띄어쓰기가 달라도 같은 자리 ('행사장조성' = '행사장 조성')", () => {
+    const g2 = cost([spend("9", "장 비", "1000", { ext: { major: "행사장", vendor: "", pay: "", spender: "", approval: "" } })]);
+    const names = g2.rows.filter((r) => r.kind === "cost").map((r) => r.cells.C.text);
+    expect(names.indexOf("지출9")).toBe(names.indexOf("조명") + 1);
+    expect(contentOptions(costContents([J1], subs), [{ jobId: "1", major: "행 사장", minor: "장비" }]).map((c) => c.content)).toEqual(["음향", "조명"]);
+  });
   it("작업이 하나면 작업 라벨 줄 없음", () => {
     expect(g.rows.some((r) => r.kind === "job")).toBe(false);
   });

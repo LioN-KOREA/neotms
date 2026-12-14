@@ -148,17 +148,17 @@ export function contentOptions(all: readonly CostContent[], picks: readonly { jo
     for (const c of list) if (!out.includes(c)) out.push(c)
   }
   for (const p of picks) {
-    const major = p.major.trim()
-    const minor = p.minor.trim()
+    const major = sameName(p.major)
+    const minor = sameName(p.minor)
     const sameJob = all.filter((c) => c.jobId === p.jobId)
     const pool = sameJob.length > 0 ? sameJob : all
-    const byMinor = minor ? pool.filter((c) => c.minor === minor && (!major || c.major === major)) : []
-    const byMinorAny = byMinor.length === 0 && minor ? pool.filter((c) => c.minor === minor) : byMinor
+    const byMinor = minor ? pool.filter((c) => sameName(c.minor) === minor && (!major || sameName(c.major) === major)) : []
+    const byMinorAny = byMinor.length === 0 && minor ? pool.filter((c) => sameName(c.minor) === minor) : byMinor
     if (byMinorAny.length > 0) {
       add(byMinorAny)
       continue
     }
-    const byMajor = major ? pool.filter((c) => c.major === major) : []
+    const byMajor = major ? pool.filter((c) => sameName(c.major) === major) : []
     add(byMajor.length > 0 ? byMajor : pool)
   }
   // 산출내역서 순서로
@@ -240,6 +240,9 @@ const spendItems = (rows: readonly SpendRow[]): SpendItem[] =>
     }))
 
 /** 같은 업체는 한 번, 다르면 줄바꿈 (팀장님 2026-12-10). */
+/** 대항목·소항목 맞춰 보기 — 띄어쓰기는 무시 ('행사장조성' = '행사장 조성', 팀장님 2026-12-14 브라우저 확인). */
+export const sameName = (s: string) => s.replace(/\s+/g, '')
+
 const joinUnique = (list: readonly string[]) => [...new Set(list.map((s) => s.trim()).filter(Boolean))].join('\n')
 
 export function buildMiceCostGrid(input: MiceCostInput): { rows: GridRowModel[]; totals: CostTotals; contents: CostContent[]; groups: CostGroup[] } {
@@ -319,18 +322,18 @@ export function buildMiceCostGrid(input: MiceCostInput): { rows: GridRowModel[];
   const firstMinor = new Map<string, number>()
   const firstMajor = new Map<string, number>()
   contents.forEach((c, i) => {
-    const k = [c.jobId, c.major, c.minor].join(SEP)
+    const k = [c.jobId, sameName(c.major), sameName(c.minor)].join(SEP)
     if (!firstPos.has(k)) firstPos.set(k, i)
-    const km = [c.jobId, c.minor].join(SEP)
+    const km = [c.jobId, sameName(c.minor)].join(SEP)
     if (!firstMinor.has(km)) firstMinor.set(km, i)
-    const kj = [c.jobId, c.major].join(SEP)
+    const kj = [c.jobId, sameName(c.major)].join(SEP)
     if (!firstMajor.has(kj)) firstMajor.set(kj, i)
   })
   const BIG = 1_000_000
   const placeOf = (jobId: string, major: string, minor: string) =>
-    firstPos.get([jobId, major, minor].join(SEP)) ??
-    (minor ? firstMinor.get([jobId, minor].join(SEP)) : undefined) ??
-    (major ? firstMajor.get([jobId, major].join(SEP)) : undefined) ??
+    firstPos.get([jobId, sameName(major), sameName(minor)].join(SEP)) ??
+    (minor ? firstMinor.get([jobId, sameName(minor)].join(SEP)) : undefined) ??
+    (major ? firstMajor.get([jobId, sameName(major)].join(SEP)) : undefined) ??
     BIG
 
   interface Item {
@@ -418,8 +421,8 @@ export function buildMiceCostGrid(input: MiceCostInput): { rows: GridRowModel[];
         return { first: i === s, last: i === e, label: i === s + Math.floor((e - s) / 2) }
       })
     }
-    const gA = span((x) => x.it.major)
-    const gB = span((x) => (x.it.minor ? `${x.it.major}${SEP}${x.it.minor}` : ''))
+    const gA = span((x) => sameName(x.it.major))
+    const gB = span((x) => (x.it.minor ? `${sameName(x.it.major)}${SEP}${sameName(x.it.minor)}` : ''))
     flat.forEach(({ it, ln, li }, k) => {
       const c = fixed()
       const n = it.lines.length

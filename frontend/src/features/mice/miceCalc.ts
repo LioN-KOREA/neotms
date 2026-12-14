@@ -146,6 +146,25 @@ export function solveAdjust(others: bigint, target: bigint, s: MiceCalcSettings,
 }
 
 /**
+ * 맞춤 줄 금액(시트 기준, 원 단위): 합계(①+②+③, 공급가)가 목표 공급가에 가장 가까워지는 금액 (같으면 큰 쪽).
+ */
+export function solveAdjustSubtotal(others: bigint, targetSupply: bigint, s: MiceCalcSettings, vatIncl: boolean): bigint {
+  const supplyOf = (a: bigint) => (vatIncl ? splitInclusive(a).supply : a)
+  const subAt = (won: bigint) => totalsFromBase(others + supplyOf(won * 100n), s).subtotal
+  let lo = -((others < 0n ? -others : others) / 100n) - 1n
+  let hi = targetSupply / 100n + 1n
+  while (subAt(hi) < targetSupply) hi *= 2n
+  while (lo < hi) {
+    const mid = lo + (hi - lo) / 2n
+    if (subAt(mid) >= targetSupply) hi = mid
+    else lo = mid + 1n
+  }
+  const over = subAt(lo) - targetSupply
+  const under = targetSupply - subAt(lo - 1n)
+  return (under < over ? lo - 1n : lo) * 100n
+}
+
+/**
  * 시트 전체 계산 — 매출액이 있으면 맞춤 줄 금액을 정하고 최종 총계 = 매출액.
  * 돌려주는 adjustAmount 는 시트 기준(부·포면 포함가) 센트, 매출액이 없으면 null.
  */
@@ -156,10 +175,12 @@ export function computeMiceTotals(rows: readonly JobSubtask[], salesIncl: bigint
   const vatIncl = body.length > 0 ? body.every((r) => !!r.amountVatIncl) : false
   // 매출액이 없으면 저장된 맞춤 줄 금액도 그대로 더한다 (작업 목록처럼 저장된 값을 보여 줄 때).
   if (salesIncl === null || salesIncl <= 0n) return { ...totalsFromBase(others + (adjust ? rowSupply(adjust) : 0n), calc), adjustAmount: null, matched: false }
-  const adj = solveAdjust(others, salesIncl, calc, vatIncl)
+  // 총계 1원 차이 없애기 (팀장님 2026-12-14) — 8.1 홈택스 방식: 매출액(포함가)의 공급가 = ÷1.1 반올림에
+  // 가장 가까운 합계(①+②+③)가 되는 맞춤 금액을 고르고, 부가세 = 매출액 − 합계 로 끝전을 맞춘다 → 총계 = 매출액.
+  const adj = solveAdjustSubtotal(others, splitInclusive(salesIncl).supply, calc, vatIncl)
   const adjSupply = vatIncl ? splitInclusive(adj).supply : adj
   const t = totalsFromBase(others + adjSupply, calc)
-  return { ...t, final: salesIncl, adjustAmount: adj, matched: true }
+  return { ...t, vat: salesIncl - t.subtotal, total: salesIncl, final: salesIncl, adjustAmount: adj, matched: true }
 }
 
 /** 저장 전 — 맞춤 줄 금액을 계산값으로 채운다(매출액이 없으면 맞춤 줄은 보통 줄로, 빈 맞춤 줄은 버림). */

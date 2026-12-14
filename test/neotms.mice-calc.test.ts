@@ -48,15 +48,23 @@ describe("계산 칸", () => {
 });
 
 describe("매출액이 있으면 맞춤 줄로 최종 총계 = 매출액", () => {
-  it("총계가 매출액 이상인 가장 작은 맞춤 금액", () => {
-    const rows = [row("500000")];
-    const res = computeMiceTotals(rows, W(2_000_000));
-    expect(res.matched).toBe(true);
-    expect(res.final).toBe(W(2_000_000));
-    expect(res.total >= W(2_000_000)).toBe(true);
-    // 1원 적으면 매출액에 못 미친다
-    const less = computeMiceTotals(joinMiceRows(rows, { ...blankMiceRow(), kind: "adjust", amount: centsToText(res.adjustAmount! - 100n) }, DEFAULT_CALC), null);
-    expect(less.total < W(2_000_000)).toBe(true);
+  it("총계 = 매출액 딱 — 합계는 매출액 공급가(÷1.1 반올림)에 가장 가깝게, 부가세가 끝전을 맞춘다 (2026-12-14)", () => {
+    for (const sales of [2_000_000, 60_000_000, 12_345_678, 999_999]) {
+      const res = computeMiceTotals([row("500000")], W(sales));
+      expect(res.matched).toBe(true);
+      expect(res.total).toBe(W(sales));
+      expect(res.final).toBe(W(sales));
+      expect(res.subtotal + res.vat).toBe(W(sales));
+      const supply = W(Math.round(sales / 1.1));
+      const gap = res.subtotal > supply ? res.subtotal - supply : supply - res.subtotal;
+      expect(gap <= W(1)).toBe(true);
+      // 맞춤 금액을 1원 바꾸면 공급가에서 더 멀어지거나 같다
+      for (const d of [-100n, 100n]) {
+        const other = computeMiceTotals(joinMiceRows([row("500000")], { ...blankMiceRow(), kind: "adjust", amount: centsToText(res.adjustAmount! + d) }, DEFAULT_CALC), null);
+        const g2 = other.subtotal > supply ? other.subtotal - supply : supply - other.subtotal;
+        expect(g2 >= gap).toBe(true);
+      }
+    }
   });
   it("다른 줄이 이미 넘치면 맞춤 금액은 마이너스", () => {
     expect(computeMiceTotals([row("5000000")], W(1_000_000)).adjustAmount! < 0n).toBe(true);

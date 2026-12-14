@@ -221,6 +221,9 @@ interface ViewPref {
   mestFreezeRows?: number
   mestFreezeCols?: number
   mcostFreezeRows?: number
+  /** MICE 지출상세내역 틀 고정 (기본 9행, 팀장님 2026-12-14) — IMC 프로젝트 시트 값과 따로. */
+  mspendFreezeRows?: number
+  mspendFreezeCols?: number
   mcostFreezeCols?: number
 }
 
@@ -2000,12 +2003,12 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     st.cols[widthKey(c)] ?? (isMice ? (onMest ? MICE_EST_WIDTH : onMcost ? MICE_COST_WIDTH : MICE_SPEND_WIDTH)[c] : onEst ? EST_DEFAULT_WIDTH[c] : DEFAULT_WIDTH[c]) ?? EXTRA_COL_WIDTH
   /* 틀 고정 — 시트마다 따로. MICE 산출내역서 기본 13행(표 머리까지), 지출상세내역 기본 9행, 원가보고서 기본 표 머리까지 (팀장님 2026-12-14). */
   const costHeadRows = onMcost ? model.findIndex((r) => r.id === 'mr:head') + 1 : 0
-  const freezeRowsNow = onMest ? (view.mestFreezeRows ?? 13) : onMcost ? (view.mcostFreezeRows ?? costHeadRows) : estLike ? (view.estFreezeRows ?? 0) : (view.freezeRows ?? (isMice ? 9 : 0))
-  const freezeColsNow = (onMest ? view.mestFreezeCols : onMcost ? view.mcostFreezeCols : estLike ? view.estFreezeCols : view.freezeCols) ?? 0
+  const freezeRowsNow = onMest ? (view.mestFreezeRows ?? 13) : onMcost ? (view.mcostFreezeRows ?? costHeadRows) : estLike ? (view.estFreezeRows ?? 0) : isMice ? (view.mspendFreezeRows ?? 9) : (view.freezeRows ?? 0)
+  const freezeColsNow = (onMest ? view.mestFreezeCols : onMcost ? view.mcostFreezeCols : estLike ? view.estFreezeCols : isMice ? view.mspendFreezeCols : view.freezeCols) ?? 0
   const setFreezeRows = (n: number) =>
-    saveView(onMest ? { ...view, mestFreezeRows: n } : onMcost ? { ...view, mcostFreezeRows: n } : estLike ? { ...view, estFreezeRows: n } : { ...view, freezeRows: n })
+    saveView(onMest ? { ...view, mestFreezeRows: n } : onMcost ? { ...view, mcostFreezeRows: n } : estLike ? { ...view, estFreezeRows: n } : isMice ? { ...view, mspendFreezeRows: n } : { ...view, freezeRows: n })
   const setFreezeCols = (n: number) =>
-    saveView(onMest ? { ...view, mestFreezeCols: n } : onMcost ? { ...view, mcostFreezeCols: n } : estLike ? { ...view, estFreezeCols: n } : { ...view, freezeCols: n })
+    saveView(onMest ? { ...view, mestFreezeCols: n } : onMcost ? { ...view, mcostFreezeCols: n } : estLike ? { ...view, estFreezeCols: n } : isMice ? { ...view, mspendFreezeCols: n } : { ...view, freezeCols: n })
 
   /* 원가보고서 합치기 (팀장님 2026-12-14) — 고른 줄 · 맞는 산출내역서 내용 · 단추 자리. */
   const costGroupsNow = miceCost?.groups ?? []
