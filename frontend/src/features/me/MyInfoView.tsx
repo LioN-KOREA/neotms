@@ -10,7 +10,17 @@ import ui from '@/shared/ui/ui.module.css'
 import { MailNameEngField } from './MailNameEngField'
 
 /**
- * 내 정보 — 보는 사람 자신의 설정. 지금은 항목이 하나다(Hiworks 계정).
+ * LPX 계정관리 시스템 — 로그인 ID·비밀번호를 바꾸는 곳 (팀장님 2026-12-14).
+ *
+ * 이 시스템에는 비밀번호가 없다. 로그인은 LPX 계정으로 하고, 이 데이터베이스의 `staff` 행에는
+ * 비밀번호 칸 자체가 없다(db/001_schemas.sql). 그래서 '비밀번호 변경' 화면을 여기에 만들 수
+ * 없고, 만들어서도 안 된다 — 바꿀 값이 이쪽에 없다. 할 수 있는 정직한 일은 **바꿀 수 있는 곳을
+ * 알려 주는 것** 뿐이다.
+ */
+const LPX_ACCOUNTS_URL = 'https://accounts.lion-korea.it.kr'
+
+/**
+ * 내 정보 — 보는 사람 자신의 설정.
  *
  * ## 이 메뉴만 권한이 없다
  *
@@ -128,6 +138,46 @@ export function MyInfoView() {
               <span className={ui.detailLabel}>역할</span>
               <span className={ui.detailValue}>{profile?.roleName ?? '-'}</span>
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/*
+       * 로그인 ID·비밀번호 관리 (팀장님 2026-12-14).
+       *
+       * 아래 Hiworks 계정 칸보다 **위**에 둔다. 이것은 지금 이 시스템에 로그인한 바로 그 계정
+       * 이야기이고, Hiworks 계정은 그 위에 얹은 선택 기능이기 때문이다.
+       *
+       * ## 왜 <button> 이 아니라 <a> 인가
+       *
+       * 이 시스템을 떠나 다른 사이트로 가는 길이다. `<a href>` 로 두면 브라우저가 제 일을 한다 —
+       * 가운데 클릭·Ctrl 클릭으로 새 탭, 마우스를 올리면 주소가 보이고, 키보드만 쓰는 사람도
+       * 링크로 읽는다. `onClick` 에 `location.href` 를 넣으면 그 전부가 사라지고, 사용자는 어디로
+       * 가는지 누르기 전에는 알 수 없다.
+       *
+       * 새 탭으로 여는 이유도 같은 줄기다: 비밀번호를 바꾸러 간 사이에 보고 있던 화면이 사라지면
+       * 안 된다. `rel="noopener noreferrer"` 는 새 탭이 `window.opener` 로 이 창을 건드리지
+       * 못하게 막는 것으로, 외부 링크에는 예외 없이 붙인다.
+       */}
+      <div className={ui.card}>
+        <div className={ui.cardHeader}>
+          <strong>로그인 ID 및 비밀번호 관리</strong>
+        </div>
+        <div className={ui.cardBody}>
+          <p className={ui.hint}>
+            로그인을 위해 필요한 ID 및 비밀번호는 라이온코리아 IT 시스템 계정관리 시스템에서 할 수
+            있습니다. 아래 버튼을 클릭하시면, 계정관리 시스템으로 이동하실 수 있습니다.
+          </p>
+          <div className={ui.formActions}>
+            <a
+              className={`${ui.btn} ${ui.btnPrimary}`}
+              href={LPX_ACCOUNTS_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              계정관리 시스템 페이지로 이동
+            </a>
+            <span className={ui.hint}>새 창으로 열립니다.</span>
           </div>
         </div>
       </div>

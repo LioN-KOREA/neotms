@@ -448,6 +448,42 @@ describe("the Hiworks credential vault", () => {
     }
   });
 
+  test("내 정보 points at the LPX account system for the login itself (2026-12-14)", () => {
+    /*
+     * The screen now says where to change the LOGIN id and password, which is a different account
+     * from the Hiworks one below it. It can only ever be a signpost: authentication is entirely
+     * external (OIDC) and `staff` has no password column - db/001_schemas.sql's comment on that
+     * table says in as many words "Do not add a password column to this table". A 비밀번호 변경 form
+     * here would have nothing to write to.
+     *
+     * Asserted as a LINK, not a button. Leaving the system is the browser's job: an anchor gives
+     * middle-click, Ctrl-click, the URL on hover and a link to a screen reader, and `onClick` with
+     * `location.href` takes all of that away. `rel="noopener noreferrer"` goes with `target="_blank"`
+     * without exception - a new tab must not be able to reach back through `window.opener`.
+     */
+    const view = client("features", "me", "MyInfoView.tsx");
+    expect(view).toContain("const LPX_ACCOUNTS_URL = 'https://accounts.lion-korea.it.kr'");
+    expect(view).toContain("<strong>로그인 ID 및 비밀번호 관리</strong>");
+    expect(view).toContain("계정관리 시스템 페이지로 이동");
+    expect(view).toMatch(
+      /<a\s+className=\{`\$\{ui\.btn\} \$\{ui\.btnPrimary\}`\}\s*\n\s*href=\{LPX_ACCOUNTS_URL\}\s*\n\s*target="_blank"\s*\n\s*rel="noopener noreferrer"/,
+    );
+    // No password form of our own, and no attempt to send a password anywhere.
+    expect(code(view)).not.toMatch(/location\.href|window\.open/);
+
+    /*
+     * And the shared button class works on an anchor. `.btn` is written for `<button>`, which has
+     * no underline of its own; without this the one link styled as a button is the only underlined
+     * button in the application.
+     */
+    const css = readFileSync(
+      path.join(here, "..", "frontend", "src", "shared", "ui", "ui.module.css"),
+      "utf8",
+    );
+    const btn = /\n\.btn \{([\s\S]*?)\n\}/.exec(css)?.[1] ?? "";
+    expect(btn).toContain("text-decoration: none;");
+  });
+
   test("the screen and the dialogs keep the password out of browser storage", () => {
     /*
      * The rule the handover dialog already followed, extended to the screen that now asks for the
