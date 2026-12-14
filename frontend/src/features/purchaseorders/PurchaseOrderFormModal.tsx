@@ -129,13 +129,32 @@ export function PurchaseOrderFormModal({
    */
   const meProfile = useProfile().data
   const imcUser = isImcUser(meProfile)
-  /** MICE PO 창 (팀장님 2026-12-10) — MICE 사람이거나 MICE 프로젝트에서 열 때, 또는 MICE PO 수정. */
-  const miceOk = !imcUser && (isMiceRole(meProfile?.roleName) || isMiceUser(meProfile) || projectKind === 'mice' || po?.poType === 'MICE')
   /** IMC PO 창에서 고른 프로젝트 — 번역 PO 로 바꾸면 작업 검색을 이 프로젝트로 한정하고 위에 보인다 (2026-12-08). */
   const [carryProjectId, setCarryProjectId] = useState<string | null>(null)
   const scopeProjectId = jobScopeProjectId ?? carryProjectId
+  /*
+   * 모든 PO 등록 창에 번역/IMC/MICE 토글 (팀장님 2026-12-14). 기본값은 사용자 역할 — IMC 사람은 IMC PO, MICE 사람은
+   * MICE PO, 그 밖은 번역 PO. 역할로 정해지지 않으면 프로젝트 분야(IMC·MICE 프로젝트에서 열 때)를 따른다.
+   * 시트 칸에서 채워 여는 창(draft)은 번역가 칸이라 번역 PO. 수정 창은 그 PO 의 구분이고 바꿀 수 없다.
+   */
   const [poKind, setPoKind] = useState<PoKind>(() =>
-    po ? (po.poType === 'IMC' ? 'imc' : po.poType === 'MICE' ? 'mice' : 'trans') : imcUser && !draft ? 'imc' : miceOk && !draft ? 'mice' : 'trans',
+    po
+      ? po.poType === 'IMC'
+        ? 'imc'
+        : po.poType === 'MICE'
+          ? 'mice'
+          : 'trans'
+      : draft
+        ? 'trans'
+        : imcUser
+          ? 'imc'
+          : isMiceRole(meProfile?.roleName) || isMiceUser(meProfile)
+            ? 'mice'
+            : projectKind === 'mice'
+              ? 'mice'
+              : projectKind === 'imc'
+                ? 'imc'
+                : 'trans',
   )
   const createPo = useCreatePurchaseOrder()
   const updatePo = useUpdatePurchaseOrder()
@@ -605,7 +624,7 @@ export function PurchaseOrderFormModal({
     toDecimalInput(form.poPriceSum) !== null &&
     decimalSubtract(toDecimalInput(form.poPriceSum), suggestedSum) !== '0.00'
 
-  if (miceOk && poKind === 'mice') {
+  if (poKind === 'mice') {
     return (
       <MicePoModal
         purchaseOrder={po}
@@ -621,7 +640,7 @@ export function PurchaseOrderFormModal({
     )
   }
 
-  if (imcUser && poKind === 'imc') {
+  if (poKind === 'imc') {
     return (
       <ImcPoModal
         purchaseOrder={po}
@@ -672,24 +691,23 @@ export function PurchaseOrderFormModal({
          * IMC 사용자: PO 구분 토글 + 프로젝트 (팀장님 2026-12-08) — IMC 프로젝트에도 번역 업무가 생기면 번역 PO 를
          * 등록하므로, 번역 PO 로 바꿔도 프로젝트가 사라지지 않게 IMC PO 창과 같은 자리에 보인다.
          */}
-        {imcUser || miceOk ? (
-          <div className={ui.formRow} style={{ gridTemplateColumns: 'auto minmax(0, 1fr)' }}>
-            <PoKindToggle value="trans" kinds={miceOk ? ['trans', 'mice'] : ['trans', 'imc']} onChange={setPoKind} disabled={pending || isEdit} />
-            {shownProject ? (
-              <div className={ui.field}>
-                <span className={ui.label}>프로젝트</span>
-                <div className={ui.pickerSelected}>
-                  <span className={ui.pickerSelectedText}>
-                    <span className={ui.pickerItemTitle}>{shownProject.name || '-'}</span>
-                    <span className={ui.pickerItemSub}>{shownProject.code}</span>
-                  </span>
-                </div>
+        {/* 모든 PO 등록 창에 토글 세 개 — 프로젝트란을 줄여 자리를 냄 (팀장님 2026-12-14) */}
+        <div className={ui.formRow} style={{ gridTemplateColumns: 'max-content minmax(0, 1fr)' }}>
+          <PoKindToggle value="trans" onChange={setPoKind} disabled={pending || isEdit} />
+          {shownProject ? (
+            <div className={ui.field}>
+              <span className={ui.label}>프로젝트</span>
+              <div className={ui.pickerSelected}>
+                <span className={ui.pickerSelectedText}>
+                  <span className={ui.pickerItemTitle}>{shownProject.name || '-'}</span>
+                  <span className={ui.pickerItemSub}>{shownProject.code}</span>
+                </span>
               </div>
-            ) : (
-              <span />
-            )}
-          </div>
-        ) : null}
+            </div>
+          ) : (
+            <span />
+          )}
+        </div>
         <div className={ui.fieldWide}>
           {isEdit || fixedJob ? (
             <div className={ui.field}>

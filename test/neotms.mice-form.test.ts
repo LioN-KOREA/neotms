@@ -78,9 +78,9 @@ describe("after registering a project", () => {
 describe("MICE job form follows the IMC job form", () => {
   const job = readFileSync(path.join(__dirname, "../frontend/src/features/jobs/JobFormModal.tsx"), "utf8");
   it("MICE users get the IMC-style form with 업무 구분 MICE and MICE-only PMs", () => {
-    expect(job).toContain("const miceUser = !imc && (isMiceRole(profile?.roleName) || isMiceUser(profile))");
-    expect(job).toContain("const imcForm = (imc || mice) && !isLinguistic(form.jobType) && !isGroup");
-    expect(job).toContain("jobType: job?.jobType ?? (imc ? 'IMC' : miceStart ? 'MICE' : JOB_TYPE_LINGUISTIC)");
+    expect(job).toContain("const miceUser = !imcUser && (isMiceRole(profile?.roleName) || isMiceUser(profile))");
+    expect(job).toContain("const imcForm = (imc || mice) && !isGroup");
+    expect(job).toContain("jobType: job?.jobType ?? startType,");
     expect(job).toContain("filter={mice ? (row) => row.roleName === MICE_ROLE_NAME : undefined}");
   });
 });
@@ -111,8 +111,10 @@ describe("MICE job form opens for MICE projects and MICE jobs, whoever opens it"
   const job = readFileSync(path.join(__dirname, "../frontend/src/features/jobs/JobFormModal.tsx"), "utf8");
   const detail = readFileSync(path.join(__dirname, "../frontend/src/features/projects/ProjectDetailView.tsx"), "utf8");
   it("project kind or job type decides, not only the user's role", () => {
-    expect(job).toContain("const miceStart = miceUser || (!imc && projectKind === 'mice')");
-    expect(job).toContain("const mice = !imc && (miceUser || form.jobType === 'MICE')");
+    // 기본 = 역할, 그다음 프로젝트 분야; 창 모양은 업무 구분(토글)이 정한다 (팀장님 2026-12-14).
+    expect(job).toContain("const startType = imcUser ? 'IMC' : miceUser ? 'MICE' : projectKind === 'mice' ? 'MICE' : projectKind === 'imc' ? 'IMC' : JOB_TYPE_LINGUISTIC");
+    expect(job).toContain("const mice = form.jobType === 'MICE'");
+    expect(job).toContain("const imc = form.jobType === 'IMC'");
     expect(detail).toContain("projectKind={project ? kindOfField(project.prjField, codesAll) : undefined}");
   });
 });
@@ -120,7 +122,7 @@ describe("MICE job form opens for MICE projects and MICE jobs, whoever opens it"
 describe("IMC·MICE 작업은 진행 상태 '진행'으로 시작 (팀장님 2026-12-10)", () => {
   const job = readFileSync(path.join(__dirname, "../frontend/src/features/jobs/JobFormModal.tsx"), "utf8");
   it("새 IMC·MICE 작업 기본 진행 상태 = 진행, 번역 작업은 대기", () => {
-    expect(job).toContain("jobState: job?.jobState ?? (imc || miceStart ? JOB_STATE_IN_PROGRESS : JOB_STATE_WAITING)");
+    expect(job).toContain("jobState: job?.jobState ?? (startNonLing ? JOB_STATE_IN_PROGRESS : JOB_STATE_WAITING)");
     expect(job).toContain("jobState: prev.jobState === JOB_STATE_WAITING ? JOB_STATE_IN_PROGRESS : prev.jobState");
   });
 });

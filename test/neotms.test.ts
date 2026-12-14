@@ -4966,7 +4966,8 @@ describe("the 분야 / 세부 분야 split", () => {
      * empty, so the blank state does not exist there either. Pinned because the obvious "tidy-up" is
      * to make every select on these forms look alike.
      */
-    expect(job).toContain("placeholder={null}");
+    // 작업 창 업무 구분은 2026-12-14 부터 토글(빈 값 없음) — select 가 없다.
+    expect(job).toContain("JOB_TYPE_TOGGLE");
     expect(po).toContain("placeholder={null}");
 
     const codes = frontendFile("apis", "neotms.codes.ts");

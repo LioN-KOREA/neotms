@@ -406,8 +406,9 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
 
       <div className={ui.formGrid}>
         {/* 위: PO 구분 · 작업 · 지급 (IMC PO 창과 같다) */}
-        <div className={ui.formRow} style={{ gridTemplateColumns: 'auto minmax(0, 1fr) 180px' }}>
-          <PoKindToggle value="mice" kinds={['trans', 'mice']} onChange={(k) => onKindChange(k, projectId)} disabled={pending || !!po || !!bulk} />
+        {/* 토글 세 개가 들어가게 작업란을 줄임 (팀장님 2026-12-14) */}
+        <div className={ui.formRow} style={{ gridTemplateColumns: 'max-content minmax(0, 1fr) 160px' }}>
+          <PoKindToggle value="mice" onChange={(k) => onKindChange(k, projectId)} disabled={pending || !!po || !!bulk || !!seed} />
           {bulk ? (
             <div className={ui.field}>
               <span className={ui.label}>작업</span>

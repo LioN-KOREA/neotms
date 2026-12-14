@@ -437,7 +437,7 @@ describe("job form templates, menus and layout (2026-11-26)", () => {
     expect(tl()).toContain("window.addEventListener('mousedown', onDown, true)");
   });
   it("job name column is exactly half, like the date pair", () => {
-    expect(form()).toContain("gridTemplateColumns: 'calc(50% - 7px) repeat(4, minmax(0, 1fr))'");
+    expect(form()).toContain("gridTemplateColumns: 'calc(50% - 7px) repeat(3, minmax(0, 1fr))'");
   });
   it("project detail shows the path right after 분야", () => {
     const d = read("frontend/src/features/projects/ProjectDetailView.tsx");

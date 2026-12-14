@@ -42,12 +42,12 @@ import { centsToText, deduct, deductFromRate, deductFromText, DEDUCT_KINDS, toCe
 export type PoKind = 'trans' | 'imc' | 'mice'
 const PO_KIND_LABEL: Record<PoKind, string> = { trans: '번역 PO', imc: 'IMC PO', mice: 'MICE PO' }
 
-/** PO 구분 토글 — 번역 PO / IMC PO (IMC 사용자), 번역 PO / MICE PO (MICE 사용자·MICE 프로젝트, 2026-12-10). */
+/** PO 구분 토글 — 모든 PO 등록 창에 번역 PO / IMC PO / MICE PO 세 개 (팀장님 2026-12-14). 기본값은 사용자 역할로 정한다(PurchaseOrderFormModal). */
 export function PoKindToggle({
   value,
   onChange,
   disabled,
-  kinds = ['trans', 'imc'],
+  kinds = ['trans', 'imc', 'mice'],
 }: {
   value: PoKind
   onChange: (v: PoKind) => void
@@ -57,7 +57,7 @@ export function PoKindToggle({
   return (
     <div className={ui.field}>
       <span className={ui.label}>PO 구분</span>
-      <span className={ui.jobTabs} role="group" aria-label="PO 구분">
+      <span className={ui.jobTabs} style={{ whiteSpace: 'nowrap' }} role="group" aria-label="PO 구분">
         {kinds.map((k) => (
           <button key={k} type="button" disabled={disabled} className={`${ui.jobTab} ${value === k ? ui.jobTabOn : ''}`} aria-pressed={value === k} onClick={() => onChange(k)}>
             {PO_KIND_LABEL[k]}
@@ -502,7 +502,8 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
 
       <div className={ui.formGrid}>
         {/* PO 구분 · 작업(프로젝트 안에서 열면) 또는 프로젝트·작업 찾기 · 지급 한 줄 (팀장님 2026-12-08·12-09), 번역가 칸은 없앰 */}
-        <div className={ui.formRow} style={{ gridTemplateColumns: 'auto minmax(0, 1fr) 180px' }}>
+        {/* 토글 세 개가 들어가게 작업란을 줄임 (팀장님 2026-12-14) */}
+        <div className={ui.formRow} style={{ gridTemplateColumns: 'max-content minmax(0, 1fr) 160px' }}>
           <PoKindToggle value="imc" onChange={(k) => onKindChange(k, projectId)} disabled={pending || !!editPos || !!seed} />
           {editPos || fixedJob || jobScopeProjectId ? (
             /*

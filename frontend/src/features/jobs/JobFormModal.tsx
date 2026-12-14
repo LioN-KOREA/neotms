@@ -175,6 +175,13 @@ const EMPTY_LINE: TargetLine = {
   faceManual: false,
 }
 
+/** 작업 창 업무 구분 토글 순서 (팀장님 2026-12-14). */
+const JOB_TYPE_TOGGLE: readonly (readonly [string, string])[] = [
+  [JOB_TYPE_LINGUISTIC, '언어 및 통번역'],
+  ['MICE', 'MICE'],
+  ['IMC', 'IMC'],
+]
+
 export function JobFormModal({ job: single, groupJobs, fixedProject = null, onClose, onSaved, projectKind }: Props) {
   /** 그룹 수정이면 그 작업들 (둘 이상일 때만). 공통 칸은 첫 작업 값으로 보인다. */
   const groupList = groupJobs && groupJobs.length > 1 ? groupJobs : null
@@ -251,14 +258,18 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
    * IMC 사용자 (팀장님 2026-12-07, db/031): 작업 종류 '기타' 고정(목록 대신 업무 분류) · 업무 구분 IMC ·
    * 담당PM 여러 명(기본 = 프로젝트 총괄PM 들) · 납기→완료일 · 합계→매출액 · 세부작업 등록란.
    */
-  const imc = isImcUser(profile)
+  const imcUser = isImcUser(profile)
   /**
    * MICE 사용자 (팀장님 2026-12-10) — IMC 작업 창을 그대로 쓴다(준용): 업무 분류·업무 구분 MICE·담당PM 여러 명
    * (기본 = 프로젝트 총괄PM·담당PM, MICE 역할만 목록)·납기→완료일·합계→매출액·세부작업. MICE 역할 또는 MICE 매니저 속성.
    */
-  const miceUser = !imc && (isMiceRole(profile?.roleName) || isMiceUser(profile))
-  /** 새 작업을 MICE 모양으로 시작하는가 — MICE 사람이거나 MICE 프로젝트 (팀장님 2026-12-10: 프로젝트 기준도). */
-  const miceStart = miceUser || (!imc && projectKind === 'mice')
+  const miceUser = !imcUser && (isMiceRole(profile?.roleName) || isMiceUser(profile))
+  /**
+   * 새 작업의 업무 구분 기본값 (팀장님 2026-12-14): 사용자 역할 — IMC 사람은 IMC, MICE 사람은 MICE. 역할로 정해지지
+   * 않으면 프로젝트 분야(IMC·MICE 프로젝트), 그 밖은 언어 및 통번역. 창 위 토글로 바꿀 수 있다.
+   */
+  const startType = imcUser ? 'IMC' : miceUser ? 'MICE' : projectKind === 'mice' ? 'MICE' : projectKind === 'imc' ? 'IMC' : JOB_TYPE_LINGUISTIC
+  const startNonLing = startType !== JOB_TYPE_LINGUISTIC
   /** 고른 담당PM 들. null = 아직 손대지 않음 → 프로젝트 총괄PM 들을 따른다(새 작업). */
   const [jobPms, setJobPms] = useState<PickerOption[] | null>(() =>
     job
@@ -285,8 +296,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
 
   const [form, setForm] = useState({
     jobName: job?.jobName ?? '',
-    workCode: job?.workCode ?? (imc || miceStart ? '기타' : '번역'),
-    jobType: job?.jobType ?? (imc ? 'IMC' : miceStart ? 'MICE' : JOB_TYPE_LINGUISTIC),
+    workCode: job?.workCode ?? (startNonLing ? '기타' : '번역'),
+    jobType: job?.jobType ?? startType,
     jobSlang: job?.jobSlang ?? '',
     jobElang: job?.jobElang ?? '',
     jobCategory: job?.jobCategory ?? '',
@@ -318,11 +329,11 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
      */
     jobSday: job ? toDateInputValue(job.jobSday) : todayKst(),
     // IMC 작업은 시간이 중요하지 않아 새 작업도 시간 칸 공란이 기본 (팀장님 2026-12-08).
-    jobSdayTime: job ? (job.jobSdayTime ?? '') : imc || miceStart ? '' : nowTimeKst(),
+    jobSdayTime: job ? (job.jobSdayTime ?? '') : startNonLing ? '' : nowTimeKst(),
     jobEday: toDateInputValue(job?.jobEday),
     jobEdayTime: job?.jobEdayTime ?? '',
     // IMC·MICE 작업은 '진행' 으로 시작 (팀장님 2026-12-10 — 인계 흐름이 없는 작업), 번역 작업은 '대기'(인계 때 진행).
-    jobState: job?.jobState ?? (imc || miceStart ? JOB_STATE_IN_PROGRESS : JOB_STATE_WAITING),
+    jobState: job?.jobState ?? (startNonLing ? JOB_STATE_IN_PROGRESS : JOB_STATE_WAITING),
     jobMemo: job?.jobMemo ?? '',
   })
   /** 처음 연 때의 값 — 그룹 수정은 **바꾼 공통 칸만** 보낸다(작업마다 다른 작업명·날짜를 첫 작업 값으로 덮지 않게). */
@@ -480,14 +491,17 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
    */
   const fetchedKind = projectRow.data ? kindOfField(projectRow.data.prjField, codeItems) : null
   const [kindSeeded, setKindSeeded] = useState<string | null>(job ? 'edit' : null)
-  if (!job && !imc && fetchedKind === 'mice' && projectRow.data && kindSeeded !== projectRow.data.id && kindSeeded !== 'touched') {
+  // 역할로 기본값이 정해진 사람은 프로젝트 분야로 바꾸지 않는다 (팀장님 2026-12-14 — 기본은 소속 역할).
+  if (!job && !imcUser && !miceUser && (fetchedKind === 'mice' || fetchedKind === 'imc') && projectRow.data && kindSeeded !== projectRow.data.id && kindSeeded !== 'touched') {
     setKindSeeded(projectRow.data.id)
-    if (form.jobType !== 'MICE' && isLinguistic(form.jobType)) {
-      setForm((prev) => ({ ...prev, jobType: 'MICE', workCode: '기타', jobSdayTime: '', jobState: prev.jobState === JOB_STATE_WAITING ? JOB_STATE_IN_PROGRESS : prev.jobState }))
+    const seeded = fetchedKind === 'mice' ? 'MICE' : 'IMC'
+    if (isLinguistic(form.jobType)) {
+      setForm((prev) => ({ ...prev, jobType: seeded, workCode: '기타', jobSdayTime: '', jobState: prev.jobState === JOB_STATE_WAITING ? JOB_STATE_IN_PROGRESS : prev.jobState }))
     }
   }
-  /** MICE 작업 창 — MICE 사람이거나, 업무 구분이 MICE 인 작업 (MICE 프로젝트의 새 작업·기존 MICE 작업 포함). */
-  const mice = !imc && (miceUser || form.jobType === 'MICE')
+  /** 업무 구분이 작업 창 모양을 정한다 (팀장님 2026-12-14 — 토글): IMC 면 IMC 작업 창, MICE 면 MICE 작업 창. */
+  const imc = form.jobType === 'IMC'
+  const mice = form.jobType === 'MICE'
   const customerName = projectRow.data?.cusCodeName ?? job?.cusCodeName ?? null
   /** IMC 담당PM 목록 — 손대지 않은 새 작업은 프로젝트의 총괄PM 들(없으면 나). MICE 는 프로젝트 담당PM 들만. */
   const projectPms: PickerOption[] = (() => {
@@ -509,7 +523,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   })()
   const pmList = jobPms ?? projectPms
   /** IMC 화면을 쓰는가 — IMC·MICE 사용자의 비언어 단건 작업 (MICE 는 2026-12-10 부터). */
-  const imcForm = (imc || mice) && !isLinguistic(form.jobType) && !isGroup
+  const imcForm = (imc || mice) && !isGroup
   /** MICE 작업 창 — IMC 창을 준용하되 과업 일자 상자·MICE 세부작업 시트가 다르다 (팀장님 2026-12-10). */
   const miceForm = imcForm && mice
 
@@ -640,6 +654,19 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
       }
       return next
     })
+  }
+
+  /** 업무 구분 토글 (팀장님 2026-12-14) — 구분을 바꾸고, 그 구분의 기본 작업 종류·진행 상태로 맞춘다. */
+  const changeJobType = (value: string) => {
+    if (value === form.jobType) return
+    setKindSeeded('touched')
+    set('jobType', value)
+    const ling = isLinguistic(value)
+    setForm((prev) => ({
+      ...prev,
+      workCode: ling ? (prev.workCode === '기타' ? '번역' : prev.workCode) : '기타',
+      jobState: !ling && prev.jobState === JOB_STATE_WAITING && !job ? JOB_STATE_IN_PROGRESS : prev.jobState,
+    }))
   }
 
   /**
@@ -1248,7 +1275,27 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
       ) : null}
 
       <div className={ui.formGrid}>
-        <div className={ui.fieldWide}>
+        {/* 업무 구분 토글(언어 및 통번역 / MICE / IMC)을 프로젝트 왼쪽에 (팀장님 2026-12-14). 기본값은 사용자 역할. */}
+        <div className={ui.fieldWide} style={{ display: 'grid', gridTemplateColumns: 'max-content minmax(0, 1fr)', gap: 14, alignItems: 'end' }}>
+          <div className={ui.field}>
+            <span className={ui.label}>업무 구분</span>
+            <span className={ui.jobTabs} style={{ whiteSpace: 'nowrap' }} role="group" aria-label="업무 구분">
+              {JOB_TYPE_TOGGLE.map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  className={`${ui.jobTab} ${form.jobType === value ? ui.jobTabOn : ''}`}
+                  aria-pressed={form.jobType === value}
+                  disabled={pending || isGroup}
+                  title={isGroup ? '작업 그룹은 업무 구분을 바꿀 수 없습니다' : undefined}
+                  onClick={() => changeJobType(value)}
+                >
+                  {label}
+                </button>
+              ))}
+            </span>
+          </div>
+          <div>
           {/* 수정·고정 상태에서는 선택란을 그리지 않는다. 위 `project` 주석 참고. */}
           {isEdit || fixedProject ? (
             <div className={ui.field}>
@@ -1273,14 +1320,15 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
               disabled={pending}
             />
           )}
+          </div>
         </div>
 
 
 
 
-        {/* 작업명(절반) · 작업 종류 · 진행 상태 · 업무 구분 — 한 줄 (팀장님 2026-11-25). */}
+        {/* 작업명(절반) · 작업 종류 · 진행 상태 · 작업 그룹 — 한 줄 (업무 구분은 2026-12-14 부터 프로젝트 왼쪽 토글). */}
         {/* 작업명 폭 = 아래 시작일 칸(날짜+시간)과 같은 절반 — 오른쪽 끝을 맞춘다 (팀장님 2026-11-26). datePair 의 gap 14px 의 절반을 뺀다. */}
-        <div className={ui.formRow} style={{ gridTemplateColumns: 'calc(50% - 7px) repeat(4, minmax(0, 1fr))' }}>
+        <div className={ui.formRow} style={{ gridTemplateColumns: 'calc(50% - 7px) repeat(3, minmax(0, 1fr))' }}>
           <div className={ui.field}>
             <label className={`${ui.label} ${ui.required}`} htmlFor="job-name">
               작업명
@@ -1342,23 +1390,6 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
                 </option>
               ))}
             </select>
-          </div>
-          <div className={ui.field}>
-            <label className={ui.label} htmlFor="job-type">
-              업무 구분
-            </label>
-            {/*
-             * 여기만 `unsetPlaceholder` 를 쓰지 않고 바로 `null` 이다. `job.job_type` 은
-             * NOT NULL DEFAULT 'LINGUISTICS' 이므로(db/011_job_types.sql) 레거시 행에도 빈 값이
-             * 있을 수 없고, 보존해야 할 '지정 없음' 이 애초에 존재하지 않는다.
-             */}
-            <CodeSelect
-              id="job-type"
-              domain={CODE_DOMAIN.JOBTYPE}
-              value={form.jobType}
-              onChange={(v) => set('jobType', v)}
-              placeholder={null}
-            />
           </div>
           {/*
            * 작업 그룹 (팀장님 2026-11-25) — 직접 쓸 수 없다. 새 코드(예정)이거나, 같은 프로젝트에 이미
