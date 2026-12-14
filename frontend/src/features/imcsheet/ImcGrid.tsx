@@ -73,6 +73,7 @@ import { editLine, estNum, generateEstimate } from './estimateModel'
 import { EST_DEFAULT_WIDTH, EST_PREFIX, ROUND_UNITS, buildEstimateGrid, estimateCols, readRoundUnit } from './estimateGridModel'
 import { useImeTyping } from '@/features/pmsheet/imeTyping'
 import { ImcCellHistoryModal } from './ImcCellHistoryModal'
+import { PoApprovalModal } from '@/features/purchaseorders/PoApprovalModal'
 import { buildSpendRows, EMPTY_EXT, isBlankExt, isBlankSpend, poLocked, readExt, type SpendExt, type SpendRow } from './imcSheetCalc'
 import { colIndexToLetter, isFormula, remapFormulaColumns } from './imcFormula'
 import { DEFAULT_WIDTH, EXTRA_COL_WIDTH, buildGrid, fmtKey, isBaseCol, money, normalizeColOrder, spendFmtRow, type ColId, type EstField, type GridRowModel } from './imcGridModel'
@@ -1108,6 +1109,22 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   /** MICE [등록] — 그 줄 값을 채운 MICE PO 등록창. */
   const [miceReg, setMiceReg] = useState<{ key: string; jobId: string; line: MiceLine } | null>(null)
   const [editPoId, setEditPoId] = useState<string | null>(null)
+  /** 품의 기안 (팀장님 2026-12-14) — 지출상세내역 M열 [품의 기안]·우클릭. 고른 PO 줄의 PO id. */
+  const [approvalIds, setApprovalIds] = useState<string[] | null>(null)
+  /** 품의를 올리면 서버가 품의 진행 칸에 '완료' 를 적는다 — 화면도 같은 값으로 (실행 취소 대상 아님: 결재를 올린 사실). */
+  const approvalMarked = (ids: readonly string[]) => {
+    const cur = stRef.current
+    if (!cur || ids.length === 0) return
+    const set = new Set(ids)
+    const done = JSON.stringify({ approval: '완료' })
+    const cells = { ...cur.cells }
+    for (const id of set) cells[`po:${id}:ext`] = { ...(cells[`po:${id}:ext`] ?? {}), v: done }
+    setAll({
+      ...cur,
+      cells,
+      rows: cur.rows.map((r) => (r.po && set.has(r.po.id) ? { ...r, ext: { ...(r.ext ?? EMPTY_EXT), approval: '완료' } } : r)),
+    })
+  }
   const editPo = usePurchaseOrder(editPoId)
   const openRegister = async (r: SpendRow) => {
     await save(r.key)
@@ -2177,7 +2194,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       }
       if (m.down && m.down > 1) {
         // 세로로 합친 것처럼 (팀장님 2026-12-14 산출내역서 A6:A7·B6:B7) — 칸은 그대로, 글자만 n 줄 높이 가운데.
-        const h = model.slice(ri, ri + m.down).reduce((a, r) => a + rowHeightOf(r), 0)
+        // 마지막 줄의 밑 테두리는 덮지 않는다 (팀장님 2026-12-14: 행사명·계약 기간 사이 선이 가려졌었음).
+        const h = model.slice(ri, ri + m.down).reduce((a, r) => a + rowHeightOf(r), 0) - 1
         cell.className = pm.acrossCell
         cell.rowspan = m.down
         cell.inner = { ...cell.inner, position: 'absolute', left: 0, top: 0, right: 0, height: h, alignItems: 'center', background: s.bg ?? '#FFFFFF', pointerEvents: 'none' }
@@ -2215,7 +2233,16 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       }
       if (m.role === 'kind' && m.editable && !isBlankSpend(r!)) cell.choices = DEDUCT_KINDS.map((d) => d.label)
       if (m.role === 'pay' && m.editable) cell.choices = [...MICE_PAY_METHODS]
-      if (m.role === 'approval' && m.editable) cell.choices = [...APPROVAL_CHOICES]
+      if (m.role === 'approval' && r?.po) {
+        // PO 가 생긴 줄은 [품의 기안] 단추 (팀장님 2026-12-14) — 올리면 '✓ 품의 완료'. 다시 누르면 또 올릴 수 있다.
+        const poId = r.po.id
+        const done = (r.ext?.approval ?? '').replace(/\s/g, '') === '완료'
+        cell.buttonOnly = true
+        cell.onOpen = () => setApprovalIds([poId])
+        cell.openLabel = done ? '✓ 품의 완료' : '품의 기안'
+        cell.openMuted = done
+        cell.tooltip = done ? '품의를 올린 PO — 누르면 다시 올릴 수 있습니다' : '이 PO 로 하이웍스 품의서(지출/예산)를 올립니다 (미리보기에서 확인 후 제출)'
+      } else if (m.role === 'approval' && m.editable) cell.choices = [...APPROVAL_CHOICES]
       if (m.role === 'code') {
         // 프로젝트 코드 → 그 프로젝트 상세 (팀장님 2026-12-08)
         cell.href = `/projects/${projectId}`
@@ -2482,6 +2509,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         onMouseDownCapture={insertFormulaRef}
       >
         <ReactGrid
+          // 고정 행·열 창이 넘쳐 보이는 띠(.acrossCell z-index 1)보다 위에 — 스크롤하면 작업 라벨 띠가 고정 머리 위로 떠 보였음 (팀장님 2026-12-14).
+          zIndexBase={1}
           key={isMice ? `mice-${tab}` : onEst ? 'estimate' : 'project'}
           rows={[lettersRow, ...gridRows]}
           columns={columns}
@@ -2702,6 +2731,32 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
                             )
                           })}
                         </div>
+                      </>
+                    )
+                  })()
+                : null}
+              {isMice && !onMest && !onMcost
+                ? (() => {
+                    // 품의 기안 (팀장님 2026-12-14) — 고른 행·칸이 걸친 PO 줄 전부, 고른 곳 밖을 누르면 그 줄만.
+                    const picked = new Set(ranges.flatMap((r) => r.rowIds))
+                    const inPick = picked.has(menu.rowId) || menu.inSel
+                    const ids = (inPick ? model.filter((r) => picked.has(r.id) || r.id === menu.rowId) : model.filter((r) => r.id === menu.rowId))
+                      .map((r) => r.spend?.po?.id)
+                      .filter((x): x is string => !!x)
+                    if (ids.length === 0) return null
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenu(null)
+                            setApprovalIds([...new Set(ids)])
+                          }}
+                        >
+                          <MenuGlyph kind="reset">📝</MenuGlyph> 품의 기안{ids.length > 1 ? ` (PO ${String(new Set(ids).size)}건)` : ''}
+                        </button>
+                        <div className={css.ctxSep} />
                       </>
                     )
                   })()
@@ -2958,6 +3013,16 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           seed={{ line: miceReg.line }}
           onClose={() => setMiceReg(null)}
           onSaved={(m, saved) => void afterPoSaved(m, saved)}
+        />
+      ) : null}
+      {approvalIds ? (
+        <PoApprovalModal
+          poIds={approvalIds}
+          onClose={() => setApprovalIds(null)}
+          onDone={(message, marked) => {
+            setNotice(message)
+            approvalMarked(marked)
+          }}
         />
       ) : null}
       {editPoId && editPo.data && editPo.data.poType === 'MICE' ? (

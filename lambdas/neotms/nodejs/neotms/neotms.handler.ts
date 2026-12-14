@@ -310,6 +310,12 @@ import {
   submitPoExpenseDocument,
 } from "./hiworks/NeotmsCompanyDocument.js";
 import {
+  ApprovalDocumentSchema,
+  ApprovalPreviewSchema,
+  previewApprovalDocument,
+  submitApprovalDocument,
+} from "./hiworks/NeotmsApprovalDocument.js";
+import {
   createRole,
   deleteRole,
   listRolesForAdmin,
@@ -1250,6 +1256,17 @@ const handleSubmitExpenseDocument: RRHandler = async (request) => {
   return parsed.ok ? submitPoExpenseDocument(callerOf(request), parsed.value) : parsed.response;
 };
 
+/* 품의 기안 — 품의서(지출/예산) for IMC / MICE POs (팀장님 2026-12-14). Preview needs no Hiworks sign-in. */
+const handlePreviewApprovalDocument: RRHandler = async (request) => {
+  const parsed = parseBody(ApprovalPreviewSchema, request.body);
+  return parsed.ok ? previewApprovalDocument(callerOf(request), parsed.value) : parsed.response;
+};
+
+const handleSubmitApprovalDocument: RRHandler = async (request) => {
+  const parsed = parseBody(ApprovalDocumentSchema, request.body);
+  return parsed.ok ? submitApprovalDocument(callerOf(request), parsed.value) : parsed.response;
+};
+
 const handleGetHiworksMail: RRHandler = async (request) => {
   const mailNo = recordId(request);
   return mailNo ? getHiworksMailForReply(callerOf(request), mailNo) : NOT_A_RECORD_ID;
@@ -1562,6 +1579,8 @@ const DOCUMENT_APPROVERS = "/api/v0/me/hiworks-approvers";
  * data, and the POs it covers are authorized through their own row scope.
  */
 const EXPENSE_DOCUMENTS = "/api/v0/purchase-orders/expense-document";
+/** 품의 기안 — 품의서(지출/예산), IMC / MICE POs. */
+const APPROVAL_DOCUMENTS = "/api/v0/purchase-orders/approval-document";
 const WORKSPACE = "/api/v0/workspace";
 const WORKSPACE_COLUMNS = "/api/v0/workspace/columns";
 const WORKSPACE_CELLS = "/api/v0/workspace/cells";
@@ -1868,6 +1887,18 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
     path: EXPENSE_DOCUMENTS,
     method: "POST",
     handler: handleSubmitExpenseDocument,
+    anyPermission: [NEOTMS_PERMISSION_PO_READ, NEOTMS_PERMISSION_INVOICE_READ],
+  },
+  {
+    path: `${APPROVAL_DOCUMENTS}/preview`,
+    method: "POST",
+    handler: handlePreviewApprovalDocument,
+    anyPermission: [NEOTMS_PERMISSION_PO_READ, NEOTMS_PERMISSION_INVOICE_READ],
+  },
+  {
+    path: APPROVAL_DOCUMENTS,
+    method: "POST",
+    handler: handleSubmitApprovalDocument,
     anyPermission: [NEOTMS_PERMISSION_PO_READ, NEOTMS_PERMISSION_INVOICE_READ],
   },
 

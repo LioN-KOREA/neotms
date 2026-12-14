@@ -91,6 +91,9 @@ import { PoDocButtons, type PoPrintRequest } from '@/features/payment/print/PoDo
 import { PoPrintModal } from '@/features/payment/print/PoPrintModal'
 import { PoRequestMailModal } from '@/features/purchaseorders/PoRequestMailModal'
 import { PoRequestPickModal } from '@/features/purchaseorders/PoRequestPickModal'
+import { PoApprovalModal, PoApprovalPickModal } from '@/features/purchaseorders/PoApprovalModal'
+import { imcSheetKeys } from '@/apis/imcSheet.api'
+import { useQueryClient } from '@tanstack/react-query'
 import { sameTranslator } from '@/features/purchaseorders/requestMailTemplate'
 import { duplicatePurchaseOrderInput } from '@/features/purchaseorders/poDuplicate'
 import { PurchaseOrderFormModal } from '@/features/purchaseorders/PurchaseOrderFormModal'
@@ -367,6 +370,14 @@ export function ProjectDetailView() {
    */
   const [mailPick, setMailPick] = useState<{ initial: string[]; message: string | null } | null>(null)
   const [mailPos, setMailPos] = useState<PurchaseOrderRow[] | null>(null)
+  /* 품의 기안 (팀장님 2026-12-14) — IMC·MICE 프로젝트: PO 관리 열 [품의](한 건), 의뢰메일 옆 [품의 기안](여러 건). */
+  const [approvalPick, setApprovalPick] = useState<string[] | null>(null)
+  const [approvalIds, setApprovalIds] = useState<string[] | null>(null)
+  const queryClient = useQueryClient()
+  const approvalKind = project ? kindOfField(project.prjField, codesAll) : null
+  const approvalProject = approvalKind === 'imc' || approvalKind === 'mice'
+  const isApprovalPo = (po: PurchaseOrderRow) => po.poType === 'IMC' || po.poType === 'MICE'
+  const approvalPos = pos.filter(isApprovalPo)
   const mayUpdatePo = may(profile, NEOTMS_PERMISSION_PO_UPDATE)
   const mayDeletePo = may(profile, NEOTMS_PERMISSION_PO_DELETE)
   /*
@@ -1360,6 +1371,21 @@ export function ProjectDetailView() {
               의뢰메일
             </button>
           ) : null}
+          {mayReadPo && project && approvalProject && approvalPos.length > 0 ? (
+            <button
+              type="button"
+              className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+              title="고른 IMC·MICE PO 로 하이웍스 품의서(지출/예산)를 올립니다 — 미리보기에서 확인·수정 후 제출"
+              onClick={() => {
+                const picked = poSel.selected.filter((p) => isApprovalPo(p)).map((p) => p.id)
+                if (picked.length > 0) setApprovalIds(picked)
+                else setApprovalPick([])
+              }}
+              disabled={poBusy}
+            >
+              품의 기안
+            </button>
+          ) : null}
           {mayUpdatePo && project && kindOfField(project.prjField, codesAll) === 'mice' && pos.length > 0 ? (
             <button
               type="button"
@@ -1586,6 +1612,16 @@ export function ProjectDetailView() {
                              * `PoDocButtons` 에 있다 — 세 화면이 같은 컴포넌트를 쓴다.
                              */}
                             <PoDocButtons po={po} onPick={setPrinting} />
+                            {approvalProject && isApprovalPo(po) ? (
+                              <button
+                                type="button"
+                                className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+                                title="이 PO 로 하이웍스 품의서(지출/예산)를 올립니다 — 미리보기에서 확인·수정 후 제출"
+                                onClick={() => setApprovalIds([po.id])}
+                              >
+                                품의
+                              </button>
+                            ) : null}
                             {mayUpdatePo ? (
                               <button
                                 type="button"
@@ -1735,6 +1771,29 @@ export function ProjectDetailView() {
           onConfirm={(picked) => {
             setMailPick(null)
             setMailPos(picked)
+          }}
+        />
+      ) : null}
+      {approvalPick ? (
+        <PoApprovalPickModal
+          pos={approvalPos}
+          initial={approvalPick}
+          onClose={() => setApprovalPick(null)}
+          onConfirm={(ids) => {
+            setApprovalPick(null)
+            setApprovalIds(ids)
+          }}
+        />
+      ) : null}
+      {approvalIds ? (
+        <PoApprovalModal
+          poIds={approvalIds}
+          onClose={() => setApprovalIds(null)}
+          onDone={(message) => {
+            setNotice(message)
+            // 지출상세내역 품의 진행 칸이 '완료' 로 바뀌었다 — 시트를 다시 읽게.
+            void queryClient.invalidateQueries({ queryKey: imcSheetKeys.sheet(project.id) })
+            poSel.clear()
           }}
         />
       ) : null}

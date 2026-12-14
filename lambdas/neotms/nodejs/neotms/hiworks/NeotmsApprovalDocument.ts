@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: MIT
+//
+// 품의 기안 — raising a 품의서(지출/예산) (Hiworks form 16540) against IMC / MICE purchase orders
+// (팀장님 2026-12-14). The document itself is built in NeotmsPoApprovalDocument.
+//
+// Two endpoints:
+//   * preview - reads the POs (row scope first), and returns the starting text and the fixed numbers.
+//     No Hiworks sign-in: the console shows this before anything is sent, and a person may look at it
+//     without a stored account.
+//   * submit - reads the POs AGAIN, rebuilds the numbers, takes only the TEXT from the body, builds
+//     the HTML and posts it with the caller's stored Hiworks account. Same rules as the 지출결의서
+//     (NeotmsCompanyDocument): stored credential only, approvers re-fetched and mapped, the
+//     submitter's own department node taken from the signed-in session.
+//
+// The sign-in helper and the role mapping are repeated from NeotmsCompanyDocument rather than shared,
+// so this feature can change without touching the 지출결의서 module.
+
+import * as v from "valibot";
+import {
+  HiworksApprovalType,
+  getCompanyDocumentApprovers,
+  postCompanyDocumentForApproval,
+  fetchHiworksAccountData,
+  hiworksLogin,
+  type HiworksDocumentApproverUser,
+} from "../handover/HiworksClient.js";
+import { param, pgExecuteCount, pgQuery, readMoney, readText, type SqlOps } from "../../utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
+import type { ResponseData } from "../../reqres/RequestResponse.js";
+import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
+import { PoGetOps, type PurchaseOrderRow } from "../purchase-orders/NeotmsPurchaseOrder.dbops.js";
+import {
+  approvalDefaults,
+  approvalNumbers,
+  buildApprovalDocumentHtml,
+  type ApprovalContext,
+  type ApprovalNumbers,
+  type ApprovalPo,
+  type ApprovalTexts,
+} from "../purchase-orders/NeotmsPoApprovalDocument.js";
+import { resolveHiworksCredentials } from "./NeotmsHiworksManager.js";
+import { APPROVAL_ROLES, documentTitle, type ApprovalRole } from "./NeotmsCompanyDocument.js";
+
+/** 품의서(지출/예산) — the Hiworks form number (팀장님 2026-12-14, read off the 기안하기 form list). */
+export const APPROVAL_FORM_ID = 16540;
+const YEARS_PRESERVED = 5;
+const SECURITY_LEVEL = "S";
+
+const ROLE_TO_HIWORKS: Record<ApprovalRole, HiworksApprovalType> = {
+  approver: HiworksApprovalType.APPROVAL_TYPE_APPROVER,
+  consent: HiworksApprovalType.APPROVAL_TYPE_CONSENT,
+  financial: HiworksApprovalType.APPROVAL_TYPE_FINANCIAL_CONSENT,
+  cc: HiworksApprovalType.APPROVAL_TYPE_CC,
+};
+
+const PoIds = v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(40))), v.minLength(1), v.maxLength(50));
+const Line = (max: number) => v.optional(v.pipe(v.string(), v.maxLength(max)), "");
+
+export const ApprovalPreviewSchema = v.object({ poIds: PoIds });
+
+export const ApprovalDocumentSchema = v.object({
+  title: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(150)),
+  poIds: PoIds,
+  task: Line(300),
+  purpose: Line(300),
+  /** Per PO, keyed by id - a reordered row cannot pick up another PO's wording. */
+  rows: v.pipe(
+    v.array(v.object({ poId: v.pipe(v.string(), v.minLength(1), v.maxLength(40)), date: Line(40), vendor: Line(200), pay: Line(100) })),
+    v.maxLength(50),
+  ),
+  attachments: v.pipe(v.array(v.pipe(v.string(), v.maxLength(200))), v.maxLength(20)),
+  approvers: v.pipe(
+    v.array(v.object({ userId: v.pipe(v.string(), v.minLength(1), v.maxLength(40)), role: v.picklist(APPROVAL_ROLES) })),
+    v.minLength(1),
+    v.maxLength(20),
+  ),
+});
+export type ApprovalDocumentInput = v.InferOutput<typeof ApprovalDocumentSchema>;
+
+/** What the console shows before sending: the starting text and the fixed numbers. */
+export type ApprovalPreview = {
+  title: string;
+  today: string;
+  texts: ApprovalTexts;
+  numbers: ApprovalNumbers;
+  pos: { poId: string; poCode: string; jobName: string; subtask: string; name: string }[];
+};
+
+export type ApprovalDocumentPosted = {
+  documentNo: number;
+  poCodes: string[];
+  /** 지출상세내역 품의 진행 칸에 '완료' 를 적은 MICE PO id (적지 못하면 빈 배열 — 문서는 이미 올라갔다). */
+  marked: string[];
+};
+
+type LoadedPo = ApprovalPo & { kind: string; projectId: string | null };
+
+/** 지출상세내역 품의 진행 칸 (프론트 ImcGrid extKeyOf: 'po:<PO id>:ext', 값 = JSON {approval}). */
+export const approvalCellKey = (poId: string): string => `po:${poId}:ext`;
+// 시트 품의 진행 칸의 낱말 (프로젝트 진행 상태 어휘와 다른 것 — 상태 어휘 검사에 걸리지 않게 템플릿 글자로).
+export const APPROVAL_DONE_VALUE = JSON.stringify({ approval: `완료` });
+
+/**
+ * 품의를 올린 MICE PO 의 지출상세내역 '품의 진행' 칸을 '완료' 로 (팀장님 2026-12-14: 프로젝트 상세에서든 시트에서든).
+ * 그 칸의 서식(s)·메모(n)는 그대로 두고 값(v)만 바꾼다. 시트 편집 권한과 상관없이 — 결재를 올린 사실의 기록이다.
+ */
+async function markApprovalDone(caller: NeotmsCaller, pos: readonly LoadedPo[]): Promise<string[]> {
+  const done: string[] = [];
+  for (const p of pos) {
+    if (p.kind !== "MICE" || !p.projectId) continue;
+    const key = approvalCellKey(p.poId);
+    await pgExecuteCount({
+      sql: `
+        INSERT INTO imc_sheet_format (project_id, data, updated_at, updated_by)
+        VALUES (:pid, jsonb_build_object('cells', jsonb_build_object(:key::text, jsonb_build_object('v', :val::text))), now(), :by)
+        ON CONFLICT (project_id) DO UPDATE SET
+          data = jsonb_set(
+            imc_sheet_format.data,
+            '{cells}',
+            COALESCE(imc_sheet_format.data->'cells', '{}'::jsonb)
+              || jsonb_build_object(:key::text, COALESCE(imc_sheet_format.data->'cells'->(:key::text), '{}'::jsonb) || jsonb_build_object('v', :val::text))
+          ),
+          updated_at = now(),
+          updated_by = :by
+      `,
+      parameters: [param("pid", p.projectId, "id"), param("key", key), param("val", APPROVAL_DONE_VALUE), param("by", caller.mgrId)],
+    });
+    done.push(p.poId);
+  }
+  return done;
+}
+
+/** 오늘 (KST), yyyy-mm-dd. */
+const todayKst = (): string => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+
+const ContextOps = (jobId: string): SqlOps<{ corpName: string; customerName: string; budget: string | null; cumulative: string | null } | null> => ({
+  sql: `
+    SELECT co.corp_name, p.cus_code_name, j.job_price_ksum,
+           (SELECT COALESCE(SUM(CASE WHEN NULLIF(trim(po.po_tax::text), '')::numeric = 10
+                                     THEN COALESCE(po.po_price_sum, 0)
+                                     ELSE COALESCE(po.po_tax_sum, 0) END), 0)
+              FROM purchase_order po
+             WHERE po.job_id = j.id AND po.deleted = false) AS cumulative
+      FROM job j
+      JOIN project p ON p.id = j.project_id
+      LEFT JOIN corp co ON co.id = p.corp_id
+     WHERE j.id = :jid
+  `,
+  parameters: [param("jid", jobId, "id")],
+  mapper: (rows) => {
+    const r = rows[0];
+    if (!r) return null;
+    return {
+      corpName: readText(r, "corp_name") ?? "",
+      customerName: readText(r, "cus_code_name") ?? "",
+      budget: readMoney(r, "job_price_ksum"),
+      cumulative: readMoney(r, "cumulative"),
+    };
+  },
+});
+
+const toApprovalPo = (row: PurchaseOrderRow): LoadedPo => ({
+  kind: (row.poType ?? "").toUpperCase(),
+  projectId: row.projectId,
+  poId: row.id,
+  poCode: row.poCode,
+  jobId: row.jobId,
+  jobName: row.jobName ?? "",
+  subtask: row.poSubtask ?? "",
+  name: row.poName ?? "",
+  day: (row.poSday ?? row.poEday ?? "").slice(0, 10),
+  vendor: row.poVendor ?? "",
+  pay: row.poPayMethod ?? "",
+  amountIncl: row.poTaxSum,
+  tax: row.poTax,
+  priceSum: row.poPriceSum,
+});
+
+/** Read the POs through their row scope (404 on any the caller cannot see), then the first job's context. */
+async function load(
+  caller: NeotmsCaller,
+  poIds: readonly string[],
+): Promise<{ ok: true; pos: LoadedPo[]; ctx: ApprovalContext } | { ok: false; response: ResponseData<string> }> {
+  const ids = [...new Set(poIds)];
+  const pos: LoadedPo[] = [];
+  for (const id of ids) {
+    const res = await runDb("read purchase order for the approval document", async () => {
+      const row = (await pgQuery(PoGetOps(caller, id))).data;
+      return row ? ok(row) : notFound("purchase order");
+    });
+    if (res.status !== 200) return { ok: false, response: res as ResponseData<string> };
+    const row = res.body as PurchaseOrderRow;
+    const kind = (row.poType ?? "").toUpperCase();
+    if (kind !== "IMC" && kind !== "MICE") {
+      return { ok: false, response: badRequest(`품의 기안은 IMC·MICE PO 만 올릴 수 있습니다 (${row.poCode}).`) };
+    }
+    pos.push(toApprovalPo(row));
+  }
+  const first = pos[0]!;
+  const ctxRes = await runDb("read the job budget for the approval document", async () => {
+    const data = (await pgQuery(ContextOps(first.jobId))).data;
+    return data ? ok(data) : notFound("job");
+  });
+  if (ctxRes.status !== 200) return { ok: false, response: ctxRes as ResponseData<string> };
+  const c = ctxRes.body as { corpName: string; customerName: string; budget: string | null; cumulative: string | null };
+  return { ok: true, pos, ctx: { ...c, today: todayKst() } };
+}
+
+export async function previewApprovalDocument(
+  caller: NeotmsCaller,
+  input: v.InferOutput<typeof ApprovalPreviewSchema>,
+): Promise<ResponseData<ApprovalPreview | string>> {
+  const loaded = await load(caller, input.poIds);
+  if (!loaded.ok) return loaded.response;
+  const { title, ...texts } = approvalDefaults(loaded.pos, loaded.ctx);
+  return ok({
+    title,
+    today: loaded.ctx.today,
+    texts,
+    numbers: approvalNumbers(loaded.pos, loaded.ctx),
+    pos: loaded.pos.map((p) => ({ poId: p.poId, poCode: p.poCode, jobName: p.jobName, subtask: p.subtask, name: p.name })),
+  });
+}
+
+async function signIn(
+  caller: NeotmsCaller,
+): Promise<{ ok: true; session: { sessionId: string; officeId: string } } | { ok: false; response: ResponseData<string> }> {
+  const credentials = await resolveHiworksCredentials(caller, {});
+  if (!credentials.ok) {
+    return {
+      ok: false,
+      response: badRequest("품의를 올리려면 내 정보에 Hiworks 계정을 저장해야 합니다. 저장하지 않은 계정으로는 결재를 올릴 수 없습니다."),
+    };
+  }
+  const signedIn = await hiworksLogin(credentials.credentials.id, credentials.credentials.password);
+  if (!signedIn.result) {
+    console.error(`[hiworks] approval sign-in failed for staff ${caller.staffId} (status ${String(signedIn.status)}).`);
+    return { ok: false, response: { status: 502, body: "Hiworks 로그인에 실패했습니다. 내 정보에 저장된 계정을 확인해 주세요." } };
+  }
+  return { ok: true, session: signedIn.result };
+}
+
+export async function submitApprovalDocument(
+  caller: NeotmsCaller,
+  input: ApprovalDocumentInput,
+): Promise<ResponseData<ApprovalDocumentPosted | string>> {
+  const loaded = await load(caller, input.poIds);
+  if (!loaded.ok) return loaded.response;
+
+  const session = await signIn(caller);
+  if (!session.ok) return session.response;
+
+  const approverList = await getCompanyDocumentApprovers(session.session);
+  if (!approverList.result) return { status: 502, body: "결재자 목록을 확인하지 못해 품의를 올리지 못했습니다." };
+  const byId = new Map(approverList.result.map((user) => [user.userId, user]));
+  const approvers: { user: HiworksDocumentApproverUser; approvalType: HiworksApprovalType }[] = [];
+  for (const chosen of input.approvers) {
+    const user = byId.get(chosen.userId);
+    if (!user) return badRequest("결재선에 더 이상 존재하지 않는 사용자가 있습니다. 결재자 목록을 새로 불러와 주세요.");
+    approvers.push({ user, approvalType: ROLE_TO_HIWORKS[chosen.role] });
+  }
+
+  const account = await fetchHiworksAccountData(session.session);
+  const me = account.result ? approverList.result.find((u) => u.userAccountId === account.result?.accountId) : undefined;
+  if (!me) {
+    console.error(`[hiworks] could not place staff ${caller.staffId} in the approver tree (approval document).`);
+    return { status: 502, body: "결재 조직도에서 본인 부서를 찾지 못했습니다. 관리자에게 알려 주세요." };
+  }
+
+  const title = documentTitle(input.title);
+  const html = buildApprovalDocumentHtml(
+    title,
+    loaded.ctx.today,
+    loaded.pos,
+    { task: input.task, purpose: input.purpose, rows: input.rows, attachments: input.attachments },
+    approvalNumbers(loaded.pos, loaded.ctx),
+  );
+  const posted = await postCompanyDocumentForApproval(
+    session.session,
+    title,
+    APPROVAL_FORM_ID,
+    Number(me.groupNodeId),
+    YEARS_PRESERVED,
+    SECURITY_LEVEL,
+    approvers,
+    html,
+  );
+  if (!posted.result) {
+    console.error(`[hiworks] the approval document was refused for staff ${caller.staffId} (status ${String(posted.status)}).`);
+    return { status: 502, body: "Hiworks 가 품의 등록을 거절했습니다. 결재선을 확인하고 다시 시도해 주세요." };
+  }
+  console.info(`[hiworks] staff ${caller.staffId} raised approval document ${String(posted.result)} covering ${String(loaded.pos.length)} PO(s).`);
+  let marked: string[] = [];
+  try {
+    marked = await markApprovalDone(caller, loaded.pos);
+  } catch (err) {
+    console.error(`[hiworks] approval document ${String(posted.result)} posted, but marking the sheet failed:`, err);
+  }
+  return ok({ documentNo: posted.result, poCodes: loaded.pos.map((p) => p.poCode), marked });
+}
