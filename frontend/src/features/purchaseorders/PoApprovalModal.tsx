@@ -1,4 +1,4 @@
-import { useEffect, useState, type CSSProperties } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent } from 'react'
 import { previewApprovalDocument, submitApprovalDocument, type ApprovalPreview, type ApprovalTexts } from '@/apis/approvalDocument.api'
 import { useHiworksCredential } from '@/apis/queries/neotms.query'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
@@ -157,6 +157,11 @@ export function PoApprovalModal({
           </div>
           <p className={ui.hint}>과업명·사용 목적·거래처·결제방법·첨부파일 글은 [미리보기]에서 고칠 수 있습니다. 금액은 PO·작업에서 읽은 값입니다.</p>
           <ApprovalLinePicker enabled={hasStored} chosen={chosen} onChange={setChosen} disabled={pending} onError={setError} />
+          <AttachmentDrop
+            lines={texts.attachments}
+            onLines={(next) => setTexts((t) => (t ? { ...t, attachments: next } : t))}
+            disabled={pending}
+          />
         </>
       ) : (
         <ApprovalDocPreview
@@ -402,5 +407,100 @@ export function PoApprovalPickModal({
         </table>
       </div>
     </Modal>
+  )
+}
+
+/**
+ * 첨부파일 놓는 곳 (팀장님 2026-12-14) — 파일을 끌어다 놓거나 눌러서 고르면 그 이름이 문서 '3. 첨부파일' 아래
+ * '- 파일명' 한 줄씩으로 들어간다(이미 있는 이름은 건너뜀). 파일 자체는 올리지 않는다 — 하이웍스 결재 문서에 파일을
+ * 붙이는 주소를 아직 몰라서, 이름만 적고 실제 파일은 제출 뒤 하이웍스에서 붙인다(팀장님 '이름만 목록에').
+ * 칩의 ✕ 는 그 줄을 지운다. 미리보기의 첨부파일 칸과 같은 목록이다.
+ */
+function AttachmentDrop({ lines, onLines, disabled }: { lines: string[]; onLines: (next: string[]) => void; disabled: boolean }) {
+  const [over, setOver] = useState(false)
+  const picker = useRef<HTMLInputElement>(null)
+  const filled = lines.filter((l) => l.trim().length > 0)
+
+  // 창 안 다른 곳에 잘못 놓아도 브라우저가 파일을 열어 작성 중인 내용을 잃지 않게.
+  useEffect(() => {
+    const stop = (e: globalThis.DragEvent) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault()
+    }
+    window.addEventListener('dragover', stop)
+    window.addEventListener('drop', stop)
+    return () => {
+      window.removeEventListener('dragover', stop)
+      window.removeEventListener('drop', stop)
+    }
+  }, [])
+
+  const add = (files: FileList | File[]) => {
+    const seen = new Set(filled.map((l) => l.trim()))
+    const names = [...files].map((f) => f.name.trim()).filter((n) => n && !seen.has(n) && (seen.add(n), true))
+    if (names.length > 0) onLines([...filled, ...names])
+  }
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault()
+    setOver(false)
+    if (!disabled && e.dataTransfer.files.length > 0) add(e.dataTransfer.files)
+  }
+
+  return (
+    <div className={ui.field} style={{ marginTop: 14 }}>
+      <span className={ui.label}>첨부파일</span>
+      <div
+        onDragOver={(e) => {
+          e.preventDefault()
+          if (!disabled) setOver(true)
+        }}
+        onDragLeave={() => setOver(false)}
+        onDrop={onDrop}
+        onClick={() => !disabled && picker.current?.click()}
+        role="button"
+        tabIndex={0}
+        aria-label="첨부파일 놓는 곳"
+        onKeyDown={(e) => {
+          if ((e.key === 'Enter' || e.key === ' ') && !disabled) {
+            e.preventDefault()
+            picker.current?.click()
+          }
+        }}
+        style={{
+          border: `2px dashed ${over ? '#EC9820' : '#c8c8d8'}`,
+          background: over ? '#fff7ec' : '#fafafc',
+          borderRadius: 8,
+          padding: '14px 16px',
+          textAlign: 'center',
+          cursor: disabled ? 'default' : 'pointer',
+        }}
+      >
+        <div>
+          <b>첨부할 파일을 여기로 끌어다 놓으세요</b> (또는 눌러서 고르기)
+        </div>
+        <div className={ui.hint}>파일 이름이 문서 '3. 첨부파일' 아래에 '- 파일명' 으로 한 줄씩 들어갑니다. 실제 파일은 제출한 뒤 하이웍스에서 붙여 주세요.</div>
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          style={{ display: 'none' }}
+          onChange={(e) => {
+            if (e.target.files) add(e.target.files)
+            e.target.value = ''
+          }}
+        />
+      </div>
+      {filled.length > 0 ? (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
+          {filled.map((name, i) => (
+            <span key={`${name}-${String(i)}`} className={ui.tgPanel} style={{ padding: '2px 8px' }}>
+              - {name}{' '}
+              <button type="button" className={ui.btnLink} onClick={() => onLines(filled.filter((_, j) => j !== i))} disabled={disabled} title="목록에서 빼기" aria-label={`${name} 빼기`}>
+                ✕
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
+    </div>
   )
 }
