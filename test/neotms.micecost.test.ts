@@ -74,6 +74,12 @@ describe("MICE 원가보고서 — 처음 모양", () => {
     const sign = g.rows.find((r) => r.id === "mr:sign2")!;
     expect(["E", "F", "G", "H"].map((c) => sign.cells[c]!.text)).toEqual(["-", "김팀장", "김준희", "이경민"]);
     expect(sign.cells.E.free).toBe(true);
+    // 결재 칸 D 두 줄 합친 모양·가운데, 이름 줄은 3배 높이 (팀장님 2026-12-14)
+    const sign1 = g.rows.find((r) => r.id === "mr:sign1")!;
+    expect(sign1.cells.D).toMatchObject({ text: "결재", down: 2, joinBottom: true });
+    expect(sign1.cells.D.base.align).toBe("center");
+    expect(sign.cells.D).toMatchObject({ text: "", joinTop: true });
+    expect(sign.lines).toBe(3);
   });
   it("대항목·소항목 띄어쓰기가 달라도 같은 자리 ('행사장조성' = '행사장 조성')", () => {
     const g2 = cost([spend("9", "장 비", "1000", { ext: { major: "행사장", vendor: "", pay: "", spender: "", approval: "" } })]);

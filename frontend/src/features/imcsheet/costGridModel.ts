@@ -525,18 +525,19 @@ export function buildMiceCostGrid(input: MiceCostInput): { rows: GridRowModel[];
   // 결재 (담당 · 팀장 · 이사 · 대표) — 이름은 기본값이 들어간 자유 칸
   push('mr:gap2', 'gap', empty())
   const s1 = fixed()
-  s1.D = { text: '', editable: false, base: SIGN_HEAD, joinBottom: true }
+  // '결재' 는 두 줄(D 두 칸)을 합친 모양으로 상하·좌우 가운데 (팀장님 2026-12-14). 이름 줄은 다른 줄의 3배 높이.
+  s1.D = { text: '결재', editable: false, base: { ...SIGN_HEAD, align: 'center' }, joinBottom: true, down: 2 }
   ;['담당', '팀장', '이사', '대표'].forEach((t, i) => {
     s1[cols[4 + i]!] = { text: t, editable: false, base: SIGN_HEAD }
   })
   push('mr:sign1', 'sign', s1)
   const names = [input.signers.staff, input.signers.lead, input.signers.director, input.signers.ceo]
   const s2 = fixed()
-  s2.D = { text: '결재', editable: false, base: SIGN_HEAD, joinTop: true }
+  s2.D = { text: '', editable: false, base: SIGN_HEAD, joinTop: true }
   names.forEach((n, i) => {
     s2[cols[4 + i]!] = { text: n, raw: n, editable: mayEdit, free: true, base: { align: 'center' } }
   })
-  push('mr:sign2', 'sign', s2)
+  push('mr:sign2', 'sign', s2, { lines: 3 })
 
   applyFreeValuesAndFormulas(rows, cols, input.freeValues, input.now ?? new Date())
   return {
