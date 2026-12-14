@@ -175,6 +175,14 @@ describe("MICE 산출내역서 — 수식 칸·라벨 줄 (팀장님 2026-12-14)
     expect(cell.raw).toBe(`=I${rowNo}/E${rowNo}`);
     expect(cell.text).toBe("430,000");
   });
+  it("A6:A7·B6:B7 (행사명) 세로로 합친 모양", () => {
+    const g = buildMiceEstGrid(input);
+    const r6 = g.rows.find((r) => r.id === "me:info3")!;
+    const r7 = g.rows.find((r) => r.id === "me:info4")!;
+    expect(r6.cells.A.text).toBe("행사명");
+    expect([r6.cells.A.down, r6.cells.B.down, r6.cells.A.joinBottom]).toEqual([2, 2, true]);
+    expect([r7.cells.A.joinTop, r7.cells.B.joinTop, r7.cells.A.text]).toEqual([true, true, ""]);
+  });
   it("작업이 하나면 라벨 줄 없음, 둘이면 '작업' 글자 없이 칸을 합치지 않고 가운데", () => {
     expect(buildMiceEstGrid({ ...input, jobLabels: true }).rows.some((r) => r.kind === "job")).toBe(false);
     const J2 = job("2", [body("a", "b", "c", "1")]);

@@ -67,6 +67,8 @@ export interface SheetCell extends Cell {
   badge?: { text: string; title: string; onClick?: (x: number, y: number) => void; hover?: boolean; /** 'tag' = 누르는 단추가 아니라 작은 꼬리표 (IMC 소액부징수, 2026-12-09). */ tone?: 'tag' }
   /** 옆 칸을 덮는 칸 수 — ReactGrid 가 모든 칸에서 읽는다 (라벨 시작 행의 ⚙ 칸, 2026-11-30). */
   colspan?: number
+  /** 엑셀 받기에서 세로로 합칠 줄 수 (화면은 inner 로 그린다, IMC/MICE 산출내역서 2026-12-14). */
+  rowspan?: number
   /** 마우스를 올리면 보이는 ‹ › (납품일 하루씩). */
   step?: { onPrev: () => void; onNext: () => void; title: string; prevTitle?: string; nextTitle?: string }
   /** 고른 칸이면 ‹ › 를 늘 보인다 — 마우스를 옮기는 사이에 사라지지 않게 (팀장님 2026-11-26). */

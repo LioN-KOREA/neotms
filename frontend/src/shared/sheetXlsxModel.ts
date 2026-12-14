@@ -22,6 +22,8 @@ export interface XCellIn {
   style?: Record<string, unknown>
   inner?: Record<string, unknown>
   colspan?: number
+  /** 세로로 합친 모양 (산출내역서 A6:A7 등) — 엑셀에서는 진짜로 합친다. */
+  rowspan?: number
   note?: string
   href?: string
   internal?: boolean
@@ -75,6 +77,7 @@ export interface XCellOut {
   note?: string
   link?: string
   colspan: number
+  rowspan?: number
 }
 
 const NAMED: Record<string, string> = { white: 'FFFFFF', black: '000000', red: 'FF0000', blue: '0000FF', green: '008000', gray: '808080', grey: '808080' }
@@ -194,6 +197,7 @@ export function toXlsxCell(c: XCellIn | null | undefined, origin: string): XCell
     font,
     align: { ...(horizontal ? { horizontal } : num ? { horizontal: 'right' as const } : {}), vertical, ...(wrapText ? { wrapText: true } : {}) },
     colspan: Math.max(1, c?.colspan ?? 1),
+    ...(c?.rowspan && c.rowspan > 1 ? { rowspan: c.rowspan } : {}),
   }
   if (num) out.numFmt = num.numFmt
   if (tail.length > 0) out.rich = [{ text }, ...tail]
