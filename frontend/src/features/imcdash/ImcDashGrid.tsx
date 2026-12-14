@@ -34,7 +34,7 @@ import type { SheetColumn } from '@/features/pmsheet/sheetColumns'
 import { useImeTyping } from '@/features/pmsheet/imeTyping'
 import pm from '@/features/pmsheet/PmSheet.module.css'
 import css from '@/features/imcsheet/ImcSheetView.module.css'
-import { colIndexToLetter, remapFormulaColumns } from '@/features/imcsheet/imcFormula'
+import { colIndexToLetter, encodeRowRefs, remapFormulaColumns } from '@/features/imcsheet/imcFormula'
 import { dashKey, type DashRowModel, type DashSheetData, type DashSheetSpec } from './imcDashModel'
 import { ImcDashHistoryModal } from './ImcDashHistoryModal'
 import { XlsxDownloadButton } from '@/features/pmsheet/XlsxDownloadButton'
@@ -417,7 +417,9 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl, spec }: { data: DashShe
         if (!row || !cell?.editable || !cell.free) continue
         const k = dashKey(row, e.col)
         const old = d.cells[k] ?? {}
-        const next = { ...(old.s ? { s: old.s } : {}), ...(old.n ? { n: old.n } : {}), ...(e.text !== '' ? { v: e.text } : {}) }
+        // 수식 주소는 행 ID 로 저장 — 프로젝트가 늘거나 줄이 끼어도 주소가 따라간다 (팀장님 2026-12-14).
+        const v = e.text.trimStart().startsWith('=') ? encodeRowRefs(e.text, (n) => model[n - 1]?.id) : e.text
+        const next = { ...(old.s ? { s: old.s } : {}), ...(old.n ? { n: old.n } : {}), ...(v !== '' ? { v } : {}) }
         if (Object.keys(next).length === 0) delete d.cells[k]
         else d.cells[k] = next
       }
@@ -923,7 +925,27 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl, spec }: { data: DashShe
     }
     return { rowId: row.id, height: Math.round((row.kind === 'title' ? 34 : row.lines && row.lines > 1 ? 6 + 18 * row.lines : 24) * z), cells }
   })
-  const gridRows = buildRows(hideSet)
+  /**
+   * 고정 열 경계를 넘는 합친 칸은 경계에서 둘로 나눈다 (팀장님 2026-12-14) — ReactGrid 는 고정 칸과 움직이는 칸에
+   * 걸친 합친 칸을 제대로 못 그린다(가로로 넘기면 글자가 잘리고 옆 칸이 겹침). 오른쪽 조각은 같은 글·꾸밈의 보기 전용 칸.
+   */
+  const splitAtFreeze = (rows: Row<SheetCell | SheetHeaderCell>[], fc: number) => {
+    if (fc <= 0) return rows
+    return rows.map((r) => {
+      let cells = r.cells
+      for (let i = 1; i <= fc && i < cells.length; i++) {
+        const c = cells[i]!
+        if (c.type !== 'sheet' || !c.colspan || c.colspan <= 1) continue
+        const end = i + c.colspan - 1
+        if (end <= fc) continue
+        if (cells === r.cells) cells = [...r.cells]
+        cells[i] = { ...c, colspan: fc - i + 1 }
+        cells[fc + 1] = { ...c, colspan: end - fc, nonEditable: true, onQuickPick: undefined, onCaret: undefined }
+      }
+      return cells === r.cells ? r : { ...r, cells }
+    })
+  }
+  const gridRows = splitAtFreeze(buildRows(hideSet), view.freezeCols ?? 0)
 
   /* 채움 칸 — 보이는 화면을 다 채울 만큼의 빈 열·빈 줄 (팀장님 2026-12-10). 엑셀 다운로드에는 넣지 않는다. */
   const fillRowH = Math.round(24 * z)

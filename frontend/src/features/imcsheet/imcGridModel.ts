@@ -23,7 +23,7 @@ import type { ImcDeduct, ImcExtraRow, ImcSheetJob } from '../../apis/imcSheet.ty
 import type { PmStyle } from '../../apis/pmsheet.types'
 import { DEDUCT_KINDS, centsToText } from '../imc/imc'
 import { asNumber, formatNumber } from '../pmsheet/sheetFormat'
-import { evaluateImcFormula, isFormula, type FormulaValue } from './imcFormula'
+import { decodeRowRefs, evaluateImcFormula, isFormula, type FormulaValue } from './imcFormula'
 import { afterCents, poLocked, shownMoney, spendCents, summary, topRows, topTotals, type SpendRow } from './imcSheetCalc'
 
 export const COLS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'] as const
@@ -268,15 +268,17 @@ export function applyFreeValuesAndFormulas(
   freeValues: Readonly<Record<string, string | undefined>> | undefined,
   now: Date,
 ) {
-  // 1) 자유 셀에 저장된 원문 채우기
+  // 1) 자유 셀에 저장된 원문 채우기 — 행 ID 로 적힌 주소(⟦id⟧, 대시보드)는 지금 줄 번호로 되돌린다.
   if (freeValues) {
+    const numOfId = new Map(rows.map((r, i) => [r.id, i + 1]))
+    const decode = (v: string | undefined) => (v !== undefined && v.includes('⟦') ? decodeRowRefs(v, (id) => numOfId.get(id)) : v)
     for (const row of rows) {
       const covered = coveredCols(row, cols)
       for (const col of cols) {
         if (covered.has(col)) continue
         const cell = row.cells[col]
         if (!cell) continue
-        const val = freeValues[fmtKey(row, col)]
+        const val = decode(freeValues[fmtKey(row, col)])
         if (cell.fx && !cell.free) {
           if (val !== undefined && isFormula(val)) cell.raw = val
           continue

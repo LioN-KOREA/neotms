@@ -100,3 +100,30 @@ describe("대시보드(MICE) 권한", () => {
     for (const p of NEOTMS_PERMISSIONS) expect(sql).toContain(`'${p}'`);
   });
 });
+
+describe("대시보드 수식 주소가 줄을 따라간다 (2026-12-14)", () => {
+  const { encodeRowRefs, decodeRowRefs, remapFormulaColumns } = require("../frontend/src/features/imcsheet/imcFormula") as typeof import("../frontend/src/features/imcsheet/imcFormula");
+  test("행 번호를 행 ID 로 저장했다가 새 번호로 되돌린다", () => {
+    const ids = ["head", "head2", "p:1", "p:2", "t:0"];
+    const enc = encodeRowRefs('=SUM(R3:R4)+$S$5&"A1"', (n) => ids[n - 1]);
+    expect(enc).toBe('=SUM(R⟦p:1⟧:R⟦p:2⟧)+$S$⟦t:0⟧&"A1"');
+    // 프로젝트 하나가 p:1 앞에 끼면 한 줄씩 밀린다
+    const now = ["head", "head2", "p:9", "p:1", "p:2", "t:0"];
+    expect(decodeRowRefs(enc, (id) => { const i = now.indexOf(id); return i < 0 ? undefined : i + 1; })).toBe('=SUM(R4:R5)+$S$6&"A1"');
+    // 가리키던 줄이 없어지면 #REF!
+    expect(decodeRowRefs("=R⟦p:x⟧", () => undefined)).toBe("=#REF!");
+    // 열 옮기기도 그대로 된다
+    expect(remapFormulaColumns(enc, { R: "T" })).toBe('=SUM(T⟦p:1⟧:T⟦p:2⟧)+$S$⟦t:0⟧&"A1"');
+  });
+
+  test("buildMiceGrid 가 저장된 주소를 지금 줄 번호로 계산한다", () => {
+    const rows1 = buildMiceGrid({ projects: [proj("1")], mayEdit: true, colOrder: undefined, values: {} } as never);
+    const tailId = rows1.find((r) => r.id === "t:0")!.id;
+    const values = { [`p:1:R`]: "100", [`${tailId}:R`]: "=R⟦p:1⟧*2" } as Record<string, string>;
+    const rows = buildMiceGrid({ projects: [proj("0", { sday: "2026-01-01" }), proj("1")], mayEdit: true, values } as never);
+    const t0 = rows.findIndex((r) => r.id === "t:0");
+    const p1 = rows.findIndex((r) => r.id === "p:1");
+    expect(rows[t0]!.cells.R!.raw).toBe(`=R${String(p1 + 1)}*2`);
+    expect(rows[t0]!.cells.R!.text).toBe("200");
+  });
+});

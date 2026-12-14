@@ -512,7 +512,11 @@ export function evaluateImcFormula(
  * 열을 옮긴 뒤 수식의 칸 주소를 따라 바꾼다 (엑셀처럼 — 팀장님 2026-12-09 '열 끌어 옮기기').
  * `map` = 옛 열 글자 → 새 열 글자. 따옴표 안 글자와 함수 이름은 건드리지 않는다. 수식(`=` 로 시작)이 아니면 그대로.
  */
-export function remapFormulaColumns(formula: string, map: Readonly<Record<string, string>>): string {
+/**
+ * 수식 칸 주소의 행 번호를 행 ID 로 바꿔 저장한다 (대시보드, 팀장님 2026-12-14) — 위에 줄이 끼거나 빠져도
+ * 엑셀처럼 주소가 따라간다. `R3` → `R⟦p:abc⟧`. `idAt(n)` 이 모르는 줄 번호는 그대로 둔다. 따옴표 안 글은 건드리지 않는다.
+ */
+export function encodeRowRefs(formula: string, idAt: (rowNo: number) => string | undefined): string {
   if (!formula.trimStart().startsWith('=')) return formula
   return formula
     .split(/("(?:[^"]|"")*")/)
@@ -520,6 +524,30 @@ export function remapFormulaColumns(formula: string, map: Readonly<Record<string
       i % 2 === 1
         ? part
         : part.replace(/(?<![A-Za-z_0-9.])(\$?)([A-Za-z]{1,3})(\$?)(\d+)(?![A-Za-z_0-9(])/g, (all, d1: string, letters: string, d2: string, num: string) => {
+            const id = idAt(Number(num))
+            return id && !/[⟦⟧]/.test(id) ? `${d1}${letters}${d2}⟦${id}⟧` : all
+          }),
+    )
+    .join('')
+}
+
+/** `encodeRowRefs` 를 되돌린다 — 지금 그 줄의 번호로. 없어진 줄을 가리키면 `#REF!`. */
+export function decodeRowRefs(formula: string, numOf: (rowId: string) => number | undefined): string {
+  if (!formula.includes('⟦')) return formula
+  return formula.replace(/(\$?)([A-Za-z]{1,3})(\$?)⟦([^⟧]*)⟧/g, (_all, d1: string, letters: string, d2: string, id: string) => {
+    const n = numOf(id)
+    return n === undefined ? '#REF!' : `${d1}${letters}${d2}${String(n)}`
+  })
+}
+
+export function remapFormulaColumns(formula: string, map: Readonly<Record<string, string>>): string {
+  if (!formula.trimStart().startsWith('=')) return formula
+  return formula
+    .split(/("(?:[^"]|"")*")/)
+    .map((part, i) =>
+      i % 2 === 1
+        ? part
+        : part.replace(/(?<![A-Za-z_0-9.])(\$?)([A-Za-z]{1,3})(\$?)(\d+|⟦[^⟧]*⟧)(?![A-Za-z_0-9(])/g, (all, d1: string, letters: string, d2: string, num: string) => {
             const to = map[letters.toUpperCase()]
             return to ? `${d1}${to}${d2}${num}` : all
           }),
