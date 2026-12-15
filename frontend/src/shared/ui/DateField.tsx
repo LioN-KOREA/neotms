@@ -582,6 +582,11 @@ interface Props {
  * 다섯 개 사이에 영어 하나가 섞이면 그 하나가 다른 기능처럼 읽힌다 — 달력 안의 `오늘 선택` 과
  * 같은 일을 하는 버튼이므로 같은 말로 적는다.
  */
+/**
+ * 단추 줄을 위에 둘 때 — 옆 칸의 토글 묶음(28px)과 같은 높이로, 밑 날짜 칸은 옆 검색어 칸(토글 + 3 + 4px)과 같은 높이에 선다.
+ */
+const BUTTONS_FIRST: React.CSSProperties = { order: -1, height: 28, alignContent: 'center', marginBottom: 3 }
+
 /** 팀장님 2026-12-04: +1 +3 +7 → +2 +4 +7. */
 const DAY_STEPS = [2, 4, 7] as const
 
@@ -680,7 +685,7 @@ export function DateField({ value, onChange, id, label, disabled = false, childr
         ) : null}
 
         {noButtons ? null : (
-        <div className={ui.dateBtns} style={buttonsFirst ? { order: -1 } : undefined}>
+        <div className={ui.dateBtns} style={buttonsFirst ? BUTTONS_FIRST : undefined}>
           {quick ? (
             quick.map((q) => (
               <button key={q.label} type="button" className={small} disabled={disabled} onClick={() => onChange(q.pick(value))}>
