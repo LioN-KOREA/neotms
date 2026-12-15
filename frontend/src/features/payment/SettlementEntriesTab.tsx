@@ -84,7 +84,7 @@ export function SettlementEntriesTab({ enabled }: { enabled: boolean }) {
       <form className={`${ui.filterBar} ${ui.poSearchBar}`} onSubmit={onSearch}>
         <div className={ui.filterField}>
           <span className={ui.label}>유형</span>
-          <span className={ui.payToggles}>
+          <span className={ui.payToggles} style={{ width: 264 }}>
             <span className={ui.jobTabs} role="group" aria-label="유형">
               {['', ...ENTRY_TYPES].map((t) => (
                 <button

@@ -91,7 +91,7 @@ export function CustomerSettlementTab({ enabled }: { enabled: boolean }) {
         </div>
         <div className={ui.filterField}>
           <span className={ui.label}>기준</span>
-          <span className={ui.payToggles}>
+          <span className={ui.payToggles} style={{ width: 300 }}>
             <span className={ui.jobTabs} role="group" aria-label="날짜 기준">
               {SETTLE_BASES.map((b) => (
                 <button
