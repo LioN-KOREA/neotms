@@ -207,7 +207,8 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
     const next: Record<number, Mark> = {}
     const okLocal = local.filter((r) => r.ok)
     for (const r of local) if (!r.ok) next[r.line] = { tone: 'bad', text: r.problem }
-    let good: { line: number; value: BulkInputRow }[] = []
+    /** krw = 원화로 본 정산액 (해외 업체 줄은 서버가 바꾼 값), coin = 해외 업체 통화. */
+    let good: { line: number; value: BulkInputRow; krw: number; coin: string | null }[] = []
     const counts = { format: local.length - okLocal.length, notFound: 0, over: 0 }
     const missing: BulkRowResult['status'][] = ['notFound', 'noCustomer', 'ambiguous', 'noTarget']
     if (okLocal.length > 0) {
@@ -216,7 +217,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
       res.rows.forEach((s) => {
         const line = okLocal[s.index]!.line
         next[line] = { tone: s.status === 'ok' ? 'ok' : 'bad', text: SERVER_TEXT[s.status](s) }
-        if (s.status === 'ok') good.push({ line, value: values[s.index]! })
+        if (s.status === 'ok') good.push({ line, value: values[s.index]!, krw: Number(s.amountKrw ?? values[s.index]!.amount), coin: s.coin ?? null })
         else if (missing.includes(s.status)) counts.notFound++
         else if (s.status === 'over') counts.over++
         else counts.format++
@@ -249,13 +250,18 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
       ]
         .filter(Boolean)
         .join(' · ')
-      const sum = good.reduce((s, g) => s + Number(g.value.amount), 0)
+      // 외화 줄은 원화로 바꿔 더하고, 통화별 합도 따로 보인다 (2026-12-15).
+      const sum = good.reduce((s, g) => s + g.krw, 0)
+      const fxSums = [...new Set(good.map((g) => g.coin).filter((c): c is string => !!c))].map(
+        (c) => `${c} ${good.filter((g) => g.coin === c).reduce((s, g) => s + Number(g.value.amount), 0).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}`,
+      )
+      const sumText = fxSums.length > 0 ? `${won(sum)} (원화 환산 — 외화 ${fxSums.join(' · ')} 포함)` : won(sum)
       const ok = await askConfirm(
         bad > 0
           ? {
               title: '정산 등록',
               message: `문제가 있는 ${String(bad)}줄은 빼고 나머지 ${String(good.length)}줄을 등록할까요?`,
-              detail: `${detail} — 빨간 줄은 등록되지 않습니다. 등록할 정산액 합 ${won(sum)}.`,
+              detail: `${detail} — 빨간 줄은 등록되지 않습니다. 등록할 정산액 합 ${sumText}.`,
               confirmLabel: '빼고 등록',
               cancelLabel: '돌아가서 고치기',
               tone: 'warn',
@@ -263,7 +269,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
           : {
               title: '정산 등록',
               message: `${String(good.length)}줄을 등록할까요?`,
-              detail: `정산액 합 ${won(sum)} (부가세 포함). PRCODE 가 있는 줄은 그 프로젝트의 정산상태가 바뀝니다.`,
+              detail: `정산액 합 ${sumText} (부가세 포함). PRCODE 가 있는 줄은 그 프로젝트의 정산상태가 바뀝니다.`,
               confirmLabel: '등록',
               tone: 'question',
             },

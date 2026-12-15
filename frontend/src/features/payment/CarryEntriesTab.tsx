@@ -27,6 +27,12 @@ const COLS = 11
 /** 보이는 금액 — 해외 업체 줄은 그 통화 금액, 국내는 원화. */
 const shown = (r: CarryEntry) => (r.coin && r.amountFx !== null ? Number(r.amountFx) : Number(r.amount))
 const coinOf = (r: CarryEntry) => (r.coin && r.amountFx !== null ? r.coin : 'KRW')
+type CoinFilter = '' | 'KRW' | 'FX'
+const COIN_FILTERS: readonly { value: CoinFilter; label: string }[] = [
+  { value: '', label: '전체' },
+  { value: 'KRW', label: '원화 (국내)' },
+  { value: 'FX', label: '외화 (해외)' },
+]
 
 export function CarryEntriesTab({ enabled, onAdd }: { enabled: boolean; onAdd: () => void }) {
   const qc = useQueryClient()
@@ -34,7 +40,9 @@ export function CarryEntriesTab({ enabled, onAdd }: { enabled: boolean; onAdd: (
   const [draft, setDraft] = useState<CarryFilter>(() => ({ ...quickRange('thisYear', today), q: '' }))
   const [filter, setFilter] = useState(draft)
   const list = useCarries(filter, enabled)
-  const rows = list.data?.items ?? []
+  /** 통화 거르기 (화면에서) — 검색 칸 위 줄 (날짜 칸과 검색어 칸 높이를 맞추는 자리이기도 함). */
+  const [coinFilter, setCoinFilter] = useState<CoinFilter>('')
+  const rows = (list.data?.items ?? []).filter((r) => (coinFilter === '' ? true : coinFilter === 'KRW' ? coinOf(r) === 'KRW' : coinOf(r) !== 'KRW'))
   const canDelete = list.data?.canDelete ?? false
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -127,8 +135,18 @@ export function CarryEntriesTab({ enabled, onAdd }: { enabled: boolean; onAdd: (
           <label className={ui.label} htmlFor="cry-q">
             검색
           </label>
+          <span className={ui.payToggles}>
+            <span className={ui.jobTabs} role="group" aria-label="통화">
+              {COIN_FILTERS.map((f) => (
+                <button key={f.value || 'all'} type="button" className={`${ui.jobTab} ${coinFilter === f.value ? ui.jobTabOn : ''}`} aria-pressed={coinFilter === f.value} onClick={() => setCoinFilter(f.value)}>
+                  {f.label}
+                </button>
+              ))}
+            </span>
+          </span>
           <input
             id="cry-q"
+            style={{ marginTop: 4 }}
             className={`${ui.input} ${ui.searchInput}`}
             type="search"
             placeholder="거래처명 · 메모 · 등록자"
