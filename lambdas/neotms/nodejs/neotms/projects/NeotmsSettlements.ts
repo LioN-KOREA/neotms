@@ -21,7 +21,7 @@ import type { WriteContext } from "../NeotmsWrite.js";
 import { DateSchema, MoneySchema } from "../neotms.schemas.js";
 import { PROJECT_STATE_CANCELLED } from "../NeotmsProjectStates.js";
 import { isFinanceRole } from "../profile/NeotmsBadges.js";
-import { mayHandleSettlements } from "./NeotmsBillingRequest.js";
+import { isAdmin, mayHandleSettlements } from "./NeotmsBillingRequest.js";
 import { SETTLE_METHODS } from "./NeotmsProjectBilling.js";
 import {
   BASES,
@@ -39,10 +39,12 @@ import {
 } from "./customerSettlementModel.js";
 
 const FORBIDDEN = { status: 403, body: "정산 확인 권한이 없습니다. 시스템관리자에게 역할 관리에서 권한을 받아 주세요." } as const;
-const DELETE_FORBIDDEN = { status: 403, body: "정산 등록 내역은 경영지원부만 지울 수 있습니다." } as const;
+const DELETE_FORBIDDEN = { status: 403, body: "정산 등록 내역은 경영지원부와 시스템관리자만 지울 수 있습니다." } as const;
 
 /** 등록 내역을 지울 수 있는 사람 — 경영지원부 역할 (팀장님 2026-12-15). */
-export const mayDeleteSettlements = (who: Pick<NeotmsCaller, "roleName">): boolean => isFinanceRole(who.roleName);
+/** 정산 등록 내역 삭제 — 경영지원부 역할과 시스템관리자 (팀장님 2026-12-15). */
+export const mayDeleteSettlements = (who: Pick<NeotmsCaller, "roleName" | "roleCode" | "attributes" | "isSuperuser">): boolean =>
+  isFinanceRole(who.roleName) || isAdmin(who);
 
 const num = (x: unknown): number => (x === null || x === undefined ? 0 : Number(x));
 const numOrNull = (x: unknown): number | null => (x === null || x === undefined ? null : Number(x));

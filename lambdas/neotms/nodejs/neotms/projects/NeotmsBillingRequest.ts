@@ -29,7 +29,7 @@ const SYSADMIN_ROLE = "NEOTMS_SYSADMIN";
 const SALES_ROLE = "SALES_MGR";
 
 type Who = Pick<NeotmsCaller, "roleCode" | "attributes" | "isSuperuser">;
-const isAdmin = (who: Who): boolean =>
+export const isAdmin = (who: Who): boolean =>
   who.roleCode === SYSADMIN_ROLE || who.isSuperuser || who.attributes.has(NEOTMS_USER_ATTRIBUTE_SUPERUSER);
 /** [청구] 버튼 — 영업담당 역할의 모든 사람과 시스템관리자 (팀장님 2026-12-04). */
 export const mayRequestBilling = (who: Who): boolean => isAdmin(who) || who.roleCode === SALES_ROLE;

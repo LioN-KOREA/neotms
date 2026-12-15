@@ -161,10 +161,15 @@ describe("judgeBulk (VAT incl., 2026-12-15)", () => {
     expect(parseEntryKey("x7")).toBeNull();
   });
   test("delete: 경영지원부 role only", () => {
-    expect(mayDeleteSettlements({ roleName: "경지부" })).toBe(true);
-    expect(mayDeleteSettlements({ roleName: "경영지원부" })).toBe(true);
-    expect(mayDeleteSettlements({ roleName: "시스템관리자" })).toBe(false);
-    expect(mayDeleteSettlements({ roleName: null })).toBe(false);
+    const who = (roleName: string | null, roleCode: string | null = null, isSuperuser = false) =>
+      ({ roleName, roleCode, isSuperuser, attributes: new Set<string>() }) as never;
+    expect(mayDeleteSettlements(who("경지부"))).toBe(true);
+    expect(mayDeleteSettlements(who("경영지원부"))).toBe(true);
+    // 시스템관리자도 지운다 (팀장님 2026-12-15)
+    expect(mayDeleteSettlements(who("시스템관리자", "NEOTMS_SYSADMIN"))).toBe(true);
+    expect(mayDeleteSettlements(who(null, null, true))).toBe(true);
+    expect(mayDeleteSettlements(who("영업담당", "SALES_MGR"))).toBe(false);
+    expect(mayDeleteSettlements(who(null))).toBe(false);
   });
   test("entry: supply-only line shown VAT incl. by the project ratio, whole line = due", () => {
     const base = { key: "b1", created_at: "2026-12-01T00:00:00Z", created_by: "kim", created_name: "김재윤", day: "2026-12-01", customer_id: "10", cus_name: "라", project_id: "5", prj_code: "P", prj_name: "p", type: "계좌송금", supply: 1000, vat: 100, due_supply: 500, memo: null };

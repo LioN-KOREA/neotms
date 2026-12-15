@@ -3,7 +3,7 @@
  *
  * TMS 에서 등록한 정산(프로젝트 상세·수정창의 정산 줄, 정산 등록 창 — PRCODE 줄은 프로젝트, 없는 줄은 업체 정산)과 이월금 설정을
  * 한 줄씩: 등록일시 / 정산일 / 거래처명 / PRCODE / 프로젝트명 / 유형 / 금액(부가세 포함) / 등록자 / [삭제].
- * 삭제는 경영지원부 역할만 (서버가 canDelete 로 알려 줌, 확인창). 프로젝트 정산 줄을 지우면 그 프로젝트 정산상태가 다시 계산된다.
+ * 삭제는 경영지원부 역할과 시스템관리자만 (서버가 canDelete 로 알려 줌, 확인창). 프로젝트 정산 줄을 지우면 그 프로젝트 정산상태가 다시 계산된다.
  */
 import { useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
@@ -158,7 +158,7 @@ export function SettlementEntriesTab({ enabled }: { enabled: boolean }) {
           {rows.length}건 · 금액 합 {money(total)} (부가세 포함)
         </span>
         <span className={ui.spacer} />
-        {canDelete ? null : <span className={ui.hint}>삭제는 경영지원부만 할 수 있습니다.</span>}
+        {canDelete ? null : <span className={ui.hint}>삭제는 경영지원부와 시스템관리자만 할 수 있습니다.</span>}
       </div>
 
       <div className={`${ui.cardBodyFlush} ${ui.tableWrap}`}>
