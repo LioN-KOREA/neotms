@@ -190,7 +190,7 @@ describe("타PM 시트 묶음 (2026-12-02)", () => {
     expect(v).toContain("style={{ background: props.tag[0], color: props.tag[1] }}");
   });
   test("다른 PM 의 인계도 받을 수 있다 (HandoverSheet staffId=owner)", () => {
-    expect(v).toContain("<HandoverSheet staffId={owner}");
+    expect(v).toContain("staffId={owner}"); expect(v).toContain("<HandoverSheet");
   });
 });
 

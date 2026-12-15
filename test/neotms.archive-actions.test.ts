@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { firstEmptySlots, freeRowOfArchive, rawOfShown, slotsBelowLast } from "../frontend/src/features/pmsheet/archiveActions";
+import type { PmFreeRow } from "../frontend/src/apis/pmsheet.types";
+import { firstEmptySlots, freeRowOfArchive, planLanding, rawOfShown } from "../frontend/src/features/pmsheet/archiveActions";
 
 /* 완료 업무 [내 업무 이동]·[추가 업무] (팀장님 2026-12-02). */
 const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
@@ -69,14 +70,36 @@ describe("보관 행 → 빈 줄", () => {
   });
 });
 
-describe("추가 업무 자리 — 입력된 마지막 행 아래 (2026-12-15)", () => {
-  test("중간 빈 줄은 건너뛰고 맨 아래부터", () => {
-    const jobs = [
-      { jobId: "1", ordNo: 0 },
-      { jobId: "2", ordNo: 4 },
+describe("들어오는 행 자리 — 구분선 위 첫 전체 공란 행 (2026-12-15)", () => {
+  const jobs = [
+    { jobId: "1", ordNo: 0 },
+    { jobId: "2", ordNo: 2 },
+  ];
+  test("색만 칠한 줄도 공란, 구분선 위에서 위부터", () => {
+    const free: PmFreeRow[] = [
+      { pos: 1, values: {}, styles: { remark: { bg: "#eee" } } },
+      { pos: 3, values: { remark: "글" } },
+      { pos: 5, values: {}, divider: "rainbow" as const },
     ];
-    expect(slotsBelowLast(jobs, [{ pos: 6, values: { remark: "x" } }, { pos: 9, values: {} }], 2)).toEqual([7, 8]);
-    expect(slotsBelowLast([], [], 1)).toEqual([0]);
+    const p = planLanding(jobs, free, 2);
+    expect(p.slots).toEqual([1, 4]);
+    // 색만 칠한 줄은 자리를 내주고 사라진다
+    expect(p.freeRows.find((f) => f.pos === 1)).toBeUndefined();
+  });
+  test("구분선 위에 공란이 없으면 구분선 바로 위에 끼우고 아래를 민다", () => {
+    const free: PmFreeRow[] = [
+      { pos: 1, values: { remark: "a" } },
+      { pos: 3, values: {}, divider: "rainbow" as const },
+      { pos: 4, values: { remark: "아래" } },
+    ];
+    const p = planLanding(jobs, free, 1);
+    expect(p.slots).toEqual([3]);
+    expect(p.freeRows.find((f) => f.divider)?.pos).toBe(4);
+    expect(p.freeRows.find((f) => f.values.remark === "아래")?.pos).toBe(5);
+  });
+  test("구분선이 없으면 위에서부터 첫 공란, 없으면 맨 아래 다음", () => {
+    expect(planLanding(jobs, [{ pos: 1, values: { remark: "a" } }], 2).slots).toEqual([3, 4]);
+    expect(planLanding([], [], 1).slots).toEqual([0]);
   });
 });
 
@@ -109,7 +132,7 @@ describe("화면 연결", () => {
     expect(a).toContain("i === moveAfter ? <th key=\"__move\">이동</th> : null");
     expect(a).toContain("onClick={() => void run('move', selected)}");
     expect(a).toContain("message: `${n}건을 내 업무에 복사합니다.`");
-    expect(a).toContain("await orderPmRows(owner, jobs.map((j) => ({ jobId: j.jobId, ordNo: j.pos })))");
+    expect(a).toContain("if (ordered.length > 0) await orderPmRows(owner, ordered)");
     expect(read("frontend/src/features/pmsheet/PmSheet.tsx")).toContain("unsorted: zoneSlots,");
   });
 });

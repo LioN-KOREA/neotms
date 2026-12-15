@@ -26,7 +26,7 @@ import {
 import { askConfirm } from '@/shared/ui/dialogs'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { todayKst } from '@/shared/utils/format'
-import { COPY_REMARK, COPY_STATE, firstEmptySlots, freeRowOfArchive, slotsBelowLast } from './archiveActions'
+import { COPY_REMARK, COPY_STATE, freeRowOfArchive, planLanding } from './archiveActions'
 import { archiveLines, defaultCollapsed, visibleLines } from './archiveModel'
 import { TOOL_ICONS } from './menuIcons'
 import { buildColumns, mergeStyle, type SheetMode } from './sheetColumns'
@@ -160,8 +160,9 @@ export function ArchiveSheet(props: {
     try {
       const items = inOrder(list)
       const fresh = await fetchSheetOf(sheetMode, props.staffId)
-      // 추가 업무는 입력된 마지막 행 아래에 (팀장님 2026-12-15), 내 업무 이동은 앞쪽 빈 자리부터.
-      const slots = (mode === 'copy' ? slotsBelowLast : firstEmptySlots)(fresh.rows, fresh.prefs.view?.freeRows, items.length)
+      // 이동·추가 업무 모두 위에서부터 구분선 위의 첫 전체 공란 행 — 없으면 구분선 바로 위에 끼운다 (팀장님 2026-12-15).
+      const plan = planLanding(fresh.rows, fresh.prefs.view?.freeRows, items.length)
+      const slots = plan.slots
       const today = todayKst()
       const made: PmFreeRow[] = []
       const jobs: { id: string; jobId: string; pos: number }[] = []
@@ -175,13 +176,15 @@ export function ArchiveSheet(props: {
         }
       })
       // 빈 줄을 먼저 쓰고 그다음 보관 행을 지운다 — 중간에 끊겨도 잃지 않게(두 군데 남을 뿐).
-      if (made.length > 0) {
-        await writePmPref(owner, prefKindFor(sheetMode, 'view'), { ...(fresh.prefs.view ?? {}), freeRows: [...(fresh.prefs.view?.freeRows ?? []), ...made] })
+      // 구분선 위에 끼웠으면 아래 행(빈 줄·작업)이 한 줄씩 밀린 배치까지 함께 저장한다.
+      const shifted = fresh.rows.filter((j) => plan.jobPos.has(j.jobId) && plan.jobPos.get(j.jobId) !== j.ordNo).map((j) => ({ jobId: j.jobId, ordNo: plan.jobPos.get(j.jobId)! }))
+      const nextFree = [...plan.freeRows, ...made]
+      if (made.length > 0 || JSON.stringify(plan.freeRows) !== JSON.stringify(fresh.prefs.view?.freeRows ?? [])) {
+        await writePmPref(owner, prefKindFor(sheetMode, 'view'), { ...(fresh.prefs.view ?? {}), freeRows: nextFree })
       }
-      if (jobs.length > 0) {
-        await undoArchivePmRows(owner, jobs.map((j) => j.id), jobs.map((j) => j.jobId))
-        await orderPmRows(owner, jobs.map((j) => ({ jobId: j.jobId, ordNo: j.pos })))
-      }
+      if (jobs.length > 0) await undoArchivePmRows(owner, jobs.map((j) => j.id), jobs.map((j) => j.jobId))
+      const ordered = [...shifted, ...jobs.map((j) => ({ jobId: j.jobId, ordNo: j.pos }))]
+      if (ordered.length > 0) await orderPmRows(owner, ordered)
       if (freeIds.length > 0) await undoArchivePmRows(owner, freeIds, [])
       if (mode === 'move') setPicked(new Set([...picked].filter((x) => !list.some((r) => r.id === x))))
       await Promise.all([

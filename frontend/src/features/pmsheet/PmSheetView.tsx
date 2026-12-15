@@ -52,7 +52,7 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
   const kinds = sales ? KINDS.filter(([id]) => id !== 'handover') : KINDS
   const [tab, setTab] = useState<Tab>({ owner: null, kind: 'mine' })
   /** 완료 업무에서 옮기거나 복사한 행의 자리 — 내 업무에서 굵은 테두리로 (팀장님 2026-12-15). */
-  const [landed, setLanded] = useState<{ owner: string | null; positions: number[] } | null>(null)
+  const [landed, setLanded] = useState<{ owner: string | null; positions?: number[]; jobIds?: string[] } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pickOpen, setPickOpen] = useState(false)
@@ -139,7 +139,7 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
             onNotice={show}
             onError={fail}
             toolbarStart={owner ? <OwnerBadge name={nameOf(owner)} /> : undefined}
-            landed={landed && landed.owner === owner ? landed.positions : undefined}
+            landed={landed && landed.owner === owner ? landed : undefined}
             onLandedSeen={() => setLanded(null)}
           />
         ) : null}
@@ -150,7 +150,16 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
                 <OwnerBadge name={nameOf(owner)} /> 앞으로 온 인계입니다. 여기서 받으면 {nameOf(owner)} 님의 시트로 들어갑니다.
               </p>
             ) : null}
-            <HandoverSheet staffId={owner} onNotice={show} onError={fail} />
+            <HandoverSheet
+              staffId={owner}
+              onNotice={show}
+              onError={fail}
+              onAccepted={(jobId) => {
+                // 인계 받기 → 내 업무로 넘어가 들어온 행을 강조 (팀장님 2026-12-15).
+                setLanded({ owner, jobIds: [jobId] })
+                setTab({ owner, kind: 'mine' })
+              }}
+            />
           </div>
         ) : null}
         {view.kind === 'archive' ? <ArchiveSheet
@@ -297,7 +306,7 @@ function SheetPane(props: {
   onNotice: (m: string) => void
   onError: (m: string) => void
   toolbarStart?: ReactNode
-  landed?: number[]
+  landed?: { positions?: number[]; jobIds?: string[] }
   onLandedSeen?: () => void
 }) {
   const q = useSheetOf(props.mode, props.staffId)

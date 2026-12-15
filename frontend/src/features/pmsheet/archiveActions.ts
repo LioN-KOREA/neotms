@@ -13,7 +13,7 @@
  * 이 파일은 화면 코드를 가져오지 않는다 — 서버 테스트가 그대로 시험한다.
  */
 import type { PmFreeRow, PmStyle } from '../../apis/pmsheet.types'
-import { layoutPositions, liveFreeRows } from './freeRows'
+import { applySlots, layoutPositions, liveFreeRows, placeInBlanks, slotsOf } from './freeRows'
 
 /** 열의 종류만 — sheetColumns 를 가져오지 않으려고. */
 export interface ColumnKind {
@@ -106,18 +106,22 @@ export function firstEmptySlots(
 }
 
 /**
- * 추가 업무 자리 (팀장님 2026-12-15) — 중간 빈 줄에 끼우지 않고, 입력된 마지막 행 바로 아래부터 `n` 개.
- * 입력된 행 = 작업 행·글/꾸밈이 있는 빈 줄.
+ * 완료 업무 → 내 업무 (이동·추가 업무) 자리 (팀장님 2026-12-15) — 인계 받기와 같은 규칙(freeRows.placeInBlanks):
+ * 위에서부터 구분선 위의 첫 전체 공란 행, 없으면 구분선 바로 위에 끼운다.
+ * 돌려주는 `slots` 는 들어올 행들의 새 자리, `jobPos`·`freeRows` 는 끼워 넣느라 밀린 기존 행까지 반영한 새 배치.
  */
-export function slotsBelowLast(
+export function planLanding(
   jobs: readonly { jobId: string; ordNo: number | null; mergedInto?: string | null }[],
   freeRows: readonly PmFreeRow[] | undefined,
   n: number,
-): number[] {
+): { slots: number[]; jobPos: Map<string, number>; freeRows: PmFreeRow[] } {
   const ids = new Set(jobs.map((j) => j.jobId))
   const top = jobs.filter((j) => !(j.mergedInto && ids.has(j.mergedInto)))
   const live = liveFreeRows(freeRows)
   const { posOf } = layoutPositions(top.map((j) => ({ jobId: j.jobId, ordNo: j.ordNo })), live)
-  const last = Math.max(-1, ...posOf.values(), ...live.map((r) => r.pos))
-  return Array.from({ length: n }, (_v, i) => last + 1 + i)
+  const marks = Array.from({ length: n }, (_v, i) => `n:${String(i)}`)
+  const order = placeInBlanks(slotsOf(posOf, live), marks, live)
+  const slots = marks.map((m) => order.indexOf(m))
+  const r = applySlots(order.map((s) => (s.startsWith('n:') ? 'f:-1' : s)), live)
+  return { slots, jobPos: r.jobPos, freeRows: r.freeRows }
 }

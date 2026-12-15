@@ -110,7 +110,6 @@ import {
   type DividerGroup,
   dividerBackground,
   labelsBelow,
-  placeAboveDivider,
   relayoutZone,
   type DividerStyle,
 } from './divider'
@@ -126,6 +125,7 @@ import {
   layoutPositions,
   liveFreeRows,
   placeAfter,
+  placeInBlanks,
   removeSlots,
   reorderSlots,
   setFreeNote,
@@ -228,7 +228,7 @@ interface Props {
   /** 시트 종류 — 영업 업무 워크시트면 'sales' (팀장님 2026-12-03). 열·설정 문서가 다르다. */
   mode?: SheetMode
   /** 완료 업무에서 옮기거나 복사해 온 행의 자리 — 굵은 테두리, 그 행을 누르면 사라진다 (팀장님 2026-12-15). */
-  landed?: readonly number[]
+  landed?: { positions?: readonly number[]; jobIds?: readonly string[] }
   /** 강조가 모두 사라졌을 때. */
   onLandedSeen?: () => void
 }
@@ -307,7 +307,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const [focusLocation, setFocusLocation] = useState<CellLocation | undefined>(undefined)
   const [flash, setFlash] = useState<string | null>(null)
   /* 완료 업무에서 온 행 강조 (팀장님 2026-12-15) — 자리(pos) 로 기억. 자리 → 행 id 는 그릴 때마다. */
-  const [landedPos, setLandedPos] = useState<ReadonlySet<number>>(() => new Set(landed ?? []))
+  const [landedPos, setLandedPos] = useState<ReadonlySet<number>>(() => new Set(landed?.positions ?? []))
+  /** 인계 받기로 들어온 작업 행 — 작업 id 로 (팀장님 2026-12-15). */
+  const [landedJobs, setLandedJobs] = useState<ReadonlySet<string>>(() => new Set(landed?.jobIds ?? []))
   /** 처음 스크롤용 포커스가 이미 지나갔는지 — 그 한 번은 '누른 것' 으로 치지 않는다. */
   const [landedArmed, setLandedArmed] = useState(false)
   const [todayOpen, setTodayOpen] = useState(false)
@@ -441,14 +443,14 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const layout = layoutPositions(topJobs.map((r) => ({ jobId: r.jobId, ordNo: r.ordNo })), freeRows)
   /** 강조할 자리 → 행 id (작업 행이면 작업 id, 아니면 빈 줄 id). */
   const landedIds = (() => {
-    if (landedPos.size === 0) return new Set<string>()
-    const out = new Set<string>()
+    const out = new Set<string>([...landedJobs].filter((id) => layout.posOf.has(id)))
+    if (landedPos.size === 0) return out
     const jobAt = new Map([...layout.posOf].map(([id, p]) => [p, id]))
     for (const p of landedPos) out.add(jobAt.get(p) ?? freeRowId(p))
     return out
   })()
-  const firstLanded = landedPos.size > 0 ? Math.min(...landedPos) : null
-  const firstLandedId = firstLanded === null ? null : ([...layout.posOf].find(([, p]) => p === firstLanded)?.[0] ?? freeRowId(firstLanded))
+  const posOfId = (id: string) => (isFreeRowId(id) ? freePosOf(id) : (layout.posOf.get(id) ?? Number.MAX_SAFE_INTEGER))
+  const firstLandedId = landedIds.size === 0 ? null : [...landedIds].reduce((a, b) => (posOfId(b) < posOfId(a) ? b : a))
   const landedCol = columns[0]?.key ?? 'rowNo'
   // 처음 한 번 — 놓인 첫 행이 보이게 그 칸으로 옮긴다 (이 포커스는 '누른 것' 으로 치지 않는다).
   const landedScrolled = useRef(false)
@@ -648,13 +650,16 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       order = moveIntoSpan(order, [jobId], span)
       moved = true
     }
-    // 일반 인계 행은 구분선 위로 (팀장님 2026-11-30) — 라벨 규칙으로 라벨에 들어간 것은 예외.
-    if (dividerSlot) {
-      const inLabel = new Set(labelSpans(order, freeRows, labels).flatMap((sp) => [sp.start, ...sp.members, sp.end]))
-      const plain = fresh.filter((id) => !inLabel.has(id))
-      const r = placeAboveDivider(order, dividerSlot, plain, (slot) => !freeAt(slot) && !labelOf.has(slot))
-      if (r.moved) {
-        order = r.order
+    // 일반 인계 행 (팀장님 2026-11-30, 2026-12-15) — 위에서부터 구분선 위의 첫 전체 공란 행(색만 칠한 줄 포함)으로,
+    // 공란이 없으면 구분선 바로 위에 끼운다. 라벨 규칙으로 라벨에 들어간 것은 예외.
+    const inLabel = new Set(labelSpans(order, freeRows, labels).flatMap((sp) => [sp.start, ...sp.members, sp.end]))
+    const plain = fresh.filter((id) => !inLabel.has(id))
+    if (plain.length > 0) {
+      const next = placeInBlanks(order, plain, freeRows, (slot) => labelOf.has(slot))
+      while (next.length > 0 && next[next.length - 1] === 'f:-1') next.pop()
+      const same = next.length === order.length && next.every((s, i) => s === order[i] || (isFreeRowId(s) && isFreeRowId(order[i] ?? '') && !freeAt(s) && !freeAt(order[i] ?? '')))
+      if (!same) {
+        order = next
         moved = true
       }
     }
@@ -2149,16 +2154,19 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
   const onFocusLocationChanged = (loc: CellLocation) => {
     const jobId = String(loc.rowId)
+    // 코드로 정한 포커스(focusLocation)가 남아 있으면 ReactGrid 가 그리 되돌린다 — 누른 칸으로 맞춰 둔다 (2026-12-15).
+    if (focusLocation && (focusLocation.rowId !== loc.rowId || focusLocation.columnId !== loc.columnId)) setFocusLocation({ rowId: loc.rowId, columnId: loc.columnId })
     // 강조된 행을 누르면 그 행의 강조를 끈다. 처음 스크롤로 옮긴 포커스(첫 행의 행ID 칸)는 누른 것으로 치지 않는다.
-    if (landedPos.size > 0 && !landedArmed && jobId === firstLandedId && String(loc.columnId) === landedCol) setLandedArmed(true)
-    else if (landedPos.size > 0) {
+    if (landedIds.size > 0 && !landedArmed && jobId === firstLandedId && String(loc.columnId) === landedCol) setLandedArmed(true)
+    else if (landedIds.has(jobId)) {
       const p = isFreeRowId(jobId) ? freePosOf(jobId) : layout.posOf.get(jobId)
-      if (p !== undefined && landedPos.has(p)) {
-        const next = new Set(landedPos)
-        next.delete(p)
-        setLandedPos(next)
-        if (next.size === 0) onLandedSeen?.()
-      }
+      const nextPos = new Set(landedPos)
+      if (p !== undefined) nextPos.delete(p)
+      const nextJobs = new Set(landedJobs)
+      nextJobs.delete(jobId)
+      setLandedPos(nextPos)
+      setLandedJobs(nextJobs)
+      if (nextPos.size === 0 && nextJobs.size === 0) onLandedSeen?.()
     }
     const colKey = String(loc.columnId)
     if (colKey !== RH && jobId !== HEADER && jobId !== LETTERS) {

@@ -207,3 +207,44 @@ export function shiftYmd(ymd: string, days: number): string | null {
   const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + days))
   return d.toISOString().slice(0, 10)
 }
+
+/**
+ * 전체 공란 행 (팀장님 2026-12-15) — 글·라벨·구분선·메모가 없는 빈 줄. 색·테두리만 칠한 줄도 공란으로 본다
+ * (그 자리에 행이 놓이면 꾸밈은 놓인 행의 것으로 바뀐다).
+ */
+export const isBlankFreeRow = (r: PmFreeRow | undefined): boolean =>
+  !r ||
+  (!r.label &&
+    !r.divider &&
+    !Object.values(r.values ?? {}).some((v) => String(v ?? '').trim() !== '') &&
+    !Object.values(r.notes ?? {}).some((n) => String(n ?? '').trim() !== ''))
+
+/**
+ * 내 업무에 새로 들어오는 행의 자리 (팀장님 2026-12-15) — 인계 받기·완료 업무 이동·추가 업무 공통.
+ * `ids` 를 하나씩, 위에서부터 **구분선 위의 첫 전체 공란 행**에 놓는다. 구분선 위에 공란이 없으면 구분선 바로 위에
+ * 끼워 구분선을 한 줄 밀고, 구분선이 없으면 맨 아래 다음 줄. 이미 `order` 에 있는 id 는 먼저 그 자리를 비운다.
+ * `blocked(slot)` 이 참인 자리(라벨 안 등)는 건너뛴다. 라벨 '인계 건 배치' 로 라벨에 들어가는 행은 부르는 쪽에서 뺀다.
+ */
+export function placeInBlanks(
+  order: readonly string[],
+  ids: readonly string[],
+  freeRows: readonly PmFreeRow[],
+  blocked: (slot: string) => boolean = () => false,
+): string[] {
+  const out = [...order]
+  const byPos = new Map(freeRows.map((r) => [r.pos, r]))
+  const div = freeRows.find((r) => r.divider && Number.isInteger(r.pos) && r.pos >= 0)
+  const divId = div ? freeRowId(div.pos) : null
+  const blank = (s: string) => s === 'f:-1' || (isFreeRowId(s) && s !== divId && !blocked(s) && isBlankFreeRow(byPos.get(freePosOf(s))))
+  for (const id of ids) {
+    const at = out.indexOf(id)
+    if (at >= 0) out[at] = 'f:-1'
+    const d = divId ? out.indexOf(divId) : -1
+    const end = d >= 0 ? d : out.length
+    const gap = out.slice(0, end).findIndex(blank)
+    if (gap >= 0) out[gap] = id
+    else if (d >= 0) out.splice(d, 0, id)
+    else out.push(id)
+  }
+  return out
+}

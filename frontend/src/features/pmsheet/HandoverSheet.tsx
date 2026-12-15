@@ -39,7 +39,13 @@ function str(v: unknown): string {
   return v === null || v === undefined ? '' : String(v)
 }
 
-export function HandoverSheet(props: { staffId: string | null; onNotice: (m: string) => void; onError: (m: string) => void }) {
+export function HandoverSheet(props: {
+  staffId: string | null
+  onNotice: (m: string) => void
+  onError: (m: string) => void
+  /** 새 인계를 받았을 때 — 내 업무로 넘어가 그 행을 강조한다 (팀장님 2026-12-15). 재인계 확인은 넘어가지 않는다. */
+  onAccepted?: (jobId: string) => void
+}) {
   const q = usePendingHandovers(props.staffId)
   const answer = useAnswerHandover()
   const [replying, setReplying] = useState<{ item: Pending; action: 'revision' | 'reject' } | null>(null)
@@ -49,6 +55,7 @@ export function HandoverSheet(props: { staffId: string | null; onNotice: (m: str
     try {
       await answer.mutateAsync({ id: item.id, action: 'accept', reply: null })
       props.onNotice(item.rehandover ? `${item.row.jobCode} 재인계를 확인했습니다.` : `${item.row.jobCode} 인계를 받았습니다. "내 업무" 시트에 들어갔습니다.`)
+      if (!item.rehandover) props.onAccepted?.(item.row.jobId)
     } catch (err) {
       props.onError(err instanceof Error ? err.message : '처리하지 못했습니다.')
     }

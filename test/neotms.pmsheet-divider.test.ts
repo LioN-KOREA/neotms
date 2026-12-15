@@ -96,7 +96,7 @@ describe("divider wiring (2026-11-30)", () => {
     expect(sheet).toContain("구분선 위의 별도 관리 프로젝트");
     expect(sheet).toContain("height: String(r.rowId) === dividerSlot && dividerStyle ? h + Math.round(DIVIDER_H * z) : h");
     expect(sheet).toContain("withGroupEdges(c.style, { l: ci === 0, r: ci === cells.length - 1, t: true, b: true }, color, '2px')");
-    expect(sheet).toContain("placeAboveDivider(order, dividerSlot, plain,");
+    expect(sheet).toContain("placeInBlanks(order, plain, freeRows,");
     // 실행취소·재실행은 한 줄로 차례로 — 앞 저장이 끝난 뒤 (2026-12-01)
     expect(sheet).toContain("historyQueue.current = historyQueue.current.then(async () => {");
     expect(sheet).toContain("for (let i = 0; i < 320 && busy(); i++)");
