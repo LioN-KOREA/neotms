@@ -132,8 +132,11 @@ describe("영업 시트 탭·완료 업무 (2026-12-03, db/025)", () => {
     expect(v).toContain("{props.sales ? '타 영업 업무' : '타PM 업무'}");
     expect(src("frontend/src/routes.tsx")).toContain('<PmSheetView key="sales" mode="sales" />');
   });
-  test("archive: 정산된 행 + 고른 행, kept apart by sheet kind", () => {
-    expect(src("frontend/src/features/pmsheet/PmSheet.tsx")).toContain("!inLabel.has(r.jobId) && (inScope(r, scope) || picked.includes(r.jobId))");
+  test("archive: 완료 + 전체 청구 요청 이상 (2026-12-15), 우클릭 선택 행, kept apart by sheet kind", () => {
+    const sheet = src("frontend/src/features/pmsheet/PmSheet.tsx");
+    expect(sheet).toContain("(jobState ?? '').trim() === '완료' && SALES_ARCHIVE_BILL.has(billState ?? '')");
+    expect(sheet).toContain("new Set(['전체 청구 요청', '일부 발행', '전체 발행'])");
+    expect(sheet).toContain("pickedMode ? archivePicked.includes(r.jobId) : salesReady(r.jobState, r.billState)");
     expect(src("db/025_archive_sheet_kind.sql")).toContain("ADD COLUMN IF NOT EXISTS sheet text NOT NULL DEFAULT 'pm'");
     const d = src("lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops.ts");
     expect(d).toContain("WHERE staff_id = :staff_id AND sheet = :sheet");
@@ -265,6 +268,16 @@ describe("영업 시트 금액 고치기 (2026-12-04)", () => {
     expect(sheetMoneyPatch(job, false, "salesPrice", "1")).toHaveProperty("error");
     expect(sheetMoneyPatch(job, true, "salesPrice", "-1")).toHaveProperty("error");
     expect(sheetMoneyPatch(job, true, "salesDis", "200000")).toHaveProperty("error");
+  });
+});
+
+describe("작업 진행상태 청구 단계 빼기 (db/046)", () => {
+  test("동기화 함수는 아무것도 바꾸지 않고, 옛 청구 상태는 '완료' 로", () => {
+    const sql = readFileSync(path.join(__dirname, "../db/046_job_state_no_billing.sql"), "utf8");
+    expect(sql).toContain("CREATE OR REPLACE FUNCTION neotms_billing_sync_project(pid bigint, actor text DEFAULT NULL)");
+    expect(sql).not.toMatch(/UPDATE job SET job_state = want/);
+    expect(sql).toContain("UPDATE job SET job_state = '완료'");
+    expect(sql).toContain("WHERE job_state IN ('일부청구', '전체청구')");
   });
 });
 

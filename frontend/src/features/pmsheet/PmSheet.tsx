@@ -16,7 +16,7 @@ import { useSelectionStat } from '@/shared/ui/useSelectionStat'
 import { CopyMarquee } from './CopyMarquee'
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
-import { useQueryClient } from '@tanstack/react-query'
+import { useQueries, useQueryClient } from '@tanstack/react-query'
 import {
   ReactGrid,
   type CellChange,
@@ -159,7 +159,7 @@ import css from './PmSheet.module.css'
 import { XlsxDownloadButton } from './XlsxDownloadButton'
 import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
 import { SheetPoModal } from './SheetPoModal'
-import { prepayUse, salesArchiveKind } from './settle'
+import { prepayUse } from './settle'
 import { BillingRequestModal } from '@/features/projects/BillingRequestModal'
 import { sheetMoneyPatch, type SheetMoneyKey } from '@/features/jobs/sheetMoney'
 import { ProjectFormModal } from '@/features/projects/ProjectFormModal'
@@ -341,12 +341,15 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   /** 업무 칸 한 번 클릭 — 작업 종류 목록 (팀장님 2026-11-26). */
   const [taskMenu, setTaskMenu] = useState<{ jobId: string; x: number; y: number } | null>(null)
   const workOptions = useCodeOptions(CODE_DOMAIN.WORK).options
-  /** [아카이빙] 확인 창. */
-  const [archiveAsk, setArchiveAsk] = useState(false)
-  /** 영업 시트 [아카이빙] 을 누를 때 고른 행 (2026-12-03) — 정산된 행과 함께 옮긴다. */
+  /**
+   * [아카이빙] 확인 창. 'cond' = 도구모음 [아카이빙] (조건에 맞는 행), 'picked' = 행 우클릭 '선택 행 아카이빙'
+   * (영업 시트, 팀장님 2026-12-15 — 고른 행을 조건 없이).
+   */
+  const [archiveAsk, setArchiveAsk] = useState<'cond' | 'picked' | null>(null)
+  /** 행 우클릭 '선택 행 아카이빙' 으로 고른 행. */
   const [archivePicked, setArchivePicked] = useState<string[]>([])
-  /** 영업 시트 아카이빙 범위 (팀장님 2026-12-03) — 정산 완료(계산서 발행·카드 결제·나라빌 청구) / 선결제 소진. */
-  const [archiveScope, setArchiveScope] = useState({ settled: true, prepay: true })
+  /** 영업 시트 진행 상태(작업 진행상태) 칸 한 번 클릭 목록 (팀장님 2026-12-15). */
+  const [jobStateMenu, setJobStateMenu] = useState<{ rowId: string; x: number; y: number } | null>(null)
   const [archiving, setArchiving] = useState(false)
   const mouse = useRef({ x: 200, y: 200 })
   /* 오늘/지금 색칠이 시간이 흐르면 바뀌도록 1분마다 시계를 다시 읽는다. */
@@ -404,6 +407,27 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   /* 빈 줄 — 작업 행 사이·아래의 자리. 글을 적을 수 있고, 새 인계 작업은 아무것도 없는 첫 자리에 들어간다. */
   const freeRows = liveFreeRows(prefs.view?.freeRows)
   const topJobs = sheet.rows.filter((r) => !(r.mergedInto && rowById.has(r.mergedInto)))
+  /*
+   * 영업 시트 임의 입력 행 — PRCODE 를 적으면 그 프로젝트의 청구상태를 청구 칸에 보이고 [청구] 도 된다 (팀장님 2026-12-15).
+   * 코드마다 프로젝트 목록 검색으로 찾는다 (코드가 정확히 같은 것).
+   */
+  const freeCodes = mode === 'sales' ? [...new Set(freeRows.map((f) => (f.values.prjCode ?? '').trim().toUpperCase()).filter(Boolean))] : []
+  const freeProjectQueries = useQueries({
+    queries: freeCodes.map((code) => ({
+      queryKey: [...FREE_PROJECT_KEY, code],
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const page = await fetchProjects({ q: code, limit: 20 }, signal)
+        const hit = page.items.find((p) => p.prjCode.trim().toUpperCase() === code)
+        return hit ? { id: hit.id, prjCode: hit.prjCode, billState: hit.prjBillState ?? null } : null
+      },
+      staleTime: 30_000,
+    })),
+  })
+  const freeProjectOf = (f: { values: Record<string, string | undefined> }) => {
+    const code = (f.values.prjCode ?? '').trim().toUpperCase()
+    const i = code ? freeCodes.indexOf(code) : -1
+    return i >= 0 ? (freeProjectQueries[i]?.data ?? null) : null
+  }
   const layout = layoutPositions(topJobs.map((r) => ({ jobId: r.jobId, ordNo: r.ordNo })), freeRows)
   /* 별도 관리 프로젝트 라벨 (팀장님 2026-11-30) — 묶음은 자리(시작 행 … 끝 행)로 정해진다. */
   const labels: PmLabel[] = prefs.view?.labels ?? []
@@ -1254,27 +1278,29 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const inLabel = new Set(spans.flatMap((sp) => [sp.start, ...sp.members, sp.end]))
   const archiveSpans = spans.filter((sp) => labelStateOf.get(sp.id)?.shown === '완료')
   /*
-   * 영업 업무 워크시트 (팀장님 2026-12-03): 진행 상태 칸이 없으니 아카이빙 창에서 고른 범위 + 누를 때 고른 행.
-   *   범위: 정산 완료(정산상태 '전체 정산', db/027) / 선결제 소진(선결제로 다 소진) — `salesArchiveKind`.
-   * 정산은 프로젝트 단위라 같은 프로젝트의 행이 함께 넘어간다.
+   * 영업 업무 워크시트 아카이빙 (팀장님 2026-12-15 — 2026-12-03 범위 창 대신):
+   *   [아카이빙] = 아래 둘을 모두 갖춘 행 — 진행 상태(D, 작업 진행상태)가 '완료' 이고, 프로젝트 청구상태가
+   *   '전체 청구 요청' · '일부 발행' · '전체 발행'. 임의 입력 행은 D 칸 글이 '완료' 이고 적은 PRCODE 프로젝트의 청구상태로 본다.
+   *   행 우클릭 '선택 행 아카이빙' = 고른 행을 조건 없이 (archiveAsk 'picked').
+   * 별도관리 묶음은 PM 시트와 같이 묶음 상태가 '완료' 면 통째로 ([아카이빙] 때만).
    */
-  const inScope = (r: PmSheetRow, scope: { settled: boolean; prepay: boolean }) => {
-    const kind = salesArchiveKind(r)
-    return (kind === 'settled' && scope.settled) || (kind === 'prepay' && scope.prepay)
-  }
-  const salesArchivable = (r: PmSheetRow, picked: readonly string[], scope = archiveScope) =>
-    !inLabel.has(r.jobId) && (inScope(r, scope) || picked.includes(r.jobId))
-  /** 창에 보일 범위별 행 수 (고른 행·별도관리 묶음 제외). */
-  const salesKindCount = (kind: 'settled' | 'prepay') => topJobs.filter((r) => !inLabel.has(r.jobId) && salesArchiveKind(r) === kind).length
+  const salesReady = (jobState: string | null | undefined, billState: string | null | undefined) =>
+    (jobState ?? '').trim() === '완료' && SALES_ARCHIVE_BILL.has(billState ?? '')
+  const pickedMode = archiveAsk === 'picked'
   const archiveHeads =
     mode === 'sales'
-      ? topJobs.filter((r) => salesArchivable(r, archivePicked))
+      ? topJobs.filter((r) => !inLabel.has(r.jobId) && (pickedMode ? archivePicked.includes(r.jobId) : salesReady(r.jobState, r.billState)))
       : topJobs.filter((r) => (r.pmState ?? '') === DONE_STATE && !inLabel.has(r.jobId))
   const archiveFrees =
     mode === 'sales'
-      ? freeRows.filter((f) => archivePicked.includes(freeRowId(f.pos)) && !inLabel.has(freeRowId(f.pos)))
+      ? freeRows.filter((f) => {
+          const id = freeRowId(f.pos)
+          if (inLabel.has(id)) return false
+          return pickedMode ? archivePicked.includes(id) : salesReady(f.values.jobState, freeProjectOf(f)?.billState)
+        })
       : freeRows.filter((f) => (f.values.pmState ?? '').trim() === DONE_STATE && !inLabel.has(freeRowId(f.pos)))
-  const archiveGroupRows = archiveSpans.reduce((n, sp) => n + 1 + sp.members.length, 0)
+  const archiveSpansNow = pickedMode ? [] : archiveSpans
+  const archiveGroupRows = archiveSpansNow.reduce((n, sp) => n + 1 + sp.members.length, 0)
   const archiveCount = archiveHeads.length + archiveFrees.length + archiveGroupRows
 
   const runArchive = async () => {
@@ -1312,7 +1338,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       if (Object.keys(out).length === 0 && !rowStyle) return null
       return { jobId: null, handoverAt, cells: out, ...(rowStyle ? { rowStyle } : {}) }
     }
-    for (const sp of archiveSpans) {
+    for (const sp of archiveSpansNow) {
       const startRow = rowById.get(sp.start)
       const startFree = freeAt(sp.start)
       const when = startRow ? startRow.handoverAt : startFree ? freeHandover(startFree) : null
@@ -1352,8 +1378,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     setArchiving(true)
     try {
       let made = await doArchive()
-      onNotice(`${String(items.length)}행을 '완료 업무' 시트로 옮겼습니다${archiveSpans.length > 0 ? ` (별도관리 프로젝트 ${String(archiveSpans.length)}묶음 포함)` : ''}. (실행취소로 되돌릴 수 있습니다)`)
-      setArchiveAsk(false)
+      onNotice(`${String(items.length)}행을 '완료 업무' 시트로 옮겼습니다${archiveSpansNow.length > 0 ? ` (별도관리 프로젝트 ${String(archiveSpansNow.length)}묶음 포함)` : ''}. (실행취소로 되돌릴 수 있습니다)`)
+      setArchiveAsk(null)
       // 실행취소: 그때 만든 보관 행을 지우고, 작업 행을 다시 보이게 한 뒤 자리·빈 줄을 옮기기 전으로.
       pushHistory({
         label: '아카이빙',
@@ -2370,6 +2396,23 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
                     stepShown: cellAt?.rowId === entry.id && cellAt.colKey === 'pmState',
                   }
                 : {}),
+              // 영업 시트 진행 상태 칸: 한 번 눌러 목록 (팀장님 2026-12-15).
+              ...(c.key === 'jobState' ? { onQuickPick: (x: number, y: number) => setJobStateMenu({ rowId: entry.id, x, y }) } : {}),
+              // 청구 칸: PRCODE 를 적은 행은 그 프로젝트의 청구상태 + [청구] (팀장님 2026-12-15).
+              ...(() => {
+                if (c.key !== 'bill') return {}
+                const prj = freeProjectOf(entry)
+                if (!prj) return {}
+                const text = prj.billState || '미청구'
+                return {
+                  text,
+                  raw: text,
+                  nonEditable: true,
+                  tooltip: `${prj.prjCode} 청구상태 (자동) — 오른쪽 [청구] 로 경영지원부에 청구 요청`,
+                  onOpen: () => setRequestOf({ projectId: prj.id, prjCode: prj.prjCode }),
+                  openLabel: '청구',
+                }
+              })(),
               note: freeRows.find((f) => f.pos === entry.pos)?.notes?.[c.key] || undefined,
               ...(() => {
                 // 상태 색 위에 칸 꾸밈 — 프로젝트 행과 같은 순서(상태 색이 먼저). 글 없는 줄에도 칠할 수 있다 (2026-11-30).
@@ -2529,6 +2572,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             onQuickPick:
               column.key === 'pmState' && editable
                 ? (x: number, y: number) => setStateMenu({ jobId: row.jobId, x, y })
+                : column.key === 'jobState' && editable
+                  ? // 영업 시트 진행 상태: 한 번 눌러 바로 목록 (팀장님 2026-12-15 — 더블클릭 뒤 목록을 또 누르던 것 대신).
+                    (x: number, y: number) => setJobStateMenu({ rowId: row.jobId, x, y })
                 : column.key === 'task' && editable
                   ? (x: number, y: number) => setTaskMenu({ jobId: row.jobId, x, y })
                   : column.key === 'settle'
@@ -2871,16 +2917,17 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     return [...ids]
   }
 
-  /** [아카이빙] — PM 시트는 '납품 완료' 행, 영업 시트는 정산된 행 + 고른 행 (2026-12-03). */
+  /** [아카이빙] — PM 시트는 '납품 완료' 행, 영업 시트는 진행 상태 '완료' + 청구 '전체 청구 요청' 이상 (팀장님 2026-12-15). */
   const askArchive = () => {
-    if (mode !== 'sales') {
-      if (archiveCount > 0) setArchiveAsk(true)
-      else onNotice("진행 상태가 '납품 완료' 인 행(별도관리 프로젝트는 시작 행이 '완료' 인 묶음)이 없습니다.")
+    if (archiveCount > 0) {
+      setArchiveAsk('cond')
       return
     }
-    // 범위를 고르는 창을 늘 띄운다 — 옮길 행 수는 창에서 범위를 바꿀 때마다 다시 센다 (팀장님 2026-12-03).
-    setArchivePicked(selectedRowIds())
-    setArchiveAsk(true)
+    onNotice(
+      mode === 'sales'
+        ? "진행 상태가 '완료' 이고 청구가 '전체 청구 요청' 이상(전체 청구 요청 · 일부 발행 · 전체 발행)인 행이 없습니다."
+        : "진행 상태가 '납품 완료' 인 행(별도관리 프로젝트는 시작 행이 '완료' 인 묶음)이 없습니다.",
+    )
   }
 
   const mergeRows = async () => {
@@ -3430,6 +3477,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           onDone={(m) => {
             onNotice(m)
             refresh()
+            void qc.invalidateQueries({ queryKey: FREE_PROJECT_KEY })
           }}
         />
       ) : null}
@@ -3461,38 +3509,28 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
       {archiveAsk ? (
         <ConfirmDialog
-          title="아카이빙"
-          message={mode === 'sales' ? '어떤 업무를 완료 업무 시트로 보낼까요?' : '완료된 업무를 완료 업무 시트로 보내시겠습니까?'}
+          title={pickedMode ? '선택 행 아카이빙' : '아카이빙'}
+          message={
+            pickedMode
+              ? `고른 ${String(archiveHeads.length + archiveFrees.length)}행을 완료 업무 시트로 보낼까요?`
+              : mode === 'sales'
+                ? `조건에 맞는 ${String(archiveCount)}행을 완료 업무 시트로 보낼까요?`
+                : '완료된 업무를 완료 업무 시트로 보내시겠습니까?'
+          }
           disabled={archiveCount === 0}
-          detail={mode === 'sales'
-            ? (
-                <>
-                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: '4px 0' }}>
-                    <input
-                      type="checkbox"
-                      checked={archiveScope.settled}
-                      onChange={(e) => setArchiveScope((s) => ({ ...s, settled: e.target.checked }))}
-                    />
-                    정산 완료 건 (전체 정산) — {salesKindCount('settled').toLocaleString('ko-KR')}행
-                  </label>
-                  <label style={{ display: 'flex', gap: 6, alignItems: 'center', margin: '4px 0 8px' }}>
-                    <input
-                      type="checkbox"
-                      checked={archiveScope.prepay}
-                      onChange={(e) => setArchiveScope((s) => ({ ...s, prepay: e.target.checked }))}
-                    />
-                    선결제 소진 건 — {salesKindCount('prepay').toLocaleString('ko-KR')}행
-                  </label>
-                  {archiveCount > 0
-                    ? `${archivePicked.length > 0 ? '고른 행을 더해 ' : ''}모두 ${(archiveHeads.length + archiveFrees.length).toLocaleString('ko-KR')}행${archiveSpans.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpans.length)}묶음(${String(archiveGroupRows)}행)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. Ctrl+Z 로 되돌릴 수 있습니다. 정산 완료는 정산상태가 '전체 정산'인 프로젝트입니다 (선결제 소진분은 정산된 것으로 봅니다).`
-                    : '옮길 행이 없습니다. 범위를 고르거나, 옮길 행을 고른 뒤 다시 눌러 주세요.'}
-                </>
-              )
-            : `진행 상태가 '납품 완료' 인 ${String(archiveHeads.length + archiveFrees.length)}행(프로젝트 행 ${String(archiveHeads.length)} · 직접 만든 행 ${String(archiveFrees.length)})${archiveSpans.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpans.length)}묶음(${String(archiveGroupRows)}행 — 묶음 통째로, 시작 행 인계일의 달에)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. 별도관리 프로젝트에 속한 행은 낱개로 옮기지 않습니다.`}
+          detail={
+            pickedMode
+              ? archiveCount > 0
+                ? `고른 행이 조건과 상관없이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. Ctrl+Z 로 되돌릴 수 있습니다.${archivePicked.some((id) => inLabel.has(id)) ? ' 별도관리 프로젝트에 속한 행은 낱개로 옮기지 않습니다.' : ''}`
+                : '옮길 수 있는 행이 없습니다 (별도관리 프로젝트에 속한 행은 낱개로 옮기지 않습니다).'
+              : mode === 'sales'
+                ? `진행 상태가 '완료' 이고 청구가 '전체 청구 요청' 이상(전체 청구 요청 · 일부 발행 · 전체 발행)인 ${String(archiveHeads.length + archiveFrees.length)}행(프로젝트 행 ${String(archiveHeads.length)} · 임의 입력 행 ${String(archiveFrees.length)})${archiveSpansNow.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpansNow.length)}묶음(${String(archiveGroupRows)}행)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. Ctrl+Z 로 되돌릴 수 있습니다.`
+                : `진행 상태가 '납품 완료' 인 ${String(archiveHeads.length + archiveFrees.length)}행(프로젝트 행 ${String(archiveHeads.length)} · 직접 만든 행 ${String(archiveFrees.length)})${archiveSpansNow.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpansNow.length)}묶음(${String(archiveGroupRows)}행 — 묶음 통째로, 시작 행 인계일의 달에)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. 별도관리 프로젝트에 속한 행은 낱개로 옮기지 않습니다.`
+          }
           confirmLabel="보내기"
           pending={archiving}
           onConfirm={() => void runArchive()}
-          onCancel={() => setArchiveAsk(false)}
+          onCancel={() => setArchiveAsk(null)}
         />
       ) : null}
 
@@ -3674,6 +3712,32 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           }}
         />
       ) : null}
+      {jobStateMenu ? (
+        <StateMenu
+          x={jobStateMenu.x}
+          y={jobStateMenu.y}
+          defs={JOB_STATES.map((o) => ({ name: o.value }))}
+          noClear={!isFreeRowId(jobStateMenu.rowId)}
+          current={
+            isFreeRowId(jobStateMenu.rowId)
+              ? (freeAt(jobStateMenu.rowId)?.values.jobState ?? '').trim() || null
+              : (rowById.get(jobStateMenu.rowId)?.jobState ?? null)
+          }
+          onClose={() => setJobStateMenu(null)}
+          onPick={(name) => {
+            const id = jobStateMenu.rowId
+            setJobStateMenu(null)
+            if (isFreeRowId(id)) {
+              const pos = freePosOf(id)
+              if ((freeAt(id)?.values.jobState ?? '').trim() !== name) writeFree([{ pos, colKey: 'jobState', text: name }])
+              return
+            }
+            const row = rowById.get(id)
+            const column = columnOf('jobState')
+            if (row && column && (row.jobState ?? '') !== name) void applyValues([{ row, column, text: name }])
+          }}
+        />
+      ) : null}
       {rowMenu ? (
         <RowMenu
           x={rowMenu.x}
@@ -3706,6 +3770,15 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             return !!dividerSlot && !!sp && !zoneSlots.has(sp.start)
           })()}
           onMoveBelow={() => void moveLabelBelow(rowMenu.rowId)}
+          onArchive={
+            mode === 'sales'
+              ? () => {
+                  setArchivePicked(rowsForMenu(rowMenu.rowId))
+                  setRowMenu(null)
+                  setArchiveAsk('picked')
+                }
+              : undefined
+          }
         />
       ) : null}
       {zonePanel && dividerSlot && dividerStyle ? (
@@ -3978,6 +4051,8 @@ function RowMenu(props: {
   onRemoveDivider: () => void
   canMoveBelow: boolean
   onMoveBelow: () => void
+  /** 영업 시트: 고른 행을 완료 업무 시트로 (팀장님 2026-12-15). */
+  onArchive?: () => void
 }) {
   const box = useRef<HTMLDivElement>(null)
   const [moving, setMoving] = useState(false)
@@ -4023,6 +4098,11 @@ function RowMenu(props: {
       >
         🗑 행 {n}삭제{props.linked ? ' (작업 연결 행 — 불가)' : ''}
       </button>
+      {props.onArchive ? (
+        <button type="button" className={css.stateItem} onClick={props.onArchive} title="고른 행을 완료 업무 시트로 옮깁니다 (확인 창이 먼저 뜹니다)">
+          <MenuGlyph kind="move">⇲</MenuGlyph> 선택 행 {n}아카이빙
+        </button>
+      ) : null}
       <div style={{ borderTop: '1px solid #e3e6ea', margin: '4px 0' }} />
       {props.labelRole === null ? (
         <>
@@ -4523,6 +4603,11 @@ function ColumnMenu(props: {
 }
 
 /** 진행 상태 — 한 번 누르면 펼쳐지는 목록. 상태마다 그 색으로 보인다. */
+/** 영업 시트 아카이빙 — 청구상태가 이 중 하나여야 한다 (팀장님 2026-12-15: 전체 청구 요청 이상). */
+const SALES_ARCHIVE_BILL: ReadonlySet<string> = new Set(['전체 청구 요청', '일부 발행', '전체 발행'])
+/** 영업 시트 임의 입력 행의 PRCODE → 프로젝트 (청구 칸). */
+const FREE_PROJECT_KEY = ['pmsheet', 'free-project'] as const
+
 function StateMenu(props: {
   x: number
   y: number
@@ -4530,6 +4615,8 @@ function StateMenu(props: {
   current: string | null
   onPick: (name: string) => void
   onClose: () => void
+  /** 맨 위 '(비우기)' 를 빼기 — 작업 진행상태는 비울 수 없다. */
+  noClear?: boolean
 }) {
   const box = useRef<HTMLDivElement>(null)
   const { onClose } = props
@@ -4552,9 +4639,11 @@ function StateMenu(props: {
   const left = Math.min(props.x, window.innerWidth - 200)
   return (
     <div ref={box} className={css.stateMenu} style={{ left, top }}>
-      <button type="button" className={css.stateItem} style={{ background: '#fff', color: '#6b7280' }} onClick={() => props.onPick('')}>
-        (비우기)
-      </button>
+      {props.noClear ? null : (
+        <button type="button" className={css.stateItem} style={{ background: '#fff', color: '#6b7280' }} onClick={() => props.onPick('')}>
+          (비우기)
+        </button>
+      )}
       {props.defs.map((d) => (
         <button
           key={d.name}

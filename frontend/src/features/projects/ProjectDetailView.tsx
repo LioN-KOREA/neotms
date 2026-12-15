@@ -1151,9 +1151,7 @@ export function ProjectDetailView() {
                           className={
                             isOverdue(job.jobEday) &&
                             job.jobState !== '완료' &&
-                            job.jobState !== '취소' &&
-                            job.jobState !== '일부청구' &&
-                            job.jobState !== '전체청구'
+                            job.jobState !== '취소'
                               ? ui.amountNeg
                               : ui.cellMuted
                           }

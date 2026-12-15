@@ -184,7 +184,7 @@ export function ProjectBillingTab({ projectId, data, loading, inputs, onInputs, 
       ) : null}
       <p className={ui.hint} style={{ margin: 0 }}>
         여기는 실제로 발행·정산된 것을 적는 곳입니다 (청구 요청은 프로젝트 상세의 [청구]). 줄을 적고 [확인] 을 누르면 바로 저장되어 표로 갑니다. 금액은
-        공급가(부가세 제외) 기준이고, 청구상태·정산상태와 작업 진행상태('일부청구'·'전체청구')가 자동으로 바뀝니다.
+        공급가(부가세 제외) 기준이고, 청구상태·정산상태가 자동으로 바뀝니다.
       </p>
       {act ? <ActDialog act={act} onClose={() => setAct(null)} onDone={(m) => onNotice?.(m)} /> : null}
     </div>

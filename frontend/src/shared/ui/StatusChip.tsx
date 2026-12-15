@@ -83,8 +83,6 @@ const TONES: Readonly<Record<string, Tone>> = {
   확인요청: INFO,
   확인: OK,
   반려: OFF,
-  일부청구: WARN,
-  전체청구: OK,
   // 작업
   대기: WAIT,
   검수: INFO,

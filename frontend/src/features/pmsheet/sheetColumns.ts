@@ -76,7 +76,7 @@ export const SALES_COLUMNS: readonly SheetColumnSpec[] = [
   { key: 'rowNo', label: '행ID', width: 56, kind: 'text', source: 'readonly' },
   { key: 'jobGroup', label: '작업 그룹', width: 64, kind: 'text', source: 'readonly', hint: '작업 그룹 코드' },
   { key: 'prjCode', label: 'PRCODE', width: 112, kind: 'link', source: 'readonly', hint: '누르면 프로젝트 화면이 열립니다' },
-  { key: 'jobState', label: '진행 상태', width: 84, kind: 'dropdown', source: 'job', hint: '작업 진행상태 (작업에 저장) — 청구는 프로젝트 청구·정산 탭이 자동으로 바꿉니다' },
+  { key: 'jobState', label: '진행 상태', width: 84, kind: 'dropdown', source: 'job', hint: '작업 진행상태 (작업에 저장) — 한 번 누르면 목록' },
   { key: 'jobSday', label: '착수일', width: 104, kind: 'date', source: 'job', hint: '작업 시작일 (작업에 저장)' },
   { key: 'jobEday', label: '납품일', width: 104, kind: 'date', source: 'job', defaultCf: 'date', hint: '작업 납품일 (작업에 저장)' },
   { key: 'prjPmName', label: '운영PM', width: 84, kind: 'dropdown', source: 'project', hint: '프로젝트 총괄PM — 바꾸면 새 PM 이 인계 확인(수락)을 합니다' },
