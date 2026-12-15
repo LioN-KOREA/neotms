@@ -92,7 +92,13 @@ const fromServer = (f: ImcSheetFormat, team: string, spec: DashSheetSpec): Draft
   hideCols: readHiddenCols(spec.id, team),
 })
 /** 서버와 견줄 몫 — 사람별 보기(숨긴 열)는 빼고. */
-const sharedOf = (d: Draft) => JSON.stringify([d.cells, d.cols, d.colOrder, d.extraRows, d.hidden, d.cf])
+/**
+ * 열쇠 순서와 상관없이 같은 글 — 서버(jsonb)는 열쇠를 제 순서로 돌려주므로, 그냥 JSON.stringify 로 견주면 내가 고친 것도
+ * '다른 사람이 고친 것' 으로 보여 실행취소 기록이 지워졌다 (데일리리스트 확인 중 발견, 2026-12-15).
+ */
+const stable = (v: unknown): unknown =>
+  Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable((v as Record<string, unknown>)[k])])) : v
+const sharedOf = (d: Draft) => JSON.stringify(stable([d.cells, d.cols, d.colOrder, d.extraRows, d.hidden, d.cf ?? null]))
 function nextColId(order: readonly string[]): string {
   let n = 1
   const set = new Set(order)
@@ -224,9 +230,9 @@ export function ImcDashGrid({
   const [view, setView] = useState<ViewPref>(() => {
     try {
       const saved = JSON.parse(localStorage.getItem(VIEW_KEY) ?? '{}') as ViewPref
-      return { freezeCols: spec.defaultFreezeCols, ...saved }
+      return { freezeCols: spec.defaultFreezeCols, freezeRows: spec.defaultFreezeRows, ...saved }
     } catch {
-      return { freezeCols: spec.defaultFreezeCols }
+      return { freezeCols: spec.defaultFreezeCols, freezeRows: spec.defaultFreezeRows }
     }
   })
   const saveView = (v: ViewPref) => {

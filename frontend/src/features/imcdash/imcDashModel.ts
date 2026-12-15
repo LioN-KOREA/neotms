@@ -199,6 +199,8 @@ export interface DashSheetSpec {
   teamLabel?: string
   /** 개인 설정이 없을 때 고정할 열 수. */
   defaultFreezeCols?: number
+  /** 개인 설정이 없을 때 고정할 행 수 (데일리리스트 머리글 1행). */
+  defaultFreezeRows?: number
   width: Record<string, number>
   isBaseCol: (c: string) => boolean
   normalizeCols: (order?: readonly string[]) => string[]

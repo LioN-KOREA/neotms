@@ -184,6 +184,7 @@ export function dailyListSpec(data: { owner: string; ownerName: string; customer
     teamLabel: data.ownerName || '데일리리스트',
     xlsxSheetName: '데일리리스트',
     defaultFreezeCols: 4,
+    defaultFreezeRows: 1,
     width: DAILY_WIDTH,
     isBaseCol: isDailyBaseCol,
     normalizeCols: normalizeDailyCols,
