@@ -26,8 +26,9 @@ import {
 import { askConfirm } from '@/shared/ui/dialogs'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { todayKst } from '@/shared/utils/format'
-import { COPY_STATE, firstEmptySlots, freeRowOfArchive } from './archiveActions'
+import { COPY_REMARK, COPY_STATE, firstEmptySlots, freeRowOfArchive, slotsBelowLast } from './archiveActions'
 import { archiveLines, defaultCollapsed, visibleLines } from './archiveModel'
+import { TOOL_ICONS } from './menuIcons'
 import { buildColumns, mergeStyle, type SheetMode } from './sheetColumns'
 import css from './PmSheet.module.css'
 
@@ -65,6 +66,8 @@ export function ArchiveSheet(props: {
   staffId: string | null
   onNotice?: (m: string) => void
   onError?: (m: string) => void
+  /** 옮기거나 복사한 뒤 — 내 업무로 넘어가 놓인 자리(pos)를 강조한다 (팀장님 2026-12-15). */
+  onLanded?: (positions: number[]) => void
   /** 영업 업무 워크시트의 완료 업무 (2026-12-03, db/025). */
   mode?: SheetMode
 }) {
@@ -148,7 +151,7 @@ export function ArchiveSheet(props: {
         : {
             title: '추가 업무',
             message: `${n}건을 내 업무에 복사합니다.`,
-            detail: `완료 업무의 행은 그대로 남습니다. 인계일은 오늘, 업무·번역가 ~ E·시간은 빈칸, 진행 상태는 '${COPY_STATE}'으로 복사됩니다 (작업과 연결되지 않은 빈 줄 — PRCODE 로 프로젝트·PO 발행은 됩니다).`,
+            detail: `완료 업무의 행은 그대로 남고, 내 업무의 입력된 마지막 행 아래에 놓입니다. 인계일은 오늘, 업무·번역가 ~ D·시간은 빈칸, 진행 상태는 '${COPY_STATE}', 비고는 '${COPY_REMARK}' 로 복사됩니다 (작업과 연결되지 않은 빈 줄 — PRCODE 로 프로젝트·PO 발행은 됩니다).`,
             confirmLabel: '복사하기',
           },
     )
@@ -157,7 +160,8 @@ export function ArchiveSheet(props: {
     try {
       const items = inOrder(list)
       const fresh = await fetchSheetOf(sheetMode, props.staffId)
-      const slots = firstEmptySlots(fresh.rows, fresh.prefs.view?.freeRows, items.length)
+      // 추가 업무는 입력된 마지막 행 아래에 (팀장님 2026-12-15), 내 업무 이동은 앞쪽 빈 자리부터.
+      const slots = (mode === 'copy' ? slotsBelowLast : firstEmptySlots)(fresh.rows, fresh.prefs.view?.freeRows, items.length)
       const today = todayKst()
       const made: PmFreeRow[] = []
       const jobs: { id: string; jobId: string; pos: number }[] = []
@@ -185,6 +189,7 @@ export function ArchiveSheet(props: {
         qc.invalidateQueries({ queryKey: pmKeys.archive(props.staffId, sheetMode) }),
       ])
       props.onNotice?.(mode === 'move' ? `${n}건을 내 업무로 옮겼습니다.` : `${n}건을 내 업무에 복사했습니다.`)
+      props.onLanded?.(items.map((_r, i) => slots[i]!))
     } catch (err) {
       props.onError?.(messageOf(err))
     } finally {
@@ -195,14 +200,14 @@ export function ArchiveSheet(props: {
   /* '이동' 열 — 경로 바로 오른쪽(경로가 숨겨져 있으면 맨 끝). */
   const pathAt = columns.findIndex((c) => c.key === 'path')
   const moveAfter = pathAt >= 0 ? pathAt : columns.length - 1
-  const MOVE_W = 150
+  const MOVE_W = 180
   const moveCell = (r: PmArchiveRow) => (
     <td key="__move" className={css.archiveMoveCell}>
       <button type="button" className={css.archiveMoveBtn} disabled={busy} onClick={() => void run('move', [r])} title="완료 업무에서 지우고 내 업무로 되돌립니다">
-        내 업무 이동
+        {TOOL_ICONS.moveBack}내 업무 이동
       </button>
       <button type="button" className={css.archiveMoveBtn} disabled={busy} onClick={() => void run('copy', [r])} title="이 행을 내 업무에 복사합니다 (완료 업무에는 그대로)">
-        추가 업무
+        {TOOL_ICONS.addCopy}추가 업무
       </button>
     </td>
   )
@@ -217,18 +222,18 @@ export function ArchiveSheet(props: {
         <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6, alignItems: 'center' }}>
           {/* 고른 행에 — [모두 펼치기] 왼쪽 (팀장님 2026-12-02). */}
           <span className={css.small}>{selected.length > 0 ? `${String(selected.length)}건 선택` : '선택 없음'}</span>
-          <button type="button" className={css.tool} disabled={busy || selected.length === 0} onClick={() => void run('move', selected)} title="고른 행을 완료 업무에서 지우고 내 업무로 되돌립니다">
-            내 업무 이동
+          <button type="button" className={css.iconTool} disabled={busy || selected.length === 0} onClick={() => void run('move', selected)} title="고른 행을 완료 업무에서 지우고 내 업무로 되돌립니다">
+            {TOOL_ICONS.moveBack}내 업무 이동
           </button>
-          <button type="button" className={css.tool} disabled={busy || selected.length === 0} onClick={() => void run('copy', selected)} title="고른 행을 내 업무에 복사합니다 (완료 업무에는 그대로)">
-            추가 업무
+          <button type="button" className={css.iconTool} disabled={busy || selected.length === 0} onClick={() => void run('copy', selected)} title="고른 행을 내 업무에 복사합니다 (완료 업무에는 그대로)">
+            {TOOL_ICONS.addCopy}추가 업무
           </button>
           <span className={css.archiveSep} />
-          <button type="button" className={css.tool} onClick={() => save(new Set())}>
-            모두 펼치기
+          <button type="button" className={css.iconTool} onClick={() => save(new Set())} title="모든 월 묶음을 펼칩니다">
+            {TOOL_ICONS.expandAll}모두 펼치기
           </button>
-          <button type="button" className={css.tool} onClick={() => save(new Set(groupIds))}>
-            모두 접기
+          <button type="button" className={css.iconTool} onClick={() => save(new Set(groupIds))} title="모든 월 묶음을 접습니다">
+            {TOOL_ICONS.collapseAll}모두 접기
           </button>
         </span>
       </div>

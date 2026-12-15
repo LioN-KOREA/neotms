@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { firstEmptySlots, freeRowOfArchive, rawOfShown } from "../frontend/src/features/pmsheet/archiveActions";
+import { firstEmptySlots, freeRowOfArchive, rawOfShown, slotsBelowLast } from "../frontend/src/features/pmsheet/archiveActions";
 
 /* 완료 업무 [내 업무 이동]·[추가 업무] (팀장님 2026-12-02). */
 const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
@@ -58,13 +58,25 @@ describe("보관 행 → 빈 줄", () => {
     expect(f.styles?.cusCodeName).toEqual({ bg: "#fff2cc", bold: true });
     expect(f.styles?.task).toEqual({ bg: "#fff2cc" });
   });
-  test("추가 업무: 인계일 오늘, 업무·번역가~E·시간 빈칸, 진행 상태 인계 수령, 나머지·서식 그대로", () => {
+  test("추가 업무: 인계일 오늘, 업무·번역가~D·시간 빈칸, 진행 상태 인계 수령, 비고 '* 추가 업무', 나머지·서식 그대로 (2026-12-15)", () => {
     const f = freeRowOfArchive(row, cols, 0, { today: "2026-12-02" });
     expect(f.values.handoverAt).toBe("2026-12-02");
     expect(f.values.pmState).toBe("인계 수령");
-    for (const k of ["task", "translator", "trEday", "trTime", "rvTime"]) expect(f.values[k]).toBeUndefined();
-    expect(f.values).toMatchObject({ cusCodeName: "고객사", jobEday: "2026-11-28", jobTime: "18:00", prjCode: "PR_0001", "c:1": "메모" });
+    expect(f.values.remark).toBe("* 추가 업무");
+    for (const k of ["task", "translator", "trEday", "trTime", "rvTime", "jobEday", "jobTime"]) expect(f.values[k]).toBeUndefined();
+    expect(f.values).toMatchObject({ cusCodeName: "고객사", prjCode: "PR_0001", "c:1": "메모" });
     expect(f.styles?.translator).toEqual({ bg: "#fff2cc" });
+  });
+});
+
+describe("추가 업무 자리 — 입력된 마지막 행 아래 (2026-12-15)", () => {
+  test("중간 빈 줄은 건너뛰고 맨 아래부터", () => {
+    const jobs = [
+      { jobId: "1", ordNo: 0 },
+      { jobId: "2", ordNo: 4 },
+    ];
+    expect(slotsBelowLast(jobs, [{ pos: 6, values: { remark: "x" } }, { pos: 9, values: {} }], 2)).toEqual([7, 8]);
+    expect(slotsBelowLast([], [], 1)).toEqual([0]);
   });
 });
 

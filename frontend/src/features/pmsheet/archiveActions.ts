@@ -30,9 +30,11 @@ export interface ArchiveRowLike {
   rowStyle: PmStyle
 }
 
-/** 추가 업무에서 비우는 열 — 업무, 번역가 ~ E·시간. */
-export const COPY_BLANK_KEYS = ['task', 'translator', 'trVolume', 'trPo', 'trEday', 'trTime', 'reviewer', 'rvVolume', 'rvPo', 'rvEday', 'rvTime'] as const
+/** 추가 업무에서 비우는 열 — 업무, 번역가 ~ D·시간 (팀장님 2026-12-15). */
+export const COPY_BLANK_KEYS = ['task', 'translator', 'trVolume', 'trPo', 'trEday', 'trTime', 'reviewer', 'rvVolume', 'rvPo', 'rvEday', 'rvTime', 'jobEday', 'jobTime'] as const
 export const COPY_STATE = '인계 수령'
+/** 추가 업무의 비고 (팀장님 2026-12-15) — 업무 시트는 비고(remark), 영업 시트는 비고(salesRemark). */
+export const COPY_REMARK = '* 추가 업무'
 
 /** KST 연도. */
 function kstYear(iso: string): number {
@@ -81,6 +83,8 @@ export function freeRowOfArchive(row: ArchiveRowLike, columns: readonly ColumnKi
     for (const k of COPY_BLANK_KEYS) delete values[k]
     values.handoverAt = copy.today
     values.pmState = COPY_STATE
+    const remarkKey = byKey.has('salesRemark') && !byKey.has('remark') ? 'salesRemark' : 'remark'
+    values[remarkKey] = COPY_REMARK
   }
   return { pos, values, ...(Object.keys(styles).length > 0 ? { styles } : {}) }
 }
@@ -99,4 +103,21 @@ export function firstEmptySlots(
   const out: number[] = []
   for (let p = 0; out.length < n; p += 1) if (!taken.has(p)) out.push(p)
   return out
+}
+
+/**
+ * 추가 업무 자리 (팀장님 2026-12-15) — 중간 빈 줄에 끼우지 않고, 입력된 마지막 행 바로 아래부터 `n` 개.
+ * 입력된 행 = 작업 행·글/꾸밈이 있는 빈 줄.
+ */
+export function slotsBelowLast(
+  jobs: readonly { jobId: string; ordNo: number | null; mergedInto?: string | null }[],
+  freeRows: readonly PmFreeRow[] | undefined,
+  n: number,
+): number[] {
+  const ids = new Set(jobs.map((j) => j.jobId))
+  const top = jobs.filter((j) => !(j.mergedInto && ids.has(j.mergedInto)))
+  const live = liveFreeRows(freeRows)
+  const { posOf } = layoutPositions(top.map((j) => ({ jobId: j.jobId, ordNo: j.ordNo })), live)
+  const last = Math.max(-1, ...posOf.values(), ...live.map((r) => r.pos))
+  return Array.from({ length: n }, (_v, i) => last + 1 + i)
 }

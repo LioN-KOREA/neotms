@@ -190,6 +190,8 @@ const LETTERS = '__letters'
 const HEADER = 'header'
 /** 다른 사람이 바꾼 칸 (팀장님 2026-11-25): 빨간 테두리 · 굵게 · 밑줄 · +3 · 노란 칸. */
 const CHANGED_BORDER = { color: '#D93025', width: '2px', style: 'solid' }
+/** 완료 업무에서 옮기거나 복사해 온 행 (팀장님 2026-12-15). */
+const LANDED_BORDER = { color: '#E91E63', width: '3px', style: 'solid' }
 const CHANGED_BG = '#FFF176'
 const GROUP_COLOR = '#990000'
 /** 칸 색 위의 글자색 — 밝은 색이면 검정, 어두우면 흰색 (라벨 색, 팀장님 2026-12-01). */
@@ -225,13 +227,17 @@ interface Props {
   bottomGap?: number
   /** 시트 종류 — 영업 업무 워크시트면 'sales' (팀장님 2026-12-03). 열·설정 문서가 다르다. */
   mode?: SheetMode
+  /** 완료 업무에서 옮기거나 복사해 온 행의 자리 — 굵은 테두리, 그 행을 누르면 사라진다 (팀장님 2026-12-15). */
+  landed?: readonly number[]
+  /** 강조가 모두 사라졌을 때. */
+  onLandedSeen?: () => void
 }
 
 type GridCell = SheetCell | SheetHeaderCell
 type HistoryEntry = { label: string; undo: () => Promise<void>; redo: () => Promise<void> }
 type Target = { jobId: string; colKey: string }
 
-export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, bottomGap = 12, mode = 'pm' }: Props) {
+export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, bottomGap = 12, mode = 'pm', landed, onLandedSeen }: Props) {
   const sheetKey = mode === 'sales' ? pmKeys.salesSheet(ownerId ?? null) : pmKeys.sheet(ownerId ?? null)
   const FIXED_COLUMNS = fixedColumnsOf(mode)
   const saveProject = useUpdateProject()
@@ -300,6 +306,10 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const [focus, setFocus] = useState<Target | null>(null)
   const [focusLocation, setFocusLocation] = useState<CellLocation | undefined>(undefined)
   const [flash, setFlash] = useState<string | null>(null)
+  /* 완료 업무에서 온 행 강조 (팀장님 2026-12-15) — 자리(pos) 로 기억. 자리 → 행 id 는 그릴 때마다. */
+  const [landedPos, setLandedPos] = useState<ReadonlySet<number>>(() => new Set(landed ?? []))
+  /** 처음 스크롤용 포커스가 이미 지나갔는지 — 그 한 번은 '누른 것' 으로 치지 않는다. */
+  const [landedArmed, setLandedArmed] = useState(false)
   const [todayOpen, setTodayOpen] = useState(false)
   const [modal, setModal] = useState<'cf' | 'shortcuts' | 'columns' | 'note' | 'states' | null>(null)
   const [stateMenu, setStateMenu] = useState<{ jobId: string; x: number; y: number } | null>(null)
@@ -429,6 +439,24 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     return i >= 0 ? (freeProjectQueries[i]?.data ?? null) : null
   }
   const layout = layoutPositions(topJobs.map((r) => ({ jobId: r.jobId, ordNo: r.ordNo })), freeRows)
+  /** 강조할 자리 → 행 id (작업 행이면 작업 id, 아니면 빈 줄 id). */
+  const landedIds = (() => {
+    if (landedPos.size === 0) return new Set<string>()
+    const out = new Set<string>()
+    const jobAt = new Map([...layout.posOf].map(([id, p]) => [p, id]))
+    for (const p of landedPos) out.add(jobAt.get(p) ?? freeRowId(p))
+    return out
+  })()
+  const firstLanded = landedPos.size > 0 ? Math.min(...landedPos) : null
+  const firstLandedId = firstLanded === null ? null : ([...layout.posOf].find(([, p]) => p === firstLanded)?.[0] ?? freeRowId(firstLanded))
+  const landedCol = columns[0]?.key ?? 'rowNo'
+  // 처음 한 번 — 놓인 첫 행이 보이게 그 칸으로 옮긴다 (이 포커스는 '누른 것' 으로 치지 않는다).
+  const landedScrolled = useRef(false)
+  useEffect(() => {
+    if (landedScrolled.current || !firstLandedId) return
+    landedScrolled.current = true
+    setFocusLocation({ rowId: firstLandedId, columnId: landedCol })
+  }, [firstLandedId, landedCol])
   /* 별도 관리 프로젝트 라벨 (팀장님 2026-11-30) — 묶음은 자리(시작 행 … 끝 행)로 정해진다. */
   const labels: PmLabel[] = prefs.view?.labels ?? []
   const spans = labelSpans(slotsOf(layout.posOf, freeRows), freeRows, labels)
@@ -2121,6 +2149,17 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
   const onFocusLocationChanged = (loc: CellLocation) => {
     const jobId = String(loc.rowId)
+    // 강조된 행을 누르면 그 행의 강조를 끈다. 처음 스크롤로 옮긴 포커스(첫 행의 행ID 칸)는 누른 것으로 치지 않는다.
+    if (landedPos.size > 0 && !landedArmed && jobId === firstLandedId && String(loc.columnId) === landedCol) setLandedArmed(true)
+    else if (landedPos.size > 0) {
+      const p = isFreeRowId(jobId) ? freePosOf(jobId) : layout.posOf.get(jobId)
+      if (p !== undefined && landedPos.has(p)) {
+        const next = new Set(landedPos)
+        next.delete(p)
+        setLandedPos(next)
+        if (next.size === 0) onLandedSeen?.()
+      }
+    }
     const colKey = String(loc.columnId)
     if (colKey !== RH && jobId !== HEADER && jobId !== LETTERS) {
       setCellAt({ rowId: jobId, colKey })
@@ -2720,6 +2759,25 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     let n = 0
     return sizedRows.map((r) => (isLabelEndRow(String(r.rowId)) ? null : ++n))
   })()
+
+  /** 완료 업무에서 온 행 — 행 전체를 굵은 분홍 테두리로 두른다 (팀장님 2026-12-15). 행 머리 칸(0)은 빼고. */
+  const markLanded = (rows: Row<GridCell>[]): Row<GridCell>[] => {
+    if (landedIds.size === 0) return rows
+    return rows.map((r) => {
+      if (!landedIds.has(String(r.rowId))) return r
+      const last = r.cells.length - 1
+      return {
+        ...r,
+        cells: r.cells.map((cell, ci) => {
+          if (ci === 0) return cell
+          const c = cell as SheetCell
+          const st = (c.style ?? {}) as CellStyle & { border?: Record<string, unknown> }
+          const border = { ...(st.border ?? {}), top: LANDED_BORDER, bottom: LANDED_BORDER, ...(ci === 1 ? { left: LANDED_BORDER } : {}), ...(ci === last ? { right: LANDED_BORDER } : {}) }
+          return { ...c, style: { ...st, border } as CellStyle, tooltip: c.tooltip ?? '완료 업무에서 온 행 — 누르면 강조가 사라집니다' } as GridCell
+        }),
+      }
+    })
+  }
 
   /** 행 머리(1·2·3) — 화면 순서 번호. 행 고르기·끌어 옮기기, 우클릭으로 행 추가·삭제. */
   const gridRows: Row<GridCell>[] = sizedRows.map((r, i) => {
@@ -3394,7 +3452,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           </p>
         ) : null}
         <ReactGrid
-          rows={[lettersRow, headerRow, ...gridRows]}
+          rows={[lettersRow, headerRow, ...markLanded(gridRows)]}
           columns={gridColumns}
           minRowHeight={4}
           customCellTemplates={{ sheet: new SheetCellTemplate(), sheetHeader: new SheetHeaderTemplate() }}

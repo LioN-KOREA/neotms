@@ -51,6 +51,8 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
   const sales = mode === 'sales'
   const kinds = sales ? KINDS.filter(([id]) => id !== 'handover') : KINDS
   const [tab, setTab] = useState<Tab>({ owner: null, kind: 'mine' })
+  /** 완료 업무에서 옮기거나 복사한 행의 자리 — 내 업무에서 굵은 테두리로 (팀장님 2026-12-15). */
+  const [landed, setLanded] = useState<{ owner: string | null; positions: number[] } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pickOpen, setPickOpen] = useState(false)
@@ -137,6 +139,8 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
             onNotice={show}
             onError={fail}
             toolbarStart={owner ? <OwnerBadge name={nameOf(owner)} /> : undefined}
+            landed={landed && landed.owner === owner ? landed.positions : undefined}
+            onLandedSeen={() => setLanded(null)}
           />
         ) : null}
         {view.kind === 'handover' && !sales ? (
@@ -149,7 +153,17 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
             <HandoverSheet staffId={owner} onNotice={show} onError={fail} />
           </div>
         ) : null}
-        {view.kind === 'archive' ? <ArchiveSheet key={owner ?? 'me'} mode={mode} staffId={owner} onNotice={show} onError={fail} /> : null}
+        {view.kind === 'archive' ? <ArchiveSheet
+            key={owner ?? 'me'}
+            mode={mode}
+            staffId={owner}
+            onNotice={show}
+            onError={fail}
+            onLanded={(positions) => {
+              setLanded({ owner, positions })
+              setTab({ owner, kind: 'mine' })
+            }}
+          /> : null}
       </div>
 
       {tabs}
@@ -283,6 +297,8 @@ function SheetPane(props: {
   onNotice: (m: string) => void
   onError: (m: string) => void
   toolbarStart?: ReactNode
+  landed?: number[]
+  onLandedSeen?: () => void
 }) {
   const q = useSheetOf(props.mode, props.staffId)
   if (q.isLoading) return <p style={{ padding: 16 }}>시트를 불러오는 중…</p>
@@ -298,6 +314,8 @@ function SheetPane(props: {
         onError={props.onError}
         toolbarStart={props.toolbarStart}
         bottomGap={TAB_BAR_GAP}
+        landed={props.landed}
+        onLandedSeen={props.onLandedSeen}
       />
     </div>
   )

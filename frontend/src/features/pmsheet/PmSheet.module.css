@@ -548,7 +548,9 @@
 .archiveCheck input, .archiveTable th input { margin: 0; vertical-align: middle; cursor: pointer; }
 .archivePicked td { background-color: #e8f0fe; }
 .archiveMoveCell { padding: 0 3px !important; text-align: center; }
-.archiveMoveBtn { height: 19px; padding: 0 6px; margin: 0 1px; border: 1px solid #c9ced6; border-radius: 4px; background: #fff; font: inherit; font-size: 11px; cursor: pointer; color: #3c4043; }
+/* 줄마다 단추에도 아이콘 (팀장님 2026-12-15) — 아이콘은 13px. */
+.archiveMoveBtn svg { width: 13px; height: 13px; flex: none; }
+.archiveMoveBtn { display: inline-flex; align-items: center; gap: 3px; vertical-align: middle; height: 20px; padding: 0 6px; margin: 0 1px; border: 1px solid #c9ced6; border-radius: 4px; background: #fff; font: inherit; font-size: 11px; cursor: pointer; color: #3c4043; }
 .archiveMoveBtn:hover:not(:disabled) { border-color: #EC9820; color: #b06d00; background: #fff8ec; }
 .archiveMoveBtn:disabled { opacity: 0.5; cursor: default; }
 .archiveSep { width: 1px; align-self: stretch; background: #d9dde3; margin: 2px 2px; }
