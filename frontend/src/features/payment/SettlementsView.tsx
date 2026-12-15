@@ -54,10 +54,11 @@ export function SettlementsView() {
       {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
 
       <div className={ui.card}>
-        <div className={ui.cardHeader} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-          <span className={ui.jobTabs} role="tablist" aria-label="정산 확인 탭">
+        {/* 폴더 탭 모양 (팀장님 2026-12-15 — 토글과 구분되게): 고른 탭이 아래 검색 줄과 이어진다. */}
+        <div className={ui.pageTabBar}>
+          <span className={ui.pageTabs} role="tablist" aria-label="정산 확인 탭">
             {TABS.map((t) => (
-              <button key={t.value} type="button" role="tab" aria-selected={tab === t.value} className={`${ui.jobTab} ${tab === t.value ? ui.jobTabOn : ''}`} onClick={() => setTab(t.value)}>
+              <button key={t.value} type="button" role="tab" aria-selected={tab === t.value} className={`${ui.pageTab} ${tab === t.value ? ui.pageTabOn : ''}`} onClick={() => setTab(t.value)}>
                 {t.label}
               </button>
             ))}
