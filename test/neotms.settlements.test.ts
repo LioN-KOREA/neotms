@@ -195,7 +195,9 @@ describe("wiring", () => {
     expect(v.indexOf("정산 등록\n")).toBeLessThan(v.indexOf("이월금 설정\n"));
     const m = read("frontend/src/features/payment/SettlementBulkModal.tsx");
     expect(m).toContain('title="정산 등록"');
-    expect(m).toContain("placeholder={r === 0 && c === COL.method ? '카드결제 or 계좌송금' : undefined}");
+    expect(m).toContain("'카드결제 or 계좌송금'");
+    expect(m).toContain("suggestSettlementCodes(rows)");
+    expect(h).toContain("path: `${SETTLEMENTS}/suggest`, method: \"POST\"");
     expect(read("db/044_customer_ledger.sql")).toContain("CREATE TABLE IF NOT EXISTS customer_ledger");
   });
 });
@@ -204,5 +206,48 @@ describe("error text (2026-12-07)", () => {
   test("a plain message string is shown as is", () => {
     const src = read("frontend/src/shared/utils/errors.ts");
     expect(src).toContain("if (typeof error === 'string' && error.trim()) return error");
+  });
+});
+
+import { dayShow, suggestKey, tidyCell } from "../frontend/src/features/payment/settlePaste";
+import { judgeSuggest } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsSettlements";
+
+describe("정산 등록 시트 칸 모양·PRCODE 추천 (2026-12-15)", () => {
+  it("정산일은 MM/DD(요일), 속으로는 YYYY-MM-DD", () => {
+    expect(dayShow("2026-12-07")).toBe("12/07(월)");
+    expect(dayShow("2026-12-13")).toBe("12/13(일)");
+    expect(tidyCell(3, "1207", 2026)).toBe("2026-12-07");
+    expect(tidyCell(3, "Dec 7, 2026", 2026)).toBe("2026-12-07");
+    expect(tidyCell(3, "엉터리", 2026)).toBe("엉터리");
+  });
+  it("정산액은 쉼표 없는 숫자로", () => {
+    expect(tidyCell(4, "₩1,234,000원", 2026)).toBe("1234000");
+    expect(tidyCell(4, "", 2026)).toBe("");
+  });
+  it("추천 열쇠는 PRCODE 가 비고 거래처명·정산액이 있을 때만", () => {
+    expect(suggestKey(["", "(주)라이온 코리아", "", "", "1,100,000"])).toBe("라이온코리아|1100000");
+    expect(suggestKey(["PRJ1", "라이온", "", "", "1000"])).toBeNull();
+    expect(suggestKey(["", "라이온", "", "", ""])).toBeNull();
+  });
+  it("매출액 또는 정산 잔액(부가세 포함)이 맞는 프로젝트를 추천", () => {
+    const customers = [{ id: "1", name: "(주)라이온코리아" }, { id: "2", name: "다른회사" }];
+    const cands = [
+      { id: "p1", customerId: "1", prjCode: "PRJ-A", prjName: "가", left: 1000000, supply: 1000000, vat: 100000 },
+      { id: "p2", customerId: "1", prjCode: "PRJ-B", prjName: "나", left: 500000, supply: 1000000, vat: 100000 },
+      { id: "p3", customerId: "1", prjCode: "PRJ-C", prjName: "다", left: 300000, supply: 300000, vat: 30000 },
+      { id: "p4", customerId: "2", prjCode: "PRJ-D", prjName: "라", left: 1000000, supply: 1000000, vat: 100000 },
+    ];
+    const [a, b, c] = judgeSuggest(
+      [
+        { customerName: "라이온 코리아", amount: "1100000" },
+        { customerName: "라이온코리아", amount: "550000" },
+        { customerName: "없는회사", amount: "1100000" },
+      ],
+      cands,
+      customers,
+    );
+    expect(a!.picks.map((p) => [p.prjCode, p.by])).toEqual([["PRJ-A", "both"], ["PRJ-B", "sales"]]);
+    expect(b!.picks.map((p) => [p.prjCode, p.by])).toEqual([["PRJ-B", "left"]]);
+    expect(c!.picks).toEqual([]);
   });
 });

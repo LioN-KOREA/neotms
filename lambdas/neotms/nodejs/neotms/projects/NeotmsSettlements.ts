@@ -486,3 +486,90 @@ export async function bulkSettlements(caller: NeotmsCaller, input: SettlementBul
     return ok({ saved: savedCount > 0, rows: result.judged, savedCount, projects: result.projects, customers: result.customers });
   });
 }
+
+/* ------------------------------ PRCODE 추천 ------------------------------ */
+/*
+ * 정산 등록 시트 (팀장님 2026-12-15): 거래처명·정산액을 쓰면 그 업체 프로젝트 가운데
+ * 정산액과 같은(1원 이하 차이) 것을 PRCODE 추천으로 돌려준다 — 매출액(부가세 포함)이 같거나,
+ * 남은 정산 잔액(부가세 포함)이 같은 것 (팀장님: '정산 잔액이 맞는 PRCODE 도'). 잔액이 남은 프로젝트만. 읽기만 한다.
+ */
+export const SettlementSuggestSchema = v.object({
+  rows: v.pipe(
+    v.array(
+      v.object({
+        customerName: v.pipe(v.string(), v.trim(), v.maxLength(200)),
+        amount: MoneySchema,
+      }),
+    ),
+    v.maxLength(1000, "한 번에 1,000줄까지 찾을 수 있습니다."),
+  ),
+});
+export type SettlementSuggest = v.InferOutput<typeof SettlementSuggestSchema>;
+
+export type SuggestCandidate = { id: string; customerId: string; prjCode: string; prjName: string | null; left: number; supply: number; vat: number };
+/** by = 무엇이 맞았나: sales(매출액) · left(정산 잔액) · both. */
+export type SuggestPick = { prjCode: string; prjName: string | null; left: string; sales: string; by: "sales" | "left" | "both" };
+export type SuggestRow = { index: number; picks: SuggestPick[] };
+
+const SuggestCandidatesOps = (customerIds: string[]): SqlOps<SuggestCandidate[]> => ({
+  sql: `SELECT * FROM (
+          SELECT p.id, p.customer_id, p.prj_code, p.prj_name, neotms_project_billing_balance(p.id, 'settle') AS settle_left,
+                 neotms_project_sales_total(p.id) AS supply, neotms_project_sales_vat(p.id) AS vat
+            FROM project p
+           WHERE p.deleted = false AND p.prj_code IS NOT NULL AND p.customer_id = ANY(:ids::bigint[])
+        ) x WHERE x.settle_left >= 1
+        ORDER BY x.prj_code DESC`,
+  parameters: [param("ids", customerIds, "textArray")],
+  mapper: (rows) =>
+    rows.map((r) => ({
+      id: String(r["id"]),
+      customerId: String(r["customer_id"]),
+      prjCode: String(r["prj_code"]),
+      prjName: readText(r, "prj_name"),
+      left: num(r["settle_left"]),
+      supply: num(r["supply"]),
+      vat: num(r["vat"]),
+    })),
+});
+
+/** 줄마다 추천 — 순수 함수 (시험용). 같은 이름 업체가 여럿이면 모두에서 찾는다. 최근 코드가 먼저. */
+export function judgeSuggest(
+  rows: readonly { customerName: string; amount: string }[],
+  candidates: readonly SuggestCandidate[],
+  customers: readonly CustomerIn[],
+): SuggestRow[] {
+  const idsOf = new Map<string, string[]>();
+  for (const c of customers) {
+    const k = customerKey(c.name);
+    if (k) idsOf.set(k, [...(idsOf.get(k) ?? []), c.id]);
+  }
+  return rows.map((r, index) => {
+    const amount = Number(r.amount);
+    const ids = new Set(idsOf.get(customerKey(r.customerName)) ?? []);
+    if (!(amount > 0) || ids.size === 0) return { index, picks: [] };
+    const picks = candidates
+      .filter((c) => ids.has(c.customerId))
+      .map((c) => {
+        const leftVat = vatIncl(c.left, c);
+        const salesVat = Math.round((c.supply + c.vat) * 100) / 100;
+        const byLeft = Math.abs(leftVat - amount) <= 1;
+        const bySales = Math.abs(salesVat - amount) <= 1;
+        return { c, leftVat, salesVat, by: byLeft && bySales ? ("both" as const) : byLeft ? ("left" as const) : bySales ? ("sales" as const) : null };
+      })
+      .filter((x) => x.by !== null)
+      .map((x) => ({ prjCode: x.c.prjCode, prjName: x.c.prjName, left: String(x.leftVat), sales: String(x.salesVat), by: x.by! }));
+    return { index, picks };
+  });
+}
+
+export async function suggestSettlementCodes(caller: NeotmsCaller, input: SettlementSuggest): Promise<ResponseData<{ rows: SuggestRow[] } | string>> {
+  if (!mayHandleSettlements(caller)) return FORBIDDEN;
+  if (input.rows.length === 0) return ok({ rows: [] });
+  return runDb("suggest settlement codes", async () => {
+    const customers = (await pgQuery(CustomersOps)).data;
+    const wanted = new Set(input.rows.map((r) => customerKey(r.customerName)).filter(Boolean));
+    const ids = customers.filter((c) => wanted.has(customerKey(c.name))).map((c) => c.id);
+    const candidates = ids.length ? (await pgQuery(SuggestCandidatesOps(ids))).data : [];
+    return ok({ rows: judgeSuggest(input.rows, candidates, customers) });
+  });
+}

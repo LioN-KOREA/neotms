@@ -183,3 +183,34 @@ export function readGrid(grid: readonly Cells[], thisYear: number): LocalRow[] {
   })
   return out
 }
+
+/* ---------------- 시트 칸 모양 (팀장님 2026-12-15) ---------------- */
+
+const KO_WEEK = ['일', '월', '화', '수', '목', '금', '토'] as const
+
+/** YYYY-MM-DD → 'MM/DD(요일)' (정산일 칸 표시 — 속으로는 전체 날짜를 들고 있다). */
+export function dayShow(iso: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso)
+  if (!m) return iso
+  const w = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]))).getUTCDay()
+  return `${m[2]!}/${m[3]!}(${KO_WEEK[w]!})`
+}
+
+/** 칸을 떠날 때·붙여넣을 때 값 맞추기 — 정산일은 알아보면 YYYY-MM-DD, 정산액은 쉼표 없는 숫자. 못 알아보면 그대로. */
+export function tidyCell(col: number, raw: string, thisYear: number): string {
+  if (col === COL.day) return normalizeDay(raw, thisYear) ?? raw
+  if (col === COL.amount) return raw.trim() === '' ? raw : (normalizeAmount(raw) ?? raw)
+  return raw
+}
+
+export function tidyGrid(grid: readonly Cells[], thisYear: number): Cells[] {
+  return grid.map((r) => r.map((v, c) => tidyCell(c, v, thisYear)) as Cells)
+}
+
+/** PRCODE 추천 열쇠 — 거래처명(띄어쓰기·(주) 무시)과 정산액. PRCODE 가 비어 있고 둘 다 있어야 한다. */
+export function suggestKey(cells: Cells): string | null {
+  if (cells[COL.code].trim()) return null
+  const name = cells[COL.customer].replace(/\(주\)|㈜|주식회사|\(유\)|유한회사/g, '').replace(/\s+/g, '').toLowerCase()
+  const amount = normalizeAmount(cells[COL.amount])
+  return name && amount && Number(amount) > 0 ? `${name}|${amount}` : null
+}

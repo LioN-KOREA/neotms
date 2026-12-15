@@ -125,3 +125,14 @@ export interface BulkResult {
 
 export const bulkSettlements = (rows: BulkInputRow[], dryRun: boolean) =>
   neotmsApi<BulkResult>('/api/v0/settlements/bulk', { method: 'POST', body: { rows, dryRun } })
+
+/** 정산 등록 시트 PRCODE 추천 (팀장님 2026-12-15) — by: sales(매출액 일치) · left(정산 잔액 일치) · both. 금액은 부가세 포함. */
+export interface SuggestPick {
+  prjCode: string
+  prjName: string | null
+  left: string
+  sales: string
+  by: 'sales' | 'left' | 'both'
+}
+export const suggestSettlementCodes = (rows: { customerName: string; amount: string }[]) =>
+  neotmsApi<{ rows: { index: number; picks: SuggestPick[] }[] }>('/api/v0/settlements/suggest', { method: 'POST', body: { rows } })
