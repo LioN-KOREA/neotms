@@ -9,7 +9,7 @@
  *   * 셀 수정 기록(db/037 imc_dash_history): 값이 바뀐 칸을 남기고, 우클릭 [수정 기록 보기]·도구모음 [최근 수정] 으로 본다.
  */
 import { CopyMarquee } from '../pmsheet/CopyMarquee'
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -46,9 +46,9 @@ const FILL = '__fill:'
 const LETTERS = 'letters'
 const EXTRA_COL_WIDTH = 110
 /** 우클릭 '행 지우기' 로 숨길 수 있는 줄 — 빈 줄. */
-const BLANK_KINDS = new Set<string>(['gap'])
+const BLANK_KINDS = new Set<string>(['gap', 'line'])
 /** 조건부 서식을 칠하는 줄 — 프로젝트·참여인력·메모·추가 행. */
-const CF_KINDS = new Set<string>(['proj', 'work', 'memo', 'extra'])
+const CF_KINDS = new Set<string>(['proj', 'work', 'memo', 'extra', 'line'])
 
 type Cells = ImcSheetFormat['cells']
 interface Draft {
@@ -136,7 +136,36 @@ function innerStyle(st: PmStyle): CSSProperties {
   return out
 }
 
-export function ImcDashGrid({ data, dataUpdatedAt, incl, spec }: { data: DashSheetData; dataUpdatedAt: number; incl: boolean; spec: DashSheetSpec }) {
+/** 칸 단추·한 번 누르기 동작 (데일리리스트 2026-12-15) — 화면이 창을 열고, 고른 값은 api.writeKeys 로 쓴다. */
+export interface DashCellAction {
+  rowId: string
+  col: string
+  action: string
+  x: number
+  y: number
+  /** 지금 문서의 칸 값 (열쇠 → 값). */
+  values: Readonly<Record<string, string>>
+}
+export interface DashGridApi {
+  /** 열쇠(행:열 또는 숨은 열쇠) 값을 한 번에 — 실행취소 한 단계. 빈 글은 지운다. */
+  writeKeys: (label: string, values: Record<string, string>) => void
+}
+
+export function ImcDashGrid({
+  data,
+  dataUpdatedAt,
+  incl,
+  spec,
+  onCellAction,
+  apiRef,
+}: {
+  data: DashSheetData
+  dataUpdatedAt: number
+  incl: boolean
+  spec: DashSheetSpec
+  onCellAction?: (a: DashCellAction) => void
+  apiRef?: MutableRefObject<DashGridApi | null>
+}) {
   const VIEW_KEY = `neotms.${spec.id}Dash.view`
   const navigate = useNavigate()
   const qc = useQueryClient()
@@ -409,8 +438,18 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl, spec }: { data: DashShe
   const focusStyle: PmStyle = focusRow && focus ? styleAt(focusRow, focus.col) : {}
 
   /* --- 칸 값 --- */
-  const writeCells = (label: string, edits: { rowId: string; col: string; text: string }[]) => {
+  const setKeyValue = (d: Draft, k: string, v: string) => {
+    const old = d.cells[k] ?? {}
+    const next = { ...(old.s ? { s: old.s } : {}), ...(old.n ? { n: old.n } : {}), ...(v !== '' ? { v } : {}) }
+    if (Object.keys(next).length === 0) delete d.cells[k]
+    else d.cells[k] = next
+  }
+  if (apiRef) apiRef.current = { writeKeys: (label, vals) => act(label, (d) => { for (const [k, v] of Object.entries(vals)) setKeyValue(d, k, v) }) }
+  const writeCells = (label: string, rawEdits: { rowId: string; col: string; text: string }[]) => {
+    const fixed = spec.fixEdits ? spec.fixEdits(rawEdits, values) : { edits: rawEdits }
+    const edits = fixed.edits
     act(label, (d) => {
+      for (const [k, v] of Object.entries(fixed.keys ?? {})) setKeyValue(d, k, v)
       for (const e of edits) {
         const row = rowById.get(e.rowId)
         const cell = row?.cells[e.col]
@@ -645,6 +684,8 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl, spec }: { data: DashShe
     if (blanks.length + extras.length === 0) return
     act(`행 ${String(blanks.length + extras.length)}개 지우기`, (d) => {
       d.hidden = [...new Set([...d.hidden, ...blanks.map((r) => r.id)])]
+      // 적는 줄(데일리리스트)은 값도 지운다 — 숨은 열쇠('<줄>:_cid' 등) 포함.
+      for (const r of blanks) if (r.kind === 'line') for (const k of Object.keys(d.cells)) if (k.startsWith(`${r.id}:`)) delete d.cells[k]
       for (const ex of extras) {
         const found = d.extraRows.find((x) => x.id === ex.id)
         if (!found) continue
@@ -908,6 +949,16 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl, spec }: { data: DashShe
         cell.onQuickPick = open
         cell.onCaret = open
       }
+      if (m.complete && m.editable) cell.complete = m.complete
+      if (m.quick && m.editable && onCellAction) {
+        const action = m.quick
+        cell.onQuickPick = (x, y) => onCellAction({ rowId: row.id, col, action, x, y, values })
+      }
+      if (m.button && mayEdit && onCellAction) {
+        const action = m.button.action
+        cell.onOpen = () => onCellAction({ rowId: row.id, col, action, x: 0, y: 0, values })
+        cell.openLabel = m.button.label
+      }
       if (m.copy) {
         const text = m.copy
         cell.onCopyText = () =>
@@ -971,7 +1022,7 @@ export function ImcDashGrid({ data, dataUpdatedAt, incl, spec }: { data: DashShe
     const { downloadSheetXlsx } = await import('@/shared/sheetXlsx')
     const rows = buildRows(new Set())
     await downloadSheetXlsx(xlsxFileName([spec.xlsxTitle, spec.teamLabel ?? team, `${String(data.year)}년`]), {
-      name: `${spec.teamLabel ?? team} 현황`,
+      name: spec.xlsxSheetName ?? `${spec.teamLabel ?? team} 현황`,
       zoom: z,
       origin: window.location.origin,
       columns: fullCols.map((c) => ({ width: Math.round(widthOf(c) * z), hidden: hideSet.has(c) })),

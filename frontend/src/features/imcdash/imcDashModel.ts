@@ -148,8 +148,20 @@ export interface DashCellModel extends GridCellModel {
   choices?: string[]
   /** 마우스를 올리면 오른쪽 복사 단추 — 복사할 글. */
   copy?: string
+  /** 직접 입력 + 회색 자동완성(Tab) 목록 (데일리리스트 업체명, 2026-12-15). */
+  complete?: string[]
+  /** 한 번 누르면 화면이 여는 창 — ImcDashGrid onCellAction 의 action (더블클릭은 직접 입력). */
+  quick?: string
+  /** 칸 오른쪽 단추 — 누르면 onCellAction (예: 데일리리스트 언어 [입력]). */
+  button?: { action: string; label: string }
 }
-export type DashRowKind = 'title' | 'head' | 'proj' | 'psum' | 'gap' | 'band' | 'whead' | 'work' | 'memo' | 'extra'
+
+/** 칸 고치기 다듬기 (데일리리스트, 2026-12-15) — 고친 칸들을 받아 고칠 칸·숨은 열쇠 값을 돌려준다. */
+export type DashFixEdits = (
+  edits: { rowId: string; col: string; text: string }[],
+  values: Readonly<Record<string, string>>,
+) => { edits: { rowId: string; col: string; text: string }[]; keys?: Record<string, string> }
+export type DashRowKind = 'title' | 'head' | 'proj' | 'psum' | 'gap' | 'band' | 'whead' | 'work' | 'memo' | 'extra' | 'line'
 export interface DashRowModel extends Omit<GridRowModel, 'kind' | 'cells'> {
   kind: DashRowKind
   cells: Record<string, DashCellModel>
@@ -191,6 +203,10 @@ export interface DashSheetSpec {
   isBaseCol: (c: string) => boolean
   normalizeCols: (order?: readonly string[]) => string[]
   build: (o: DashBuildOpts) => DashRowModel[]
+  /** 고친 값 다듬기·딸린 값 (없으면 그대로). */
+  fixEdits?: DashFixEdits
+  /** 엑셀 받기 시트 이름 (없으면 '<팀> 현황'). */
+  xlsxSheetName?: string
 }
 
 export const dashKey = (row: Pick<DashRowModel, 'fmtRow' | 'cells'>, col: string) => row.cells[col]?.key ?? fmtKey(row, col)

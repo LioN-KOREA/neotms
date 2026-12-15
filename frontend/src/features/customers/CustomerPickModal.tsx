@@ -11,13 +11,13 @@ import ui from '@/shared/ui/ui.module.css'
  * [담당자 등록] 을 고객사를 고르지 않고 눌렀을 때 (팀장님 2026-12-02) — 고객사 목록에서 하나를 고르면
  * 그 고객사의 수정창(담당자 입력줄)으로 넘어간다.
  */
-export function CustomerPickModal(props: { onClose: () => void; onPick: (row: CustomerRow) => void }) {
-  const [keyword, setKeyword] = useState('')
-  const [q, setQ] = useState('')
+export function CustomerPickModal(props: { onClose: () => void; onPick: (row: CustomerRow) => void; title?: string; hint?: string; initial?: string }) {
+  const [keyword, setKeyword] = useState(props.initial ?? '')
+  const [q, setQ] = useState((props.initial ?? '').trim())
   const list = useCustomers({ limit: LIST_PAGE_SIZE, q: q || undefined })
   const rows = list.data?.pages.flatMap((p) => p.items) ?? []
   return (
-    <Modal title="담당자 등록 — 고객사 고르기" onClose={props.onClose} width={640}>
+    <Modal title={props.title ?? '담당자 등록 — 고객사 고르기'} onClose={props.onClose} width={640}>
       <form
         className={ui.toolbar}
         style={{ marginBottom: 8 }}
@@ -38,7 +38,7 @@ export function CustomerPickModal(props: { onClose: () => void; onPick: (row: Cu
           조회
         </button>
       </form>
-      <p className={ui.hint}>담당자를 등록할 고객사를 누르세요.</p>
+      <p className={ui.hint}>{props.hint ?? '담당자를 등록할 고객사를 누르세요.'}</p>
       <div className={ui.tableWrap} style={{ maxHeight: 420 }}>
         <table className={ui.table}>
           <thead>

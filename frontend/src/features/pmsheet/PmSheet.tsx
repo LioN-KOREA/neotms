@@ -1326,12 +1326,14 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const salesReady = (jobState: string | null | undefined, billState: string | null | undefined) =>
     (jobState ?? '').trim() === '완료' && SALES_ARCHIVE_BILL.has(billState ?? '')
   const pickedMode = archiveAsk === 'picked'
-  const archiveHeads =
-    mode === 'sales'
-      ? topJobs.filter((r) => !inLabel.has(r.jobId) && (pickedMode ? archivePicked.includes(r.jobId) : salesReady(r.jobState, r.billState)))
+  // 행 우클릭 '선택 행 아카이빙' 은 업무 시트에도 (팀장님 2026-12-15) — 고른 행을 조건 없이.
+  const archiveHeads = pickedMode
+    ? topJobs.filter((r) => !inLabel.has(r.jobId) && archivePicked.includes(r.jobId))
+    : mode === 'sales'
+      ? topJobs.filter((r) => !inLabel.has(r.jobId) && salesReady(r.jobState, r.billState))
       : topJobs.filter((r) => (r.pmState ?? '') === DONE_STATE && !inLabel.has(r.jobId))
   const archiveFrees =
-    mode === 'sales'
+    mode === 'sales' || pickedMode
       ? freeRows.filter((f) => {
           const id = freeRowId(f.pos)
           if (inLabel.has(id)) return false
@@ -3840,15 +3842,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             return !!dividerSlot && !!sp && !zoneSlots.has(sp.start)
           })()}
           onMoveBelow={() => void moveLabelBelow(rowMenu.rowId)}
-          onArchive={
-            mode === 'sales'
-              ? () => {
-                  setArchivePicked(rowsForMenu(rowMenu.rowId))
-                  setRowMenu(null)
-                  setArchiveAsk('picked')
-                }
-              : undefined
-          }
+          onArchive={() => {
+            setArchivePicked(rowsForMenu(rowMenu.rowId))
+            setRowMenu(null)
+            setArchiveAsk('picked')
+          }}
         />
       ) : null}
       {zonePanel && dividerSlot && dividerStyle ? (

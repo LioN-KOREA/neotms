@@ -263,6 +263,7 @@ import {
 } from "./imcsheet/NeotmsImcSheet.js";
 import { ImcDashHistoryPostSchema, listImcDashHistory, patchImcDashFormat, postImcDashHistory, readImcDashboard } from "./imcsheet/NeotmsImcDashboard.js";
 import { listMiceDashHistory, patchMiceDashFormat, postMiceDashHistory, readMiceDashboard } from "./imcsheet/NeotmsMiceDashboard.js";
+import { listSalesDailyHistory, patchSalesDailyFormat, postSalesDailyHistory, readSalesDaily } from "./imcsheet/NeotmsSalesDaily.js";
 import {
   PmCellsSchema,
   PmHandoverAnswerSchema,
@@ -1087,6 +1088,18 @@ const handlePostMiceDashHistory: RRHandler = async (request) => {
   return parsed.ok ? postMiceDashHistory(callerOf(request), request, parsed.value) : parsed.response;
 };
 const handleListMiceDashHistory: RRHandler = async (request) => listMiceDashHistory(callerOf(request), request);
+// 영업 업무 워크시트 > 데일리리스트 (팀장님 2026-12-15). 사람마다 문서 하나 — 보기·고치기는 매니저가 본다.
+const SALES_DAILY = "/api/v0/sales-daily";
+const handleReadSalesDaily: RRHandler = async (request) => readSalesDaily(callerOf(request), request);
+const handlePatchSalesDailyFormat: RRHandler = async (request) => {
+  const parsed = parseBody(ImcSheetFormatPatchSchema, request.body);
+  return parsed.ok ? patchSalesDailyFormat(callerOf(request), request, parsed.value) : parsed.response;
+};
+const handlePostSalesDailyHistory: RRHandler = async (request) => {
+  const parsed = parseBody(ImcDashHistoryPostSchema, request.body);
+  return parsed.ok ? postSalesDailyHistory(callerOf(request), request, parsed.value) : parsed.response;
+};
+const handleListSalesDailyHistory: RRHandler = async (request) => listSalesDailyHistory(callerOf(request), request);
 // 인보이스 확인·제출 (팀장님 2026-12-07, db/029). 누가 무엇을 할 수 있는지는 매니저가 줄마다 거른다.
 const INVOICE_SUBMISSIONS = "/api/v0/invoice-submissions";
 const handleMatchInvoicePos: RRHandler = async (request) => {
@@ -1836,6 +1849,10 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${MICE_DASHBOARD}/format`, method: "PATCH", handler: handlePatchMiceDashFormat, permission: NEOTMS_PERMISSION_DASHBOARD_MICE_READ },
   { path: `${MICE_DASHBOARD}/history`, method: "POST", handler: handlePostMiceDashHistory, permission: NEOTMS_PERMISSION_DASHBOARD_MICE_READ },
   { path: `${MICE_DASHBOARD}/history`, method: "GET", handler: handleListMiceDashHistory, permission: NEOTMS_PERMISSION_DASHBOARD_MICE_READ },
+  { path: SALES_DAILY, method: "GET", handler: handleReadSalesDaily, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${SALES_DAILY}/format`, method: "PATCH", handler: handlePatchSalesDailyFormat, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${SALES_DAILY}/history`, method: "POST", handler: handlePostSalesDailyHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${SALES_DAILY}/history`, method: "GET", handler: handleListSalesDailyHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: INVOICE_SUBMISSIONS, method: "GET", handler: handleListInvoiceSubmissions, anyStaff: true },
   { path: INVOICE_SUBMISSIONS, method: "POST", handler: handleCreateInvoiceSubmission, permission: NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ },
   { path: `${INVOICE_SUBMISSIONS}/:id`, method: "PATCH", handler: handleActOnInvoiceSubmission, anyStaff: true },

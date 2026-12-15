@@ -4,6 +4,7 @@
  * 탭:
  *   * 내 업무  — 내가 인계 받은 작업들의 시트.
  *   * 인계     — 영업 담당이 나에게 넘긴, 아직 받지 않은 작업. 배지 = 건수.
+ *   * 데일리리스트 — 영업 업무 워크시트만 (팀장님 2026-12-15): 문의·견적 일지 시트 (features/salesdaily).
  *   * 완료 업무 — 내 업무에서 [아카이빙] 으로 보낸 납품 완료 행 (팀장님 2026-11-26, 읽기 전용).
  *   * 타PM 업무 — 누르면 위로 PM 목록이 펼쳐지고, 고르면 탭 줄 오른쪽에 그 PM 의 [내 업무][인계][완료 업무]
  *     묶음이 생긴다 (팀장님 2026-12-02). 여러 PM 을 함께 열 수 있고 ✕ 로 닫는다. 열어 둔 묶음은 개인 설정
@@ -22,10 +23,11 @@ import { ERROR_HIDE_MS, ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { ArchiveSheet } from './ArchiveSheet'
 import { HandoverSheet } from './HandoverSheet'
 import { PmSheet } from './PmSheet'
+import { SalesDailySheet } from '@/features/salesdaily/SalesDailySheet'
 import css from './PmSheet.module.css'
 import type { SheetMode } from './sheetColumns'
 
-type Kind = 'mine' | 'handover' | 'archive'
+type Kind = 'mine' | 'handover' | 'archive' | 'daily'
 /** 지금 보는 시트 — owner 가 null 이면 내 것, 아니면 그 PM 의 것. */
 type Tab = { owner: string | null; kind: Kind }
 
@@ -45,11 +47,13 @@ const KINDS: [Kind, string][] = [
   ['mine', '내 업무'],
   ['handover', '인계'],
   ['archive', '완료 업무'],
+  // 영업 업무 워크시트만 (팀장님 2026-12-15).
+  ['daily', '데일리리스트'],
 ]
 
 export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
   const sales = mode === 'sales'
-  const kinds = sales ? KINDS.filter(([id]) => id !== 'handover') : KINDS
+  const kinds = sales ? KINDS.filter(([id]) => id !== 'handover') : KINDS.filter(([id]) => id !== 'daily')
   const [tab, setTab] = useState<Tab>({ owner: null, kind: 'mine' })
   /** 완료 업무에서 옮기거나 복사한 행의 자리 — 내 업무에서 굵은 테두리로 (팀장님 2026-12-15). */
   const [landed, setLanded] = useState<{ owner: string | null; positions?: number[]; jobIds?: string[] } | null>(null)
@@ -173,6 +177,16 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
               setTab({ owner, kind: 'mine' })
             }}
           /> : null}
+        {view.kind === 'daily' && sales ? (
+          <div key={owner ?? 'me'} style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 }}>
+            {owner ? (
+              <p className={css.ownerNote}>
+                <OwnerBadge name={nameOf(owner)} /> 님의 데일리리스트입니다.
+              </p>
+            ) : null}
+            <SalesDailySheet staffId={owner} />
+          </div>
+        ) : null}
       </div>
 
       {tabs}

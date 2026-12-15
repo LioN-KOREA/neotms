@@ -136,7 +136,8 @@ describe("영업 시트 탭·완료 업무 (2026-12-03, db/025)", () => {
     const sheet = src("frontend/src/features/pmsheet/PmSheet.tsx");
     expect(sheet).toContain("(jobState ?? '').trim() === '완료' && SALES_ARCHIVE_BILL.has(billState ?? '')");
     expect(sheet).toContain("new Set(['전체 청구 요청', '일부 발행', '전체 발행'])");
-    expect(sheet).toContain("pickedMode ? archivePicked.includes(r.jobId) : salesReady(r.jobState, r.billState)");
+    expect(sheet).toContain("topJobs.filter((r) => !inLabel.has(r.jobId) && archivePicked.includes(r.jobId))");
+    expect(sheet).toContain("salesReady(r.jobState, r.billState)");
     expect(src("db/025_archive_sheet_kind.sql")).toContain("ADD COLUMN IF NOT EXISTS sheet text NOT NULL DEFAULT 'pm'");
     const d = src("lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops.ts");
     expect(d).toContain("WHERE staff_id = :staff_id AND sheet = :sheet");
