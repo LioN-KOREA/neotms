@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { describeError } from '@/shared/utils/errors'
+import { logError } from '@/shared/errorReport/actionLog'
 import ui from './ui.module.css'
 
 /** 오류 알림이 저절로 사라지기까지 (팀장님 2026-12-03: 사라지지 않던 알림 → 2초). */
@@ -67,6 +68,10 @@ const keyOf = (node: ReactNode): string => (typeof node === 'string' || typeof n
  */
 export function ErrorNotice({ error, sticky = false, onDone }: { error: unknown; sticky?: boolean; onDone?: () => void }) {
   const text = error ? describeError(error) : null
+  // 오류 보고용 기록 (팀장님 2026-12-15) — 화면에 뜬 오류 글.
+  useEffect(() => {
+    if (text) logError('화면 오류 알림', text)
+  }, [text])
   if (text === null) return null
   if (sticky) {
     return (

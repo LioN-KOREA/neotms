@@ -1024,6 +1024,8 @@ const DB039_ADDED = [
   "NEOTMS_PERMISSION_SETTLEMENT_READ",
   "NEOTMS_PERMISSION_ROLE_ADMIN",
   "NEOTMS_PERMISSION_MY_INFO_READ",
+  // db/047 (팀장님 2026-12-15) — 운영관리 > 오류보고.
+  "NEOTMS_PERMISSION_ERROR_REPORT_READ",
 ];
 const PERMISSIONS_BEFORE_039 = () => [...NEOTMS_PERMISSIONS].filter((p) => !DB039_ADDED.includes(p)).sort();
 
@@ -1487,8 +1489,8 @@ describe("the empty-database bootstrap", () => {
     const check = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlAll());
     expect(check).not.toBeNull();
     expect([...check![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual(PERMISSIONS_BEFORE_039());
-    // 그 뒤에 더한 이름까지 — 마지막으로 CHECK 를 다시 만든 db/043 이 지금의 전체 목록이다.
-    const latest = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("043_mice_dashboard_permission.sql"));
+    // 그 뒤에 더한 이름까지 — 마지막으로 CHECK 를 다시 만든 db/047 이 지금의 전체 목록이다.
+    const latest = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("047_error_report.sql"));
     expect([...latest![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual([...NEOTMS_PERMISSIONS].sort());
   });
 

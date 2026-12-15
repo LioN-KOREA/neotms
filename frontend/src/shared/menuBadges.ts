@@ -5,6 +5,7 @@
  * - 업무 워크시트(나의 업무): PM 인계 대기 + PM 끼리 인보이스 확인요청 + 영업 미인계 진행 프로젝트 + 영업 미청구(일부 청구 포함) 납품 프로젝트
  * - 업무 > 인보이스 확인·제출: 내게 온 인보이스 확인요청 (찾아가기 쉽게 — 워크시트 숫자에도 들어 있다)
  * - 결제 > 청구 요청 / 결제 > 번역가 인보이스: 경영지원부(역할 '경지부')만, 처리 안 한 건
+ * - 운영관리 > 오류보고: 오류보고 권한이 있는 사람만, 처리 안 한 보고 (2026-12-15)
  * - 레일 묶음(업무 워크시트·업무·결제 …): 그 묶음의 메뉴 숫자 합계
  *
  * 테스트가 import 하므로 '@/' 경로·DOM 을 쓰지 않는다.
@@ -17,6 +18,8 @@ export type MenuBadgeCounts = {
   salesUnbilled: number
   billingRequests: number | null
   invoices: number | null
+  /** 처리 안 한 오류 보고 — 오류보고 권한이 없으면 null (옛 서버는 보내지 않음). */
+  errorReports?: number | null
 }
 
 /** 메뉴 경로 하나의 숫자. 배지가 없는 메뉴는 0. */
@@ -31,6 +34,8 @@ export function badgeForPath(counts: MenuBadgeCounts | undefined, path: string):
       return counts.billingRequests ?? 0
     case '/payment/invoices':
       return counts.invoices ?? 0
+    case '/admin/error-reports':
+      return counts.errorReports ?? 0
     default:
       return 0
   }
@@ -62,5 +67,6 @@ export function badgeTitle(counts: MenuBadgeCounts | undefined, path: string): s
   } else if (path === '/invoice-submissions') add(counts.invoiceConfirm, '인보이스 확인요청')
   else if (path === '/payment/billing-requests') add(counts.billingRequests, '처리 안 한 청구 요청')
   else if (path === '/payment/invoices') add(counts.invoices, '처리 안 한 인보이스')
+  else if (path === '/admin/error-reports') add(counts.errorReports ?? null, '처리 안 한 오류 보고')
   return parts.length ? parts.join(' · ') : undefined
 }

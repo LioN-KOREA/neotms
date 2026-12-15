@@ -1,5 +1,6 @@
 import { NeotmsApiException } from './neotms.exception'
 import { readActAs } from '@/shared/actAs'
+import { logApi } from '@/shared/errorReport/actionLog'
 import { currentAccessToken, notifySignedOut, refreshAccessToken } from './neotms.session-bridge'
 
 /**
@@ -128,7 +129,15 @@ export async function neotmsApi<T>(path: string, init: NeotmsRequestInit = {}): 
     }
   }
 
-  return finish<T>(res)
+  // 오류 보고용 기록 (팀장님 2026-12-15) — 저장 요청과 실패만 (actionLog.logApi).
+  try {
+    return await finish<T>(res)
+  } catch (err) {
+    logApi(init.method ?? 'GET', path, res.status, err instanceof Error ? err.message : undefined)
+    throw err
+  } finally {
+    if (res.ok) logApi(init.method ?? 'GET', path, res.status)
+  }
 }
 
 async function send(path: string, init: NeotmsRequestInit, token: string): Promise<Response> {

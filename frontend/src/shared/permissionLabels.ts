@@ -46,6 +46,7 @@ import {
   NEOTMS_PERMISSION_PROJECT_UPDATE,
   NEOTMS_PERMISSION_REPORT_READ,
   NEOTMS_PERMISSION_ROLE_ADMIN,
+  NEOTMS_PERMISSION_ERROR_REPORT_READ,
   NEOTMS_PERMISSION_SETTLEMENT_READ,
   NEOTMS_PERMISSION_STAFF_READ,
   NEOTMS_PERMISSION_STAFF_UPDATE,
@@ -117,6 +118,7 @@ export const PERMISSION_LABELS: readonly PermissionLabel[] = [
   { name: NEOTMS_PERMISSION_STAFF_READ, label: '사용자 관리', hint: '직원 목록과 각자의 역할을 연다.' },
   { name: NEOTMS_PERMISSION_STAFF_UPDATE, label: '역할 배정·정보 수정', hint: '다른 사람의 역할을 바꾼다. 이 권한을 가진 사람은 누구에게든(자기 자신에게도) 어떤 역할이든 줄 수 있다.', sensitive: true },
   { name: NEOTMS_PERMISSION_ROLE_ADMIN, label: '역할 관리', hint: '역할을 만들고 역할마다 권한을 정하는 이 화면을 연다. 이 권한을 가진 사람은 어느 역할에든 모든 권한을 줄 수 있다.', sensitive: true },
+  { name: NEOTMS_PERMISSION_ERROR_REPORT_READ, label: '오류보고', hint: '직원들이 [오류 보고] 로 보낸 보고(캡처·행동 기록)를 보고 처리 체크를 한다. 새 보고 알림도 받는다.' },
   { name: NEOTMS_PERMISSION_MY_INFO_READ, label: '내 정보', hint: '내 정보 메뉴(내 연락처·하이웍스 계정 저장)를 연다. 끄면 메뉴만 숨고 메일 보내기 등은 그대로 된다.' },
 ]
 
@@ -178,6 +180,7 @@ export const PERMISSION_TABS: readonly PermissionTab[] = [
     [NEOTMS_PERMISSION_MAINTENANCE_READ, [NEOTMS_PERMISSION_MAINTENANCE_CREATE, NEOTMS_PERMISSION_MAINTENANCE_UPDATE, NEOTMS_PERMISSION_MAINTENANCE_DELETE]],
     [NEOTMS_PERMISSION_STAFF_READ, [NEOTMS_PERMISSION_STAFF_UPDATE]],
     [NEOTMS_PERMISSION_ROLE_ADMIN, []],
+    [NEOTMS_PERMISSION_ERROR_REPORT_READ, []],
   ]),
   tab('me', '내 정보', [
     [NEOTMS_PERMISSION_MY_INFO_READ, []],

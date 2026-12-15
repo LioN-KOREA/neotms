@@ -24,6 +24,8 @@ import { badgeForGroup, badgeForPath, badgeText, badgeTitle } from '@/shared/men
 import { Icon } from '@/shared/ui/Icon'
 import { ActAsDialog } from '@/features/staff/ActAsDialog'
 import { forgetActAs, readActAs, switchBack } from '@/shared/actAs'
+import { ErrorReportButton } from '@/shared/errorReport/ErrorReport'
+import { installActionLog, logAction } from '@/shared/errorReport/actionLog'
 import ui from '@/shared/ui/ui.module.css'
 import styles from './NeotmsApp.module.css'
 
@@ -98,6 +100,16 @@ function Shell({ onLogout }: { onLogout: () => void }) {
   const [actAsOpen, setActAsOpen] = useState(false)
   /* 메뉴 숫자 배지 (팀장님 2026-12-10) — 가입 승인을 받은 뒤에만 센다. */
   const badges = useMenuBadges(profile?.registration === 'active' && nav.length > 0).data
+  /* 오류 보고용 행동 기록 (팀장님 2026-12-15) — 처음 한 번 깔고, 화면 이동마다 적는다. 아래 이른 return 보다 앞. */
+  const whereItem = activeNavItem(profile, location.pathname)
+  const where = whereItem ? `${groups.find((g) => g.id === whereItem.group)?.label ?? ''} › ${whereItem.label}` : ''
+  useEffect(() => {
+    installActionLog()
+  }, [])
+  useEffect(() => {
+    logAction('화면 이동', `${where ? `${where} ` : ''}(${location.pathname}${location.search})`)
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 주소가 바뀔 때만
+  }, [location.pathname, location.search])
   const actingAs = profile?.actingAs ?? null
   const refused = profile?.actAsRefused ?? null
   // 서버가 전환을 거절했으면(그 계정이 사용 중지됨 등) 저장을 지우고 원래 계정으로 다시 읽는다.
@@ -320,6 +332,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
             </span>
             {profile?.roleName ? <span className={styles.topPill}>{profile.roleName}</span> : null}
             {profile ? <NoticeBell className={styles.topBtn} /> : null}
+            {/* 오류 보고 (팀장님 2026-12-15) — 로그아웃 왼쪽. */}
+            {profile ? <ErrorReportButton className={styles.topBtn} locationLabel={where} /> : null}
             <button type="button" className={styles.topBtn} onClick={onLogout}>
               <Icon name="logout" size={14} />
               로그아웃

@@ -209,6 +209,7 @@ import {
   matchInvoicePos,
 } from "./invoicesubmit/NeotmsInvoiceSubmission.js";
 import { billingFileUrl, BillingUploadSchema, createBillingUpload } from "./projects/NeotmsBillingFiles.js";
+import { createErrorReport, ErrorReportCreateSchema, ErrorReportPatchSchema, getErrorReport, listErrorReports, patchErrorReport } from "./errorreport/NeotmsErrorReport.js";
 import { addCarry, bulkSettlements, CarrySchema, CarryUpdateSchema, carryCoin, deleteSettlementEntry, listCarries, updateCarry, listSettlementEntries, listSettlements, SettlementBulkSchema, SettlementSuggestSchema, suggestSettlementCodes } from "./projects/NeotmsSettlements.js";
 import { getDashboard } from "./dashboard/NeotmsDashboardManager.js";
 import {
@@ -970,6 +971,19 @@ const handleActOnBillingRequest: RRHandler = async (request) => {
   return parsed.ok ? actOnBillingRequest(callerOf(request), id, parsed.value, writeContext(request)) : parsed.response;
 };
 // 결제 > 정산 확인 (팀장님 2026-12-07) — 경영지원부·시스템관리자, 매니저가 거른다.
+// 오류 보고 (팀장님 2026-12-15, db/047) — 보내기는 누구나, 보기·처리는 오류보고 권한(함수 안에서 검사).
+const ERROR_REPORTS = "/api/v0/error-reports";
+const handleCreateErrorReport: RRHandler = async (request) => {
+  const parsed = parseBody(ErrorReportCreateSchema, request.body);
+  return parsed.ok ? createErrorReport(callerOf(request), parsed.value) : parsed.response;
+};
+const handleListErrorReports: RRHandler = async (request) => listErrorReports(callerOf(request), request.queryParams ?? {});
+const handleGetErrorReport: RRHandler = async (request) => getErrorReport(callerOf(request), (request.pathParams["id"] ?? "").trim());
+const handlePatchErrorReport: RRHandler = async (request) => {
+  const parsed = parseBody(ErrorReportPatchSchema, request.body);
+  return parsed.ok ? patchErrorReport(callerOf(request), (request.pathParams["id"] ?? "").trim(), parsed.value) : parsed.response;
+};
+
 const SETTLEMENTS = "/api/v0/settlements";
 const handleListSettlements: RRHandler = async (request) => listSettlements(callerOf(request), request);
 const handleBulkSettlements: RRHandler = async (request) => {
@@ -1796,6 +1810,10 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${SETTLEMENTS}/entries/:key`, method: "DELETE", handler: handleDeleteSettlementEntry, anyStaff: true },
   { path: `${SETTLEMENTS}/carry`, method: "POST", handler: handleAddCarry, anyStaff: true },
   { path: `${SETTLEMENTS}/carries`, method: "GET", handler: handleListCarries, anyStaff: true },
+  { path: ERROR_REPORTS, method: "POST", handler: handleCreateErrorReport, anyStaff: true },
+  { path: ERROR_REPORTS, method: "GET", handler: handleListErrorReports, anyStaff: true },
+  { path: `${ERROR_REPORTS}/:id`, method: "GET", handler: handleGetErrorReport, anyStaff: true },
+  { path: `${ERROR_REPORTS}/:id`, method: "PATCH", handler: handlePatchErrorReport, anyStaff: true },
   { path: `${SETTLEMENTS}/carries/:id`, method: "PATCH", handler: handleUpdateCarry, anyStaff: true },
   { path: `${SETTLEMENTS}/carry-coin/:id`, method: "GET", handler: handleCarryCoin, anyStaff: true },
   { path: `${BILLING_REQUESTS}/:id`, method: "PATCH", handler: handleActOnBillingRequest, anyStaff: true },

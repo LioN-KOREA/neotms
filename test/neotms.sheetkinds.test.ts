@@ -315,3 +315,24 @@ describe("날짜 칸 ‹ › 와 +2 +4 +7 (2026-12-04)", () => {
     expect(field).toContain("const DAY_STEPS = [2, 4, 7] as const");
   });
 });
+
+describe("오류 보고 (db/047, 2026-12-15)", () => {
+  test("행동 기록: 최근 것만, 저장 요청·실패 구분, 보낼 몫 30/20", async () => {
+    const log = await import("../frontend/src/shared/errorReport/actionLog");
+    log.clearLog();
+    for (let i = 0; i < 50; i++) log.logAction("단추", `b${String(i)}`);
+    log.logApi("GET", "/api/v0/projects?q=1", 200);
+    log.logApi("PATCH", "/api/v0/jobs/1", 200);
+    log.logApi("POST", "/api/v0/x", 500, "boom");
+    const snap = log.snapshotLog();
+    expect(snap.actions).toHaveLength(30);
+    expect(snap.actions[snap.actions.length - 1]?.text).toBe("PATCH /api/v0/jobs/1 → 200");
+    expect(snap.errors.map((e) => e.text)).toEqual(["POST /api/v0/x → 500 boom"]);
+  });
+  test("권한·알림 종류·표", () => {
+    const sql = readFileSync(path.join(__dirname, "../db/047_error_report.sql"), "utf8");
+    expect(sql).toContain("CREATE TABLE IF NOT EXISTS error_report");
+    expect(sql).toContain("'NEOTMS_PERMISSION_ERROR_REPORT_READ'");
+    expect(sql).toContain("'error_report'");
+  });
+});

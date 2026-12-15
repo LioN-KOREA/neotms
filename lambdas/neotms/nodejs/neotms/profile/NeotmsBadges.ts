@@ -21,6 +21,7 @@ import { param, pgQuery, readInt, type SqlOps } from "../../utils/PostgresUtils.
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../reqres/RequestResponse.js";
 import { ok, runDb } from "../NeotmsResult.js";
+import { mayReadErrorReports, OpenErrorReportCountOps } from "../errorreport/NeotmsErrorReport.js";
 import { PROJECT_STATE_ACTIVE, PROJECT_STATE_CANCELLED, PROJECT_STATE_DONE } from "../NeotmsProjectStates.js";
 
 export type NeotmsBadges = {
@@ -31,6 +32,8 @@ export type NeotmsBadges = {
   /** null when the caller is not in the 경영지원부 role - the client shows nothing then. */
   billingRequests: number | null;
   invoices: number | null;
+  /** 처리 안 한 오류 보고 (팀장님 2026-12-15, db/047) — 오류보고 권한이 없으면 null. */
+  errorReports: number | null;
 };
 
 /** Role names that count as 경영지원부. The live role is called '경지부'. */
@@ -42,7 +45,7 @@ export function isFinanceRole(roleName: string | null | undefined): boolean {
 
 const IS_IMC_PROJECT = `p.prj_field IN (SELECT c.code FROM sys_code c WHERE c.code_parent = 'PRJCAT' AND c.code_name = 'IMC')`;
 
-const PersonalOps = (staffId: string): SqlOps<Omit<NeotmsBadges, "billingRequests" | "invoices">> => ({
+const PersonalOps = (staffId: string): SqlOps<Omit<NeotmsBadges, "billingRequests" | "invoices" | "errorReports">> => ({
   sql: `
     SELECT
       (SELECT count(*)
@@ -108,6 +111,7 @@ export async function getBadges(caller: NeotmsCaller): Promise<ResponseData<Neot
       ...mine,
       billingRequests: finance ? finance.billingRequests : null,
       invoices: finance ? finance.invoices : null,
+      errorReports: mayReadErrorReports(caller) ? (await pgQuery(OpenErrorReportCountOps)).data : null,
     });
   });
 }

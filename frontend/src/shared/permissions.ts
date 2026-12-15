@@ -18,6 +18,7 @@ import {
   NEOTMS_PERMISSION_PROJECT_READ,
   NEOTMS_PERMISSION_REPORT_READ,
   NEOTMS_PERMISSION_ROLE_ADMIN,
+  NEOTMS_PERMISSION_ERROR_REPORT_READ,
   NEOTMS_PERMISSION_SETTLEMENT_READ,
   NEOTMS_PERMISSION_STAFF_READ,
   NEOTMS_PERMISSION_TRANSLATOR_READ,
@@ -463,6 +464,15 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
     path: '/roles',
     label: '역할 관리',
     hint: '역할별 권한 설정',
+    group: 'admin',
+  },
+  {
+    // 오류보고 (팀장님 2026-12-15, db/047) — 머리줄 [오류 보고] 로 온 보고를 보고 처리 체크.
+    menuId: NeotmsMenuId.STAFF,
+    readPermission: NEOTMS_PERMISSION_ERROR_REPORT_READ,
+    path: '/admin/error-reports',
+    label: '오류보고',
+    hint: '직원 오류 보고 · 처리',
     group: 'admin',
   },
   /*
