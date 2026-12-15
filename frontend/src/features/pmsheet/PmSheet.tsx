@@ -104,7 +104,10 @@ import { ALIGN_ICONS, MenuGlyph, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS, TagIcon }
 import {
   DIVIDER_COLOR,
   DIVIDER_H,
+  DIVIDER_GROUPS,
   DIVIDER_STYLES,
+  dividerGroupOf,
+  type DividerGroup,
   dividerBackground,
   labelsBelow,
   placeAboveDivider,
@@ -4067,11 +4070,42 @@ function RowMenu(props: {
   )
 }
 
-/** 구분선 무늬 세 가지 — 이름과 미리보기 (팀장님 2026-11-30). */
+/**
+ * 구분선 무늬 — 이름과 미리보기 (팀장님 2026-11-30).
+ * 무늬가 많아 위에 묶음 단추(자연·동물 친구들·패턴)를 두고, 고른(마우스를 올린) 묶음의 무늬만 보여 준다 (팀장님 2026-12-15).
+ * 처음에는 지금 무늬의 묶음이 열린다.
+ */
 function DividerChoices(props: { current: DividerStyle | null; onPick: (style: DividerStyle) => void }) {
+  const [group, setGroup] = useState<DividerGroup>(() => dividerGroupOf(props.current))
   return (
     <>
-      {DIVIDER_STYLES.map((d) => (
+      <div style={{ display: 'flex', gap: 4, padding: '2px 4px 4px' }} role="tablist" aria-label="구분선 묶음">
+        {DIVIDER_GROUPS.map((g) => (
+          <button
+            key={g}
+            type="button"
+            role="tab"
+            aria-selected={group === g}
+            onMouseEnter={() => setGroup(g)}
+            onClick={() => setGroup(g)}
+            style={{
+              flex: 1,
+              padding: '3px 8px',
+              fontSize: 12,
+              whiteSpace: 'nowrap',
+              cursor: 'pointer',
+              borderRadius: 4,
+              border: `1px solid ${group === g ? '#EC9820' : '#d0d4d9'}`,
+              background: group === g ? '#fdf1de' : '#fff',
+              color: group === g ? '#8a5200' : '#444',
+              fontWeight: group === g ? 700 : 400,
+            }}
+          >
+            {g}
+          </button>
+        ))}
+      </div>
+      {DIVIDER_STYLES.filter((d) => d.group === group).map((d) => (
         <button
           key={d.value}
           type="button"

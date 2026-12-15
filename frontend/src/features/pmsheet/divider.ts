@@ -18,24 +18,41 @@ import { FLOWER_STRIP_PNG, FLOWER_STRIP_W } from './flowerDividerImage'
 import { BLOSSOM_STRIP_PNG, BLOSSOM_STRIP_W } from './blossomDividerImage'
 import { RIBBON_STRIP_PNG, RIBBON_STRIP_W } from './ribbonDividerImage'
 import { TOMATO_STRIP_PNG, TOMATO_STRIP_W } from './tomatoDividerImage'
+import { PHOTO_STRIPS } from './photoDividerImages'
 import { isFreeRowId } from './freeRows'
 
-export type DividerStyle = 'rainbow' | 'sea' | 'wind' | 'rain' | 'animals' | 'peek' | 'yoga' | 'coolcat' | 'flower' | 'blossom' | 'ribbon' | 'tomato'
+/** 그림 띠 하나로 띠 전체를 채우는 무늬 (팀장님 2026-12-15, photoDividerImages.ts). */
+export type PhotoDivider = keyof typeof PHOTO_STRIPS
+export type DividerStyle = 'rainbow' | 'sea' | 'wind' | 'rain' | 'animals' | 'peek' | 'yoga' | 'coolcat' | 'flower' | 'blossom' | 'ribbon' | 'tomato' | PhotoDivider
 
-export const DIVIDER_STYLES: readonly { value: DividerStyle; name: string }[] = [
-  { value: 'rainbow', name: '무지개' },
-  { value: 'sea', name: '바다' },
-  { value: 'wind', name: '바람' },
-  { value: 'rain', name: '빗줄기' },
-  { value: 'animals', name: '동물 친구들' },
-  { value: 'peek', name: '빼꼼냥이' },
-  { value: 'yoga', name: '요가 친구들' },
-  { value: 'coolcat', name: '선글라스 냥이' },
-  { value: 'flower', name: '분홍 꽃밭' },
-  { value: 'blossom', name: '흰 꽃 물결' },
-  { value: 'ribbon', name: '꽃 물결선' },
-  { value: 'tomato', name: '토마토 칸' },
+/** 구분선 메뉴의 묶음 (팀장님 2026-12-15 — 무늬가 많아져 자연/동물 친구들/패턴으로 나눠 보여 준다). */
+export const DIVIDER_GROUPS = ['자연', '동물 친구들', '패턴'] as const
+export type DividerGroup = (typeof DIVIDER_GROUPS)[number]
+
+export const DIVIDER_STYLES: readonly { value: DividerStyle; name: string; group: DividerGroup }[] = [
+  { value: 'rainbow', name: '무지개', group: '자연' },
+  { value: 'sea', name: '바다', group: '자연' },
+  { value: 'wind', name: '바람', group: '자연' },
+  { value: 'rain', name: '빗줄기', group: '자연' },
+  { value: 'animals', name: '동물 친구들', group: '동물 친구들' },
+  { value: 'peek', name: '빼꼼냥이', group: '동물 친구들' },
+  { value: 'yoga', name: '요가 친구들', group: '동물 친구들' },
+  { value: 'coolcat', name: '선글라스 냥이', group: '동물 친구들' },
+  { value: 'flower', name: '분홍 꽃밭', group: '패턴' },
+  { value: 'blossom', name: '흰 꽃 물결', group: '패턴' },
+  { value: 'ribbon', name: '꽃 물결선', group: '패턴' },
+  { value: 'tomato', name: '토마토 칸', group: '패턴' },
+  { value: 'teal', name: '청록 꽃줄', group: '패턴' },
+  { value: 'meadow', name: '초록 꽃길', group: '패턴' },
+  { value: 'orangevine', name: '오렌지 넝쿨', group: '패턴' },
+  { value: 'sunny', name: '노란 들꽃', group: '패턴' },
+  { value: 'daisy', name: '분홍 데이지', group: '패턴' },
+  { value: 'tangerine', name: '귤', group: '패턴' },
+  { value: 'lemon', name: '레몬 블루베리', group: '패턴' },
 ]
+
+/** 무늬가 속한 묶음 — 메뉴를 열 때 지금 무늬의 묶음을 먼저 보여 준다. 없으면 첫 묶음. */
+export const dividerGroupOf = (style: DividerStyle | null): DividerGroup => DIVIDER_STYLES.find((d) => d.value === style)?.group ?? DIVIDER_GROUPS[0]
 
 /** 정렬·필터 중 구역 행 테두리 색 — 무늬의 대표 색. */
 export const DIVIDER_COLOR: Record<DividerStyle, string> = {
@@ -51,7 +68,16 @@ export const DIVIDER_COLOR: Record<DividerStyle, string> = {
   blossom: '#008081',
   ribbon: '#297bdf',
   tomato: '#f0491f',
+  teal: '#4f6f6d',
+  meadow: '#2f7a52',
+  orangevine: '#1f4fbf',
+  sunny: '#e0a526',
+  daisy: '#e98fbf',
+  tangerine: '#ef7a2a',
+  lemon: '#4f7fae',
 }
+
+const isPhoto = (style: DividerStyle): style is PhotoDivider => Object.hasOwn(PHOTO_STRIPS, style)
 
 /** 무늬 그림의 높이(px) — 아래 SVG 들의 viewBox 높이. */
 const PATTERN_H = 14
@@ -271,7 +297,10 @@ export function dividerBackground(style: DividerStyle, x: number, z = 1): { back
             : style === 'tomato'
               ? // 토마토 칸 (팀장님 2026-12-14) — 팀장님 바둑판 그림의 가로 한 줄(물결 테두리 칸 → 토마토) 반복. 띠 전체를 채운다.
                 { img: `url("${TOMATO_STRIP_PNG}")`, size: `${String(TOMATO_STRIP_W * z)}px ${String(band - line)}px`, pos: `${String(-x)}px 0px`, rep: 'repeat-x' }
-            : { img: { sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style as Exclude<DividerStyle, 'rainbow' | 'peek' | 'yoga' | 'coolcat' | 'flower' | 'blossom' | 'ribbon' | 'tomato'>], size: `${String((style === 'animals' ? ANIMALS_W : 120) * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
+            : isPhoto(style)
+              ? // 그림 구분선 7개 (팀장님 2026-12-15) — 팀장님 그림의 줄무늬를 눕히거나 가로 띠를 떼어 반복. 띠 전체를 채운다.
+                { img: `url("${PHOTO_STRIPS[style].png}")`, size: `${String(PHOTO_STRIPS[style].w * z)}px ${String(band - line)}px`, pos: `${String(-x)}px 0px`, rep: 'repeat-x' }
+            : { img: { sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style as 'sea' | 'wind' | 'rain' | 'animals'], size: `${String((style === 'animals' ? ANIMALS_W : 120) * LINE_SCALE * z)}px ${String(ph)}px`, pos: `${String(-x)}px ${String(pad)}px`, rep: 'repeat-x' }
   return {
     backgroundImage: [solid(BAND_EDGE), pattern.img].join(', '),
     backgroundSize: [`100% ${String(line)}px`, pattern.size].join(', '),

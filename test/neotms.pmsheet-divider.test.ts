@@ -8,6 +8,7 @@
 import { readFileSync } from "fs";
 import { join } from "path";
 import {
+  DIVIDER_COLOR,
   DIVIDER_H,
   DIVIDER_STYLES,
   dividerBackground,
@@ -65,7 +66,7 @@ describe("divider zone layout (2026-11-30)", () => {
   });
 
   test("three thin patterns that join across cells", () => {
-    expect(DIVIDER_STYLES.map((d) => d.name)).toEqual(["무지개", "바다", "바람", "빗줄기", "동물 친구들", "빼꼼냥이", "요가 친구들", "선글라스 냥이", "분홍 꽃밭", "흰 꽃 물결", "꽃 물결선", "토마토 칸"]);
+    expect(DIVIDER_STYLES.map((d) => d.name)).toEqual(["무지개", "바다", "바람", "빗줄기", "동물 친구들", "빼꼼냥이", "요가 친구들", "선글라스 냥이", "분홍 꽃밭", "흰 꽃 물결", "꽃 물결선", "토마토 칸", "청록 꽃줄", "초록 꽃길", "오렌지 넝쿨", "노란 들꽃", "분홍 데이지", "귤", "레몬 블루베리"]);
     expect(DIVIDER_H).toBe(37); // 무늬 28px(처음의 두 배) + 여백 4·4 + 행 사이 선 1
     expect(dividerBackground("sea", 100).backgroundPosition).toBe("0 36px, -100px 4px");
     expect(dividerBackground("sea", 0).backgroundSize).toBe("100% 1px, 240px 28px");
@@ -394,9 +395,9 @@ test("label end band really is half height — grid row floor lowered (2026-12-0
 
 test("animals divider: cat, fluffy dog, running rabbit — same stroke, pastel colors (2026-12-01)", () => {
   const d = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/divider.ts"), "utf8");
-  expect(d).toContain("{ value: 'animals', name: '동물 친구들' }");
+  expect(d).toContain("{ value: 'animals', name: '동물 친구들', group: '동물 친구들' }");
   expect(d).toContain("const ANIMAL_COLORS = { cat: '#a99be0', dog: '#f2a39b', rabbit: '#76c9a8' } as const");
-  expect(d).toContain("{ sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style as Exclude<DividerStyle, 'rainbow' | 'peek' | 'yoga' | 'coolcat' | 'flower' | 'blossom' | 'ribbon' | 'tomato'>]");
+  expect(d).toContain("{ sea: seaBg, wind: windBg, rain: rainBg, animals: animalsBg }[style as 'sea' | 'wind' | 'rain' | 'animals']");
   // 강아지는 오른쪽으로 뛰는 모습, 셋을 더 붙여 한 벌 84 (2026-12-01 다시)
   expect(d).toContain("const ANIMALS_W = 84");
   expect(dividerBackground("animals", 0).backgroundSize).toBe("100% 1px, 168px 28px");
@@ -513,4 +514,30 @@ test("토마토 칸 구분선 (2026-12-14) — 물결 테두리 칸·토마토 �
   expect(bg.backgroundImage).toContain("data:image/png;base64,");
   expect(bg.backgroundSize).toBe("100% 1px, 63px 36px");
   expect(bg.backgroundPosition).toBe("0 36px, -20px 0px");
+});
+
+test("그림 구분선 7개 (2026-12-15) — 팀장님 그림에서 뗀 띠, 띠 전체 채움·이름 겹치지 않음", () => {
+  const photo = ["teal", "meadow", "orangevine", "sunny", "daisy", "tangerine", "lemon"] as const;
+  const values = DIVIDER_STYLES.map((d) => d.value);
+  for (const k of photo) {
+    expect(values).toContain(k);
+    const bg = dividerBackground(k, 20, 1);
+    expect(bg.backgroundImage).toContain("data:image/png;base64,");
+    expect(bg.backgroundSize).toMatch(/^100% 1px, \d+px 36px$/);
+    expect(bg.backgroundPosition).toBe("0 36px, -20px 0px");
+    expect(DIVIDER_COLOR[k]).toMatch(/^#[0-9a-f]{6}$/);
+  }
+  expect(new Set(DIVIDER_STYLES.map((d) => d.name)).size).toBe(DIVIDER_STYLES.length);
+});
+
+test("구분선 메뉴 묶음 (2026-12-15) — 자연·동물 친구들·패턴, 모든 무늬가 한 묶음에", async () => {
+  const { DIVIDER_GROUPS, dividerGroupOf } = await import("../frontend/src/features/pmsheet/divider");
+  expect([...DIVIDER_GROUPS]).toEqual(["자연", "동물 친구들", "패턴"]);
+  for (const d of DIVIDER_STYLES) expect(DIVIDER_GROUPS).toContain(d.group);
+  expect(DIVIDER_STYLES.filter((d) => d.group === "자연").map((d) => d.value)).toEqual(["rainbow", "sea", "wind", "rain"]);
+  expect(DIVIDER_STYLES.filter((d) => d.group === "동물 친구들").map((d) => d.value)).toEqual(["animals", "peek", "yoga", "coolcat"]);
+  expect(dividerGroupOf("tomato")).toBe("패턴");
+  expect(dividerGroupOf(null)).toBe("자연");
+  const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+  expect(sheet).toContain("DIVIDER_STYLES.filter((d) => d.group === group)");
 });
