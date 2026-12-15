@@ -16,7 +16,8 @@ import ui from '@/shared/ui/ui.module.css'
 import { todayKst } from '@/shared/utils/format'
 import { downloadXlsx } from '@/shared/utils/downloadXlsx'
 import type { XlsxSheet } from '@/shared/utils/xlsx'
-import { filterCustomers, matchQuick, QUICK_RANGES, quickRange, SEARCH_FIELDS, SETTLE_FILTERS, type SearchField, type SettleFilter } from './settlementView'
+import { PeriodButtons } from './PeriodButtons'
+import { filterCustomers, quickRange, SEARCH_FIELDS, SETTLE_FILTERS, type SearchField, type SettleFilter } from './settlementView'
 
 const money = (v: number) => v.toLocaleString('ko-KR', { maximumFractionDigits: 2 })
 const ORANGE = '#EC9820'
@@ -34,7 +35,6 @@ export function CustomerSettlementTab({ enabled }: { enabled: boolean }) {
   const [carry, setCarry] = useState<CarryMode>('sales')
   const list = useCustomerSettlements(range, enabled)
   const rows = filterCustomers(list.data?.items ?? [], settle, field, q)
-  const quick = matchQuick(draft.from, draft.to, today)
 
   const onSearch = (e: FormEvent) => {
     e.preventDefault()
@@ -113,25 +113,19 @@ export function CustomerSettlementTab({ enabled }: { enabled: boolean }) {
         </div>
         <div className={ui.filterField}>
           <div className={ui.poDateRange}>
-            <DateField id="cst-from" label="날짜 범위" value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
-            <DateField id="cst-to" label="까지" quietLabel value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
+            <DateField id="cst-from" label="날짜 범위" noButtons value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
+            <DateField id="cst-to" label="까지" quietLabel noButtons value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
           </div>
-          <span style={{ display: 'flex', gap: 4, marginTop: 4 }}>
-            {QUICK_RANGES.map((k) => (
-              <button
-                key={k.value}
-                type="button"
-                className={`${ui.btn} ${ui.btnSm} ${quick === k.value ? ui.btnPrimary : ui.btnGhost}`}
-                onClick={() => {
-                  const next = { ...draft, ...quickRange(k.value, today) }
-                  setDraft(next)
-                  setRange(next)
-                }}
-              >
-                {k.label}
-              </button>
-            ))}
-          </span>
+          <PeriodButtons
+            from={draft.from}
+            to={draft.to}
+            today={today}
+            onPick={(r) => {
+              const next = { ...draft, ...r }
+              setDraft(next)
+              setRange(next)
+            }}
+          />
         </div>
         <div className={ui.filterField}>
           <span className={ui.label}>검색</span>

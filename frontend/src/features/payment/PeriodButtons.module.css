@@ -1,0 +1,28 @@
+/* ‹연› ‹반기› ‹분기› ‹월› — 한 덩어리 단추 (팀장님 2026-12-15: 세 개로 쪼개 보이지 않게). */
+.row { display: flex; gap: 4px; margin-top: 4px; }
+.pill {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: stretch;
+  height: 21px;
+  border: 1px solid var(--nt-line2);
+  border-radius: 6px;
+  overflow: hidden;
+  background: #fff;
+}
+.pill button {
+  border: 0;
+  background: transparent;
+  font: inherit;
+  font-size: 11px;
+  color: var(--nt-ink2);
+  cursor: pointer;
+  padding: 0;
+}
+.arrow { width: 16px; flex: 0 0 16px; font-size: 13px !important; line-height: 1; color: #9aa0a6 !important; }
+.mid { flex: 1 1 auto; white-space: nowrap; }
+.pill button:hover { background: var(--nt-tint); color: var(--nt-ind-d) !important; }
+.on { border-color: transparent; background-color: var(--nt-grad-mid); background-image: var(--nt-grad); }
+.on button, .on .arrow { color: #fff !important; }
+.on .mid { font-weight: 600; }
+.on button:hover { background: rgba(255, 255, 255, 0.18); color: #fff !important; }

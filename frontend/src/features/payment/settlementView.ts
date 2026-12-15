@@ -32,6 +32,43 @@ export function matchQuick(from: string, to: string, today: string): QuickRange 
   })?.value ?? null
 }
 
+/** 기간 단추 ‹연› ‹반기› ‹분기› ‹월› (팀장님 2026-12-15) — 가운데 = 오늘이 든 기간, ‹ › = 지금 '부터' 날짜가 든 기간의 앞·뒤. */
+export type PeriodUnit = 'year' | 'half' | 'quarter' | 'month'
+export const PERIOD_UNITS: readonly { value: PeriodUnit; label: string; months: number }[] = [
+  { value: 'year', label: '연', months: 12 },
+  { value: 'half', label: '반기', months: 6 },
+  { value: 'quarter', label: '분기', months: 3 },
+  { value: 'month', label: '월', months: 1 },
+]
+const monthsOf = (unit: PeriodUnit) => PERIOD_UNITS.find((u) => u.value === unit)?.months ?? 1
+const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s)
+
+/** `day` 가 든 기간을 `step` 만큼 앞(-)·뒤(+)로 옮긴 범위. */
+export function periodRange(unit: PeriodUnit, day: string, step = 0): { from: string; to: string } {
+  const n = monthsOf(unit)
+  const y = Number(day.slice(0, 4))
+  const m = Number(day.slice(5, 7))
+  const start = (y * 12 + Math.floor((m - 1) / n) * n) + step * n // 0 부터 센 달
+  const end = start + n - 1
+  const ys = Math.floor(start / 12), ms = (start % 12) + 1
+  const ye = Math.floor(end / 12), me = (end % 12) + 1
+  return { from: `${String(ys)}-${pad(ms)}-01`, to: `${String(ye)}-${pad(me)}-${pad(lastDay(ye, me))}` }
+}
+
+/** ‹ › — 지금 '부터' 날짜(없거나 못 읽으면 오늘)가 든 기간에서 한 칸 옮긴다. */
+export function stepPeriod(unit: PeriodUnit, from: string, dir: -1 | 1, today: string): { from: string; to: string } {
+  return periodRange(unit, isDay(from) ? from : today, dir)
+}
+
+/** 지금 범위가 딱 한 기간과 같으면 그 단위 (단추를 눌린 모양으로). 큰 단위부터 본다. */
+export function matchPeriod(from: string, to: string): PeriodUnit | null {
+  if (!isDay(from) || !isDay(to)) return null
+  return PERIOD_UNITS.find((u) => {
+    const r = periodRange(u.value, from)
+    return r.from === from && r.to === to
+  })?.value ?? null
+}
+
 export type SettleFilter = '' | '미정산' | '정산완료'
 export const SETTLE_FILTERS: readonly { value: SettleFilter; label: string }[] = [
   { value: '', label: '전체' },

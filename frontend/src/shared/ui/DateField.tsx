@@ -559,6 +559,8 @@ interface Props {
    * 날짜 범위의 둘째 칸 ('까지' 를 지움, 팀장님 2026-12-03).
    */
   quietLabel?: boolean
+  /** 아래 줄 단추(오늘 +1 …)를 쓰지 않는다 — 화면이 따로 기간 단추를 둘 때 (정산 확인 ‹연›·‹월›, 팀장님 2026-12-15). */
+  noButtons?: boolean
   /** 시각 칸. 주면 날짜 줄 오른쪽에 붙는다 — 아래 주석 참고. */
   time?: {
     value: string
@@ -623,7 +625,7 @@ const DAY_STEPS = [2, 4, 7] as const
  * 높이에 선다. 넘치지도 겹치지도 않아 오류로는 안 보이고 그냥 어수선해 보인다 — 줄을 마크업이
  * 정하면 두 칸은 모달 폭과 상관없이 같은 모양이 된다.
  */
-export function DateField({ value, onChange, id, label, disabled = false, children, time, quick, quietLabel = false }: Props) {
+export function DateField({ value, onChange, id, label, disabled = false, children, time, quick, quietLabel = false, noButtons = false }: Props) {
   const [open, setOpen] = useState(false)
   const iconRef = useRef<HTMLButtonElement>(null)
 
@@ -667,6 +669,7 @@ export function DateField({ value, onChange, id, label, disabled = false, childr
           </div>
         ) : null}
 
+        {noButtons ? null : (
         <div className={ui.dateBtns}>
           {quick ? (
             quick.map((q) => (
@@ -688,6 +691,7 @@ export function DateField({ value, onChange, id, label, disabled = false, childr
           </>
           )}
         </div>
+        )}
 
         {time ? (
           <div className={`${ui.dateBtns} ${ui.dateTimeBtns}`}>

@@ -14,7 +14,7 @@ import {
   type ProjectIn,
 } from "../lambdas/neotms/nodejs/neotms/projects/customerSettlementModel";
 import { carryOverMeta } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsProjectBilling";
-import { filterCustomers, matchQuick, quickRange, stamp } from "../frontend/src/features/payment/settlementView";
+import { filterCustomers, matchPeriod, matchQuick, periodRange, quickRange, stamp, stepPeriod } from "../frontend/src/features/payment/settlementView";
 
 const P = (o: Partial<ProjectIn> & { id: string }): ProjectIn => ({
   customerId: "c1",
@@ -212,5 +212,33 @@ describe("project form save keeps VAT-incl. amount and who/when (2026-12-15)", (
     expect(metas[2]?.createdBy).toBe("pm");
     expect(metas[3]).toBeNull();
     expect(metas[4]).toBeNull();
+  });
+});
+
+describe("period buttons ‹연› ‹반기› ‹분기› ‹월› (팀장님 2026-12-15)", () => {
+  const today = "2026-12-15";
+  test("middle = the period today falls in", () => {
+    expect(periodRange("year", today)).toEqual({ from: "2026-01-01", to: "2026-12-31" });
+    expect(periodRange("half", today)).toEqual({ from: "2026-07-01", to: "2026-12-31" });
+    expect(periodRange("quarter", today)).toEqual({ from: "2026-10-01", to: "2026-12-31" });
+    expect(periodRange("month", today)).toEqual({ from: "2026-12-01", to: "2026-12-31" });
+  });
+  test("‹ › move from the current 'from' date, across years and February", () => {
+    expect(stepPeriod("year", "2026-01-01", -1, today)).toEqual({ from: "2025-01-01", to: "2025-12-31" });
+    expect(stepPeriod("half", "2026-01-01", -1, today)).toEqual({ from: "2025-07-01", to: "2025-12-31" });
+    expect(stepPeriod("quarter", "2026-02-10", -1, today)).toEqual({ from: "2025-10-01", to: "2025-12-31" });
+    expect(stepPeriod("month", "2026-03-01", -1, today)).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+    expect(stepPeriod("month", "2024-01-31", 1, today)).toEqual({ from: "2024-02-01", to: "2024-02-29" });
+    expect(stepPeriod("quarter", "2026-12-01", 1, today)).toEqual({ from: "2027-01-01", to: "2027-03-31" });
+    // 빈 '부터' 는 오늘에서
+    expect(stepPeriod("month", "", -1, today)).toEqual({ from: "2026-11-01", to: "2026-11-30" });
+  });
+  test("which button looks pressed", () => {
+    expect(matchPeriod("2026-01-01", "2026-12-31")).toBe("year");
+    expect(matchPeriod("2026-07-01", "2026-12-31")).toBe("half");
+    expect(matchPeriod("2025-10-01", "2025-12-31")).toBe("quarter");
+    expect(matchPeriod("2026-02-01", "2026-02-28")).toBe("month");
+    expect(matchPeriod("2026-02-01", "2026-03-31")).toBeNull();
+    expect(matchPeriod("", "")).toBeNull();
   });
 });
