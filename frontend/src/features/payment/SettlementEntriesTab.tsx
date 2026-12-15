@@ -44,7 +44,7 @@ export function SettlementEntriesTab({ enabled }: { enabled: boolean }) {
     const what = r.prjCode ? `${r.prjCode} ${r.prjName ?? ''}` : (r.customerName ?? '')
     const ok = await askConfirm({
       title: '정산 등록 내역 삭제',
-      message: `${r.type} ${money(r.amount)}원을 지울까요?`,
+      message: `${r.type} ${r.coin && r.amountFx !== null ? `${r.coin} ${money(r.amountFx)} (원화 ${money(r.amount)}원)` : `${money(r.amount)}원`}을 지울까요?`,
       detail: `${what.trim()} · ${r.day ?? ''}${r.projectId ? ' — 지우면 이 프로젝트의 정산상태가 다시 계산됩니다.' : ''}`,
       confirmLabel: '삭제',
       tone: 'danger',
