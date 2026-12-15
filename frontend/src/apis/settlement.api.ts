@@ -30,7 +30,13 @@ export interface CustomerSettlementRow {
   state: CustomerSettleState
   salesName: string | null
   projects: number
+  /** 해외 탭 (2026-12-15): 업체 통화 — 금액은 모두 이 통화. 환율을 못 찾으면 rateMissing. */
+  coin?: string
+  rateMissing?: boolean
 }
+
+/** 국내 = 업체 통화가 KRW·없음, 해외 = 그 밖 (팀장님 2026-12-15). */
+export type SettlementScope = 'domestic' | 'overseas'
 
 export interface SettlementRange {
   basis: SettleBasis
@@ -40,8 +46,8 @@ export interface SettlementRange {
 
 export const settlementKeys = { list: ['settlements'] as const }
 
-export function useCustomerSettlements(r: SettlementRange, enabled = true) {
-  const qs = new URLSearchParams({ basis: r.basis })
+export function useCustomerSettlements(r: SettlementRange, scope: SettlementScope, enabled = true) {
+  const qs = new URLSearchParams({ basis: r.basis, scope })
   if (r.from) qs.set('from', r.from)
   if (r.to) qs.set('to', r.to)
   const query = qs.toString()
@@ -52,7 +58,8 @@ export function useCustomerSettlements(r: SettlementRange, enabled = true) {
   })
 }
 
-export const ENTRY_TYPES = ['카드결제', '계좌송금', '이월금'] as const
+/** 이월금은 [이월금 등록 내역] 탭으로 (2026-12-15). */
+export const ENTRY_TYPES = ['카드결제', '계좌송금'] as const
 export type EntryType = (typeof ENTRY_TYPES)[number]
 
 export interface SettlementEntry {
@@ -67,6 +74,9 @@ export interface SettlementEntry {
   prjName: string | null
   type: EntryType
   amount: string
+  /** 해외 업체가 그 통화로 넣은 금액·통화. */
+  amountFx: string | null
+  coin: string | null
   memo: string | null
 }
 
@@ -93,8 +103,51 @@ export function useSettlementEntries(f: EntryFilter, enabled = true) {
 
 export const deleteSettlementEntry = (key: string) => neotmsApi<{ deleted: true }>(`/api/v0/settlements/entries/${encodeURIComponent(key)}`, { method: 'DELETE' })
 
+/** 해외 업체면 amount 는 그 업체 통화 (서버가 원화도 함께 저장). */
 export const addCarry = (customerId: string, amount: string, memo: string | null) =>
-  neotmsApi<{ id: string }>('/api/v0/settlements/carry', { method: 'POST', body: { customerId, amount, memo } })
+  neotmsApi<{ id: string; coin: string | null }>('/api/v0/settlements/carry', { method: 'POST', body: { customerId, amount, memo } })
+
+/** 이월금 창 — 고른 업체의 통화 (해외면 'USD' 등, 국내면 null). */
+export const carryCoin = (customerId: string) => neotmsApi<{ coin: string | null }>(`/api/v0/settlements/carry-coin/${encodeURIComponent(customerId)}`)
+
+/* 이월금 등록 내역 (팀장님 2026-12-15) */
+export interface CarryEntry {
+  id: string
+  key: string
+  createdAt: string | null
+  createdBy: string | null
+  createdById: string | null
+  day: string | null
+  customerId: string
+  customerName: string | null
+  /** 원화 (부가세 포함). */
+  amount: string
+  amountFx: string | null
+  coin: string | null
+  memo: string | null
+  updatedAt: string | null
+  updatedBy: string | null
+  canEdit: boolean
+}
+export interface CarryFilter {
+  from: string
+  to: string
+  q: string
+}
+export function useCarries(f: CarryFilter, enabled = true) {
+  const qs = new URLSearchParams()
+  if (f.from) qs.set('from', f.from)
+  if (f.to) qs.set('to', f.to)
+  if (f.q.trim()) qs.set('q', f.q.trim())
+  const query = qs.toString()
+  return useQuery({
+    queryKey: [...settlementKeys.list, 'carries', query],
+    queryFn: ({ signal }) => neotmsApi<{ items: CarryEntry[]; canDelete: boolean }>(`/api/v0/settlements/carries${query ? `?${query}` : ''}`, { signal }),
+    enabled,
+  })
+}
+export const updateCarry = (id: string, amount: string, memo: string | null) =>
+  neotmsApi<{ id: string }>(`/api/v0/settlements/carries/${encodeURIComponent(id)}`, { method: 'PATCH', body: { amount, memo } })
 
 export interface BulkInputRow {
   prjCode: string
@@ -107,12 +160,15 @@ export interface BulkInputRow {
 
 export interface BulkRowResult {
   index: number
-  status: 'ok' | 'notFound' | 'noCustomer' | 'ambiguous' | 'noTarget' | 'over' | 'noAmount'
+  status: 'ok' | 'notFound' | 'noCustomer' | 'ambiguous' | 'noTarget' | 'over' | 'noAmount' | 'noRate'
   projectId: string | null
   customerId: string | null
   name: string | null
   leftBefore: string | null
   supply: string | null
+  /** 해외 업체 — 정산액·leftBefore 는 이 통화, amountKrw 는 원화로 바꾼 값. */
+  coin?: string | null
+  amountKrw?: string | null
 }
 
 export interface BulkResult {

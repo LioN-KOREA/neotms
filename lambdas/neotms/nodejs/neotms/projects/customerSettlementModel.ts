@@ -48,6 +48,8 @@ export type LineIn = {
   /** 공급가. null = 남은 금액 전부. */
   amount: number | null;
   amountVat: number | null;
+  /** 해외 업체가 그 통화로 넣은 정산액 (db/045). 국내 계산은 쓰지 않는다. */
+  amountFx?: number | null;
 };
 
 export type LedgerIn = {
@@ -57,6 +59,8 @@ export type LedgerIn = {
   /** 정산일 (carry 는 등록일). */
   day: string;
   amountVat: number;
+  /** 해외 업체 통화 금액 (db/045). */
+  amountFx?: number | null;
 };
 
 export type CustomerIn = { id: string; name: string };
@@ -77,6 +81,9 @@ export type CustomerRow = {
   state: CustomerSettleState;
   salesName: string | null;
   projects: number;
+  /** 해외 탭: 업체 통화, 환율을 못 찾아 원화 그대로인지. */
+  coin?: string;
+  rateMissing?: boolean;
 };
 
 export const CUSTOMER_SETTLE_STATES = ["정산 완료", "청구 대기", "장기 미수"] as const;
@@ -320,4 +327,83 @@ export function customerKey(name: string): string {
     .replace(/\(주\)|㈜|주식회사|\(유\)|유한회사/g, "")
     .replace(/\s+/g, "")
     .toLowerCase();
+}
+
+/* ------------------------------ 해외 업체 (팀장님 2026-12-15, db/045) ------------------------------ */
+//
+// 국내/해외 = 업체 기본 통화(cus_coin): KRW 이거나 비면 국내, 그 밖이면 해외.
+// 해외 탭은 모든 금액을 그 업체 통화로 보인다 — 원화 값을 환율 R(원/1단위)로 나눈다:
+//   * 프로젝트 R = 그 업체 통화로 된 작업들의 원화 합 ÷ 외화 합 (작업 때 잡은 환율 그대로).
+//   * 업체 R    = 그 업체 모든 프로젝트의 같은 비율, 없으면 fx_rate 의 최근 환율. 그것도 없으면 1 (rateMissing).
+//   * 외화로 직접 넣은 정산·이월금(amountFx)은 바꾸지 않고 그 값을 쓴다.
+
+export type FxCustomer = { id: string; coin: string; rate: number | null };
+export type FxProject = { id: string; customerId: string; fxSum: number; fxKsum: number };
+export type FxRates = { coinOf: Map<string, string>; customerRate: Map<string, number | null>; projectRate: Map<string, number | null> };
+
+export const isForeignCoin = (coin: string | null | undefined): boolean => !!coin && coin.trim() !== "" && coin.trim().toUpperCase() !== "KRW";
+
+export function fxRates(customers: readonly FxCustomer[], projects: readonly FxProject[]): FxRates {
+  const coinOf = new Map(customers.map((c) => [c.id, c.coin]));
+  const sums = new Map<string, { s: number; k: number }>();
+  for (const p of projects) {
+    const a = sums.get(p.customerId) ?? { s: 0, k: 0 };
+    a.s += p.fxSum;
+    a.k += p.fxKsum;
+    sums.set(p.customerId, a);
+  }
+  const customerRate = new Map<string, number | null>();
+  for (const c of customers) {
+    const a = sums.get(c.id);
+    customerRate.set(c.id, a && a.s > 0 && a.k > 0 ? a.k / a.s : c.rate && c.rate > 0 ? c.rate : null);
+  }
+  const projectRate = new Map<string, number | null>();
+  for (const p of projects) projectRate.set(p.id, p.fxSum > 0 && p.fxKsum > 0 ? p.fxKsum / p.fxSum : (customerRate.get(p.customerId) ?? null));
+  return { coinOf, customerRate, projectRate };
+}
+
+/** 해외 업체만 골라 금액을 그 업체 통화로 바꾼 입력 — summarizeCustomers 에 그대로 넣는다. */
+export function toForeignInput(
+  input: { customers: readonly CustomerIn[]; projects: readonly ProjectIn[]; lines: readonly LineIn[]; ledger: readonly LedgerIn[] },
+  rates: FxRates,
+): { customers: CustomerIn[]; projects: ProjectIn[]; lines: LineIn[]; ledger: LedgerIn[]; rateMissing: Set<string> } {
+  const rateMissing = new Set<string>();
+  const rateOfCustomer = (cid: string): number => {
+    const r = rates.customerRate.get(cid) ?? null;
+    if (r === null) rateMissing.add(cid);
+    return r ?? 1;
+  };
+  const projects: ProjectIn[] = [];
+  const rateOfProject = new Map<string, number>();
+  for (const p of input.projects) {
+    if (!rates.coinOf.has(p.customerId)) continue;
+    const pr = rates.projectRate.get(p.id) ?? null;
+    const r = pr ?? rateOfCustomer(p.customerId);
+    rateOfProject.set(p.id, r);
+    projects.push({ ...p, supply: r2(p.supply / r), vat: r2(p.vat / r), prepayCard: r2(p.prepayCard / r), prepayTransfer: r2(p.prepayTransfer / r) });
+  }
+  const lines: LineIn[] = [];
+  for (const l of input.lines) {
+    const r = rateOfProject.get(l.projectId);
+    if (r === undefined) continue;
+    if (l.amountFx !== null && l.amountFx !== undefined) lines.push({ ...l, amount: l.amountFx, amountVat: l.amountFx });
+    else lines.push({ ...l, amount: l.amount === null ? null : r2(l.amount / r), amountVat: l.amountVat === null ? null : r2(l.amountVat / r) });
+  }
+  const ledger: LedgerIn[] = [];
+  for (const l of input.ledger) {
+    if (!rates.coinOf.has(l.customerId)) continue;
+    ledger.push({ ...l, amountVat: l.amountFx !== null && l.amountFx !== undefined ? l.amountFx : r2(l.amountVat / rateOfCustomer(l.customerId)) });
+  }
+  return { customers: input.customers.filter((c) => rates.coinOf.has(c.id)), projects, lines, ledger, rateMissing };
+}
+
+/** 해외 탭 줄 — 통화를 붙인다. */
+export function summarizeForeign(
+  input: { customers: readonly CustomerIn[]; projects: readonly ProjectIn[]; lines: readonly LineIn[]; ledger: readonly LedgerIn[] },
+  rates: FxRates,
+  range: Range,
+  today: string,
+): CustomerRow[] {
+  const fx = toForeignInput(input, rates);
+  return summarizeCustomers(fx, range, today).map((r) => ({ ...r, coin: rates.coinOf.get(r.customerId) ?? "", rateMissing: fx.rateMissing.has(r.customerId) }));
 }

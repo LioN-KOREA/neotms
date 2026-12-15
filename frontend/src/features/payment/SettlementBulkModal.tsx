@@ -11,8 +11,9 @@
  *   * 정산액 — 치는 동안부터 세 자리 쉼표 (NumberInput, 속으로는 쉼표 없는 숫자).
  *   * PRCODE 추천 — PRCODE 가 비고 거래처명·정산액이 있으면, 그 업체 프로젝트 가운데 매출액 또는 남은 정산 잔액이
  *     정산액과 같은 것을 서버에서 찾아 A 칸에 추천으로 띄운다. A 칸을 누르면 바로 목록, 골라야 들어간다.
+ *   * 끌어서 복사 — 고른 칸 오른쪽 아래 초록 손잡이를 끌면 같은 값을 그대로 복사 (실행취소 됨).
  */
-import { useEffect, useState, type ClipboardEvent, type KeyboardEvent } from 'react'
+import { useEffect, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { bulkSettlements, settlementKeys, suggestSettlementCodes, type BulkInputRow, type BulkRowResult, type SuggestPick } from '@/apis/settlement.api'
 import { NumberInput } from '@/shared/ui/NumberInput'
@@ -20,7 +21,7 @@ import { askConfirm } from '@/shared/ui/dialogs'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
-import { COL, dayShow, emptyCells, normalizeDay, pasteInto, readGrid, SETTLE_COLUMNS, suggestKey, tidyCell, tidyGrid, type Cells } from './settlePaste'
+import { COL, dayShow, emptyCells, fillCells, fillTarget, normalizeDay, pasteInto, readGrid, SETTLE_COLUMNS, suggestKey, tidyCell, tidyGrid, type Cells } from './settlePaste'
 import sh from './SettlementBulkModal.module.css'
 import sub from '@/features/imc/SubtaskEditor.module.css'
 import { useCopyMark } from '@/shared/ui/useCopyMark'
@@ -38,13 +39,19 @@ type Mark = { tone: 'ok' | 'bad'; text: string }
 
 const BY_TEXT: Record<SuggestPick['by'], string> = { sales: '매출액 일치', left: '정산 잔액 일치', both: '매출액·잔액 일치' }
 
+/** 해외 업체 줄 (db/045) — 정산액은 그 업체 통화로 읽고, 원화 환산을 덧붙인다. */
+const fxNote = (r: BulkRowResult) => (r.coin ? ` · ${r.coin} 금액${r.amountKrw ? ` (원화 ${won(r.amountKrw)})` : ''}` : '')
+const leftText = (r: BulkRowResult) =>
+  r.coin ? `${r.coin} ${Number(r.leftBefore ?? 0).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}` : `${won(r.leftBefore ?? 0)}, 부가세 포함`
+
 const SERVER_TEXT: Record<BulkRowResult['status'], (r: BulkRowResult) => string> = {
-  ok: (r) => (r.projectId ? `등록 가능 · ${r.name ?? ''}` : `등록 가능 · 업체 정산 · ${r.name ?? ''}`),
+  ok: (r) => (r.projectId ? `등록 가능 · ${r.name ?? ''}${fxNote(r)}` : `등록 가능 · 업체 정산 · ${r.name ?? ''}${fxNote(r)}`),
+  noRate: (r) => `${r.coin ?? ''} 환율을 찾지 못함 — 시스템관리자에게 환율 등록 부탁`,
   notFound: () => '없는 PRCODE',
   noCustomer: () => '없는 거래처명',
   ambiguous: () => '같은 이름 업체가 여럿 — PRCODE 를 넣어 주세요',
   noTarget: () => 'PRCODE 나 거래처명 중 하나는 있어야 함',
-  over: (r) => `정산 잔액 초과 (남은 잔액 ${won(r.leftBefore ?? 0)}, 부가세 포함)`,
+  over: (r) => `정산 잔액 초과 (남은 잔액 ${leftText(r)})`,
   noAmount: () => '정산액은 0보다 커야 함',
 }
 
@@ -59,6 +66,33 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
   const [thisYear] = useState(() => new Date().getFullYear())
   /** 지금 손대는 칸 — 정산일은 이 칸일 때만 적힌 그대로, 떠나면 MM/DD(요일). */
   const [editing, setEditing] = useState<string | null>(null)
+
+  /** 끌어서 복사 중 — 시작 칸과 지금 닿은 끝 칸 (SubtaskEditor 와 같은 방식). */
+  const [fill, setFill] = useState<{ from: { r: number; c: number }; to: { r: number; c: number } } | null>(null)
+  const fillMove = (ev: ReactPointerEvent<HTMLSpanElement>) => {
+    if (!fill) return
+    const hit = document.elementFromPoint(ev.clientX, ev.clientY)?.closest<HTMLElement>('[data-stl-pos]')
+    if (!hit) return
+    const [r, c] = (hit.dataset.stlPos ?? '').split(':').map(Number) as [number, number]
+    const to = fillTarget(fill.from, { r, c })
+    if (to.r !== fill.to.r || to.c !== fill.to.c) setFill({ from: fill.from, to })
+  }
+  const fillEnd = () => {
+    if (fill && (fill.to.r !== fill.from.r || fill.to.c !== fill.from.c)) {
+      update(fillCells(grid, fill.from, fill.to))
+      setMarks({})
+    }
+    setFill(null)
+  }
+  const inFill = (r: number, c: number) => {
+    if (!fill) return false
+    return (
+      r >= Math.min(fill.from.r, fill.to.r) &&
+      r <= Math.max(fill.from.r, fill.to.r) &&
+      c >= Math.min(fill.from.c, fill.to.c) &&
+      c <= Math.max(fill.from.c, fill.to.c)
+    )
+  }
 
   /** PRCODE 추천 — 열쇠(거래처명|정산액)마다 후보. 줄이 끼거나 빠져도 열쇠는 그대로라 자리가 안 틀어진다. */
   const [picks, setPicks] = useState<Record<string, SuggestPick[]>>({})
@@ -280,6 +314,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
           엑셀·구글 시트에서 <b>PRCODE · 거래처명 · 정산 유형 · 정산일 · 정산액</b> 다섯 열을 복사해 <b>A1 칸</b>을 누르고 <b>Ctrl+V</b> 하세요 (다른 칸에서 붙이면 그 칸부터 채웁니다). 머리글 줄은 같이 붙여도 됩니다.
           <b>PRCODE 는 없어도 됩니다</b> — 그러면 거래처명의 업체 정산으로 들어갑니다(프로젝트 정산상태는 바뀌지 않음). 정산 유형은 카드결제·계좌송금 (카드·송금·이체 같은 말도 알아봅니다),
           정산일은 1207·12/7·12.07·2026-12-07 같은 어떤 날짜 모양이든 되고, 칸을 떠나면 12/07(월) 모양으로 바뀝니다. <b>정산액은 부가세 포함가</b>입니다.
+          <b>해외 업체(업체 통화가 원화가 아닌 곳)는 정산액을 그 업체 통화로</b> 넣습니다 — 검사 결과에 통화와 원화 환산이 보입니다.
           PRCODE 를 비워 두고 거래처명·정산액을 쓰면, 매출액이나 정산 잔액이 맞는 프로젝트를 찾아 <b>A 칸에 추천</b>합니다 — A 칸을 누르면 목록이 뜹니다.
         </p>
         {/* 엑셀 창처럼 (팀장님 2026-12-07): 이름 칸·격자선·열 문자·행 번호, 고른 칸 초록 테두리. 아무 칸에서나 Ctrl+V. */}
@@ -362,7 +397,12 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
                         const suggest = c === COL.code && v === '' ? picksOf(r) : []
                         const dayBad = c === COL.day && v.trim() !== '' && normalizeDay(v, thisYear) === null
                         return (
-                          <td key={c} className={copy.isCopied(r, c) ? sub.copied : undefined} style={{ position: 'relative' }}>
+                          <td
+                            key={c}
+                            data-stl-pos={`${String(r)}:${String(c)}`}
+                            className={[copy.isCopied(r, c) ? sub.copied : '', inFill(r, c) ? sub.fillRange : ''].join(' ').trim() || undefined}
+                            style={{ position: 'relative' }}
+                          >
                             {c === COL.amount ? (
                               <NumberInput
                                 bare
@@ -399,6 +439,21 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
                               />
                             )}
                             {suggest.length > 0 ? <span className={sh.suggestDot} aria-hidden title="PRCODE 추천이 있습니다" /> : null}
+                            {!busy && ((fill && fill.from.r === r && fill.from.c === c) || (!fill && active.r === r && active.c === c)) ? (
+                              <span
+                                className={sub.handle}
+                                title="끌어서 같은 값 복사"
+                                onPointerDown={(e) => {
+                                  e.preventDefault()
+                                  e.currentTarget.setPointerCapture(e.pointerId)
+                                  setPickOpen(null)
+                                  setFill({ from: { r, c }, to: { r, c } })
+                                }}
+                                onPointerMove={fillMove}
+                                onPointerUp={fillEnd}
+                                onPointerCancel={() => setFill(null)}
+                              />
+                            ) : null}
                           </td>
                         )
                       })}
@@ -426,7 +481,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
                   <b>{p.prjCode}</b>
                   <span className={sh.pickName}>{p.prjName ?? ''}</span>
                   <span className={sh.pickBy}>
-                    {BY_TEXT[p.by]} · {p.by === 'sales' ? `매출 ${won(p.sales)}` : `잔액 ${won(p.left)}`}
+                    {BY_TEXT[p.by]} · {p.by === 'sales' ? `매출 ${Number(p.sales).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}` : `잔액 ${Number(p.left).toLocaleString('ko-KR', { maximumFractionDigits: 2 })}`}
                   </span>
                 </button>
               ))}

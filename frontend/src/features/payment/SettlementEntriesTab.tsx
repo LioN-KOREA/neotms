@@ -1,8 +1,8 @@
 /**
  * 결제 > 정산 확인 › 정산 등록 내역 (팀장님 2026-12-15, db/044).
  *
- * TMS 에서 등록한 정산(프로젝트 상세·수정창의 정산 줄, 정산 등록 창 — PRCODE 줄은 프로젝트, 없는 줄은 업체 정산)과 이월금 설정을
- * 한 줄씩: 등록일시 / 정산일 / 거래처명 / PRCODE / 프로젝트명 / 유형 / 금액(부가세 포함) / 등록자 / [삭제].
+ * TMS 에서 등록한 정산(프로젝트 상세·수정창의 정산 줄, 정산 등록 창 — PRCODE 줄은 프로젝트, 없는 줄은 업체 정산)을
+ * 한 줄씩 (이월금은 2026-12-15 부터 [이월금 등록 내역] 탭). 해외 업체가 그 통화로 넣은 줄은 금액 칸에 'USD 200' 처럼 (원화는 말풍선): 등록일시 / 정산일 / 거래처명 / PRCODE / 프로젝트명 / 유형 / 금액(부가세 포함) / 등록자 / [삭제].
  * 삭제는 경영지원부 역할과 시스템관리자만 (서버가 canDelete 로 알려 줌, 확인창). 프로젝트 정산 줄을 지우면 그 프로젝트 정산상태가 다시 계산된다.
  */
 import { useState, type FormEvent } from 'react'
@@ -65,13 +65,24 @@ export function SettlementEntriesTab({ enabled }: { enabled: boolean }) {
   }
 
   const onDownload = () => {
-    const head = ['등록일시', '정산일', '거래처명', 'PRCODE', '프로젝트명', '유형', '금액(부가세 포함)', '등록자']
+    const head = ['등록일시', '정산일', '거래처명', 'PRCODE', '프로젝트명', '유형', '금액(원화, 부가세 포함)', '통화', '외화 금액', '등록자']
     const sheet: XlsxSheet = {
       name: '정산 등록 내역',
-      widths: [17, 11, 24, 14, 30, 10, 16, 12],
+      widths: [17, 11, 24, 14, 30, 10, 18, 7, 13, 12],
       rows: [
         head.map((v) => ({ v, bold: true })),
-        ...rows.map((r) => [stamp(r.createdAt), r.day ?? '', r.customerName ?? '', r.prjCode ?? '', r.prjName ?? '', r.type, Number(r.amount), r.createdBy ?? '']),
+        ...rows.map((r) => [
+          stamp(r.createdAt),
+          r.day ?? '',
+          r.customerName ?? '',
+          r.prjCode ?? '',
+          r.prjName ?? '',
+          r.type,
+          Number(r.amount),
+          r.coin ?? '',
+          r.amountFx !== null ? Number(r.amountFx) : '',
+          r.createdBy ?? '',
+        ]),
       ],
     }
     downloadXlsx(`정산 등록 내역_${filter.from || '처음'}~${filter.to || '끝'}`, sheet)
@@ -84,7 +95,7 @@ export function SettlementEntriesTab({ enabled }: { enabled: boolean }) {
       <form className={`${ui.filterBar} ${ui.poSearchBar}`} onSubmit={onSearch}>
         <div className={ui.filterField}>
           <span className={ui.label}>유형</span>
-          <span className={ui.payToggles} style={{ width: 264 }}>
+          <span className={ui.payToggles} style={{ width: 216 }}>
             <span className={ui.jobTabs} role="group" aria-label="유형">
               {['', ...ENTRY_TYPES].map((t) => (
                 <button
@@ -155,7 +166,7 @@ export function SettlementEntriesTab({ enabled }: { enabled: boolean }) {
 
       <div className={ui.cardHeader} style={{ borderTop: '1px solid #eceff3' }}>
         <span>
-          {rows.length}건 · 금액 합 {money(total)} (부가세 포함)
+          {rows.length}건 · 금액 합 {money(total)}원 (부가세 포함{rows.some((r) => r.coin) ? ', 외화 줄은 원화로 바꿔 더함' : ''})
         </span>
         <span className={ui.spacer} />
         {canDelete ? null : <span className={ui.hint}>삭제는 경영지원부와 시스템관리자만 할 수 있습니다.</span>}
@@ -192,9 +203,14 @@ export function SettlementEntriesTab({ enabled }: { enabled: boolean }) {
                     <span className={ui.cellMuted}>-</span>
                   )}
                 </td>
-                <td>{r.prjName || <span className={ui.cellMuted}>{r.type === '이월금' ? (r.memo ?? '') : '-'}</span>}</td>
+                <td>{r.prjName || <span className={ui.cellMuted}>-</span>}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>{r.type}</td>
-                <td style={{ textAlign: 'right', whiteSpace: 'nowrap', color: Number(r.amount) < 0 ? '#d93025' : undefined }}>{money(r.amount)}</td>
+                <td
+                  style={{ textAlign: 'right', whiteSpace: 'nowrap', color: Number(r.amount) < 0 ? '#d93025' : undefined }}
+                  title={r.coin && r.amountFx !== null ? `원화로 ${money(r.amount)}원 (작업 환율)` : undefined}
+                >
+                  {r.coin && r.amountFx !== null ? `${r.coin} ${money(r.amountFx)}` : money(r.amount)}
+                </td>
                 <td style={{ whiteSpace: 'nowrap' }}>{r.createdBy || <span className={ui.cellMuted}>-</span>}</td>
                 <td style={{ whiteSpace: 'nowrap' }}>
                   {canDelete ? (

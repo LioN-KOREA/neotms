@@ -26,12 +26,18 @@ import { SETTLE_METHODS } from "./NeotmsProjectBilling.js";
 import {
   BASES,
   customerKey,
+  fxRates,
+  isForeignCoin,
   summarizeCustomers,
+  summarizeForeign,
   supplyOf,
   vatIncl,
   type Basis,
   type CustomerIn,
   type CustomerRow,
+  type FxCustomer,
+  type FxProject,
+  type FxRates,
   type LedgerIn,
   type LineIn,
   type ProjectIn,
@@ -103,7 +109,7 @@ export const ProjectsOps: SqlOps<ProjectIn[]> = {
 };
 
 export const LinesOps: SqlOps<LineIn[]> = {
-  sql: `SELECT b.project_id, b.kind, b.method, b.day, b.amount, b.amount_vat
+  sql: `SELECT b.project_id, b.kind, b.method, b.day, b.amount, b.amount_vat, b.amount_fx
           FROM project_billing b JOIN project p ON p.id = b.project_id AND p.deleted = false`,
   parameters: [],
   mapper: (rows) =>
@@ -114,11 +120,12 @@ export const LinesOps: SqlOps<LineIn[]> = {
       day: dayOf(r["day"]),
       amount: numOrNull(r["amount"]),
       amountVat: numOrNull(r["amount_vat"]),
+      amountFx: numOrNull(r["amount_fx"]),
     })),
 };
 
 export const LedgerOps: SqlOps<LedgerIn[]> = {
-  sql: `SELECT customer_id, kind, method, COALESCE(day, (created_at AT TIME ZONE 'Asia/Seoul')::date) AS day, amount_vat
+  sql: `SELECT customer_id, kind, method, COALESCE(day, (created_at AT TIME ZONE 'Asia/Seoul')::date) AS day, amount_vat, amount_fx
           FROM customer_ledger WHERE deleted = false`,
   parameters: [],
   mapper: (rows) =>
@@ -128,10 +135,42 @@ export const LedgerOps: SqlOps<LedgerIn[]> = {
       method: r["method"] === "카드결제" ? "카드결제" : r["method"] === "계좌송금" ? "계좌송금" : null,
       day: dayOf(r["day"]) ?? "",
       amountVat: num(r["amount_vat"]),
+      amountFx: numOrNull(r["amount_fx"]),
     })),
 };
 
+/* 해외 업체 (팀장님 2026-12-15, db/045) — 업체 통화가 KRW 가 아니면 해외. cid 를 주면 그 업체만. */
+const FOREIGN = `c.cus_coin IS NOT NULL AND btrim(c.cus_coin) <> '' AND upper(c.cus_coin) <> 'KRW'`;
+export const FxCustomersOps = (cid: string | null = null): SqlOps<FxCustomer[]> => ({
+  sql: `SELECT c.id, upper(c.cus_coin) AS coin,
+               (SELECT f.rate FROM fx_rate f WHERE f.currency_code = upper(c.cus_coin) ORDER BY f.effective_date DESC LIMIT 1) AS rate
+          FROM customer c WHERE ${FOREIGN} AND (:cid::bigint IS NULL OR c.id = :cid::bigint)`,
+  parameters: [param("cid", cid, "id")],
+  mapper: (rows) => rows.map((r) => ({ id: String(r["id"]), coin: String(r["coin"]), rate: numOrNull(r["rate"]) })),
+});
+export const FxProjectsOps = (cid: string | null = null): SqlOps<FxProject[]> => ({
+  sql: `SELECT p.id, p.customer_id,
+               COALESCE(SUM(j.job_price_sum) FILTER (WHERE upper(j.coin_code) = upper(c.cus_coin)), 0) AS fx_sum,
+               COALESCE(SUM(j.job_price_ksum) FILTER (WHERE upper(j.coin_code) = upper(c.cus_coin)), 0) AS fx_ksum
+          FROM project p
+          JOIN customer c ON c.id = p.customer_id AND ${FOREIGN}
+          LEFT JOIN job j ON j.project_id = p.id AND j.deleted = false AND j.job_state IS DISTINCT FROM :job_cancelled
+         WHERE p.deleted = false AND (:cid::bigint IS NULL OR c.id = :cid::bigint)
+         GROUP BY p.id, p.customer_id`,
+  parameters: [param("cid", cid, "id"), param("job_cancelled", PROJECT_STATE_CANCELLED)],
+  mapper: (rows) =>
+    rows.map((r) => ({ id: String(r["id"]), customerId: String(r["customer_id"]), fxSum: num(r["fx_sum"]), fxKsum: num(r["fx_ksum"]) })),
+});
+const loadFxRates = async (cid: string | null = null): Promise<FxRates> => {
+  const [cs, ps] = await Promise.all([pgQuery(FxCustomersOps(cid)), pgQuery(FxProjectsOps(cid))]);
+  return fxRates(cs.data, ps.data);
+};
+const r2 = (n: number): number => Math.round(n * 100) / 100;
+
 const todayKst = (): string => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+
+export type Scope = "domestic" | "overseas";
+export const readScope = (query: Record<string, string | undefined>): Scope => (query["scope"] === "overseas" ? "overseas" : "domestic");
 
 export function readRange(query: Record<string, string | undefined>): Range {
   const day = (s: string | undefined) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
@@ -142,21 +181,29 @@ export function readRange(query: Record<string, string | undefined>): Range {
 export async function listSettlements(caller: NeotmsCaller, request: RequestData): Promise<ResponseData<{ items: CustomerRow[] } | string>> {
   if (!mayHandleSettlements(caller)) return FORBIDDEN;
   const range = readRange(request.queryParams ?? {});
+  const scope = readScope(request.queryParams ?? {});
   return runDb("list customer settlements", async () => {
-    const [customers, projects, lines, ledger] = await Promise.all([
+    const [customers, projects, lines, ledger, rates] = await Promise.all([
       pgQuery(CustomersOps),
       pgQuery(ProjectsOps),
       pgQuery(LinesOps),
       pgQuery(LedgerOps),
+      loadFxRates(),
     ]);
-    const items = summarizeCustomers({ customers: customers.data, projects: projects.data, lines: lines.data, ledger: ledger.data }, range, todayKst());
+    const input = { customers: customers.data, projects: projects.data, lines: lines.data, ledger: ledger.data };
+    // 국내 = 해외 업체를 뺀 나머지 (원화 그대로), 해외 = 업체 통화로 바꾼 것 (팀장님 2026-12-15).
+    const items =
+      scope === "overseas"
+        ? summarizeForeign(input, rates, range, todayKst())
+        : summarizeCustomers(input, range, todayKst()).filter((r) => !rates.coinOf.has(r.customerId));
     return ok({ items });
   });
 }
 
 /* ------------------------------ 정산 등록 내역 ------------------------------ */
 
-export const ENTRY_TYPES = ["카드결제", "계좌송금", "이월금"] as const;
+/** 이월금은 [이월금 등록 내역] 탭으로 옮김 (팀장님 2026-12-15). */
+export const ENTRY_TYPES = ["카드결제", "계좌송금"] as const;
 
 export type SettlementEntry = {
   /** 'b<id>' 프로젝트 정산 줄 / 'l<id>' 업체 장부. */
@@ -170,8 +217,11 @@ export type SettlementEntry = {
   prjCode: string | null;
   prjName: string | null;
   type: (typeof ENTRY_TYPES)[number];
-  /** 부가세 포함 금액. */
+  /** 부가세 포함 금액 (원화). */
   amount: string;
+  /** 해외 업체가 그 통화로 넣은 금액·통화 (db/045). */
+  amountFx: string | null;
+  coin: string | null;
   memo: string | null;
 };
 
@@ -192,7 +242,7 @@ export const EntriesOps = (f: EntryFilter): SqlOps<SqlRow[]> => ({
     ), e AS (
       SELECT 'b' || b.id AS key, b.created_at, b.created_by, b.day, p.customer_id, c.cus_name, p.id AS project_id, p.prj_code, p.prj_name,
              b.method AS type, b.amount, b.amount_vat, COALESCE(s.supply, 0) AS supply, COALESCE(s.vat, 0) AS vat,
-             neotms_project_billing_due(p.id) AS due_supply, NULL::text AS memo
+             neotms_project_billing_due(p.id) AS due_supply, NULL::text AS memo, b.amount_fx, b.coin_code
         FROM project_billing b
         JOIN project p ON p.id = b.project_id AND p.deleted = false
         LEFT JOIN customer c ON c.id = p.customer_id
@@ -200,10 +250,10 @@ export const EntriesOps = (f: EntryFilter): SqlOps<SqlRow[]> => ({
        WHERE b.kind = 'settle'
       UNION ALL
       SELECT 'l' || l.id, l.created_at, l.created_by, COALESCE(l.day, (l.created_at AT TIME ZONE 'Asia/Seoul')::date), l.customer_id, c.cus_name,
-             NULL, NULL, NULL, CASE WHEN l.kind = 'carry' THEN '이월금' ELSE l.method END, NULL, l.amount_vat, 0, 0, 0, l.memo
+             NULL, NULL, NULL, l.method, NULL, l.amount_vat, 0, 0, 0, l.memo, l.amount_fx, l.coin_code
         FROM customer_ledger l
         LEFT JOIN customer c ON c.id = l.customer_id
-       WHERE l.deleted = false
+       WHERE l.deleted = false AND l.kind = 'settle'
     )
     SELECT e.*, COALESCE(st.mgr_name, e.created_by) AS created_name
       FROM e LEFT JOIN staff st ON st.mgr_id = e.created_by
@@ -238,6 +288,8 @@ export function toEntry(r: SqlRow): SettlementEntry {
     prjName: readText(r, "prj_name"),
     type: (ENTRY_TYPES as readonly string[]).includes(String(r["type"])) ? (String(r["type"]) as SettlementEntry["type"]) : "계좌송금",
     amount: String(Math.round(money * 100) / 100),
+    amountFx: numOrNull(r["amount_fx"]) === null ? null : String(numOrNull(r["amount_fx"])),
+    coin: readText(r, "coin_code"),
     memo: readText(r, "memo"),
   };
 }
@@ -300,18 +352,190 @@ export const CarrySchema = v.object({
 });
 export type CarryInput = v.InferOutput<typeof CarrySchema>;
 
-export async function addCarry(caller: NeotmsCaller, input: CarryInput, ctx: WriteContext): Promise<ResponseData<{ id: string } | string>> {
+/** 해외 업체면 그 업체 통화·원화 환산값 (환율 R = 원/1단위). 국내면 null. */
+async function carryFx(customerId: string, amount: number): Promise<{ coin: string; fx: number; krw: number } | "noRate" | null> {
+  const rates = await loadFxRates(customerId);
+  const coin = rates.coinOf.get(customerId);
+  if (!coin) return null;
+  const rate = rates.customerRate.get(customerId) ?? null;
+  if (rate === null) return "noRate";
+  return { coin, fx: amount, krw: r2(amount * rate) };
+}
+
+export async function addCarry(caller: NeotmsCaller, input: CarryInput, ctx: WriteContext): Promise<ResponseData<{ id: string; coin: string | null } | string>> {
   if (!mayHandleSettlements(caller)) return FORBIDDEN;
-  if (!(Math.abs(Number(input.amount)) > 0)) return badRequest("이월 금액을 넣어 주세요.");
+  const amount = Number(input.amount);
+  if (!(Math.abs(amount) > 0)) return badRequest("이월 금액을 넣어 주세요.");
   return runDb("add carry", async () => {
+    const fx = await carryFx(input.customerId, amount);
+    if (fx === "noRate") return badRequest("이 업체 통화의 환율을 찾지 못했습니다. 시스템관리자에게 환율 등록을 부탁해 주세요.");
+    if (fx && !(Math.abs(fx.krw) > 0)) return badRequest("이월 금액이 너무 작습니다.");
     const res = await pgQuery({
-      sql: `INSERT INTO customer_ledger (customer_id, kind, method, day, amount_vat, memo, created_by)
-            SELECT c.id, 'carry', NULL, (now() AT TIME ZONE 'Asia/Seoul')::date, :amount, :memo, :actor FROM customer c WHERE c.id = :cid
+      sql: `INSERT INTO customer_ledger (customer_id, kind, method, day, amount_vat, amount_fx, coin_code, memo, created_by)
+            SELECT c.id, 'carry', NULL, (now() AT TIME ZONE 'Asia/Seoul')::date, :amount, :fx, :coin, :memo, :actor FROM customer c WHERE c.id = :cid
             RETURNING id`,
-      parameters: [param("cid", input.customerId, "id"), param("amount", input.amount, "money"), param("memo", input.memo || null), param("actor", ctx.actor)],
+      parameters: [
+        param("cid", input.customerId, "id"),
+        param("amount", fx ? String(fx.krw) : input.amount, "money"),
+        param("fx", fx ? String(fx.fx) : null, "money"),
+        param("coin", fx ? fx.coin : null),
+        param("memo", input.memo || null),
+        param("actor", ctx.actor),
+      ],
       mapper: (rows) => (rows[0] ? String(rows[0]["id"]) : null),
     });
-    return res.data ? ok({ id: res.data }, 201) : notFound("customer");
+    return res.data ? ok({ id: res.data, coin: fx ? fx.coin : null }, 201) : notFound("customer");
+  });
+}
+
+/** 이월금을 넣을 업체의 통화 — 창에서 금액 칸 이름에 쓴다 (해외면 'USD' 등, 국내면 null). */
+export async function carryCoin(caller: NeotmsCaller, customerId: string): Promise<ResponseData<{ coin: string | null } | string>> {
+  if (!mayHandleSettlements(caller)) return FORBIDDEN;
+  if (!/^\d{1,18}$/.test(customerId)) return badRequest("업체를 알아볼 수 없습니다.");
+  return runDb("carry coin", async () => {
+    const cs = (await pgQuery(FxCustomersOps(customerId))).data;
+    return ok({ coin: cs[0]?.coin ?? null });
+  });
+}
+
+/* ------------------------------ 이월금 등록 내역 (팀장님 2026-12-15) ------------------------------ */
+
+export type CarryEntry = {
+  id: string;
+  key: string;
+  createdAt: string | null;
+  createdBy: string | null;
+  createdById: string | null;
+  /** 등록일. */
+  day: string | null;
+  customerId: string;
+  customerName: string | null;
+  /** 원화 (부가세 포함). */
+  amount: string;
+  /** 해외 업체면 그 통화 금액·통화. */
+  amountFx: string | null;
+  coin: string | null;
+  memo: string | null;
+  updatedAt: string | null;
+  updatedBy: string | null;
+  canEdit: boolean;
+};
+
+export type CarryFilter = { from: string | null; to: string | null; q: string };
+export function readCarryFilter(query: Record<string, string | undefined>): CarryFilter {
+  const day = (x: string | undefined) => (x && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null);
+  return { from: day(query["from"]), to: day(query["to"]), q: (query["q"] ?? "").trim().slice(0, 100) };
+}
+
+const iso = (x: unknown): string | null => (x === null || x === undefined ? null : x instanceof Date ? x.toISOString() : String(x));
+
+export const CarriesOps = (f: CarryFilter): SqlOps<SqlRow[]> => ({
+  sql: `
+    SELECT l.id, l.created_at, l.created_by, COALESCE(l.day, (l.created_at AT TIME ZONE 'Asia/Seoul')::date) AS day,
+           l.customer_id, c.cus_name, l.amount_vat, l.amount_fx, l.coin_code, l.memo, l.updated_at,
+           COALESCE(st.mgr_name, l.created_by) AS created_name, COALESCE(su.mgr_name, l.updated_by) AS updated_name
+      FROM customer_ledger l
+      LEFT JOIN customer c ON c.id = l.customer_id
+      LEFT JOIN staff st ON st.mgr_id = l.created_by
+      LEFT JOIN staff su ON su.mgr_id = l.updated_by
+     WHERE l.deleted = false AND l.kind = 'carry'
+       AND (:from::date IS NULL OR COALESCE(l.day, (l.created_at AT TIME ZONE 'Asia/Seoul')::date) >= :from::date)
+       AND (:to::date IS NULL OR COALESCE(l.day, (l.created_at AT TIME ZONE 'Asia/Seoul')::date) <= :to::date)
+       AND (:q = '' OR c.cus_name ILIKE '%' || :q || '%' OR l.memo ILIKE '%' || :q || '%'
+            OR COALESCE(st.mgr_name, l.created_by) ILIKE '%' || :q || '%')
+     ORDER BY l.created_at DESC, l.id DESC
+     LIMIT 3000`,
+  parameters: [param("from", f.from, "date"), param("to", f.to, "date"), param("q", f.q)],
+  mapper: (rows) => rows,
+});
+
+/** 고칠 수 있는 사람 — 경영지원부·시스템관리자, 또는 그 이월금을 넣은 사람. */
+export const mayEditCarry = (caller: Parameters<typeof mayDeleteSettlements>[0], createdBy: string | null, actor: string): boolean =>
+  mayDeleteSettlements(caller) || (createdBy !== null && createdBy === actor);
+
+export function toCarry(r: SqlRow, canEdit: (createdBy: string | null) => boolean): CarryEntry {
+  const fx = numOrNull(r["amount_fx"]);
+  const createdBy = readText(r, "created_by");
+  return {
+    id: String(r["id"]),
+    key: `l${String(r["id"])}`,
+    createdAt: iso(r["created_at"]),
+    createdBy: readText(r, "created_name") ?? createdBy,
+    createdById: createdBy,
+    day: dayOf(r["day"]),
+    customerId: String(r["customer_id"]),
+    customerName: readText(r, "cus_name"),
+    amount: String(num(r["amount_vat"])),
+    amountFx: fx === null ? null : String(fx),
+    coin: readText(r, "coin_code"),
+    memo: readText(r, "memo"),
+    updatedAt: iso(r["updated_at"]),
+    updatedBy: readText(r, "updated_name"),
+    canEdit: canEdit(createdBy),
+  };
+}
+
+export async function listCarries(caller: NeotmsCaller, request: RequestData, actor: string): Promise<ResponseData<{ items: CarryEntry[]; canDelete: boolean } | string>> {
+  if (!mayHandleSettlements(caller)) return FORBIDDEN;
+  const filter = readCarryFilter(request.queryParams ?? {});
+  return runDb("list carries", async () => {
+    const rows = (await pgQuery(CarriesOps(filter))).data;
+    return ok({ items: rows.map((r) => toCarry(r, (by) => mayEditCarry(caller, by, actor))), canDelete: mayDeleteSettlements(caller) });
+  });
+}
+
+export const CarryUpdateSchema = v.object({
+  amount: MoneySchema,
+  memo: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(500))), null),
+});
+export type CarryUpdate = v.InferOutput<typeof CarryUpdateSchema>;
+
+/**
+ * 이월금 고치기 — 금액·메모. 해외 업체 줄(외화로 넣은 줄)은 넣을 때의 환율(원화÷외화)을 그대로 써서 원화도 다시 맞춘다.
+ */
+export async function updateCarry(caller: NeotmsCaller, id: string, input: CarryUpdate, ctx: WriteContext): Promise<ResponseData<{ id: string } | string>> {
+  if (!mayHandleSettlements(caller)) return FORBIDDEN;
+  if (!/^\d{1,18}$/.test(id)) return badRequest("고칠 이월금을 알아볼 수 없습니다.");
+  const amount = Number(input.amount);
+  if (!(Math.abs(amount) > 0)) return badRequest("이월 금액을 넣어 주세요 (0 이 아닌 금액).");
+  return runDb("update carry", async () => {
+    const res = await pgTransaction(async (client) => {
+      const cur = (
+        await pgQuery(
+          {
+            sql: `SELECT id, created_by, amount_vat, amount_fx FROM customer_ledger WHERE id = :id AND kind = 'carry' AND deleted = false FOR UPDATE`,
+            parameters: [param("id", id, "id")],
+            mapper: (rows) => rows[0] ?? null,
+          },
+          client,
+        )
+      ).data;
+      if (!cur) return "notFound" as const;
+      if (!mayEditCarry(caller, readText(cur, "created_by"), ctx.actor)) return "forbidden" as const;
+      const oldFx = numOrNull(cur["amount_fx"]);
+      const rate = oldFx !== null && oldFx !== 0 ? num(cur["amount_vat"]) / oldFx : null;
+      const krw = rate !== null ? r2(amount * rate) : amount;
+      if (!(Math.abs(krw) > 0)) return "tooSmall" as const;
+      await pgExecute(
+        {
+          sql: `UPDATE customer_ledger SET amount_vat = :krw, amount_fx = :fx, memo = :memo, updated_at = now(), updated_by = :actor WHERE id = :id`,
+          parameters: [
+            param("id", id, "id"),
+            param("krw", String(krw), "money"),
+            param("fx", rate !== null ? String(amount) : null, "money"),
+            param("memo", input.memo || null),
+            param("actor", ctx.actor),
+          ],
+          mapper: () => null,
+        },
+        client,
+      );
+      return "ok" as const;
+    });
+    if (res === "notFound") return notFound("carry");
+    if (res === "forbidden") return { status: 403, body: "이월금은 넣은 사람과 경영지원부·시스템관리자만 고칠 수 있습니다." };
+    if (res === "tooSmall") return badRequest("이월 금액이 너무 작습니다.");
+    return ok({ id });
   });
 }
 
@@ -336,7 +560,7 @@ export const SettlementBulkSchema = v.object({
 });
 export type SettlementBulk = v.InferOutput<typeof SettlementBulkSchema>;
 
-export type BulkStatus = "ok" | "notFound" | "noCustomer" | "ambiguous" | "noTarget" | "over" | "noAmount";
+export type BulkStatus = "ok" | "notFound" | "noCustomer" | "ambiguous" | "noTarget" | "over" | "noAmount" | "noRate";
 export type BulkRowResult = {
   index: number;
   status: BulkStatus;
@@ -348,13 +572,16 @@ export type BulkRowResult = {
   leftBefore: string | null;
   /** 프로젝트 정산 줄에 저장할 공급가. */
   supply: string | null;
+  /** 해외 업체 (db/045): 그 통화. 정산액·leftBefore 는 그 통화로, amountKrw 는 원화로 바꾼 정산액. 국내면 null. */
+  coin?: string | null;
+  amountKrw?: string | null;
 };
 export type BulkResult = { saved: boolean; rows: BulkRowResult[]; savedCount: number; projects: number; customers: number };
 
-export type Target = { id: string; prjCode: string; prjName: string | null; left: number; supply: number; vat: number };
+export type Target = { id: string; prjCode: string; prjName: string | null; left: number; supply: number; vat: number; customerId?: string | null };
 
 export const TargetsOps = (codes: string[], lock: boolean): SqlOps<Target[]> => ({
-  sql: `SELECT p.id, p.prj_code, p.prj_name, neotms_project_billing_balance(p.id, 'settle') AS settle_left,
+  sql: `SELECT p.id, p.customer_id, p.prj_code, p.prj_name, neotms_project_billing_balance(p.id, 'settle') AS settle_left,
                neotms_project_sales_total(p.id) AS supply, neotms_project_sales_vat(p.id) AS vat
           FROM project p
          WHERE p.deleted = false AND upper(p.prj_code) = ANY(:codes::text[])${lock ? " FOR UPDATE" : ""}`,
@@ -367,6 +594,7 @@ export const TargetsOps = (codes: string[], lock: boolean): SqlOps<Target[]> => 
       left: num(r["settle_left"]),
       supply: num(r["supply"]),
       vat: num(r["vat"]),
+      customerId: r["customer_id"] === null || r["customer_id"] === undefined ? null : String(r["customer_id"]),
     })),
 });
 
@@ -375,11 +603,14 @@ export const TargetsOps = (codes: string[], lock: boolean): SqlOps<Target[]> => 
  *   * PRCODE 가 있으면 프로젝트: 정산액(부가세 포함)을 프로젝트 비율로 공급가로 바꿔 정산 잔액(공급가)과 견준다.
  *     같은 프로젝트 줄은 위에서부터 잔액을 깎아 나간다. 1원 넘게 넘으면 over, 1원 이하 차이(반올림)는 잔액에 맞춘다.
  *   * 없으면 거래처명으로 업체(띄어쓰기·(주) 무시). 못 찾으면 noCustomer, 둘 이상이면 ambiguous, 둘 다 비면 noTarget.
+ *   * 해외 업체 (db/045, rates 에 있음): 정산액은 그 업체 통화 — 프로젝트(없으면 업체) 환율로 원화로 바꿔 위와 똑같이 판정하고,
+ *     잔액(leftBefore)은 다시 그 통화로 보인다. 환율이 없으면 noRate.
  */
 export function judgeBulk(
   rows: readonly { prjCode?: string; customerName?: string; amount: string }[],
   targets: readonly Target[],
   customers: readonly CustomerIn[],
+  rates: FxRates = { coinOf: new Map(), customerRate: new Map(), projectRate: new Map() },
 ): BulkRowResult[] {
   const byCode = new Map(targets.map((t) => [t.prjCode.toUpperCase(), t]));
   const left = new Map(targets.map((t) => [t.id, t.left]));
@@ -397,14 +628,19 @@ export function judgeBulk(
       const t = byCode.get(code.toUpperCase());
       if (!t) return { index, status: "notFound", ...blank };
       const before = left.get(t.id) ?? 0;
-      const base = { index, projectId: t.id, customerId: null, name: t.prjName, leftBefore: String(vatIncl(Math.max(0, before), t)), supply: null };
+      const coin = t.customerId ? (rates.coinOf.get(t.customerId) ?? null) : null;
+      const rate = coin ? (rates.projectRate.get(t.id) ?? (t.customerId ? (rates.customerRate.get(t.customerId) ?? null) : null)) : 1;
+      if (rate === null) return { index, status: "noRate", ...blank, name: t.prjName, coin };
+      const leftVat = vatIncl(Math.max(0, before), t);
+      const base = { index, projectId: t.id, customerId: null, name: t.prjName, leftBefore: String(coin ? r2(leftVat / rate) : leftVat), supply: null, coin };
       if (!(amount > 0)) return { ...base, status: "noAmount" };
-      let supply = supplyOf(amount, t);
+      const krw = coin ? r2(amount * rate) : amount;
+      let supply = supplyOf(krw, t);
       // 남은 잔액이 없거나(1원 아래) 1원 넘게 넘으면 초과. 1원 이하 차이는 반올림이라 잔액에 맞춘다.
       if (before < 1 || supply > before + 1) return { ...base, status: "over" };
       supply = Math.min(supply, Math.max(0, before));
       left.set(t.id, before - supply);
-      return { ...base, status: "ok", supply: String(supply) };
+      return { ...base, status: "ok", supply: String(supply), amountKrw: coin ? String(krw) : null };
     }
     const name = (r.customerName ?? "").trim();
     if (!name) return { index, status: "noTarget", ...blank };
@@ -412,8 +648,11 @@ export function judgeBulk(
     if (found.length === 0) return { index, status: "noCustomer", ...blank };
     if (found.length > 1) return { index, status: "ambiguous", ...blank, name };
     const c = found[0]!;
-    const base = { index, projectId: null, customerId: c.id, name: c.name, leftBefore: null, supply: null };
-    return amount > 0 ? { ...base, status: "ok" } : { ...base, status: "noAmount" };
+    const coin = rates.coinOf.get(c.id) ?? null;
+    const rate = coin ? (rates.customerRate.get(c.id) ?? null) : 1;
+    if (rate === null) return { index, status: "noRate", ...blank, name: c.name, coin };
+    const base = { index, projectId: null, customerId: c.id, name: c.name, leftBefore: null, supply: null, coin };
+    return amount > 0 ? { ...base, status: "ok", amountKrw: coin ? String(r2(amount * rate)) : null } : { ...base, status: "noAmount" };
   });
 }
 
@@ -423,25 +662,40 @@ const NextSortOps = (projectId: string): SqlOps<number> => ({
   mapper: (rows) => num(rows[0]?.["n"]),
 });
 
-const InsertSettleOps = (projectId: string, row: SettlementBulk["rows"][number], supply: string, sort: number, ctx: WriteContext): SqlOps<null> => ({
-  sql: `INSERT INTO project_billing (project_id, kind, method, day, amount, amount_vat, sort, created_by)
-        VALUES (:pid, 'settle', :method, :day, :amount, :amount_vat, :sort, :actor)`,
+/** fx = 해외 업체 줄: 원화로 바꾼 정산액·그 통화 금액·통화 (db/045). */
+type FxSave = { krw: string; fx: string; coin: string } | null;
+const fxOf = (j: BulkRowResult, row: SettlementBulk["rows"][number]): FxSave =>
+  j.coin && j.amountKrw ? { krw: j.amountKrw, fx: row.amount, coin: j.coin } : null;
+
+const InsertSettleOps = (projectId: string, row: SettlementBulk["rows"][number], supply: string, sort: number, ctx: WriteContext, fx: FxSave = null): SqlOps<null> => ({
+  sql: `INSERT INTO project_billing (project_id, kind, method, day, amount, amount_vat, amount_fx, coin_code, sort, created_by)
+        VALUES (:pid, 'settle', :method, :day, :amount, :amount_vat, :fx, :coin, :sort, :actor)`,
   parameters: [
     param("pid", projectId, "id"),
     param("method", row.method),
     param("day", row.day, "date"),
     param("amount", supply, "money"),
-    param("amount_vat", row.amount, "money"),
+    param("amount_vat", fx ? fx.krw : row.amount, "money"),
+    param("fx", fx ? fx.fx : null, "money"),
+    param("coin", fx ? fx.coin : null),
     param("sort", sort, "int"),
     param("actor", ctx.actor),
   ],
   mapper: () => null,
 });
 
-const InsertLedgerSettleOps = (customerId: string, row: SettlementBulk["rows"][number], ctx: WriteContext): SqlOps<null> => ({
-  sql: `INSERT INTO customer_ledger (customer_id, kind, method, day, amount_vat, created_by)
-        VALUES (:cid, 'settle', :method, :day, :amount, :actor)`,
-  parameters: [param("cid", customerId, "id"), param("method", row.method), param("day", row.day, "date"), param("amount", row.amount, "money"), param("actor", ctx.actor)],
+const InsertLedgerSettleOps = (customerId: string, row: SettlementBulk["rows"][number], ctx: WriteContext, fx: FxSave = null): SqlOps<null> => ({
+  sql: `INSERT INTO customer_ledger (customer_id, kind, method, day, amount_vat, amount_fx, coin_code, created_by)
+        VALUES (:cid, 'settle', :method, :day, :amount, :fx, :coin, :actor)`,
+  parameters: [
+    param("cid", customerId, "id"),
+    param("method", row.method),
+    param("day", row.day, "date"),
+    param("amount", fx ? fx.krw : row.amount, "money"),
+    param("fx", fx ? fx.fx : null, "money"),
+    param("coin", fx ? fx.coin : null),
+    param("actor", ctx.actor),
+  ],
   mapper: () => null,
 });
 
@@ -457,14 +711,15 @@ export async function bulkSettlements(caller: NeotmsCaller, input: SettlementBul
   const needCustomers = input.rows.some((r) => !(r.prjCode ?? "").trim());
   return runDb("bulk settlements", async () => {
     const customers = needCustomers ? (await pgQuery(CustomersOps)).data : [];
+    const rates = await loadFxRates();
     if (input.dryRun) {
       const targets = codes.length ? (await pgQuery(TargetsOps(codes, false))).data : [];
-      return ok({ saved: false, rows: judgeBulk(input.rows, targets, customers), savedCount: 0, projects: 0, customers: 0 });
+      return ok({ saved: false, rows: judgeBulk(input.rows, targets, customers, rates), savedCount: 0, projects: 0, customers: 0 });
     }
     // 저장은 한 트랜잭션 — 잔액은 잠근 뒤 다시 계산한다 (검사 뒤에 다른 사람이 정산을 더했을 수 있다).
     const result = await pgTransaction(async (client) => {
       const targets = codes.length ? (await pgQuery(TargetsOps(codes, true), client)).data : [];
-      const judged = judgeBulk(input.rows, targets, customers);
+      const judged = judgeBulk(input.rows, targets, customers, rates);
       const touched = new Map<string, number>();
       const custs = new Set<string>();
       for (const j of judged) {
@@ -472,10 +727,10 @@ export async function bulkSettlements(caller: NeotmsCaller, input: SettlementBul
         const row = input.rows[j.index]!;
         if (j.projectId) {
           const sort = touched.get(j.projectId) ?? (await pgQuery(NextSortOps(j.projectId), client)).data;
-          await pgExecute(InsertSettleOps(j.projectId, row, j.supply ?? "0", sort, ctx), client);
+          await pgExecute(InsertSettleOps(j.projectId, row, j.supply ?? "0", sort, ctx, fxOf(j, row)), client);
           touched.set(j.projectId, sort + 1);
         } else if (j.customerId) {
-          await pgExecute(InsertLedgerSettleOps(j.customerId, row, ctx), client);
+          await pgExecute(InsertLedgerSettleOps(j.customerId, row, ctx, fxOf(j, row)), client);
           custs.add(j.customerId);
         }
       }
@@ -537,6 +792,8 @@ export function judgeSuggest(
   rows: readonly { customerName: string; amount: string }[],
   candidates: readonly SuggestCandidate[],
   customers: readonly CustomerIn[],
+  /** 해외 업체 (db/045) — 매출액·잔액을 그 통화로 바꿔 견준다. */
+  rates: FxRates = { coinOf: new Map(), customerRate: new Map(), projectRate: new Map() },
 ): SuggestRow[] {
   const idsOf = new Map<string, string[]>();
   for (const c of customers) {
@@ -550,8 +807,11 @@ export function judgeSuggest(
     const picks = candidates
       .filter((c) => ids.has(c.customerId))
       .map((c) => {
-        const leftVat = vatIncl(c.left, c);
-        const salesVat = Math.round((c.supply + c.vat) * 100) / 100;
+        const foreign = rates.coinOf.has(c.customerId);
+        const rate = foreign ? (rates.projectRate.get(c.id) ?? rates.customerRate.get(c.customerId) ?? null) : 1;
+        const k = rate && rate > 0 ? rate : 1;
+        const leftVat = r2(vatIncl(c.left, c) / k);
+        const salesVat = r2((c.supply + c.vat) / k);
         const byLeft = Math.abs(leftVat - amount) <= 1;
         const bySales = Math.abs(salesVat - amount) <= 1;
         return { c, leftVat, salesVat, by: byLeft && bySales ? ("both" as const) : byLeft ? ("left" as const) : bySales ? ("sales" as const) : null };
@@ -569,7 +829,7 @@ export async function suggestSettlementCodes(caller: NeotmsCaller, input: Settle
     const customers = (await pgQuery(CustomersOps)).data;
     const wanted = new Set(input.rows.map((r) => customerKey(r.customerName)).filter(Boolean));
     const ids = customers.filter((c) => wanted.has(customerKey(c.name))).map((c) => c.id);
-    const candidates = ids.length ? (await pgQuery(SuggestCandidatesOps(ids))).data : [];
-    return ok({ rows: judgeSuggest(input.rows, candidates, customers) });
+    const [candidates, rates] = await Promise.all([ids.length ? pgQuery(SuggestCandidatesOps(ids)).then((r) => r.data) : Promise.resolve([]), loadFxRates()]);
+    return ok({ rows: judgeSuggest(input.rows, candidates, customers, rates) });
   });
 }

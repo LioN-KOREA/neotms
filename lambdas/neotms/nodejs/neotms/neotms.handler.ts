@@ -209,7 +209,7 @@ import {
   matchInvoicePos,
 } from "./invoicesubmit/NeotmsInvoiceSubmission.js";
 import { billingFileUrl, BillingUploadSchema, createBillingUpload } from "./projects/NeotmsBillingFiles.js";
-import { addCarry, bulkSettlements, CarrySchema, deleteSettlementEntry, listSettlementEntries, listSettlements, SettlementBulkSchema, SettlementSuggestSchema, suggestSettlementCodes } from "./projects/NeotmsSettlements.js";
+import { addCarry, bulkSettlements, CarrySchema, CarryUpdateSchema, carryCoin, deleteSettlementEntry, listCarries, updateCarry, listSettlementEntries, listSettlements, SettlementBulkSchema, SettlementSuggestSchema, suggestSettlementCodes } from "./projects/NeotmsSettlements.js";
 import { getDashboard } from "./dashboard/NeotmsDashboardManager.js";
 import {
   createWorkspaceColumn,
@@ -981,6 +981,13 @@ const handleSuggestSettlementCodes: RRHandler = async (request) => {
   const parsed = parseBody(SettlementSuggestSchema, request.body);
   return parsed.ok ? suggestSettlementCodes(callerOf(request), parsed.value) : parsed.response;
 };
+// 이월금 등록 내역 (팀장님 2026-12-15, db/045) — 목록·고치기, 이월금 창의 업체 통화.
+const handleListCarries: RRHandler = async (request) => listCarries(callerOf(request), request, callerOf(request).mgrId);
+const handleUpdateCarry: RRHandler = async (request) => {
+  const parsed = parseBody(CarryUpdateSchema, request.body);
+  return parsed.ok ? updateCarry(callerOf(request), (request.pathParams["id"] ?? "").trim(), parsed.value, writeContext(request)) : parsed.response;
+};
+const handleCarryCoin: RRHandler = async (request) => carryCoin(callerOf(request), (request.pathParams["id"] ?? "").trim());
 // 정산 확인 개편 (팀장님 2026-12-15, db/044) — 정산 등록 내역·지우기(경영지원부)·이월금 설정.
 const handleListSettlementEntries: RRHandler = async (request) => listSettlementEntries(callerOf(request), request);
 const handleDeleteSettlementEntry: RRHandler = async (request) =>
@@ -1788,6 +1795,9 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${SETTLEMENTS}/entries`, method: "GET", handler: handleListSettlementEntries, anyStaff: true },
   { path: `${SETTLEMENTS}/entries/:key`, method: "DELETE", handler: handleDeleteSettlementEntry, anyStaff: true },
   { path: `${SETTLEMENTS}/carry`, method: "POST", handler: handleAddCarry, anyStaff: true },
+  { path: `${SETTLEMENTS}/carries`, method: "GET", handler: handleListCarries, anyStaff: true },
+  { path: `${SETTLEMENTS}/carries/:id`, method: "PATCH", handler: handleUpdateCarry, anyStaff: true },
+  { path: `${SETTLEMENTS}/carry-coin/:id`, method: "GET", handler: handleCarryCoin, anyStaff: true },
   { path: `${BILLING_REQUESTS}/:id`, method: "PATCH", handler: handleActOnBillingRequest, anyStaff: true },
   { path: `${INVOICE_SUBMISSIONS}/match`, method: "POST", handler: handleMatchInvoicePos, permission: NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ },
   { path: `${INVOICE_SUBMISSIONS}/uploads`, method: "POST", handler: handleInvoiceUpload, permission: NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ },

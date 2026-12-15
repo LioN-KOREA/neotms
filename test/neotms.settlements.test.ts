@@ -154,7 +154,9 @@ describe("judgeBulk (VAT incl., 2026-12-15)", () => {
   test("readers drop junk", () => {
     expect(readRange({ basis: "x", from: "2026-01-01", to: "nope" })).toEqual({ basis: "issue", from: "2026-01-01", to: null });
     expect(readRange({ basis: "start" }).basis).toBe("start");
-    expect(readEntryFilter({ type: "이월금", q: " a ", from: "bad" })).toEqual({ from: null, to: null, type: "이월금", q: "a" });
+    expect(readEntryFilter({ type: "계좌송금", q: " a ", from: "bad" })).toEqual({ from: null, to: null, type: "계좌송금", q: "a" });
+    // 이월금은 [이월금 등록 내역] 탭으로 옮김 (2026-12-15) — 유형 거르기에 없다.
+    expect(readEntryFilter({ type: "이월금" }).type).toBeNull();
     expect(readEntryFilter({ type: "현금" }).type).toBeNull();
     expect(parseEntryKey("b12")).toEqual({ table: "billing", id: "12" });
     expect(parseEntryKey("l7")).toEqual({ table: "ledger", id: "7" });
@@ -190,7 +192,11 @@ describe("wiring", () => {
     expect(h).toContain("path: `${SETTLEMENTS}/entries/:key`, method: \"DELETE\"");
     expect(h).toContain("path: `${SETTLEMENTS}/carry`, method: \"POST\"");
     const v = read("frontend/src/features/payment/SettlementsView.tsx");
-    expect(v).toContain("{ value: 'customers', label: '업체별 정산 내역' }");
+    expect(v).toContain("{ value: 'customers', label: '업체별 정산 내역(국내)' }");
+    expect(v).toContain("{ value: 'overseas', label: '업체별 정산 내역(해외)' }");
+    expect(v).toContain("{ value: 'carries', label: '이월금 등록 내역' }");
+    expect(h).toContain("path: `${SETTLEMENTS}/carries/:id`, method: \"PATCH\"");
+    expect(read("db/045_settlement_fx.sql")).toContain("ADD COLUMN IF NOT EXISTS amount_fx");
     expect(v).toContain("{ value: 'entries', label: '정산 등록 내역' }");
     expect(v.indexOf("정산 등록\n")).toBeLessThan(v.indexOf("이월금 설정\n"));
     const m = read("frontend/src/features/payment/SettlementBulkModal.tsx");
@@ -249,5 +255,103 @@ describe("정산 등록 시트 칸 모양·PRCODE 추천 (2026-12-15)", () => {
     expect(a!.picks.map((p) => [p.prjCode, p.by])).toEqual([["PRJ-A", "both"], ["PRJ-B", "sales"]]);
     expect(b!.picks.map((p) => [p.prjCode, p.by])).toEqual([["PRJ-B", "left"]]);
     expect(c!.picks).toEqual([]);
+  });
+});
+
+import { fillCells, fillTarget } from "../frontend/src/features/payment/settlePaste";
+
+describe("정산 등록 시트 끌어서 복사 (2026-12-15)", () => {
+  const g = (): Cells[] => [
+    ["", "라이온", "카드", "2026-12-07", "1000"],
+    ["", "", "", "", ""],
+    ["", "", "", "", ""],
+  ];
+  it("세로로 같은 값", () => {
+    const n = fillCells(g(), { r: 0, c: 1 }, { r: 2, c: 1 });
+    expect(n.map((r) => r[1])).toEqual(["라이온", "라이온", "라이온"]);
+    expect(n[1]![2]).toBe("");
+  });
+  it("위로도", () => {
+    const base = g();
+    base[2]![3] = "2026-12-08";
+    expect(fillCells(base, { r: 2, c: 3 }, { r: 0, c: 3 }).map((r) => r[3])).toEqual(["2026-12-08", "2026-12-08", "2026-12-08"]);
+  });
+  it("범위는 더 많이 움직인 방향 하나", () => {
+    expect(fillTarget({ r: 0, c: 1 }, { r: 3, c: 2 })).toEqual({ r: 3, c: 1 });
+    expect(fillTarget({ r: 0, c: 1 }, { r: 0, c: 4 })).toEqual({ r: 0, c: 4 });
+  });
+});
+
+
+import { fxRates, isForeignCoin, summarizeForeign, toForeignInput } from "../lambdas/neotms/nodejs/neotms/projects/customerSettlementModel";
+import { mayEditCarry, toCarry } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsSettlements";
+
+describe("해외 업체 외화 정산 (db/045, 2026-12-15)", () => {
+  const rates = fxRates(
+    [{ id: "9", coin: "USD", rate: 1400 }],
+    [
+      { id: "p1", customerId: "9", fxSum: 200, fxKsum: 268000 }, // 1,340 원/달러
+      { id: "p2", customerId: "9", fxSum: 0, fxKsum: 0 }, // 외화 작업 없음 → 업체 비율
+    ],
+  );
+  it("국내/해외는 업체 통화", () => {
+    expect(isForeignCoin("KRW")).toBe(false);
+    expect(isForeignCoin(null)).toBe(false);
+    expect(isForeignCoin(" ")).toBe(false);
+    expect(isForeignCoin("usd")).toBe(true);
+  });
+  it("환율 = 작업 원화 ÷ 외화, 없으면 업체 비율, 그것도 없으면 fx_rate", () => {
+    expect(rates.projectRate.get("p1")).toBe(1340);
+    expect(rates.projectRate.get("p2")).toBe(1340);
+    expect(fxRates([{ id: "1", coin: "EUR", rate: 1500 }], []).customerRate.get("1")).toBe(1500);
+    expect(fxRates([{ id: "1", coin: "EUR", rate: null }], []).customerRate.get("1")).toBeNull();
+  });
+  const input = {
+    customers: [{ id: "9", name: "Acme" }, { id: "1", name: "국내" }],
+    projects: [
+      { id: "p1", customerId: "9", mgrName: "김", sday: "2026-03-01", eday: "2026-03-10", supply: 268000, vat: 0, prepayCard: 0, prepayTransfer: 0 },
+      { id: "k1", customerId: "1", mgrName: "이", sday: "2026-03-01", eday: "2026-03-10", supply: 100000, vat: 10000, prepayCard: 0, prepayTransfer: 0 },
+    ],
+    lines: [
+      { projectId: "p1", kind: "bill" as const, method: "세금계산서", day: "2026-03-10", amount: 268000, amountVat: null },
+      { projectId: "p1", kind: "settle" as const, method: "계좌송금", day: "2026-03-20", amount: 134000, amountVat: 134000, amountFx: 100 },
+    ],
+    ledger: [{ customerId: "9", kind: "carry" as const, method: null, day: "2026-01-01", amountVat: 13400, amountFx: 10 }],
+  };
+  it("해외 업체만, 금액은 그 통화 — 외화로 넣은 줄은 그대로", () => {
+    const fx = toForeignInput(input, rates);
+    expect(fx.projects.map((p) => [p.id, p.supply])).toEqual([["p1", 200]]);
+    expect(fx.lines[1]).toMatchObject({ amount: 100, amountVat: 100 });
+    expect(fx.ledger[0]!.amountVat).toBe(10);
+    const [row] = summarizeForeign(input, rates, { basis: "start", from: null, to: null }, "2026-12-15");
+    expect(row).toMatchObject({ customerName: "Acme", coin: "USD", sales: 200, billed: 200, transfer: 100, carrySales: 10, leftSales: 110, rateMissing: false });
+  });
+  it("환율이 없으면 원화 그대로 + rateMissing", () => {
+    const none = fxRates([{ id: "9", coin: "USD", rate: null }], []);
+    const [row] = summarizeForeign({ ...input, lines: [], ledger: [] }, none, { basis: "start", from: null, to: null }, "2026-12-15");
+    expect(row).toMatchObject({ sales: 268000, rateMissing: true });
+  });
+  it("judgeBulk — 해외 업체 정산액은 그 통화, 원화로 바꿔 판정", () => {
+    const t = [{ id: "p1", prjCode: "PRJ-1", prjName: "가", left: 268000, supply: 268000, vat: 0, customerId: "9" }];
+    const [a, b, c] = judgeBulk(
+      [{ prjCode: "PRJ-1", amount: "150" }, { prjCode: "PRJ-1", amount: "60" }, { customerName: "Acme", amount: "5" }],
+      t,
+      [{ id: "9", name: "Acme" }],
+      rates,
+    );
+    expect(a).toMatchObject({ status: "ok", coin: "USD", amountKrw: "201000", leftBefore: "200" });
+    expect(b).toMatchObject({ status: "over", coin: "USD", leftBefore: "50" });
+    expect(c).toMatchObject({ status: "ok", coin: "USD", amountKrw: "6700" });
+    const noRate = fxRates([{ id: "9", coin: "USD", rate: null }], []);
+    expect(judgeBulk([{ customerName: "Acme", amount: "5" }], [], [{ id: "9", name: "Acme" }], noRate)[0]!.status).toBe("noRate");
+  });
+  it("이월금 고치기 권한·줄 모양", () => {
+    const admin = { roleName: "시스템관리자", roleCode: null, attributes: new Set(), isSuperuser: true } as never;
+    const pm = { roleName: "PM", roleCode: null, attributes: new Set(), isSuperuser: false } as never;
+    expect(mayEditCarry(pm, "me", "me")).toBe(true);
+    expect(mayEditCarry(pm, "other", "me")).toBe(false);
+    expect(mayEditCarry(admin, "other", "me")).toBe(true);
+    const e = toCarry({ id: 5, created_at: "2026-12-15T01:00:00Z", created_by: "me", day: "2026-12-15", customer_id: 9, cus_name: "Acme", amount_vat: "13400", amount_fx: "10", coin_code: "USD", memo: "m", updated_at: null, created_name: "김" }, () => true);
+    expect(e).toMatchObject({ key: "l5", amount: "13400", amountFx: "10", coin: "USD", createdBy: "김", createdById: "me", canEdit: true });
   });
 });

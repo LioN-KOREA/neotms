@@ -6,9 +6,14 @@
  * 두 잔액에는 각자의 전기 이월이 더해져 있다 (매출 대비 = 매출 이월, 청구 대비 = 발행 이월).
  * 검색: 정산상태 · 날짜 범위(기준 드롭다운 시작일/종료일/발행일 + ‹연›‹반기›‹분기›‹월› + 날짜 두 칸) → 서버, 거래처명/상태/영업담당자 + 검색어 → 화면에서 거름.
  * 처음 화면 = 금년·발행일 기준 (팀장님 결정).
+ *
+ * 국내/해외 (팀장님 2026-12-15, db/045) — 업체 통화(cus_coin)가 KRW·없음이면 국내, 그 밖이면 해외.
+ *   * 국내 탭 = 위 그대로 (해외 업체만 빠짐).
+ *   * 해외 탭 = 카드결제액·청구 대비 잔액 없음, 전기 이월은 매출 기준만, 계좌송금액 오른쪽에 통화 열, 금액은 모두 그 업체 통화.
+ *     통화가 섞이므로 합계는 통화마다 한 줄.
  */
 import { useState, type FormEvent } from 'react'
-import { SETTLE_BASES, useCustomerSettlements, type CustomerSettlementRow, type SettleBasis, type SettlementRange } from '@/apis/settlement.api'
+import { SETTLE_BASES, useCustomerSettlements, type CustomerSettlementRow, type SettleBasis, type SettlementRange, type SettlementScope } from '@/apis/settlement.api'
 import { DateField } from '@/shared/ui/DateField'
 import { TableState } from '@/shared/ui/Feedback'
 import { StatusChip } from '@/shared/ui/StatusChip'
@@ -21,11 +26,13 @@ import { filterCustomers, quickRange, SEARCH_FIELDS, SETTLE_FILTERS, type Search
 
 const money = (v: number) => v.toLocaleString('ko-KR', { maximumFractionDigits: 2 })
 const ORANGE = '#EC9820'
-const COLS = 11
 
 type CarryMode = 'sales' | 'issued'
 
-export function CustomerSettlementTab({ enabled }: { enabled: boolean }) {
+export function CustomerSettlementTab({ enabled, scope = 'domestic' }: { enabled: boolean; scope?: SettlementScope }) {
+  const abroad = scope === 'overseas'
+  const COLS = abroad ? 10 : 11
+  const idp = abroad ? 'csto' : 'cst'
   const today = todayKst()
   const [draft, setDraft] = useState<SettlementRange>(() => ({ basis: 'issue', ...quickRange('thisYear', today) }))
   const [range, setRange] = useState(draft)
@@ -33,14 +40,14 @@ export function CustomerSettlementTab({ enabled }: { enabled: boolean }) {
   const [field, setField] = useState<SearchField>('customer')
   const [q, setQ] = useState('')
   const [carry, setCarry] = useState<CarryMode>('sales')
-  const list = useCustomerSettlements(range, enabled)
+  const list = useCustomerSettlements(range, scope, enabled)
   const rows = filterCustomers(list.data?.items ?? [], settle, field, q)
 
   const onSearch = (e: FormEvent) => {
     e.preventDefault()
     setRange(draft)
   }
-  const carryOf = (r: CustomerSettlementRow) => (carry === 'sales' ? r.carrySales : r.carryIssued)
+  const carryOf = (r: CustomerSettlementRow) => (abroad || carry === 'sales' ? r.carrySales : r.carryIssued)
   const t = rows.reduce(
     (a, r) => ({
       carry: a.carry + carryOf(r),
@@ -53,10 +60,32 @@ export function CustomerSettlementTab({ enabled }: { enabled: boolean }) {
     }),
     { carry: 0, sales: 0, billed: 0, card: 0, transfer: 0, leftSales: 0, leftBilled: 0 },
   )
-  const carryLabel = carry === 'sales' ? '전기 이월 (매출 기준)' : '전기 이월 (발행 기준)'
+  const carryLabel = abroad || carry === 'sales' ? '전기 이월 (매출 기준)' : '전기 이월 (발행 기준)'
+  /** 해외 탭 합계 — 통화마다 한 줄. */
+  const coinTotals = abroad
+    ? [...new Set(rows.map((r) => r.coin ?? ''))].sort().map((coin) => {
+        const rs = rows.filter((r) => (r.coin ?? '') === coin)
+        const sum = (f: (r: CustomerSettlementRow) => number) => rs.reduce((a, r) => a + f(r), 0)
+        return { coin, carry: sum(carryOf), sales: sum((r) => r.sales), billed: sum((r) => r.billed), transfer: sum((r) => r.transfer), leftSales: sum((r) => r.leftSales) }
+      })
+    : []
   const basisLabel = SETTLE_BASES.find((b) => b.value === range.basis)?.label ?? ''
 
   const onDownload = () => {
+    if (abroad) {
+      const headA = ['순번', '거래처명', carryLabel, '매출액', '청구액', '계좌송금액', '통화', '매출 대비 잔액', '상태', '영업담당자']
+      const sheetA: XlsxSheet = {
+        name: '업체별 정산 내역(해외)',
+        widths: [6, 24, 16, 14, 14, 14, 8, 15, 10, 10],
+        rows: [
+          headA.map((v) => ({ v, bold: true })),
+          ...rows.map((r, i) => [i + 1, r.customerName, carryOf(r), r.sales, r.billed, r.transfer, r.coin ?? '', r.leftSales, r.state, r.salesName ?? '']),
+          ...coinTotals.map((c) => ['', { v: `합계 (${c.coin})`, bold: true }, c.carry, c.sales, c.billed, c.transfer, c.coin, c.leftSales, '', '']),
+        ],
+      }
+      downloadXlsx(`업체별 정산 내역(해외)_${basisLabel}_${range.from || '처음'}~${range.to || '끝'}`, sheetA)
+      return
+    }
     const head = ['순번', '거래처명', carryLabel, '매출액', '청구액', '카드결제액', '계좌송금액', '매출 대비 잔액', '청구 대비 잔액', '상태', '영업담당자']
     const sheet: XlsxSheet = {
       name: '업체별 정산 내역',
@@ -91,12 +120,12 @@ export function CustomerSettlementTab({ enabled }: { enabled: boolean }) {
         </div>
         {/* 날짜 범위 (팀장님 2026-12-15): [기준 ▾] ‹연›‹반기›‹분기›‹월› 밑에 날짜 두 칸 — 날짜 칸은 옆 검색어 칸과 같은 높이. */}
         <div className={ui.filterField}>
-          <label className={ui.label} htmlFor="cst-basis">
+          <label className={ui.label} htmlFor={`${idp}-basis`}>
             날짜 범위
           </label>
           <div className={ui.settleDateTop}>
             <select
-              id="cst-basis"
+              id={`${idp}-basis`}
               className={`${ui.select} ${ui.settleBasisSelect}`}
               aria-label="날짜 기준"
               value={draft.basis}
@@ -125,8 +154,8 @@ export function CustomerSettlementTab({ enabled }: { enabled: boolean }) {
             />
           </div>
           <div className={ui.poDateRange}>
-            <DateField id="cst-from" label="부터" noLabel noButtons value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
-            <DateField id="cst-to" label="까지" noLabel noButtons value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
+            <DateField id={`${idp}-from`} label="부터" noLabel noButtons value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
+            <DateField id={`${idp}-to`} label="까지" noLabel noButtons value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
           </div>
         </div>
         <div className={ui.filterField}>
@@ -166,10 +195,14 @@ export function CustomerSettlementTab({ enabled }: { enabled: boolean }) {
 
       <div className={ui.cardHeader} style={{ borderTop: '1px solid #eceff3' }}>
         <span>
-          {rows.length}곳 · {basisLabel} {range.from || '처음'} ~ {range.to || '끝'} · 금액은 부가세 포함
+          {rows.length}곳 · {basisLabel} {range.from || '처음'} ~ {range.to || '끝'} · {abroad ? '금액은 모두 그 업체 통화' : '금액은 부가세 포함'}
         </span>
         <span className={ui.spacer} />
-        <span className={ui.hint}>두 잔액에는 전기 이월이 더해져 있습니다 (매출 대비 = 매출 기준 이월, 청구 대비 = 발행 기준 이월)</span>
+        <span className={ui.hint}>
+          {abroad
+            ? '업체 통화가 원화가 아닌 업체입니다. 원화로 넣은 금액은 작업 환율로 바꿔 보입니다. 매출 대비 잔액에는 전기 이월이 더해져 있습니다.'
+            : '두 잔액에는 전기 이월이 더해져 있습니다 (매출 대비 = 매출 기준 이월, 청구 대비 = 발행 기준 이월)'}
+        </span>
       </div>
 
       <div className={`${ui.cardBodyFlush} ${ui.tableWrap}`}>
@@ -178,6 +211,9 @@ export function CustomerSettlementTab({ enabled }: { enabled: boolean }) {
             <tr>
               <th style={{ textAlign: 'right' }}>순번</th>
               <th>거래처명</th>
+              {abroad ? (
+                <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>전기 이월 (매출 기준)</th>
+              ) : (
               <th style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                 전기 이월{' '}
                 <span className={ui.jobTabs} role="group" aria-label="전기 이월 기준" style={{ verticalAlign: 'middle' }}>
@@ -188,12 +224,14 @@ export function CustomerSettlementTab({ enabled }: { enabled: boolean }) {
                   ))}
                 </span>
               </th>
+              )}
               <th style={{ textAlign: 'right' }}>매출액</th>
               <th style={{ textAlign: 'right' }}>청구액</th>
-              <th style={{ textAlign: 'right' }}>카드결제액</th>
+              {abroad ? null : <th style={{ textAlign: 'right' }}>카드결제액</th>}
               <th style={{ textAlign: 'right' }}>계좌송금액</th>
+              {abroad ? <th>통화</th> : null}
               <th style={{ textAlign: 'right' }}>매출 대비 잔액</th>
-              <th style={{ textAlign: 'right' }}>청구 대비 잔액</th>
+              {abroad ? null : <th style={{ textAlign: 'right' }}>청구 대비 잔액</th>}
               <th>상태</th>
               <th>영업담당자</th>
             </tr>
@@ -209,17 +247,39 @@ export function CustomerSettlementTab({ enabled }: { enabled: boolean }) {
                 {numTd(carryOf(r))}
                 {numTd(r.sales)}
                 {numTd(r.billed)}
-                {numTd(r.card)}
+                {abroad ? null : numTd(r.card)}
                 {numTd(r.transfer)}
+                {abroad ? (
+                  <td style={{ whiteSpace: 'nowrap' }} title={r.rateMissing ? '환율을 찾지 못해 원화 금액을 그대로 보입니다' : undefined}>
+                    {r.coin}
+                    {r.rateMissing ? <span style={{ color: ORANGE }}> (환율 없음)</span> : null}
+                  </td>
+                ) : null}
                 {numTd(r.leftSales, true)}
-                {numTd(r.leftBilled, true)}
+                {abroad ? null : numTd(r.leftBilled, true)}
                 <td>
                   <StatusChip value={r.state} />
                 </td>
                 <td style={{ whiteSpace: 'nowrap' }}>{r.salesName || <span className={ui.cellMuted}>-</span>}</td>
               </tr>
             ))}
-            {rows.length > 0 ? (
+            {abroad
+              ? coinTotals.map((c) => (
+                  <tr key={`sum-${c.coin}`} style={{ fontWeight: 700, background: '#f7f8fa' }}>
+                    <td />
+                    <td>합계 ({c.coin})</td>
+                    {numTd(c.carry)}
+                    {numTd(c.sales)}
+                    {numTd(c.billed)}
+                    {numTd(c.transfer)}
+                    <td>{c.coin}</td>
+                    {numTd(c.leftSales, true)}
+                    <td />
+                    <td />
+                  </tr>
+                ))
+              : null}
+            {!abroad && rows.length > 0 ? (
               <tr style={{ fontWeight: 700, background: '#f7f8fa' }}>
                 <td />
                 <td>합계</td>

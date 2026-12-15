@@ -214,3 +214,24 @@ export function suggestKey(cells: Cells): string | null {
   const amount = normalizeAmount(cells[COL.amount])
   return name && amount && Number(amount) > 0 ? `${name}|${amount}` : null
 }
+
+/**
+ * 끌어서 복사 (팀장님 2026-12-15, 다른 등록창 시트와 같음) — (from) 칸 값을 (to) 까지 같은 열이나 같은 줄로 그대로.
+ * 늘어나는 번호 없음. 끌기 범위는 더 많이 움직인 방향 하나로 맞춘다 (fillTarget).
+ */
+export function fillCells(grid: readonly Cells[], from: { r: number; c: number }, to: { r: number; c: number }): Cells[] {
+  const value = grid[from.r]?.[from.c] ?? ''
+  const next = grid.map((r) => [...r] as Cells)
+  if (to.c === from.c) {
+    const [a, b] = from.r <= to.r ? [from.r, to.r] : [to.r, from.r]
+    for (let i = a; i <= b; i++) if (next[i]) next[i]![from.c] = value
+  } else if (to.r === from.r) {
+    const [a, b] = from.c <= to.c ? [from.c, to.c] : [to.c, from.c]
+    for (let c = a; c <= b && c < SETTLE_COLUMNS.length; c++) next[from.r]![c] = value
+  }
+  return next
+}
+
+export function fillTarget(from: { r: number; c: number }, over: { r: number; c: number }): { r: number; c: number } {
+  return Math.abs(over.r - from.r) >= Math.abs(over.c - from.c) ? { r: over.r, c: from.c } : { r: from.r, c: over.c }
+}
