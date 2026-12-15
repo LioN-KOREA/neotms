@@ -129,16 +129,22 @@ export interface CarryEntry {
   updatedBy: string | null
   canEdit: boolean
 }
+/** 이월금 검색 항목 — 거래처명 · 메모 · 등록자 (팀장님 2026-12-15). */
+export type CarryField = 'customer' | 'memo' | 'by'
 export interface CarryFilter {
   from: string
   to: string
   q: string
+  field: CarryField
 }
 export function useCarries(f: CarryFilter, enabled = true) {
   const qs = new URLSearchParams()
   if (f.from) qs.set('from', f.from)
   if (f.to) qs.set('to', f.to)
-  if (f.q.trim()) qs.set('q', f.q.trim())
+  if (f.q.trim()) {
+    qs.set('q', f.q.trim())
+    qs.set('field', f.field)
+  }
   const query = qs.toString()
   return useQuery({
     queryKey: [...settlementKeys.list, 'carries', query],

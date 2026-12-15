@@ -421,10 +421,13 @@ export type CarryEntry = {
   canEdit: boolean;
 };
 
-export type CarryFilter = { from: string | null; to: string | null; q: string };
+/** 검색 항목 (팀장님 2026-12-15) — 거래처명 · 메모 · 등록자 중 하나. */
+export type CarryField = "customer" | "memo" | "by";
+export type CarryFilter = { from: string | null; to: string | null; q: string; field?: CarryField };
 export function readCarryFilter(query: Record<string, string | undefined>): CarryFilter {
   const day = (x: string | undefined) => (x && /^\d{4}-\d{2}-\d{2}$/.test(x) ? x : null);
-  return { from: day(query["from"]), to: day(query["to"]), q: (query["q"] ?? "").trim().slice(0, 100) };
+  const field: CarryField = query["field"] === "memo" || query["field"] === "by" ? query["field"] : "customer";
+  return { from: day(query["from"]), to: day(query["to"]), q: (query["q"] ?? "").trim().slice(0, 100), field };
 }
 
 const iso = (x: unknown): string | null => (x === null || x === undefined ? null : x instanceof Date ? x.toISOString() : String(x));
@@ -441,8 +444,7 @@ export const CarriesOps = (f: CarryFilter): SqlOps<SqlRow[]> => ({
      WHERE l.deleted = false AND l.kind = 'carry'
        AND (:from::date IS NULL OR COALESCE(l.day, (l.created_at AT TIME ZONE 'Asia/Seoul')::date) >= :from::date)
        AND (:to::date IS NULL OR COALESCE(l.day, (l.created_at AT TIME ZONE 'Asia/Seoul')::date) <= :to::date)
-       AND (:q = '' OR c.cus_name ILIKE '%' || :q || '%' OR l.memo ILIKE '%' || :q || '%'
-            OR COALESCE(st.mgr_name, l.created_by) ILIKE '%' || :q || '%')
+       AND (:q = '' OR ${f.field === "memo" ? "l.memo" : f.field === "by" ? "COALESCE(st.mgr_name, l.created_by)" : "c.cus_name"} ILIKE '%' || :q || '%')
      ORDER BY l.created_at DESC, l.id DESC
      LIMIT 3000`,
   parameters: [param("from", f.from, "date"), param("to", f.to, "date"), param("q", f.q)],

@@ -5,12 +5,12 @@
  *   * 이월금 + = 받을 돈(전기 이월에 더함), − = 미리 받은 돈. 해외 업체는 그 업체 통화로, 원화 환산은 넣을 때의 작업 환율.
  *   * 합계는 통화마다 한 줄 (통화가 섞이면 더할 수 없음).
  *   * [수정] = 넣은 사람과 경영지원부·시스템관리자 (서버가 canEdit 로 알려 줌). [삭제] = 경영지원부·시스템관리자 (canDelete).
- *   * 검색 줄 — 등록일 범위(날짜 두 칸, 밑에 오늘 +2 +4 +7 — 팀장님 2026-12-15) · 검색어(밑에 통화 거르기) · 조회 · 다운로드.
+ *   * 검색 줄 (팀장님 2026-12-15) — 통화(전체/원화/외화) · 등록일 범위(오늘 +2 +4 +7 밑에 날짜 두 칸) · 검색(거래처명/메모/등록자 토글 밑에 검색어) · 조회 · 다운로드.
  *   * 탭 안 [이월금 설정] 으로 바로 넣을 수 있다.
  */
 import { useState, type FormEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { deleteSettlementEntry, settlementKeys, useCarries, type CarryEntry, type CarryFilter } from '@/apis/settlement.api'
+import { deleteSettlementEntry, settlementKeys, useCarries, type CarryEntry, type CarryField, type CarryFilter } from '@/apis/settlement.api'
 import { askConfirm } from '@/shared/ui/dialogs'
 import { DateField } from '@/shared/ui/DateField'
 import { ErrorNotice, SuccessNotice, TableState } from '@/shared/ui/Feedback'
@@ -27,6 +27,11 @@ const COLS = 11
 const shown = (r: CarryEntry) => (r.coin && r.amountFx !== null ? Number(r.amountFx) : Number(r.amount))
 const coinOf = (r: CarryEntry) => (r.coin && r.amountFx !== null ? r.coin : 'KRW')
 type CoinFilter = '' | 'KRW' | 'FX'
+const CARRY_FIELDS: readonly { value: CarryField; label: string }[] = [
+  { value: 'customer', label: '거래처명' },
+  { value: 'memo', label: '메모' },
+  { value: 'by', label: '등록자' },
+]
 const COIN_FILTERS: readonly { value: CoinFilter; label: string }[] = [
   { value: '', label: '전체' },
   { value: 'KRW', label: '원화 (국내)' },
@@ -36,10 +41,10 @@ const COIN_FILTERS: readonly { value: CoinFilter; label: string }[] = [
 export function CarryEntriesTab({ enabled, onAdd }: { enabled: boolean; onAdd: () => void }) {
   const qc = useQueryClient()
   const today = todayKst()
-  const [draft, setDraft] = useState<CarryFilter>(() => ({ ...quickRange('thisYear', today), q: '' }))
+  const [draft, setDraft] = useState<CarryFilter>(() => ({ ...quickRange('thisYear', today), q: '', field: 'customer' }))
   const [filter, setFilter] = useState(draft)
   const list = useCarries(filter, enabled)
-  /** 통화 거르기 (화면에서) — 검색 칸 위 줄 (날짜 칸과 검색어 칸 높이를 맞추는 자리이기도 함). */
+  /** 통화 거르기 (화면에서) — 검색 줄 맨 왼쪽 칸. */
   const [coinFilter, setCoinFilter] = useState<CoinFilter>('')
   const rows = (list.data?.items ?? []).filter((r) => (coinFilter === '' ? true : coinFilter === 'KRW' ? coinOf(r) === 'KRW' : coinOf(r) !== 'KRW'))
   const canDelete = list.data?.canDelete ?? false
@@ -109,27 +114,11 @@ export function CarryEntriesTab({ enabled, onAdd }: { enabled: boolean; onAdd: (
       {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
       {error ? <ErrorNotice error={error} /> : null}
       <form className={`${ui.filterBar} ${ui.poSearchBar}`} onSubmit={onSearch}>
-        {/* 날짜 칸을 위로, 그 밑에 오늘 +2 +4 +7 (팀장님 2026-12-15 — 기간 단추 대신). 검색어 칸과 같은 높이. */}
+        {/* 검색 줄 (팀장님 2026-12-15) — [통화] [등록일 범위] [검색] 세 칸, 줄마다 높이를 맞춘다:
+            1줄 = 이름, 2줄 = 통화 토글 · 오늘 +2 +4 +7 · 검색 항목 토글, 3줄 = 날짜 두 칸 · 검색어 칸 (빈 자리 없이). */}
         <div className={ui.filterField}>
-          <div className={ui.poDateRange}>
-            <DateField id="cry-from" label="등록일 범위" value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
-            <DateField id="cry-to" label="까지" quietLabel value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
-          </div>
-        </div>
-        <div className={ui.filterField}>
-          <label className={ui.label} htmlFor="cry-q">
-            검색
-          </label>
-          <input
-            id="cry-q"
-            className={`${ui.input} ${ui.searchInput}`}
-            type="search"
-            placeholder="거래처명 · 메모 · 등록자"
-            value={draft.q}
-            onChange={(e) => setDraft((p) => ({ ...p, q: e.target.value }))}
-            autoComplete="off"
-          />
-          <span className={ui.payToggles} style={{ marginTop: 4 }}>
+          <span className={ui.label}>통화</span>
+          <span className={ui.payToggles}>
             <span className={ui.jobTabs} role="group" aria-label="통화">
               {COIN_FILTERS.map((f) => (
                 <button key={f.value || 'all'} type="button" className={`${ui.jobTab} ${coinFilter === f.value ? ui.jobTabOn : ''}`} aria-pressed={coinFilter === f.value} onClick={() => setCoinFilter(f.value)}>
@@ -138,6 +127,39 @@ export function CarryEntriesTab({ enabled, onAdd }: { enabled: boolean; onAdd: (
               ))}
             </span>
           </span>
+        </div>
+        <div className={ui.filterField}>
+          <label className={ui.label} htmlFor="cry-from">
+            등록일 범위
+          </label>
+          <div className={ui.poDateRange}>
+            <DateField id="cry-from" label="등록일 범위 부터" noLabel buttonsFirst value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
+            <DateField id="cry-to" label="등록일 범위 까지" noLabel buttonsFirst value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
+          </div>
+        </div>
+        <div className={ui.filterField}>
+          <label className={ui.label} htmlFor="cry-q">
+            검색
+          </label>
+          <span className={ui.payToggles}>
+            <span className={ui.jobTabs} role="group" aria-label="검색 항목">
+              {CARRY_FIELDS.map((f) => (
+                <button key={f.value} type="button" className={`${ui.jobTab} ${draft.field === f.value ? ui.jobTabOn : ''}`} aria-pressed={draft.field === f.value} onClick={() => setDraft((p) => ({ ...p, field: f.value }))}>
+                  {f.label}
+                </button>
+              ))}
+            </span>
+          </span>
+          <input
+            id="cry-q"
+            className={`${ui.input} ${ui.searchInput}`}
+            style={{ marginTop: 4 }}
+            type="search"
+            placeholder={`${CARRY_FIELDS.find((f) => f.value === draft.field)?.label ?? ''} 검색`}
+            value={draft.q}
+            onChange={(e) => setDraft((p) => ({ ...p, q: e.target.value }))}
+            autoComplete="off"
+          />
         </div>
         <div className={ui.spacer} />
         <div className={ui.payActions}>
