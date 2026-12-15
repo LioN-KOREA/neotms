@@ -65,6 +65,10 @@ const TONES: Readonly<Record<string, Tone>> = {
   '전체 발행': OK,
   '일부 정산': WARN,
   '전체 정산': OK,
+  // 업체별 정산 상태 (결제 > 정산 확인, 2026-12-15)
+  '정산 완료': OK,
+  '청구 대기': WAIT,
+  '장기 미수': WARN,
   // 청구요청 처리 상태 (db/027)
   요청: INFO,
   입금: OK,

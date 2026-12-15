@@ -1,17 +1,20 @@
 /**
- * 정산 내역 일괄 등록 — 붙여넣기 풀기·값 맞추기 (팀장님 2026-12-07). 가져오는 것이 없다 — jest 가 그대로 시험한다.
+ * 정산 등록 — 붙여넣기 풀기·값 맞추기 (팀장님 2026-12-07, 2026-12-15 거래처명 열). 가져오는 것이 없다 — jest 가 그대로 시험한다.
  *
- * 엑셀·구글 시트에서 복사하면 탭으로 칸, 줄바꿈으로 줄이 나뉜 글이 온다. 열 순서는 PRCODE · 정산 유형 · 정산일 · 정산액.
+ * 엑셀·구글 시트에서 복사하면 탭으로 칸, 줄바꿈으로 줄이 나뉜 글이 온다. 열 순서는 PRCODE · 거래처명 · 정산 유형 · 정산일 · 정산액.
+ *   * PRCODE 는 없어도 된다 — 그러면 거래처명으로 업체 정산이 된다 (팀장님 2026-12-15). 둘 다 비면 문제 줄.
+ *   * 정산액은 부가세 포함가.
  *   * 정산 유형: 비슷한 말은 맞춘다 (팀장님 결정) — 카드·신용카드·법인카드 → 카드결제, 송금·계좌·이체·입금·현금 → 계좌송금.
  *   * 정산일: 2026-12-07 · 2026.12.07 · 2026. 12. 7. · 2026/12/7 · 20261207 · 12/7 · 12.7 · 12-7 · 1207(mmdd) (해는 올해) · 엑셀 날짜 숫자(45998).
  *            뒤에 요일이 붙어 있어도 된다 (팀장님 2026-12-07): 12/7(월) · 2026-12-07 (Mon) · 12.07 월요일 · 1207（월） · 12/7 Mon.
  *   * 정산액: 1,234,000 · ₩1,234,000 · 1234000원 · 1,234.5 — 쉼표·통화 기호·'원' 을 뗀다.
  */
 
-export const SETTLE_COLUMNS = ['PRCODE', '정산 유형', '정산일', '정산액'] as const
-export type Cells = [string, string, string, string]
+export const SETTLE_COLUMNS = ['PRCODE', '거래처명', '정산 유형', '정산일', '정산액'] as const
+export type Cells = [string, string, string, string, string]
+export const COL = { code: 0, customer: 1, method: 2, day: 3, amount: 4 } as const
 
-export const emptyCells = (): Cells => ['', '', '', '']
+export const emptyCells = (): Cells => ['', '', '', '', '']
 
 /** 붙여넣은 글 → 줄·칸. 끝의 빈 줄은 버린다. 따옴표로 묶인 칸(줄바꿈 포함)도 푼다. */
 export function parseClipboard(text: string): string[][] {
@@ -54,14 +57,15 @@ export function pasteInto(grid: readonly Cells[], row: number, col: number, text
     while (next.length <= at) next.push(emptyCells())
     cells.forEach((v, j) => {
       const c = col + j
-      if (c < 4) next[at]![c] = v
+      if (c < SETTLE_COLUMNS.length) next[at]![c] = v
     })
   })
   return next
 }
 
 /** 첫 줄이 머리글(PRCODE·정산 유형 …)이면 true — 머리글까지 복사한 경우 뺀다. */
-export const isHeaderRow = (cells: readonly string[]): boolean => /^(prcode|prj ?code|프로젝트 ?코드)$/i.test((cells[0] ?? '').trim())
+export const isHeaderRow = (cells: readonly string[]): boolean =>
+  /^(prcode|prj ?code|프로젝트 ?코드)$/i.test((cells[0] ?? '').trim()) || /^(거래처명?|업체명?|고객사명?)$/.test((cells[1] ?? '').trim())
 
 export function normalizeMethod(raw: string): '카드결제' | '계좌송금' | null {
   const s = raw.replace(/\s+/g, '')
@@ -138,16 +142,16 @@ export function normalizeDay(raw: string, thisYear: number): string | null {
   return null
 }
 
-/** 금액 → '1234000' / '1234.5'. 소수 셋째 자리까지. 못 알아보면 null. */
+/** 금액 → '1234000' / '1234.5'. 소수 둘째 자리까지 (서버 금액 칸과 같음). 못 알아보면 null. */
 export function normalizeAmount(raw: string): string | null {
   const s = raw.replace(/[\s,₩원$￦]/g, '').replace(/^KRW/i, '')
   if (!/^-?\d+(\.\d+)?$/.test(s)) return null
-  const n = Math.round(Number(s) * 1000) / 1000
+  const n = Math.round(Number(s) * 100) / 100
   return Number.isFinite(n) ? String(n) : null
 }
 
 export type LocalRow =
-  | { line: number; ok: true; value: { prjCode: string; method: '카드결제' | '계좌송금'; day: string; amount: string } }
+  | { line: number; ok: true; value: { prjCode: string; customerName: string; method: '카드결제' | '계좌송금'; day: string; amount: string } }
   | { line: number; ok: false; problem: string }
 
 /** 채운 줄만 골라 값 맞추기. line = 시트의 줄 번호(1부터). */
@@ -157,17 +161,25 @@ export function readGrid(grid: readonly Cells[], thisYear: number): LocalRow[] {
     if (cells.every((c) => c.trim() === '')) return
     if (i === 0 && isHeaderRow(cells)) return
     const line = i + 1
-    const prjCode = cells[0].trim()
-    const method = normalizeMethod(cells[1])
-    const day = normalizeDay(cells[2], thisYear)
-    const amount = normalizeAmount(cells[3])
+    const prjCode = cells[COL.code].trim()
+    const customerName = cells[COL.customer].trim()
+    const rawMethod = cells[COL.method].trim()
+    const rawDay = cells[COL.day].trim()
+    const rawAmount = cells[COL.amount].trim()
+    const method = normalizeMethod(rawMethod)
+    const day = normalizeDay(rawDay, thisYear)
+    const amount = normalizeAmount(rawAmount)
     const problems = [
-      prjCode ? null : 'PRCODE 없음',
-      method ? null : cells[1].trim() ? `정산 유형 '${cells[1].trim()}' 모름` : '정산 유형 없음',
-      day ? null : cells[2].trim() ? `정산일 '${cells[2].trim()}' 모름` : '정산일 없음',
-      amount ? (Number(amount) > 0 ? null : '정산액은 0보다 커야 함') : cells[3].trim() ? `정산액 '${cells[3].trim()}' 모름` : '정산액 없음',
+      prjCode || customerName ? null : 'PRCODE 나 거래처명 중 하나는 있어야 함',
+      method ? null : rawMethod ? `정산 유형 '${rawMethod}' 모름` : '정산 유형 없음',
+      day ? null : rawDay ? `정산일 '${rawDay}' 모름` : '정산일 없음',
+      amount ? (Number(amount) > 0 ? null : '정산액은 0보다 커야 함') : rawAmount ? `정산액 '${rawAmount}' 모름` : '정산액 없음',
     ].filter((p): p is string => !!p)
-    out.push(problems.length || !method || !day || !amount ? { line, ok: false, problem: problems.join(' · ') } : { line, ok: true, value: { prjCode, method, day, amount } })
+    out.push(
+      problems.length || !method || !day || !amount
+        ? { line, ok: false, problem: problems.join(' · ') }
+        : { line, ok: true, value: { prjCode, customerName, method, day, amount } },
+    )
   })
   return out
 }

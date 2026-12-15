@@ -1,7 +1,7 @@
 // 결제 > 정산 확인 · 정산 내역 일괄 등록 (팀장님 2026-12-07).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { judgeBulk, readSettlementFilter } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsSettlements";
+import { judgeBulk, parseEntryKey, readEntryFilter, readRange, toEntry, mayDeleteSettlements } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsSettlements";
 import { isHeaderRow, normalizeAmount, normalizeDay, normalizeMethod, parseClipboard, pasteInto, readGrid, emptyCells, type Cells } from "../frontend/src/features/payment/settlePaste";
 
 const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
@@ -17,9 +17,9 @@ describe("settle paste helpers", () => {
 
   test("pasteInto fills from the cell and grows rows", () => {
     const grid: Cells[] = [emptyCells()];
-    const next = pasteInto(grid, 0, 1, "카드\t2026-12-01\nx\ty\tz\tw");
-    expect(next[0]).toEqual(["", "카드", "2026-12-01", ""]);
-    expect(next[1]).toEqual(["", "x", "y", "z"]);
+    const next = pasteInto(grid, 0, 2, "카드\t2026-12-01\nx\ty\tz\tw");
+    expect(next[0]).toEqual(["", "", "카드", "2026-12-01", ""]);
+    expect(next[1]).toEqual(["", "", "x", "y", "z"]);
   });
 
   test("method aliases", () => {
@@ -72,50 +72,106 @@ describe("settle paste helpers", () => {
 
   test("readGrid skips blanks and header, reports problems", () => {
     const grid: Cells[] = [
-      ["PRCODE", "정산 유형", "정산일", "정산액"],
-      ["P1", "카드", "2026-12-01", "1,000"],
+      ["PRCODE", "거래처명", "정산 유형", "정산일", "정산액"],
+      ["P1", "", "카드", "2026-12-01", "1,000"],
       emptyCells(),
-      ["P2", "수표", "x", ""],
+      ["P2", "", "수표", "x", ""],
     ];
     expect(isHeaderRow(grid[0]!)).toBe(true);
+    expect(isHeaderRow(["", "거래처명", "", "", ""])).toBe(true);
     const r = readGrid(grid, 2026);
     expect(r).toHaveLength(2);
-    expect(r[0]).toEqual({ line: 2, ok: true, value: { prjCode: "P1", method: "카드결제", day: "2026-12-01", amount: "1000" } });
+    expect(r[0]).toEqual({ line: 2, ok: true, value: { prjCode: "P1", customerName: "", method: "카드결제", day: "2026-12-01", amount: "1000" } });
     expect(r[1]!.ok).toBe(false);
     expect(r[1]!.ok ? "" : r[1]!.problem).toContain("정산 유형 '수표' 모름");
     expect(r[1]!.ok ? "" : r[1]!.problem).toContain("정산액 없음");
   });
 });
 
-describe("judgeBulk", () => {
+describe("readGrid without PRCODE (2026-12-15)", () => {
+  test("customer name alone is enough, both empty is a problem", () => {
+    const r = readGrid(
+      [
+        ["", "(주)라이언", "송금", "12/1", "110,000"],
+        ["", "", "송금", "12/1", "1"],
+      ],
+      2026,
+    );
+    expect(r[0]).toEqual({ line: 1, ok: true, value: { prjCode: "", customerName: "(주)라이언", method: "계좌송금", day: "2026-12-01", amount: "110000" } });
+    expect(r[1]!.ok ? "" : r[1]!.problem).toContain("PRCODE 나 거래처명 중 하나는 있어야 함");
+  });
+});
+
+describe("judgeBulk (VAT incl., 2026-12-15)", () => {
+  // 공급가 1,000,000 · 세액 100,000 → 남은 정산 잔액(공급가) 1,000,000 = 포함가 1,100,000
   const targets = [
-    { id: "1", prjCode: "PRJ-001", prjName: "가", left: 1000 },
-    { id: "2", prjCode: "PRJ-002", prjName: "나", left: 0 },
+    { id: "1", prjCode: "PRJ-001", prjName: "가", left: 1000000, supply: 1000000, vat: 100000 },
+    { id: "2", prjCode: "PRJ-002", prjName: "나", left: 0, supply: 500000, vat: 50000 },
   ];
-  test("accumulates per project, flags over / not found / zero", () => {
+  const customers = [
+    { id: "10", name: "(주)라이언" },
+    { id: "11", name: "동명" },
+    { id: "12", name: "동명 " },
+  ];
+  test("projects: VAT-incl amount → supply, accumulates, over / not found / zero", () => {
     const r = judgeBulk(
       [
-        { prjCode: "prj-001", amount: "600" },
-        { prjCode: "PRJ-001", amount: "500" },
-        { prjCode: "PRJ-001", amount: "400" },
+        { prjCode: "prj-001", amount: "660000" },
+        { prjCode: "PRJ-001", amount: "550000" },
+        { prjCode: "PRJ-001", amount: "440000" },
         { prjCode: "PRJ-002", amount: "1" },
         { prjCode: "NOPE", amount: "1" },
         { prjCode: "PRJ-001", amount: "0" },
       ],
       targets,
+      customers,
     );
     expect(r.map((x) => x.status)).toEqual(["ok", "over", "ok", "over", "notFound", "noAmount"]);
-    expect(r[1]!.leftBefore).toBe("400");
+    expect(r[0]!.supply).toBe("600000");
+    expect(r[1]!.leftBefore).toBe("440000");
+    expect(r[2]!.supply).toBe("400000");
   });
-
-  test("filter reader drops junk", () => {
-    expect(readSettlementFilter({ from: "2026-12-01", to: "x", method: "현금영수증", settle: "미정산", q: " a " })).toEqual({
-      from: "2026-12-01",
-      to: null,
-      method: null,
-      settle: "미정산",
-      q: "a",
-    });
+  test("rounding: 1,100,000 incl. pays a 1,000,000 supply balance exactly; 1 won over is clamped", () => {
+    const one = [{ id: "1", prjCode: "A", prjName: "a", left: 9091, supply: 9091, vat: 909 }];
+    expect(judgeBulk([{ prjCode: "A", amount: "10000" }], one, [])[0]).toMatchObject({ status: "ok", supply: "9091" });
+    const clamp = [{ id: "1", prjCode: "A", prjName: "a", left: 9090, supply: 9091, vat: 909 }];
+    expect(judgeBulk([{ prjCode: "A", amount: "10000" }], clamp, [])[0]).toMatchObject({ status: "ok", supply: "9090" });
+  });
+  test("no PRCODE: customer by name (spaces, (주) ignored), ambiguous, unknown, nothing", () => {
+    const r = judgeBulk(
+      [
+        { prjCode: "", customerName: "라이언", amount: "1000" },
+        { prjCode: "", customerName: "동명", amount: "1000" },
+        { prjCode: "", customerName: "없는곳", amount: "1000" },
+        { prjCode: "", customerName: "", amount: "1000" },
+      ],
+      targets,
+      customers,
+    );
+    expect(r.map((x) => x.status)).toEqual(["ok", "ambiguous", "noCustomer", "noTarget"]);
+    expect(r[0]).toMatchObject({ customerId: "10", projectId: null, name: "(주)라이언" });
+  });
+  test("readers drop junk", () => {
+    expect(readRange({ basis: "x", from: "2026-01-01", to: "nope" })).toEqual({ basis: "issue", from: "2026-01-01", to: null });
+    expect(readRange({ basis: "start" }).basis).toBe("start");
+    expect(readEntryFilter({ type: "이월금", q: " a ", from: "bad" })).toEqual({ from: null, to: null, type: "이월금", q: "a" });
+    expect(readEntryFilter({ type: "현금" }).type).toBeNull();
+    expect(parseEntryKey("b12")).toEqual({ table: "billing", id: "12" });
+    expect(parseEntryKey("l7")).toEqual({ table: "ledger", id: "7" });
+    expect(parseEntryKey("x7")).toBeNull();
+  });
+  test("delete: 경영지원부 role only", () => {
+    expect(mayDeleteSettlements({ roleName: "경지부" })).toBe(true);
+    expect(mayDeleteSettlements({ roleName: "경영지원부" })).toBe(true);
+    expect(mayDeleteSettlements({ roleName: "시스템관리자" })).toBe(false);
+    expect(mayDeleteSettlements({ roleName: null })).toBe(false);
+  });
+  test("entry: supply-only line shown VAT incl. by the project ratio, whole line = due", () => {
+    const base = { key: "b1", created_at: "2026-12-01T00:00:00Z", created_by: "kim", created_name: "김재윤", day: "2026-12-01", customer_id: "10", cus_name: "라", project_id: "5", prj_code: "P", prj_name: "p", type: "계좌송금", supply: 1000, vat: 100, due_supply: 500, memo: null };
+    expect(toEntry({ ...base, amount: "200", amount_vat: null }).amount).toBe("220");
+    expect(toEntry({ ...base, amount: "200", amount_vat: "221" }).amount).toBe("221");
+    expect(toEntry({ ...base, amount: null, amount_vat: null }).amount).toBe("550");
+    expect(toEntry({ ...base, amount: "200", amount_vat: null }).createdBy).toBe("김재윤");
   });
 });
 
@@ -126,7 +182,16 @@ describe("wiring", () => {
     const h = read("lambdas/neotms/nodejs/neotms/neotms.handler.ts");
     expect(h).toContain('const SETTLEMENTS = "/api/v0/settlements";');
     expect(h).toContain("path: `${SETTLEMENTS}/bulk`");
-    expect(read("lambdas/neotms/nodejs/neotms/projects/NeotmsSettlements.ts")).toContain("b.method IN ('세금계산서', '나라빌')");
+    expect(h).toContain("path: `${SETTLEMENTS}/entries/:key`, method: \"DELETE\"");
+    expect(h).toContain("path: `${SETTLEMENTS}/carry`, method: \"POST\"");
+    const v = read("frontend/src/features/payment/SettlementsView.tsx");
+    expect(v).toContain("{ value: 'customers', label: '업체별 정산 내역' }");
+    expect(v).toContain("{ value: 'entries', label: '정산 등록 내역' }");
+    expect(v.indexOf("정산 등록\n")).toBeLessThan(v.indexOf("이월금 설정\n"));
+    const m = read("frontend/src/features/payment/SettlementBulkModal.tsx");
+    expect(m).toContain('title="정산 등록"');
+    expect(m).toContain("placeholder={r === 0 && c === COL.method ? '카드결제 or 계좌송금' : undefined}");
+    expect(read("db/044_customer_ledger.sql")).toContain("CREATE TABLE IF NOT EXISTS customer_ledger");
   });
 });
 

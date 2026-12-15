@@ -126,10 +126,57 @@ const BillingClearOps = (projectId: string): SqlOps<null> => ({
   mapper: () => null,
 });
 
-const BillingInsertOps = (projectId: string, line: BillingSave["lines"][number], sort: number, ctx: WriteContext): SqlOps<null> => ({
+/** 저장 전에 있던 줄 — 바뀌지 않은 줄의 부가세 포함 정산액(db/044)·처음 등록 시각·등록자를 이어 붙이려고. */
+export type OldBillingLine = { kind: string; method: string; day: string | null; amount: string | null; amountVat: string | null; createdAt: string | null; createdBy: string | null };
+
+const OldLinesOps = (projectId: string): SqlOps<OldBillingLine[]> => ({
+  sql: `SELECT kind, method, day::text AS day, amount::text AS amount, amount_vat::text AS amount_vat, created_at, created_by
+          FROM project_billing WHERE project_id = :project_id ORDER BY kind, sort, id`,
+  parameters: [param("project_id", projectId, "id")],
+  mapper: (rows) =>
+    rows.map((r) => ({
+      kind: String(r["kind"]),
+      method: String(r["method"]),
+      day: readText(r, "day"),
+      amount: readText(r, "amount"),
+      amountVat: readText(r, "amount_vat"),
+      createdAt: r["created_at"] instanceof Date ? r["created_at"].toISOString() : readText(r, "created_at"),
+      createdBy: readText(r, "created_by"),
+    })),
+});
+
+/**
+ * 프로젝트 청구·정산 줄은 저장할 때 통째로 다시 쓴다 — 유형·방식·날짜·공급가가 그대로인 줄은 옛 줄의 부가세 포함 정산액·등록 시각·등록자를
+ * 그대로 잇는다 (정산 등록 내역 탭이 바뀌지 않게, 팀장님 2026-12-15). 같은 줄이 여럿이면 위에서부터 하나씩. 순수 함수 (시험용).
+ */
+export function carryOverMeta(
+  old: readonly OldBillingLine[],
+  lines: readonly { kind: string; method: string; day?: string | null; amount?: string | null }[],
+): ({ amountVat: string | null; createdAt: string | null; createdBy: string | null } | null)[] {
+  const used = new Set<number>();
+  const same = (a: string | null | undefined, b: string | null | undefined) =>
+    a === null || a === undefined || a === "" ? b === null || b === undefined || b === "" : b !== null && b !== undefined && b !== "" && Number(a) === Number(b);
+  return lines.map((l) => {
+    const i = old.findIndex(
+      (o, k) => !used.has(k) && o.kind === l.kind && o.method === l.method && (o.day ?? null) === (l.day ?? null) && same(o.amount, l.amount),
+    );
+    if (i < 0) return null;
+    used.add(i);
+    const o = old[i]!;
+    return { amountVat: o.amountVat, createdAt: o.createdAt, createdBy: o.createdBy };
+  });
+}
+
+const BillingInsertOps = (
+  projectId: string,
+  line: BillingSave["lines"][number],
+  sort: number,
+  ctx: WriteContext,
+  meta: { amountVat: string | null; createdAt: string | null; createdBy: string | null } | null = null,
+): SqlOps<null> => ({
   sql: `
-    INSERT INTO project_billing (project_id, kind, method, day, amount, sort, created_by, request_id, files)
-    VALUES (:project_id, :kind, :method, :day, :amount, :sort, :actor,
+    INSERT INTO project_billing (project_id, kind, method, day, amount, amount_vat, sort, created_at, created_by, request_id, files)
+    VALUES (:project_id, :kind, :method, :day, :amount, :amount_vat, :sort, COALESCE(:created_at::timestamptz, now()), :actor,
             (SELECT id FROM billing_request WHERE id = :request_id AND project_id = :project_id), :files)`,
   parameters: [
     param("project_id", projectId, "id"),
@@ -137,8 +184,10 @@ const BillingInsertOps = (projectId: string, line: BillingSave["lines"][number],
     param("method", line.method),
     param("day", line.day ?? null, "date"),
     param("amount", line.amount ?? null, "money"),
+    param("amount_vat", meta?.amountVat ?? null, "money"),
     param("sort", sort, "int"),
-    param("actor", ctx.actor),
+    param("created_at", meta?.createdAt ?? null),
+    param("actor", meta?.createdBy ?? ctx.actor),
     param("request_id", line.requestId ?? null, "id"),
     param("files", ownFiles(projectId, "files" in line ? line.files : []), "json"),
   ],
@@ -192,10 +241,12 @@ export async function saveProjectBilling(
   return runDb("save project billing", async () => {
     const found = await pgTransaction(async (client) => {
       if (!(await pgQuery(ProjectExistsOps(projectId), client)).data) return false;
+      const old = (await pgQuery(OldLinesOps(projectId), client)).data;
+      const metas = carryOverMeta(old, input.lines);
       await pgExecute(BillingClearOps(projectId), client);
       const sorts = lineSorts(input.lines);
       for (const [i, line] of input.lines.entries()) {
-        await pgExecute(BillingInsertOps(projectId, line, sorts[i] ?? 0, ctx), client);
+        await pgExecute(BillingInsertOps(projectId, line, sorts[i] ?? 0, ctx, metas[i] ?? null), client);
       }
       await pgQuery(BillingSyncOps(projectId, ctx), client);
       return true;

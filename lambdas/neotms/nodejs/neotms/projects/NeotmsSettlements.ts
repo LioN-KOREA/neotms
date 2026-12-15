@@ -1,140 +1,330 @@
 // SPDX-License-Identifier: MIT
 //
-// 결제 > 정산 확인 (팀장님 2026-12-07) — 경영지원부·시스템관리자. DB 변경 없음 (project_billing, db/026·027).
+// 결제 > 정산 확인 (팀장님 2026-12-07, 개편 2026-12-15 db/044) — 정산 확인 권한(경영지원부·시스템관리자).
 //
-//   * GET  /api/v0/settlements        — 세금계산서·나라빌로 발행한 청구 줄이 있는 프로젝트, 프로젝트마다 한 줄.
-//                                       발행액(그 두 방식 합)·발행일·정산액·정산 잔액·정산상태.
-//   * POST /api/v0/settlements/bulk   — 정산 내역 일괄 등록. 엑셀·구글 시트에서 붙여넣은 PRCODE·정산 유형·정산일·정산액 줄을
-//                                       프로젝트 정산 줄로 더한다. dryRun 이면 검사만. 정산 잔액을 넘는 줄(같은 프로젝트는 위에서부터 누적)과
-//                                       없는 PRCODE 줄은 빼고 나머지만 저장한다 (팀장님 결정: 경고 후 그 줄만 빼고 등록).
+//   * GET    /api/v0/settlements                 — 업체별 정산 내역: 업체마다 한 줄 (계산은 customerSettlementModel.ts).
+//                                                   ?basis=start|end|issue&from&to (기본: 발행일, 범위 없음 — 화면이 금년을 보낸다)
+//   * GET    /api/v0/settlements/entries         — 정산 등록 내역: 프로젝트 정산 줄 + 업체 정산·이월금 (customer_ledger). ?from&to&type&q
+//   * DELETE /api/v0/settlements/entries/{key}   — 등록 내역 지우기 ('b<id>' 프로젝트 정산 줄 / 'l<id>' 업체 장부). 경영지원부 역할만.
+//   * POST   /api/v0/settlements/carry           — 이월금 설정 (업체·부가세 포함 금액).
+//   * POST   /api/v0/settlements/bulk            — 정산 등록. 붙여넣은 PRCODE(선택)·거래처명·정산 유형·정산일·정산액(부가세 포함) 줄.
+//                                                   PRCODE 가 있으면 그 프로젝트 정산 줄(공급가 = 포함가를 프로젝트 비율로, 포함가도 저장),
+//                                                   없으면 거래처명으로 업체를 찾아 업체 정산(프로젝트 정산상태는 안 바뀜 — 팀장님 결정).
+//                                                   dryRun 이면 검사만. 문제 줄(없는 PRCODE·업체, 정산 잔액 초과 등)은 빼고 나머지만 저장.
 
 import * as v from "valibot";
-import { param, pgExecute, pgQuery, pgTransaction, readMoney, readText, type SqlOps } from "../../utils/PostgresUtils.js";
+import { param, pgExecute, pgQuery, pgTransaction, readText, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
-import { ok, runDb } from "../NeotmsResult.js";
+import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
 import { DateSchema, MoneySchema } from "../neotms.schemas.js";
+import { PROJECT_STATE_CANCELLED } from "../NeotmsProjectStates.js";
+import { isFinanceRole } from "../profile/NeotmsBadges.js";
 import { mayHandleSettlements } from "./NeotmsBillingRequest.js";
 import { SETTLE_METHODS } from "./NeotmsProjectBilling.js";
-
-/** 목록에 모으는 청구 방식 (팀장님: 세금계산서·나라빌만). */
-export const ISSUED_METHODS = ["세금계산서", "나라빌"] as const;
-export const SETTLE_FILTERS = ["미정산", "일부 정산", "전체 정산"] as const;
+import {
+  BASES,
+  customerKey,
+  summarizeCustomers,
+  supplyOf,
+  vatIncl,
+  type Basis,
+  type CustomerIn,
+  type CustomerRow,
+  type LedgerIn,
+  type LineIn,
+  type ProjectIn,
+  type Range,
+} from "./customerSettlementModel.js";
 
 const FORBIDDEN = { status: 403, body: "정산 확인 권한이 없습니다. 시스템관리자에게 역할 관리에서 권한을 받아 주세요." } as const;
+const DELETE_FORBIDDEN = { status: 403, body: "정산 등록 내역은 경영지원부만 지울 수 있습니다." } as const;
 
-export type SettlementRow = {
-  projectId: string;
-  prjCode: string;
-  prjName: string | null;
-  customerName: string | null;
-  salesName: string | null;
-  pmName: string | null;
-  prjState: string | null;
-  /** 이 프로젝트의 세금계산서·나라빌 방식 (예: '세금계산서, 나라빌'). */
-  methods: string;
-  firstIssued: string | null;
-  lastIssued: string | null;
-  issuedCount: number;
-  /** 세금계산서·나라빌 발행액 합 (공급가). 금액 없는 옛 줄은 청구할 금액 전체. */
-  issuedAmount: string;
-  /** 청구·정산할 금액 (매출 − 선결제 소진). */
-  due: string;
-  settledAmount: string;
-  settleLeft: string;
-  settleState: string | null;
-  lastSettled: string | null;
-  settleMethods: string;
+/** 등록 내역을 지울 수 있는 사람 — 경영지원부 역할 (팀장님 2026-12-15). */
+export const mayDeleteSettlements = (who: Pick<NeotmsCaller, "roleName">): boolean => isFinanceRole(who.roleName);
+
+const num = (x: unknown): number => (x === null || x === undefined ? 0 : Number(x));
+const numOrNull = (x: unknown): number | null => (x === null || x === undefined ? null : Number(x));
+/** date 칸 → 'YYYY-MM-DD'. 서버는 글자로 받지만(PostgresUtils 형 변환), Date 로 오면 그 시각대의 날짜 그대로(하루 밀림 없게). */
+const dayOf = (x: unknown): string | null => {
+  if (x === null || x === undefined) return null;
+  if (x instanceof Date) return `${String(x.getFullYear())}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`;
+  return String(x).slice(0, 10);
 };
 
-export type SettlementFilter = { from: string | null; to: string | null; method: string | null; settle: string | null; q: string };
+/* ------------------------------ 읽기: 원자료 ------------------------------ */
 
-export function readSettlementFilter(query: Record<string, string | undefined>): SettlementFilter {
+export const CustomersOps: SqlOps<CustomerIn[]> = {
+  sql: `SELECT id, cus_name FROM customer`,
+  parameters: [],
+  mapper: (rows) => rows.map((r) => ({ id: String(r["id"]), name: readText(r, "cus_name") ?? "" })),
+};
+
+export const ProjectsOps: SqlOps<ProjectIn[]> = {
+  sql: `
+    WITH s AS (
+      SELECT j.project_id,
+             SUM(COALESCE(j.job_price_ksum, 0)) AS supply,
+             SUM(neotms_job_vat_effective(j.job_price_vat, j.job_price_ksum, j.coin_code)) AS vat
+        FROM job j
+       WHERE j.deleted = false AND j.job_state IS DISTINCT FROM :job_cancelled
+       GROUP BY j.project_id
+    ), pp AS (
+      SELECT pa.project_id,
+             SUM(pa.allocated) FILTER (WHERE pr.pay_method = '카드결제') AS card,
+             SUM(pa.allocated) FILTER (WHERE pr.pay_method IS DISTINCT FROM '카드결제') AS transfer
+        FROM prepay_allocation pa
+        JOIN prepayment pr ON pr.id = pa.prepay_id AND pr.deleted = false
+       GROUP BY pa.project_id
+    )
+    SELECT p.id, p.customer_id, p.prj_mgr_name, p.prj_sday, p.prj_eday,
+           COALESCE(s.supply, 0) AS supply, COALESCE(s.vat, 0) AS vat,
+           COALESCE(pp.card, 0) AS prepay_card, COALESCE(pp.transfer, 0) AS prepay_transfer
+      FROM project p
+      LEFT JOIN s ON s.project_id = p.id
+      LEFT JOIN pp ON pp.project_id = p.id
+     WHERE p.deleted = false AND p.customer_id IS NOT NULL`,
+  parameters: [param("job_cancelled", PROJECT_STATE_CANCELLED)],
+  mapper: (rows) =>
+    rows.map((r) => ({
+      id: String(r["id"]),
+      customerId: String(r["customer_id"]),
+      mgrName: readText(r, "prj_mgr_name"),
+      sday: dayOf(r["prj_sday"]),
+      eday: dayOf(r["prj_eday"]),
+      supply: num(r["supply"]),
+      vat: num(r["vat"]),
+      prepayCard: num(r["prepay_card"]),
+      prepayTransfer: num(r["prepay_transfer"]),
+    })),
+};
+
+export const LinesOps: SqlOps<LineIn[]> = {
+  sql: `SELECT b.project_id, b.kind, b.method, b.day, b.amount, b.amount_vat
+          FROM project_billing b JOIN project p ON p.id = b.project_id AND p.deleted = false`,
+  parameters: [],
+  mapper: (rows) =>
+    rows.map((r) => ({
+      projectId: String(r["project_id"]),
+      kind: String(r["kind"]) === "bill" ? "bill" : "settle",
+      method: String(r["method"]),
+      day: dayOf(r["day"]),
+      amount: numOrNull(r["amount"]),
+      amountVat: numOrNull(r["amount_vat"]),
+    })),
+};
+
+export const LedgerOps: SqlOps<LedgerIn[]> = {
+  sql: `SELECT customer_id, kind, method, COALESCE(day, (created_at AT TIME ZONE 'Asia/Seoul')::date) AS day, amount_vat
+          FROM customer_ledger WHERE deleted = false`,
+  parameters: [],
+  mapper: (rows) =>
+    rows.map((r) => ({
+      customerId: String(r["customer_id"]),
+      kind: String(r["kind"]) === "carry" ? "carry" : "settle",
+      method: r["method"] === "카드결제" ? "카드결제" : r["method"] === "계좌송금" ? "계좌송금" : null,
+      day: dayOf(r["day"]) ?? "",
+      amountVat: num(r["amount_vat"]),
+    })),
+};
+
+const todayKst = (): string => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
+
+export function readRange(query: Record<string, string | undefined>): Range {
   const day = (s: string | undefined) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
-  const method = query["method"] && (ISSUED_METHODS as readonly string[]).includes(query["method"]) ? query["method"] : null;
-  const settle = query["settle"] && (SETTLE_FILTERS as readonly string[]).includes(query["settle"]) ? query["settle"] : null;
-  return { from: day(query["from"]), to: day(query["to"]), method, settle, q: (query["q"] ?? "").trim().slice(0, 100) };
+  const basis = (BASES as readonly string[]).includes(query["basis"] ?? "") ? (query["basis"] as Basis) : "issue";
+  return { basis, from: day(query["from"]), to: day(query["to"]) };
 }
 
-const ROW_SQL = `
-  WITH issued AS (
-    SELECT b.project_id,
-           string_agg(DISTINCT b.method, ', ') AS methods,
-           MIN(b.day) AS first_day, MAX(b.day) AS last_day, COUNT(*) AS n,
-           bool_or(b.amount IS NULL) AS has_whole, COALESCE(SUM(b.amount), 0) AS part
-      FROM project_billing b
-     WHERE b.kind = 'bill' AND b.method IN ('세금계산서', '나라빌')
-       AND (:method::text IS NULL OR b.method = :method::text)
-     GROUP BY b.project_id
-    HAVING (:from::date IS NULL OR MAX(b.day) >= :from::date)
-       AND (:to::date IS NULL OR MIN(b.day) <= :to::date)
-  ), base AS (
-    SELECT p.id, p.prj_code, p.prj_name, p.cus_code_name, p.prj_mgr_name, p.prj_pm_name, p.prj_state,
-           i.methods, i.first_day, i.last_day, i.n, i.has_whole, i.part,
-           GREATEST(neotms_project_sales_total(p.id) - neotms_project_prepay_covered(p.id), 0) AS due,
-           neotms_project_billing_balance(p.id, 'settle') AS settle_left,
-           neotms_project_settle_state(p.id) AS settle_state,
-           neotms_project_settle_day(p.id) AS settle_day,
-           (SELECT string_agg(DISTINCT s.method, ', ') FROM project_billing s WHERE s.project_id = p.id AND s.kind = 'settle') AS settle_methods
-      FROM issued i JOIN project p ON p.id = i.project_id AND p.deleted = false
-     WHERE (:q = '' OR p.prj_code ILIKE '%' || :q || '%' OR p.prj_name ILIKE '%' || :q || '%'
-            OR p.cus_code_name ILIKE '%' || :q || '%' OR p.prj_mgr_name ILIKE '%' || :q || '%')
-  )
-  SELECT * FROM base
-   WHERE (:settle::text IS NULL OR COALESCE(settle_state, '미정산') = :settle::text)
-   ORDER BY last_day DESC NULLS LAST, id DESC
-   LIMIT 2000`;
+export async function listSettlements(caller: NeotmsCaller, request: RequestData): Promise<ResponseData<{ items: CustomerRow[] } | string>> {
+  if (!mayHandleSettlements(caller)) return FORBIDDEN;
+  const range = readRange(request.queryParams ?? {});
+  return runDb("list customer settlements", async () => {
+    const [customers, projects, lines, ledger] = await Promise.all([
+      pgQuery(CustomersOps),
+      pgQuery(ProjectsOps),
+      pgQuery(LinesOps),
+      pgQuery(LedgerOps),
+    ]);
+    const items = summarizeCustomers({ customers: customers.data, projects: projects.data, lines: lines.data, ledger: ledger.data }, range, todayKst());
+    return ok({ items });
+  });
+}
 
-const num = (v: unknown): number => Number(v ?? 0);
+/* ------------------------------ 정산 등록 내역 ------------------------------ */
 
-export const SettlementListOps = (f: SettlementFilter): SqlOps<SettlementRow[]> => ({
-  sql: ROW_SQL,
-  parameters: [param("from", f.from, "date"), param("to", f.to, "date"), param("method", f.method), param("settle", f.settle), param("q", f.q)],
-  mapper: (rows) =>
-    rows.map((r) => {
-      const due = num(r["due"]);
-      const left = num(r["settle_left"]);
-      const dayOf = (k: string) => (r[k] === null || r[k] === undefined ? null : String(r[k] instanceof Date ? (r[k] as Date).toISOString() : r[k]).slice(0, 10));
-      return {
-        projectId: String(r["id"]),
-        prjCode: readText(r, "prj_code") ?? "",
-        prjName: readText(r, "prj_name"),
-        customerName: readText(r, "cus_code_name"),
-        salesName: readText(r, "prj_mgr_name"),
-        pmName: readText(r, "prj_pm_name"),
-        prjState: readText(r, "prj_state"),
-        methods: readText(r, "methods") ?? "",
-        firstIssued: dayOf("first_day"),
-        lastIssued: dayOf("last_day"),
-        issuedCount: num(r["n"]),
-        issuedAmount: String(r["has_whole"] === true ? due : num(r["part"])),
-        due: String(due),
-        settledAmount: String(Math.max(0, Math.round((due - left) * 1000) / 1000)),
-        settleLeft: readMoney(r, "settle_left") ?? "0",
-        settleState: readText(r, "settle_state"),
-        lastSettled: dayOf("settle_day"),
-        settleMethods: readText(r, "settle_methods") ?? "",
-      };
-    }),
+export const ENTRY_TYPES = ["카드결제", "계좌송금", "이월금"] as const;
+
+export type SettlementEntry = {
+  /** 'b<id>' 프로젝트 정산 줄 / 'l<id>' 업체 장부. */
+  key: string;
+  createdAt: string | null;
+  createdBy: string | null;
+  day: string | null;
+  customerId: string | null;
+  customerName: string | null;
+  projectId: string | null;
+  prjCode: string | null;
+  prjName: string | null;
+  type: (typeof ENTRY_TYPES)[number];
+  /** 부가세 포함 금액. */
+  amount: string;
+  memo: string | null;
+};
+
+export type EntryFilter = { from: string | null; to: string | null; type: string | null; q: string };
+
+export function readEntryFilter(query: Record<string, string | undefined>): EntryFilter {
+  const day = (s: string | undefined) => (s && /^\d{4}-\d{2}-\d{2}$/.test(s) ? s : null);
+  const type = (ENTRY_TYPES as readonly string[]).includes(query["type"] ?? "") ? (query["type"] as string) : null;
+  return { from: day(query["from"]), to: day(query["to"]), type, q: (query["q"] ?? "").trim().slice(0, 100) };
+}
+
+export const EntriesOps = (f: EntryFilter): SqlOps<SqlRow[]> => ({
+  sql: `
+    WITH s AS (
+      SELECT j.project_id, SUM(COALESCE(j.job_price_ksum, 0)) AS supply,
+             SUM(neotms_job_vat_effective(j.job_price_vat, j.job_price_ksum, j.coin_code)) AS vat
+        FROM job j WHERE j.deleted = false AND j.job_state IS DISTINCT FROM :job_cancelled GROUP BY j.project_id
+    ), e AS (
+      SELECT 'b' || b.id AS key, b.created_at, b.created_by, b.day, p.customer_id, c.cus_name, p.id AS project_id, p.prj_code, p.prj_name,
+             b.method AS type, b.amount, b.amount_vat, COALESCE(s.supply, 0) AS supply, COALESCE(s.vat, 0) AS vat,
+             neotms_project_billing_due(p.id) AS due_supply, NULL::text AS memo
+        FROM project_billing b
+        JOIN project p ON p.id = b.project_id AND p.deleted = false
+        LEFT JOIN customer c ON c.id = p.customer_id
+        LEFT JOIN s ON s.project_id = p.id
+       WHERE b.kind = 'settle'
+      UNION ALL
+      SELECT 'l' || l.id, l.created_at, l.created_by, COALESCE(l.day, (l.created_at AT TIME ZONE 'Asia/Seoul')::date), l.customer_id, c.cus_name,
+             NULL, NULL, NULL, CASE WHEN l.kind = 'carry' THEN '이월금' ELSE l.method END, NULL, l.amount_vat, 0, 0, 0, l.memo
+        FROM customer_ledger l
+        LEFT JOIN customer c ON c.id = l.customer_id
+       WHERE l.deleted = false
+    )
+    SELECT e.*, COALESCE(st.mgr_name, e.created_by) AS created_name
+      FROM e LEFT JOIN staff st ON st.mgr_id = e.created_by
+     WHERE (:from::date IS NULL OR e.day >= :from::date)
+       AND (:to::date IS NULL OR e.day <= :to::date)
+       AND (:type::text IS NULL OR e.type = :type::text)
+       AND (:q = '' OR e.cus_name ILIKE '%' || :q || '%' OR e.prj_code ILIKE '%' || :q || '%'
+            OR e.prj_name ILIKE '%' || :q || '%' OR COALESCE(st.mgr_name, e.created_by) ILIKE '%' || :q || '%')
+     ORDER BY e.created_at DESC NULLS LAST, e.key DESC
+     LIMIT 3000`,
+  parameters: [param("from", f.from, "date"), param("to", f.to, "date"), param("type", f.type), param("q", f.q), param("job_cancelled", PROJECT_STATE_CANCELLED)],
+  mapper: (rows) => rows,
 });
 
-export async function listSettlements(caller: NeotmsCaller, request: RequestData): Promise<ResponseData<{ items: SettlementRow[] } | string>> {
-  if (!mayHandleSettlements(caller)) return FORBIDDEN;
-  const filter = readSettlementFilter(request.queryParams ?? {});
-  return runDb("list settlements", async () => ok({ items: (await pgQuery(SettlementListOps(filter))).data }));
+/** 줄 → 내역 (금액은 부가세 포함; 공급가로만 넣은 줄은 프로젝트 비율로, 금액 없는 '전액' 줄은 청구·정산할 금액 전부). 순수 함수. */
+export function toEntry(r: SqlRow): SettlementEntry {
+  const supply = num(r["supply"]);
+  const vat = num(r["vat"]);
+  const amountVat = numOrNull(r["amount_vat"]);
+  const amount = numOrNull(r["amount"]);
+  const money = amountVat !== null ? amountVat : vatIncl(amount ?? num(r["due_supply"]), { supply, vat });
+  const created = r["created_at"];
+  return {
+    key: String(r["key"]),
+    createdAt: created === null || created === undefined ? null : created instanceof Date ? created.toISOString() : String(created),
+    createdBy: readText(r, "created_name") ?? readText(r, "created_by"),
+    day: dayOf(r["day"]),
+    customerId: r["customer_id"] === null || r["customer_id"] === undefined ? null : String(r["customer_id"]),
+    customerName: readText(r, "cus_name"),
+    projectId: r["project_id"] === null || r["project_id"] === undefined ? null : String(r["project_id"]),
+    prjCode: readText(r, "prj_code"),
+    prjName: readText(r, "prj_name"),
+    type: (ENTRY_TYPES as readonly string[]).includes(String(r["type"])) ? (String(r["type"]) as SettlementEntry["type"]) : "계좌송금",
+    amount: String(Math.round(money * 100) / 100),
+    memo: readText(r, "memo"),
+  };
 }
 
-/* ------------------------------ 일괄 등록 ------------------------------ */
+export async function listSettlementEntries(caller: NeotmsCaller, request: RequestData): Promise<ResponseData<{ items: SettlementEntry[]; canDelete: boolean } | string>> {
+  if (!mayHandleSettlements(caller)) return FORBIDDEN;
+  const filter = readEntryFilter(request.queryParams ?? {});
+  return runDb("list settlement entries", async () => {
+    const rows = (await pgQuery(EntriesOps(filter))).data;
+    return ok({ items: rows.map(toEntry), canDelete: mayDeleteSettlements(caller) });
+  });
+}
+
+/** 'b123' / 'l45' → 어느 표의 몇 번. */
+export function parseEntryKey(key: string): { table: "billing" | "ledger"; id: string } | null {
+  const m = /^([bl])(\d{1,18})$/.exec(key.trim());
+  if (!m) return null;
+  return { table: m[1] === "b" ? "billing" : "ledger", id: m[2]! };
+}
+
+export async function deleteSettlementEntry(caller: NeotmsCaller, key: string, ctx: WriteContext): Promise<ResponseData<{ deleted: true } | string>> {
+  if (!mayHandleSettlements(caller) || !mayDeleteSettlements(caller)) return DELETE_FORBIDDEN;
+  const target = parseEntryKey(key);
+  if (!target) return badRequest("지울 정산 내역을 알아볼 수 없습니다.");
+  return runDb("delete settlement entry", async () => {
+    const done = await pgTransaction(async (client) => {
+      if (target.table === "ledger") {
+        const res = await pgQuery(
+          {
+            sql: `UPDATE customer_ledger SET deleted = true, deleted_at = now(), deleted_by = :actor WHERE id = :id AND deleted = false RETURNING id`,
+            parameters: [param("id", target.id, "id"), param("actor", ctx.actor)],
+            mapper: (rows) => rows.length > 0,
+          },
+          client,
+        );
+        return res.data;
+      }
+      const res = await pgQuery(
+        {
+          sql: `DELETE FROM project_billing WHERE id = :id AND kind = 'settle' RETURNING project_id`,
+          parameters: [param("id", target.id, "id")],
+          mapper: (rows) => (rows[0] ? String(rows[0]["project_id"]) : null),
+        },
+        client,
+      );
+      if (!res.data) return false;
+      await pgQuery(SyncOps(res.data, ctx), client);
+      return true;
+    });
+    return done ? ok({ deleted: true as const }) : notFound("settlement entry");
+  });
+}
+
+/* ------------------------------ 이월금 설정 ------------------------------ */
+
+export const CarrySchema = v.object({
+  customerId: v.pipe(v.string(), v.regex(/^\d{1,18}$/)),
+  amount: MoneySchema,
+  memo: v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(500))), null),
+});
+export type CarryInput = v.InferOutput<typeof CarrySchema>;
+
+export async function addCarry(caller: NeotmsCaller, input: CarryInput, ctx: WriteContext): Promise<ResponseData<{ id: string } | string>> {
+  if (!mayHandleSettlements(caller)) return FORBIDDEN;
+  if (!(Math.abs(Number(input.amount)) > 0)) return badRequest("이월 금액을 넣어 주세요.");
+  return runDb("add carry", async () => {
+    const res = await pgQuery({
+      sql: `INSERT INTO customer_ledger (customer_id, kind, method, day, amount_vat, memo, created_by)
+            SELECT c.id, 'carry', NULL, (now() AT TIME ZONE 'Asia/Seoul')::date, :amount, :memo, :actor FROM customer c WHERE c.id = :cid
+            RETURNING id`,
+      parameters: [param("cid", input.customerId, "id"), param("amount", input.amount, "money"), param("memo", input.memo || null), param("actor", ctx.actor)],
+      mapper: (rows) => (rows[0] ? String(rows[0]["id"]) : null),
+    });
+    return res.data ? ok({ id: res.data }, 201) : notFound("customer");
+  });
+}
+
+/* ------------------------------ 정산 등록 ------------------------------ */
 
 export const SettlementBulkSchema = v.object({
   dryRun: v.optional(v.boolean(), false),
   rows: v.pipe(
     v.array(
       v.object({
-        prjCode: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(100)),
+        prjCode: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(100)), ""),
+        customerName: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(200)), ""),
         method: v.picklist(SETTLE_METHODS),
         day: DateSchema,
+        /** 부가세 포함 정산액. */
         amount: MoneySchema,
       }),
     ),
@@ -144,44 +334,84 @@ export const SettlementBulkSchema = v.object({
 });
 export type SettlementBulk = v.InferOutput<typeof SettlementBulkSchema>;
 
+export type BulkStatus = "ok" | "notFound" | "noCustomer" | "ambiguous" | "noTarget" | "over" | "noAmount";
 export type BulkRowResult = {
   index: number;
-  status: "ok" | "notFound" | "over" | "noAmount";
+  status: BulkStatus;
   projectId: string | null;
-  prjName: string | null;
-  /** 이 줄 전의 남은 정산 잔액 (같은 프로젝트 앞줄을 뺀 것). */
+  customerId: string | null;
+  /** 프로젝트명 또는 업체명. */
+  name: string | null;
+  /** 이 줄 전의 남은 정산 잔액 (부가세 포함, 같은 프로젝트 앞줄을 뺀 것) — PRCODE 줄만. */
   leftBefore: string | null;
+  /** 프로젝트 정산 줄에 저장할 공급가. */
+  supply: string | null;
 };
-export type BulkResult = { saved: boolean; rows: BulkRowResult[]; savedCount: number; projects: number };
+export type BulkResult = { saved: boolean; rows: BulkRowResult[]; savedCount: number; projects: number; customers: number };
 
-type Target = { id: string; prjCode: string; prjName: string | null; left: number };
+export type Target = { id: string; prjCode: string; prjName: string | null; left: number; supply: number; vat: number };
 
-const TargetsOps = (codes: string[], lock: boolean): SqlOps<Target[]> => ({
-  sql: `SELECT p.id, p.prj_code, p.prj_name, neotms_project_billing_balance(p.id, 'settle') AS settle_left
+export const TargetsOps = (codes: string[], lock: boolean): SqlOps<Target[]> => ({
+  sql: `SELECT p.id, p.prj_code, p.prj_name, neotms_project_billing_balance(p.id, 'settle') AS settle_left,
+               neotms_project_sales_total(p.id) AS supply, neotms_project_sales_vat(p.id) AS vat
           FROM project p
          WHERE p.deleted = false AND upper(p.prj_code) = ANY(:codes::text[])${lock ? " FOR UPDATE" : ""}`,
   parameters: [param("codes", codes, "textArray")],
   mapper: (rows) =>
-    rows.map((r) => ({ id: String(r["id"]), prjCode: String(r["prj_code"]), prjName: readText(r, "prj_name"), left: num(r["settle_left"]) })),
+    rows.map((r) => ({
+      id: String(r["id"]),
+      prjCode: String(r["prj_code"]),
+      prjName: readText(r, "prj_name"),
+      left: num(r["settle_left"]),
+      supply: num(r["supply"]),
+      vat: num(r["vat"]),
+    })),
 });
 
 /**
- * 줄마다 판정 — 순수 함수 (시험용). 같은 프로젝트 줄은 위에서부터 잔액을 깎아 나간다. 금액 0 이하는 noAmount.
- * 0.001 원 아래 차이는 같은 것으로 본다 (소수 셋째 자리 금액).
+ * 줄마다 판정 — 순수 함수 (시험용).
+ *   * PRCODE 가 있으면 프로젝트: 정산액(부가세 포함)을 프로젝트 비율로 공급가로 바꿔 정산 잔액(공급가)과 견준다.
+ *     같은 프로젝트 줄은 위에서부터 잔액을 깎아 나간다. 1원 넘게 넘으면 over, 1원 이하 차이(반올림)는 잔액에 맞춘다.
+ *   * 없으면 거래처명으로 업체(띄어쓰기·(주) 무시). 못 찾으면 noCustomer, 둘 이상이면 ambiguous, 둘 다 비면 noTarget.
  */
-export function judgeBulk(rows: readonly { prjCode: string; amount: string }[], targets: readonly Target[]): BulkRowResult[] {
+export function judgeBulk(
+  rows: readonly { prjCode?: string; customerName?: string; amount: string }[],
+  targets: readonly Target[],
+  customers: readonly CustomerIn[],
+): BulkRowResult[] {
   const byCode = new Map(targets.map((t) => [t.prjCode.toUpperCase(), t]));
   const left = new Map(targets.map((t) => [t.id, t.left]));
+  const byKey = new Map<string, CustomerIn[]>();
+  for (const c of customers) {
+    const k = customerKey(c.name);
+    if (!k) continue;
+    byKey.set(k, [...(byKey.get(k) ?? []), c]);
+  }
+  const blank = { projectId: null, customerId: null, name: null, leftBefore: null, supply: null };
   return rows.map((r, index) => {
-    const t = byCode.get(r.prjCode.trim().toUpperCase());
-    if (!t) return { index, status: "notFound", projectId: null, prjName: null, leftBefore: null };
-    const before = left.get(t.id) ?? 0;
     const amount = Number(r.amount);
-    const base = { index, projectId: t.id, prjName: t.prjName, leftBefore: String(Math.round(before * 1000) / 1000) };
-    if (!(amount > 0)) return { ...base, status: "noAmount" };
-    if (amount > before + 0.0005) return { ...base, status: "over" };
-    left.set(t.id, before - amount);
-    return { ...base, status: "ok" };
+    const code = (r.prjCode ?? "").trim();
+    if (code) {
+      const t = byCode.get(code.toUpperCase());
+      if (!t) return { index, status: "notFound", ...blank };
+      const before = left.get(t.id) ?? 0;
+      const base = { index, projectId: t.id, customerId: null, name: t.prjName, leftBefore: String(vatIncl(Math.max(0, before), t)), supply: null };
+      if (!(amount > 0)) return { ...base, status: "noAmount" };
+      let supply = supplyOf(amount, t);
+      // 남은 잔액이 없거나(1원 아래) 1원 넘게 넘으면 초과. 1원 이하 차이는 반올림이라 잔액에 맞춘다.
+      if (before < 1 || supply > before + 1) return { ...base, status: "over" };
+      supply = Math.min(supply, Math.max(0, before));
+      left.set(t.id, before - supply);
+      return { ...base, status: "ok", supply: String(supply) };
+    }
+    const name = (r.customerName ?? "").trim();
+    if (!name) return { index, status: "noTarget", ...blank };
+    const found = byKey.get(customerKey(name)) ?? [];
+    if (found.length === 0) return { index, status: "noCustomer", ...blank };
+    if (found.length > 1) return { index, status: "ambiguous", ...blank, name };
+    const c = found[0]!;
+    const base = { index, projectId: null, customerId: c.id, name: c.name, leftBefore: null, supply: null };
+    return amount > 0 ? { ...base, status: "ok" } : { ...base, status: "noAmount" };
   });
 }
 
@@ -191,17 +421,25 @@ const NextSortOps = (projectId: string): SqlOps<number> => ({
   mapper: (rows) => num(rows[0]?.["n"]),
 });
 
-const InsertSettleOps = (projectId: string, row: SettlementBulk["rows"][number], sort: number, ctx: WriteContext): SqlOps<null> => ({
-  sql: `INSERT INTO project_billing (project_id, kind, method, day, amount, sort, created_by)
-        VALUES (:pid, 'settle', :method, :day, :amount, :sort, :actor)`,
+const InsertSettleOps = (projectId: string, row: SettlementBulk["rows"][number], supply: string, sort: number, ctx: WriteContext): SqlOps<null> => ({
+  sql: `INSERT INTO project_billing (project_id, kind, method, day, amount, amount_vat, sort, created_by)
+        VALUES (:pid, 'settle', :method, :day, :amount, :amount_vat, :sort, :actor)`,
   parameters: [
     param("pid", projectId, "id"),
     param("method", row.method),
     param("day", row.day, "date"),
-    param("amount", row.amount, "money"),
+    param("amount", supply, "money"),
+    param("amount_vat", row.amount, "money"),
     param("sort", sort, "int"),
     param("actor", ctx.actor),
   ],
+  mapper: () => null,
+});
+
+const InsertLedgerSettleOps = (customerId: string, row: SettlementBulk["rows"][number], ctx: WriteContext): SqlOps<null> => ({
+  sql: `INSERT INTO customer_ledger (customer_id, kind, method, day, amount_vat, created_by)
+        VALUES (:cid, 'settle', :method, :day, :amount, :actor)`,
+  parameters: [param("cid", customerId, "id"), param("method", row.method), param("day", row.day, "date"), param("amount", row.amount, "money"), param("actor", ctx.actor)],
   mapper: () => null,
 });
 
@@ -213,27 +451,36 @@ const SyncOps = (projectId: string, ctx: WriteContext): SqlOps<null> => ({
 
 export async function bulkSettlements(caller: NeotmsCaller, input: SettlementBulk, ctx: WriteContext): Promise<ResponseData<BulkResult | string>> {
   if (!mayHandleSettlements(caller)) return FORBIDDEN;
-  const codes = [...new Set(input.rows.map((r) => r.prjCode.trim().toUpperCase()))];
+  const codes = [...new Set(input.rows.map((r) => (r.prjCode ?? "").trim().toUpperCase()).filter(Boolean))];
+  const needCustomers = input.rows.some((r) => !(r.prjCode ?? "").trim());
   return runDb("bulk settlements", async () => {
+    const customers = needCustomers ? (await pgQuery(CustomersOps)).data : [];
     if (input.dryRun) {
-      const judged = judgeBulk(input.rows, (await pgQuery(TargetsOps(codes, false))).data);
-      return ok({ saved: false, rows: judged, savedCount: 0, projects: 0 });
+      const targets = codes.length ? (await pgQuery(TargetsOps(codes, false))).data : [];
+      return ok({ saved: false, rows: judgeBulk(input.rows, targets, customers), savedCount: 0, projects: 0, customers: 0 });
     }
     // 저장은 한 트랜잭션 — 잔액은 잠근 뒤 다시 계산한다 (검사 뒤에 다른 사람이 정산을 더했을 수 있다).
     const result = await pgTransaction(async (client) => {
-      const judged = judgeBulk(input.rows, (await pgQuery(TargetsOps(codes, true), client)).data);
+      const targets = codes.length ? (await pgQuery(TargetsOps(codes, true), client)).data : [];
+      const judged = judgeBulk(input.rows, targets, customers);
       const touched = new Map<string, number>();
+      const custs = new Set<string>();
       for (const j of judged) {
-        if (j.status !== "ok" || !j.projectId) continue;
+        if (j.status !== "ok") continue;
         const row = input.rows[j.index]!;
-        const sort = touched.get(j.projectId) ?? (await pgQuery(NextSortOps(j.projectId), client)).data;
-        await pgExecute(InsertSettleOps(j.projectId, row, sort, ctx), client);
-        touched.set(j.projectId, sort + 1);
+        if (j.projectId) {
+          const sort = touched.get(j.projectId) ?? (await pgQuery(NextSortOps(j.projectId), client)).data;
+          await pgExecute(InsertSettleOps(j.projectId, row, j.supply ?? "0", sort, ctx), client);
+          touched.set(j.projectId, sort + 1);
+        } else if (j.customerId) {
+          await pgExecute(InsertLedgerSettleOps(j.customerId, row, ctx), client);
+          custs.add(j.customerId);
+        }
       }
       for (const pid of touched.keys()) await pgQuery(SyncOps(pid, ctx), client);
-      return { judged, projects: touched.size };
+      return { judged, projects: touched.size, customers: custs.size };
     });
     const savedCount = result.judged.filter((j) => j.status === "ok").length;
-    return ok({ saved: savedCount > 0, rows: result.judged, savedCount, projects: result.projects });
+    return ok({ saved: savedCount > 0, rows: result.judged, savedCount, projects: result.projects, customers: result.customers });
   });
 }
