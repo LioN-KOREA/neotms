@@ -3286,7 +3286,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           <button
             type="button"
             className={css.iconTool}
-            title={mode === 'sales' ? "정산이 끝난 행과 고른 행을 '완료 업무' 시트로 옮깁니다" : "진행 상태가 '납품 완료' 인 행을 모두 '완료 업무' 시트로 옮깁니다"}
+            title={mode === 'sales' ? "진행 상태 '완료' 이고 청구가 '전체 청구 요청' 이상인 행을 '완료 업무' 시트로 옮깁니다 (고른 행만은 행 우클릭 '선택 행 아카이빙')" : "진행 상태가 '납품 완료' 인 행을 모두 '완료 업무' 시트로 옮깁니다"}
             onClick={askArchive}
           >
             {TOOL_ICONS.archive}아카이빙
