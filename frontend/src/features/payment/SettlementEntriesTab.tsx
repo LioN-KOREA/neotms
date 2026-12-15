@@ -3,6 +3,7 @@
  *
  * TMS 에서 등록한 정산(프로젝트 상세·수정창의 정산 줄, 정산 등록 창 — PRCODE 줄은 프로젝트, 없는 줄은 업체 정산)을
  * 한 줄씩 (이월금은 2026-12-15 부터 [이월금 등록 내역] 탭). 해외 업체가 그 통화로 넣은 줄은 금액 칸에 'USD 200' 처럼 (원화는 말풍선): 등록일시 / 정산일 / 거래처명 / PRCODE / 프로젝트명 / 유형 / 금액(부가세 포함) / 등록자 / [삭제].
+ * 금년·작년·금월·작월 단추는 뺐다 (팀장님 2026-12-15) — 날짜 칸 아래 오늘 +2 +4 +7 만.
  * 삭제는 경영지원부 역할과 시스템관리자만 (서버가 canDelete 로 알려 줌, 확인창). 프로젝트 정산 줄을 지우면 그 프로젝트 정산상태가 다시 계산된다.
  */
 import { useState, type FormEvent } from 'react'
@@ -16,7 +17,7 @@ import ui from '@/shared/ui/ui.module.css'
 import { todayKst } from '@/shared/utils/format'
 import { downloadXlsx } from '@/shared/utils/downloadXlsx'
 import type { XlsxSheet } from '@/shared/utils/xlsx'
-import { matchQuick, QUICK_RANGES, quickRange, stamp } from './settlementView'
+import { quickRange, stamp } from './settlementView'
 
 const money = (v: string | number) => Number(v).toLocaleString('ko-KR', { maximumFractionDigits: 2 })
 const COLS = 9
@@ -32,7 +33,6 @@ export function SettlementEntriesTab({ enabled }: { enabled: boolean }) {
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
-  const quick = matchQuick(draft.from, draft.to, today)
   const total = rows.reduce((s, r) => s + Number(r.amount), 0)
 
   const onSearch = (e: FormEvent) => {
@@ -120,22 +120,6 @@ export function SettlementEntriesTab({ enabled }: { enabled: boolean }) {
             <DateField id="ste-from" label="정산일 범위" value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
             <DateField id="ste-to" label="까지" quietLabel value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
           </div>
-          <span style={{ display: 'flex', gap: 4, marginTop: 4 }}>
-            {QUICK_RANGES.map((k) => (
-              <button
-                key={k.value}
-                type="button"
-                className={`${ui.btn} ${ui.btnSm} ${quick === k.value ? ui.btnPrimary : ui.btnGhost}`}
-                onClick={() => {
-                  const next = { ...draft, ...quickRange(k.value, today) }
-                  setDraft(next)
-                  setFilter(next)
-                }}
-              >
-                {k.label}
-              </button>
-            ))}
-          </span>
         </div>
         <div className={ui.filterField}>
           <label className={ui.label} htmlFor="ste-q">

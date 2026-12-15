@@ -5,7 +5,7 @@
  *   * 이월금 + = 받을 돈(전기 이월에 더함), − = 미리 받은 돈. 해외 업체는 그 업체 통화로, 원화 환산은 넣을 때의 작업 환율.
  *   * 합계는 통화마다 한 줄 (통화가 섞이면 더할 수 없음).
  *   * [수정] = 넣은 사람과 경영지원부·시스템관리자 (서버가 canEdit 로 알려 줌). [삭제] = 경영지원부·시스템관리자 (canDelete).
- *   * 검색 줄은 업체별 탭과 같은 모양 — 등록일 범위(‹연›‹반기›‹분기›‹월› + 날짜 두 칸) · 거래처명/메모/등록자 검색 · 조회 · 다운로드.
+ *   * 검색 줄 — 등록일 범위(날짜 두 칸, 밑에 오늘 +2 +4 +7 — 팀장님 2026-12-15) · 검색어(밑에 통화 거르기) · 조회 · 다운로드.
  *   * 탭 안 [이월금 설정] 으로 바로 넣을 수 있다.
  */
 import { useState, type FormEvent } from 'react'
@@ -19,7 +19,6 @@ import { todayKst } from '@/shared/utils/format'
 import { downloadXlsx } from '@/shared/utils/downloadXlsx'
 import type { XlsxSheet } from '@/shared/utils/xlsx'
 import { CarryModal } from './CarryModal'
-import { PeriodButtons } from './PeriodButtons'
 import { quickRange, stamp } from './settlementView'
 
 const money = (v: string | number) => Number(v).toLocaleString('ko-KR', { maximumFractionDigits: 2 })
@@ -110,32 +109,27 @@ export function CarryEntriesTab({ enabled, onAdd }: { enabled: boolean; onAdd: (
       {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
       {error ? <ErrorNotice error={error} /> : null}
       <form className={`${ui.filterBar} ${ui.poSearchBar}`} onSubmit={onSearch}>
-        {/* 업체별 탭과 같은 모양 (팀장님 2026-12-15): 위 줄 기간 단추, 밑 줄 날짜 두 칸 — 날짜 칸은 검색어 칸과 같은 높이. */}
+        {/* 날짜 칸을 위로, 그 밑에 오늘 +2 +4 +7 (팀장님 2026-12-15 — 기간 단추 대신). 검색어 칸과 같은 높이. */}
         <div className={ui.filterField}>
-          <span className={ui.label}>등록일 범위</span>
-          <div className={ui.settleDateTop}>
-            <PeriodButtons
-              inline
-              from={draft.from}
-              to={draft.to}
-              today={today}
-              onPick={(r) => {
-                const next = { ...draft, ...r }
-                setDraft(next)
-                setFilter(next)
-              }}
-            />
-          </div>
           <div className={ui.poDateRange}>
-            <DateField id="cry-from" label="부터" noLabel noButtons value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
-            <DateField id="cry-to" label="까지" noLabel noButtons value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
+            <DateField id="cry-from" label="등록일 범위" value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
+            <DateField id="cry-to" label="까지" quietLabel value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
           </div>
         </div>
         <div className={ui.filterField}>
           <label className={ui.label} htmlFor="cry-q">
             검색
           </label>
-          <span className={ui.payToggles}>
+          <input
+            id="cry-q"
+            className={`${ui.input} ${ui.searchInput}`}
+            type="search"
+            placeholder="거래처명 · 메모 · 등록자"
+            value={draft.q}
+            onChange={(e) => setDraft((p) => ({ ...p, q: e.target.value }))}
+            autoComplete="off"
+          />
+          <span className={ui.payToggles} style={{ marginTop: 4 }}>
             <span className={ui.jobTabs} role="group" aria-label="통화">
               {COIN_FILTERS.map((f) => (
                 <button key={f.value || 'all'} type="button" className={`${ui.jobTab} ${coinFilter === f.value ? ui.jobTabOn : ''}`} aria-pressed={coinFilter === f.value} onClick={() => setCoinFilter(f.value)}>
@@ -144,16 +138,6 @@ export function CarryEntriesTab({ enabled, onAdd }: { enabled: boolean; onAdd: (
               ))}
             </span>
           </span>
-          <input
-            id="cry-q"
-            style={{ marginTop: 4 }}
-            className={`${ui.input} ${ui.searchInput}`}
-            type="search"
-            placeholder="거래처명 · 메모 · 등록자"
-            value={draft.q}
-            onChange={(e) => setDraft((p) => ({ ...p, q: e.target.value }))}
-            autoComplete="off"
-          />
         </div>
         <div className={ui.spacer} />
         <div className={ui.payActions}>
