@@ -305,6 +305,12 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   })
   const [focus, setFocus] = useState<Target | null>(null)
   const [focusLocation, setFocusLocation] = useState<CellLocation | undefined>(undefined)
+  // 코드로 정한 포커스는 한 번만 — 남겨 두면 ReactGrid 가 그 칸으로 계속 되돌려 다른 칸을 못 누른다 (2026-12-15).
+  useEffect(() => {
+    if (!focusLocation) return
+    const t = window.setTimeout(() => setFocusLocation(undefined), 80)
+    return () => window.clearTimeout(t)
+  }, [focusLocation])
   const [flash, setFlash] = useState<string | null>(null)
   /* 완료 업무에서 온 행 강조 (팀장님 2026-12-15) — 자리(pos) 로 기억. 자리 → 행 id 는 그릴 때마다. */
   const [landedPos, setLandedPos] = useState<ReadonlySet<number>>(() => new Set(landed?.positions ?? []))
@@ -2154,8 +2160,6 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
   const onFocusLocationChanged = (loc: CellLocation) => {
     const jobId = String(loc.rowId)
-    // 코드로 정한 포커스(focusLocation)가 남아 있으면 ReactGrid 가 그리 되돌린다 — 누른 칸으로 맞춰 둔다 (2026-12-15).
-    if (focusLocation && (focusLocation.rowId !== loc.rowId || focusLocation.columnId !== loc.columnId)) setFocusLocation({ rowId: loc.rowId, columnId: loc.columnId })
     // 강조된 행을 누르면 그 행의 강조를 끈다. 처음 스크롤로 옮긴 포커스(첫 행의 행ID 칸)는 누른 것으로 치지 않는다.
     if (landedIds.size > 0 && !landedArmed && jobId === firstLandedId && String(loc.columnId) === landedCol) setLandedArmed(true)
     else if (landedIds.has(jobId)) {
