@@ -4,7 +4,7 @@
  * 업체마다 한 줄: 순번 / 거래처명 / 전기 이월(매출 기준 ⇄ 발행 기준) / 매출액 / 청구액 / 카드결제액 / 계좌송금액 /
  * 매출 대비 잔액 / 청구 대비 잔액 / 상태 / 영업담당자. 금액은 모두 부가세 포함가. 계산은 서버 customerSettlementModel.ts.
  * 두 잔액에는 각자의 전기 이월이 더해져 있다 (매출 대비 = 매출 이월, 청구 대비 = 발행 이월).
- * 검색: 정산상태 · 기준(시작일/종료일/발행일) · 날짜 범위(금년·작년·금월·작월) → 서버, 거래처명/상태/영업담당자 + 검색어 → 화면에서 거름.
+ * 검색: 정산상태 · 날짜 범위(기준 드롭다운 시작일/종료일/발행일 + ‹연›‹반기›‹분기›‹월› + 날짜 두 칸) → 서버, 거래처명/상태/영업담당자 + 검색어 → 화면에서 거름.
  * 처음 화면 = 금년·발행일 기준 (팀장님 결정).
  */
 import { useState, type FormEvent } from 'react'
@@ -89,43 +89,45 @@ export function CustomerSettlementTab({ enabled }: { enabled: boolean }) {
             </span>
           </span>
         </div>
+        {/* 날짜 범위 (팀장님 2026-12-15): [기준 ▾] ‹연›‹반기›‹분기›‹월› 밑에 날짜 두 칸 — 날짜 칸은 옆 검색어 칸과 같은 높이. */}
         <div className={ui.filterField}>
-          <span className={ui.label}>기준</span>
-          <span className={ui.payToggles} style={{ width: 300 }}>
-            <span className={ui.jobTabs} role="group" aria-label="날짜 기준">
+          <label className={ui.label} htmlFor="cst-basis">
+            날짜 범위
+          </label>
+          <div className={ui.settleDateTop}>
+            <select
+              id="cst-basis"
+              className={`${ui.select} ${ui.settleBasisSelect}`}
+              aria-label="날짜 기준"
+              value={draft.basis}
+              onChange={(e) => {
+                const next = { ...draft, basis: e.target.value as SettleBasis }
+                setDraft(next)
+                setRange(next)
+              }}
+            >
               {SETTLE_BASES.map((b) => (
-                <button
-                  key={b.value}
-                  type="button"
-                  className={`${ui.jobTab} ${draft.basis === b.value ? ui.jobTabOn : ''}`}
-                  aria-pressed={draft.basis === b.value}
-                  onClick={() => {
-                    const next = { ...draft, basis: b.value as SettleBasis }
-                    setDraft(next)
-                    setRange(next)
-                  }}
-                >
+                <option key={b.value} value={b.value}>
                   {b.label}
-                </button>
+                </option>
               ))}
-            </span>
-          </span>
-        </div>
-        <div className={ui.filterField}>
-          <div className={ui.poDateRange}>
-            <DateField id="cst-from" label="날짜 범위" noButtons value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
-            <DateField id="cst-to" label="까지" quietLabel noButtons value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
+            </select>
+            <PeriodButtons
+              inline
+              from={draft.from}
+              to={draft.to}
+              today={today}
+              onPick={(r) => {
+                const next = { ...draft, ...r }
+                setDraft(next)
+                setRange(next)
+              }}
+            />
           </div>
-          <PeriodButtons
-            from={draft.from}
-            to={draft.to}
-            today={today}
-            onPick={(r) => {
-              const next = { ...draft, ...r }
-              setDraft(next)
-              setRange(next)
-            }}
-          />
+          <div className={ui.poDateRange}>
+            <DateField id="cst-from" label="부터" noLabel noButtons value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
+            <DateField id="cst-to" label="까지" noLabel noButtons value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
+          </div>
         </div>
         <div className={ui.filterField}>
           <span className={ui.label}>검색</span>

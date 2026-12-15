@@ -26,3 +26,8 @@
 .on button, .on .arrow { color: #fff !important; }
 .on .mid { font-weight: 600; }
 .on button:hover { background: rgba(255, 255, 255, 0.18); color: #fff !important; }
+
+/* 한 줄 끼워 넣기 (팀장님 2026-12-15): 기준 드롭다운 오른쪽에 좁게 — 줄 키에 맞춰 늘어난다. */
+.inline { flex: 1 1 auto; min-width: 0; margin-top: 0; gap: 3px; }
+.inline .pill { height: auto; min-width: 0; }
+.inline .arrow { width: 13px; flex-basis: 13px; }

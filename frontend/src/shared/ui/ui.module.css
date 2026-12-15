@@ -2608,3 +2608,15 @@
 .permMenuOn:hover { background: rgba(236, 152, 32, 0.16); }
 .permArrow { margin-left: auto; color: #8a94a3; font-size: 16px; line-height: 1; padding-top: 2px; }
 .permEmpty { color: #8a94a3; padding: 12px 8px; font-size: 13px; }
+
+/* 화면에는 안 보이고 읽어 주기로만 쓰는 이름 (DateField noLabel 등). */
+.srOnly { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+
+/*
+ * 정산 확인 › 업체별 '날짜 범위' 묶음 (팀장님 2026-12-15):
+ *   날짜 범위
+ *   [기준 ▾] ‹연› ‹반기› ‹분기› ‹월›
+ *   [ 부터 ] [ 까지 ]          ← 옆 '검색' 칸의 검색어 입력과 같은 높이 (줄 키를 토글 줄과 맞춤)
+ */
+.settleDateTop { display: flex; gap: 4px; align-items: stretch; height: var(--nt-ctl-h); margin-bottom: 4px; }
+.filterField .settleBasisSelect { flex: 0 0 116px; height: 100%; }

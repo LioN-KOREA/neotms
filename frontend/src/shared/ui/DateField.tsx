@@ -561,6 +561,8 @@ interface Props {
   quietLabel?: boolean
   /** 아래 줄 단추(오늘 +1 …)를 쓰지 않는다 — 화면이 따로 기간 단추를 둘 때 (정산 확인 ‹연›·‹월›, 팀장님 2026-12-15). */
   noButtons?: boolean
+  /** 이름표 자리(높이)도 없앤다 — 이름은 읽어 주기로만 (정산 확인: 위 줄에 기준·기간 단추가 따로 있음, 팀장님 2026-12-15). */
+  noLabel?: boolean
   /** 시각 칸. 주면 날짜 줄 오른쪽에 붙는다 — 아래 주석 참고. */
   time?: {
     value: string
@@ -625,7 +627,7 @@ const DAY_STEPS = [2, 4, 7] as const
  * 높이에 선다. 넘치지도 겹치지도 않아 오류로는 안 보이고 그냥 어수선해 보인다 — 줄을 마크업이
  * 정하면 두 칸은 모달 폭과 상관없이 같은 모양이 된다.
  */
-export function DateField({ value, onChange, id, label, disabled = false, children, time, quick, quietLabel = false, noButtons = false }: Props) {
+export function DateField({ value, onChange, id, label, disabled = false, children, time, quick, quietLabel = false, noButtons = false, noLabel = false }: Props) {
   const [open, setOpen] = useState(false)
   const iconRef = useRef<HTMLButtonElement>(null)
 
@@ -636,9 +638,15 @@ export function DateField({ value, onChange, id, label, disabled = false, childr
 
   return (
     <div className={ui.field}>
-      <label className={ui.label} htmlFor={id} aria-label={quietLabel ? label : undefined}>
-        {quietLabel ? ' ' : label}
-      </label>
+      {noLabel ? (
+        <label htmlFor={id} className={ui.srOnly}>
+          {label}
+        </label>
+      ) : (
+        <label className={ui.label} htmlFor={id} aria-label={quietLabel ? label : undefined}>
+          {quietLabel ? ' ' : label}
+        </label>
+      )}
 
       {/*
        * 배치 (팀장님 2026-11-25): 위 줄에 [날짜] [시간], 아래 줄에 각 칸의 단추.
