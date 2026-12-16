@@ -42,6 +42,7 @@ import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
 import { hiddenGaps } from '@/shared/sheetHide'
 import { readHiddenRowIds } from '@/shared/hiddenRowStore'
 import { applyRowHide } from '@/shared/sheetHideRows'
+import { applyMerges, mergeOfSelection, readMerge } from '@/shared/sheetMerge'
 
 const RH = 'RH'
 /** 화면 채움 칸의 열·줄 id 머리 (저장하지 않음). */
@@ -1017,7 +1018,33 @@ export function ImcDashGrid({
     window.localStorage.setItem(hiddenRowsKey, JSON.stringify(ids))
   }
   const showRows = (ids: readonly string[]) => saveHiddenIds(hiddenState.ids.filter((x) => !ids.includes(x)))
-  const gridRows = applyRowHide(splitAtFreeze(buildRows(hideSet), view.freezeCols ?? 0), hiddenIds, showRows)
+  /* 셀 합치기 (팀장님 2026-12-16) — 왼쪽 위 칸 꾸밈의 merge 글자. 정렬·필터 중에는 풀어서 보인다. */
+  const mergeOff = false
+  const mergeAt = (rowId: string, col: string) => {
+    const row = mergeOff ? undefined : model.find((r) => r.id === rowId)
+    return row ? readMerge((st.cells[dashKey(row, col)]?.s as Record<string, unknown> | undefined)?.merge) : null
+  }
+  /** `clear` 칸에서 시작하던 합치기를 지우고 `set` 을 적는다. */
+  const writeMerge = (label: string, clear: { rows: readonly string[]; cols: readonly string[] }, set: { row: string; col: string; value: string } | null) =>
+    act(label, (d) => {
+      const edit = (rowId: string, col: string, value: string | null) => {
+        const row = model.find((r) => r.id === rowId)
+        if (!row) return
+        const k = dashKey(row, col)
+        const old = d.cells[k] ?? {}
+        const s: Record<string, string | number | boolean | null> = { ...(old.s ?? {}) }
+        if (value === null) {
+          if (s.merge === undefined) return
+          delete s.merge
+        } else s.merge = value
+        const next = { ...(Object.keys(s).length > 0 ? { s } : {}), ...(old.n ? { n: old.n } : {}), ...(old.v !== undefined ? { v: old.v } : {}) }
+        if (Object.keys(next).length === 0) delete d.cells[k]
+        else d.cells[k] = next
+      }
+      for (const r of clear.rows) for (const c of clear.cols) edit(r, c, null)
+      if (set) edit(set.row, set.col, set.value)
+    })
+  const gridRows = applyRowHide(applyMerges(splitAtFreeze(buildRows(hideSet), view.freezeCols ?? 0), ['', ...sheetCols], mergeAt, { rows: view.freezeRows ?? 0, cols: view.freezeCols ?? 0 }), hiddenIds, showRows)
   /* 숨긴 열 화살표 */
   const colGaps = hiddenGaps(fullCols, (c) => hideSet.has(c))
   const showHiddenCols = (ids: readonly string[]) => act('숨긴 열 보이기', (d) => (d.hideCols = d.hideCols.filter((c) => !ids.includes(c))))
@@ -1050,7 +1077,7 @@ export function ImcDashGrid({
   /** 엑셀 다운로드 (팀장님 2026-12-09) — 모든 열(숨긴 열은 숨긴 채로)·서식·열 폭·틀 고정 그대로, 조건부 서식은 결과 색. */
   const downloadXlsx = async () => {
     const { downloadSheetXlsx } = await import('@/shared/sheetXlsx')
-    const rows = buildRows(new Set())
+    const rows = applyMerges(buildRows(new Set()), ['', ...fullCols], mergeAt)
     await downloadSheetXlsx(xlsxFileName([spec.xlsxTitle, spec.teamLabel ?? team, `${String(data.year)}년`]), {
       name: spec.xlsxSheetName ?? `${spec.teamLabel ?? team} 현황`,
       zoom: z,
@@ -1246,6 +1273,43 @@ export function ImcDashGrid({
       {menu
         ? createPortal(
             <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - (menu.col ? 380 : 160)) }} role="menu">
+              {menu.col && mayEdit && !mergeOff
+                ? (() => {
+                    const col = menu.col
+                    const range = ranges.find((r) => r.rowIds.includes(menu.rowId) && r.cols.includes(col))
+                    const m = range ? mergeOfSelection(model.map((r) => r.id), sheetCols, range.rowIds, range.cols) : null
+                    const has = !!mergeAt(menu.rowId, col)
+                    return (
+                      <>
+                        {m ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenu(null)
+                              writeMerge('셀 합치기', m, { row: m.row, col: m.col, value: m.value })
+                            }}
+                          >
+                            ⧉ 셀 합치기
+                          </button>
+                        ) : null}
+                        {has ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenu(null)
+                              writeMerge('셀 합치기 해제', { rows: [menu.rowId], cols: [col] }, null)
+                            }}
+                          >
+                            ⧈ 셀 합치기 해제
+                          </button>
+                        ) : null}
+                        {m || has ? <div className={css.ctxSep} /> : null}
+                      </>
+                    )
+                  })()
+                : null}
               {menu.col
                 ? null
                 : (() => {
