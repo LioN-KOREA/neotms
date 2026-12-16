@@ -26,6 +26,9 @@
     ],
     "noEmit": true,
     "isolatedModules": true,
+    "paths": {
+      "@/*": ["./frontend/src/*"]
+    },
     "types": [
       "jest",
       "node"
