@@ -39,6 +39,8 @@ import { dashKey, type DashRowModel, type DashSheetData, type DashSheetSpec } fr
 import { ImcDashHistoryModal } from './ImcDashHistoryModal'
 import { XlsxDownloadButton } from '@/features/pmsheet/XlsxDownloadButton'
 import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
+import { hiddenGaps } from '@/shared/sheetHide'
+import { applyRowHide, readHiddenRowIds } from '@/shared/sheetHideRows'
 
 const RH = 'RH'
 /** 화면 채움 칸의 열·줄 id 머리 (저장하지 않음). */
@@ -794,10 +796,12 @@ export function ImcDashGrid({
     const colIdx = Number(cell.dataset.cellColidx)
     const rowIdx = Number(cell.dataset.cellRowidx)
     if (!Number.isInteger(colIdx) || !Number.isInteger(rowIdx) || colIdx < 1 || rowIdx < 1) return
-    const row = model[rowIdx - 1]
+    // 화면의 줄(숨긴 줄 제외) → 전체 줄 번호.
+    const at = model.findIndex((r) => r.id === gridRows[rowIdx - 1]?.rowId)
+    const row = model[at]
     const rawCol = sheetCols[colIdx - 1]
     if (!row || !rawCol) return
-    const addr = `${colLetterOf(ownerCol(row, rawCol))}${String(rowIdx)}`
+    const addr = `${colLetterOf(ownerCol(row, rawCol))}${String(at + 1)}`
     e.preventDefault()
     e.stopPropagation()
     if (e.type !== 'pointerdown') return
@@ -901,7 +905,7 @@ export function ImcDashGrid({
   /** 칸 만들기 — `hs` 숨긴 열 (엑셀 다운로드는 빈 집합으로 모든 열을, 2026-12-09). */
   const buildRows = (hideSet: Set<string>): Row<SheetCell | SheetHeaderCell>[] => model.map((row) => {
     const n = rowNo.get(row.id) ?? 0
-    const cells: (SheetCell | SheetHeaderCell)[] = [headCell(String(n), mayEdit ? { onMenu: (x, y) => setMenu({ rowId: row.id, x, y }) } : {})]
+    const cells: (SheetCell | SheetHeaderCell)[] = [headCell(String(n), { onMenu: (x, y) => setMenu({ rowId: row.id, x, y }) })]
     let skip = 0
     for (let ci = 0; ci < fullCols.length; ci++) {
       const col = fullCols[ci]!
@@ -1002,7 +1006,26 @@ export function ImcDashGrid({
       return cells === r.cells ? r : { ...r, cells }
     })
   }
-  const gridRows = splitAtFreeze(buildRows(hideSet), view.freezeCols ?? 0)
+  /* 행 숨기기 (팀장님 2026-12-16) — 이 컴퓨터에만. 행 번호·수식은 숨긴 줄까지 센 그대로. */
+  const hiddenRowsKey = `neotms.${spec.id}Dash.hiddenRowIds.${team}`
+  const [hiddenState, setHiddenState] = useState(() => ({ key: hiddenRowsKey, ids: readHiddenRowIds(hiddenRowsKey) }))
+  if (hiddenState.key !== hiddenRowsKey) setHiddenState({ key: hiddenRowsKey, ids: readHiddenRowIds(hiddenRowsKey) })
+  const hiddenIds = new Set(hiddenState.ids)
+  const saveHiddenIds = (ids: string[]) => {
+    setHiddenState({ key: hiddenRowsKey, ids })
+    window.localStorage.setItem(hiddenRowsKey, JSON.stringify(ids))
+  }
+  const showRows = (ids: readonly string[]) => saveHiddenIds(hiddenState.ids.filter((x) => !ids.includes(x)))
+  const gridRows = applyRowHide(splitAtFreeze(buildRows(hideSet), view.freezeCols ?? 0), hiddenIds, showRows)
+  /* 숨긴 열 화살표 */
+  const colGaps = hiddenGaps(fullCols, (c) => hideSet.has(c))
+  const showHiddenCols = (ids: readonly string[]) => act('숨긴 열 보이기', (d) => (d.hideCols = d.hideCols.filter((c) => !ids.includes(c))))
+  const letterGaps = lettersRow.cells.map((cell, i) => {
+    const col = i === 0 ? undefined : sheetCols[i - 1]
+    const left = col ? colGaps.before.get(col) : undefined
+    const right = col ? colGaps.after.get(col) : undefined
+    return left || right ? { ...(cell as SheetHeaderCell), gapLeft: left ? () => showHiddenCols(left) : undefined, gapRight: right ? () => showHiddenCols(right) : undefined } : cell
+  })
 
   /* 채움 칸 — 보이는 화면을 다 채울 만큼의 빈 열·빈 줄 (팀장님 2026-12-10). 엑셀 다운로드에는 넣지 않는다. */
   const fillRowH = Math.round(24 * z)
@@ -1014,7 +1037,7 @@ export function ImcDashGrid({
   const fillCells = (): SheetCell[] => Array.from({ length: fillCols }, () => ({ type: 'sheet', text: '', nonEditable: true }))
   const shownColumns: Column[] = [...columns, ...Array.from({ length: fillCols }, (_, i) => ({ columnId: `${FILL}c${String(i)}`, width: fillColW }))]
   const shownRows: Row<SheetCell | SheetHeaderCell>[] = [
-    { ...lettersRow, cells: [...lettersRow.cells, ...Array.from({ length: fillCols }, (_, i) => headCell(colIndexToLetter(fullCols.length + i)))] },
+    { ...lettersRow, cells: [...letterGaps, ...Array.from({ length: fillCols }, (_, i) => headCell(colIndexToLetter(fullCols.length + i)))] },
     ...gridRows.map((r) => ({ ...r, cells: [...r.cells, ...fillCells()] })),
     ...Array.from({ length: fillRows }, (_, i) => ({
       rowId: `${FILL}r${String(i)}`,
@@ -1032,7 +1055,7 @@ export function ImcDashGrid({
       zoom: z,
       origin: window.location.origin,
       columns: fullCols.map((c) => ({ width: Math.round(widthOf(c) * z), hidden: hideSet.has(c) })),
-      rows: rows.map((r) => ({ height: r.height, cells: r.cells.slice(1) as XCellIn[] })),
+      rows: rows.map((r) => ({ height: r.height, hidden: hiddenIds.has(String(r.rowId)), cells: r.cells.slice(1) as XCellIn[] })),
       freezeRows: Math.min(view.freezeRows ?? 0, model.length),
       freezeCols: view.freezeCols ?? 0,
     })
@@ -1222,6 +1245,40 @@ export function ImcDashGrid({
       {menu
         ? createPortal(
             <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - (menu.col ? 380 : 160)) }} role="menu">
+              {menu.col
+                ? null
+                : (() => {
+                    // 행 숨기기 (팀장님 2026-12-16) — 고른 행들, 고른 곳 밖에서 누르면 그 줄만. 내 컴퓨터에만.
+                    const ids = menuRows(menu.rowId).map((r) => r.id)
+                    const list = ids.length > 0 ? ids : [menu.rowId]
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenu(null)
+                            if (model.every((r) => hiddenIds.has(r.id) || list.includes(r.id))) return
+                            saveHiddenIds([...new Set([...hiddenState.ids, ...list])])
+                          }}
+                        >
+                          👁 {list.length > 1 ? `행 ${String(list.length)}개` : '행'} 숨기기
+                        </button>
+                        {hiddenState.ids.length > 0 ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenu(null)
+                              saveHiddenIds([])
+                            }}
+                          >
+                            👁 숨긴 행 모두 보이기
+                          </button>
+                        ) : null}
+                      </>
+                    )
+                  })()}
               {menu.col
                 ? (() => {
                     const row = rowById.get(menu.rowId)

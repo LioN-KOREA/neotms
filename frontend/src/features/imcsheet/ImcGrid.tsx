@@ -107,6 +107,8 @@ import {
 import css from './ImcSheetView.module.css'
 import { XlsxDownloadButton } from '@/features/pmsheet/XlsxDownloadButton'
 import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
+import { hiddenGaps } from '@/shared/sheetHide'
+import { applyRowHide, readHiddenRowIds } from '@/shared/sheetHideRows'
 
 const RH = 'RH'
 const LETTERS = 'letters'
@@ -1884,11 +1886,13 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     const colIdx = Number(cell.dataset.cellColidx)
     const rowIdx = Number(cell.dataset.cellRowidx)
     if (!Number.isInteger(colIdx) || !Number.isInteger(rowIdx) || colIdx < 1 || rowIdx < 1) return
-    const row = model[rowIdx - 1]
+    // 화면의 줄(숨긴 줄 제외) → 전체 줄 번호.
+    const at = model.findIndex((r) => r.id === gridRows[rowIdx - 1]?.rowId)
+    const row = model[at]
     const rawCol = sheetCols[colIdx - 1]
     if (!row || !rawCol) return
     const col = ownerCol(row, rawCol)
-    const addr = `${colLetterOf(col)}${String(rowIdx)}`
+    const addr = `${colLetterOf(col)}${String(at + 1)}`
     e.preventDefault()
     e.stopPropagation()
     if (e.type !== 'pointerdown') return
@@ -2120,8 +2124,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const rowHeightOf = (row: GridRowModel) => Math.round((row.kind === 'title' ? 40 : row.kind === 'gap' && isMice ? 12 : 24 * (row.lines ?? 1)) * z)
   const buildRows = (hideSet: Set<string>): Row<SheetCell | SheetHeaderCell>[] => model.map((row, ri) => {
     const n = rowNo.get(row.id) ?? 0
-    const rowMenu = mayEdit && !onEst ? (x: number, y: number) => setMenu({ rowId: row.id, x, y }) : undefined
-    const cells: (SheetCell | SheetHeaderCell)[] = [headCell(String(n), rowMenu ? { onMenu: rowMenu } : {})]
+    const rowMenu = (x: number, y: number) => setMenu({ rowId: row.id, x, y })
+    const cells: (SheetCell | SheetHeaderCell)[] = [headCell(String(n), { onMenu: rowMenu })]
     let skip = 0
     for (let ci = 0; ci < fullCols.length; ci++) {
       const col = fullCols[ci]!
@@ -2303,7 +2307,26 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     }
     return { rowId: row.id, height: rowHeightOf(row), cells }
   })
-  const gridRows = buildRows(hideSet)
+  /* 행 숨기기 (팀장님 2026-12-16) — 이 컴퓨터에만. 행 번호·수식은 숨긴 줄까지 센 그대로. */
+  const hiddenRowsKey = `neotms.imcSheet.hiddenRows.${projectId}.${isMice ? tab : onEst ? 'estimate' : 'project'}`
+  const [hiddenState, setHiddenState] = useState(() => ({ key: hiddenRowsKey, ids: readHiddenRowIds(hiddenRowsKey) }))
+  if (hiddenState.key !== hiddenRowsKey) setHiddenState({ key: hiddenRowsKey, ids: readHiddenRowIds(hiddenRowsKey) })
+  const hiddenIds = new Set(hiddenState.ids)
+  const saveHiddenIds = (ids: string[]) => {
+    setHiddenState({ key: hiddenRowsKey, ids })
+    window.localStorage.setItem(hiddenRowsKey, JSON.stringify(ids))
+  }
+  const showRows = (ids: readonly string[]) => saveHiddenIds(hiddenState.ids.filter((x) => !ids.includes(x)))
+  const gridRows = applyRowHide(buildRows(hideSet), hiddenIds, showRows)
+  /* 숨긴 열 화살표 */
+  const colGaps = hiddenGaps(fullCols, (c) => hideSet.has(c))
+  const showHiddenCols = (ids: readonly string[]) => act('숨긴 열 보이기', (d) => (d.hideCols = d.hideCols.filter((c) => !ids.includes(c))))
+  const letterGaps = lettersRow.cells.map((cell, i) => {
+    const col = i === 0 ? undefined : sheetCols[i - 1]
+    const left = col ? colGaps.before.get(col) : undefined
+    const right = col ? colGaps.after.get(col) : undefined
+    return left || right ? { ...(cell as SheetHeaderCell), gapLeft: left ? () => showHiddenCols(left) : undefined, gapRight: right ? () => showHiddenCols(right) : undefined } : cell
+  })
 
   /** 엑셀 다운로드 (팀장님 2026-12-09) — 지금 보는 탭 하나, 모든 열(숨긴 열은 숨긴 채로)·서식·열 폭·틀 고정 그대로. */
   const downloadXlsx = async () => {
@@ -2316,7 +2339,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       zoom: z,
       origin: window.location.origin,
       columns: fullCols.map((c) => ({ width: Math.round(widthOf(c) * z), hidden: hideSet.has(c) })),
-      rows: rows.map((r) => ({ height: r.height, cells: r.cells.slice(1) as XCellIn[] })),
+      rows: rows.map((r) => ({ height: r.height, hidden: hiddenIds.has(String(r.rowId)), cells: r.cells.slice(1) as XCellIn[] })),
       freezeRows: Math.min(freezeRowsNow, model.length),
       freezeCols: freezeColsNow,
     })
@@ -2513,7 +2536,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           // 고정 행·열 창이 넘쳐 보이는 띠(.acrossCell z-index 1)보다 위에 — 스크롤하면 작업 라벨 띠가 고정 머리 위로 떠 보였음 (팀장님 2026-12-14).
           zIndexBase={1}
           key={isMice ? `mice-${tab}` : onEst ? 'estimate' : 'project'}
-          rows={[lettersRow, ...gridRows]}
+          rows={[{ ...lettersRow, cells: letterGaps }, ...gridRows]}
           columns={columns}
           minRowHeight={4}
           customCellTemplates={{ sheet: new SheetCellTemplate(), sheetHeader: new SheetHeaderTemplate() }}
@@ -2614,6 +2637,40 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       {menu
         ? createPortal(
             <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - (menu.col ? 420 : 180)) }} role="menu">
+              {menu.col
+                ? null
+                : (() => {
+                    // 행 숨기기 (팀장님 2026-12-16) — 고른 행들, 고른 곳 밖에서 누르면 그 줄만. 내 컴퓨터에만.
+                    const ids = menuRows(menu.rowId).map((r) => r.id)
+                    const list = ids.length > 0 ? ids : [menu.rowId]
+                    return (
+                      <>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setMenu(null)
+                            if (model.every((r) => hiddenIds.has(r.id) || list.includes(r.id))) return
+                            saveHiddenIds([...new Set([...hiddenState.ids, ...list])])
+                          }}
+                        >
+                          👁 {list.length > 1 ? `행 ${String(list.length)}개` : '행'} 숨기기
+                        </button>
+                        {hiddenState.ids.length > 0 ? (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenu(null)
+                              saveHiddenIds([])
+                            }}
+                          >
+                            👁 숨긴 행 모두 보이기
+                          </button>
+                        ) : null}
+                      </>
+                    )
+                  })()}
               {menu.col
                 ? (() => {
                     const row = rowById.get(menu.rowId)

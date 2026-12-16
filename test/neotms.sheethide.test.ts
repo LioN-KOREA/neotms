@@ -14,3 +14,16 @@ describe('hidden row/column gaps', () => {
     expect(g.before.has('a')).toBe(false)
   })
 })
+
+import { applyRowHide } from '../frontend/src/shared/sheetHideRows'
+
+describe('applyRowHide', () => {
+  it('drops hidden rows, shrinks merged cells and marks the neighbours', () => {
+    const rows = ['a', 'b', 'c'].map((rowId) => ({ rowId, height: 24, cells: [{}, rowId === 'a' ? { rowspan: 3 } : {}] as object[] }))
+    const out = applyRowHide(rows, new Set(['b']), () => {})
+    expect(out.map((r) => r.rowId)).toEqual(['a', 'c'])
+    expect((out[0]!.cells[1] as { rowspan: number }).rowspan).toBe(2)
+    expect(out[0]!.cells[0]).toHaveProperty('gapBelow')
+    expect(out[1]!.cells[0]).toHaveProperty('gapAbove')
+  })
+})
