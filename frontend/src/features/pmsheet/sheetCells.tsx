@@ -522,6 +522,9 @@ export interface SheetHeaderCell extends Cell {
   /** 숨긴 열 화살표 (열 글자 칸) — 누르면 펼친다. */
   gapLeft?: () => void
   gapRight?: () => void
+  /** 행 번호 칸이 머리 칸인 시트(IMC·대시보드)의 숨긴 행 화살표. */
+  gapAbove?: () => void
+  gapBelow?: () => void
 }
 
 const GAP_MARK = { Top: '▴', Bottom: '▾', Left: '◂', Right: '▸' } as const
@@ -588,6 +591,8 @@ export class SheetHeaderTemplate implements CellTemplate<SheetHeaderCell> {
       >
         {cell.gapLeft ? <GapArrow side="Left" onOpen={cell.gapLeft} /> : null}
         {cell.gapRight ? <GapArrow side="Right" onOpen={cell.gapRight} /> : null}
+        {cell.gapAbove ? <GapArrow side="Top" onOpen={cell.gapAbove} /> : null}
+        {cell.gapBelow ? <GapArrow side="Bottom" onOpen={cell.gapBelow} /> : null}
         {cell.onRename ? <HeaderName text={cell.text} onRename={cell.onRename} /> : <span className={css.headerText}>{cell.text}{cell.required ? <span style={{ color: '#d93025' }}> *</span> : null}</span>}
         {cell.onSettings ? (
           <button
