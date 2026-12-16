@@ -8,9 +8,12 @@ import { clip, logAction, logError } from './actionLog'
 /* 화면에서 모으기                                                              */
 /* -------------------------------------------------------------------------- */
 
-/** 오류 보고 창 자체에서 일어난 일은 기록하지 않는다 (data-error-report 안). */
+/**
+ * 오류 보고 단추·창 자체에서 일어난 일은 기록하지 않는다 (data-error-report 안). 보고 창의 ×·취소·전송은 Modal 이 그리므로
+ * 본문 표시(data-error-report-body)를 품은 창도 뺀다 — 다른 창의 머리줄에도 단추가 있어 단추 유무로는 가리지 않는다.
+ */
 const insideReport = (el: Element | null) =>
-  !!el?.closest('[data-error-report]') || !!el?.closest('[role="dialog"]')?.querySelector('[data-error-report]')
+  !!el?.closest('[data-error-report]') || !!el?.closest('[role="dialog"]')?.querySelector('[data-error-report-body]')
 
 function labelOf(el: Element): string {
   const aria = el.getAttribute('aria-label') || el.getAttribute('title')

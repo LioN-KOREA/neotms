@@ -25,6 +25,7 @@ import { Icon } from '@/shared/ui/Icon'
 import { ActAsDialog } from '@/features/staff/ActAsDialog'
 import { forgetActAs, readActAs, switchBack } from '@/shared/actAs'
 import { ErrorReportButton } from '@/shared/errorReport/ErrorReport'
+import { ModalHeaderExtra } from '@/shared/ui/modalHeader'
 import { logAction } from '@/shared/errorReport/actionLog'
 import { installActionLog } from '@/shared/errorReport/actionLogDom'
 import ui from '@/shared/ui/ui.module.css'
@@ -204,7 +205,12 @@ function Shell({ onLogout }: { onLogout: () => void }) {
 
   const name = profile?.name || '—'
 
+  /* 창이 열려 있으면 머리줄 단추가 배경에 가리므로 창 머리줄에도 [오류 보고] (팀장님 2026-12-16). */
+  const reportInModal = (title: string) =>
+    profile ? <ErrorReportButton className={`${ui.btn} ${ui.btnSm}`} locationLabel={where} windowTitle={title} /> : null
+
   return (
+    <ModalHeaderExtra.Provider value={reportInModal}>
     <div className={styles.shell}>
       {/*
        * 아이콘 레일.
@@ -371,6 +377,7 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         </main>
       </div>
     </div>
+    </ModalHeaderExtra.Provider>
   )
 }
 

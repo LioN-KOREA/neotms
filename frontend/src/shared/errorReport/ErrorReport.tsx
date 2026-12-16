@@ -6,9 +6,11 @@
  *   * 위치는 지금 메뉴(묶음 › 메뉴)와 주소가 자동으로 들어간다 (고칠 수 있음).
  *   * [전송] — 내용 + 위치 + 직전 행동 기록·오류 글(actionLog) + 브라우저 정보를 저장하고, 캡처는 S3 에 바로 올린다.
  *     시스템관리자에게 앱 알림이 간다.
+ * 열려 있는 창의 머리줄에도 같은 단추가 있다 (2026-12-16) — 그때는 위치에 창 제목을 붙인다.
  * 창 안의 일은 행동 기록에 넣지 않는다 (data-error-report).
  */
 import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import { createPortal } from 'react-dom'
 import html2canvas from 'html2canvas-pro'
 import { sendErrorReport } from '@/apis/errorReport.api'
 import { Modal } from '@/shared/ui/Modal'
@@ -67,7 +69,7 @@ function drawRects(g: CanvasRenderingContext2D, rects: Rect[], imageWidth: numbe
   for (const r of rects) g.strokeRect(r.x, r.y, r.w, r.h)
 }
 
-export function ErrorReportButton({ className, locationLabel }: { className?: string; locationLabel: string }) {
+export function ErrorReportButton({ className, locationLabel, windowTitle }: { className?: string; locationLabel: string; windowTitle?: string }) {
   const [busy, setBusy] = useState(false)
   const [open, setOpen] = useState<{ shot: Shot | null; path: string; label: string } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -77,7 +79,7 @@ export function ErrorReportButton({ className, locationLabel }: { className?: st
     setBusy(true)
     const shot = await captureScreen()
     setBusy(false)
-    setOpen({ shot, path: `${window.location.pathname}${window.location.search}`, label: locationLabel })
+    setOpen({ shot, path: `${window.location.pathname}${window.location.search}`, label: windowTitle ? `${locationLabel} · ${windowTitle} 창` : locationLabel })
   }
 
   return (
@@ -87,16 +89,20 @@ export function ErrorReportButton({ className, locationLabel }: { className?: st
         {busy ? '찍는 중…' : '오류 보고'}
       </button>
       {notice ? <SuccessNotice onDone={() => setNotice(null)}>{notice}</SuccessNotice> : null}
-      {open ? (
-        <ErrorReportModal
-          initial={open}
-          onClose={() => setOpen(null)}
-          onSent={(m) => {
-            setOpen(null)
-            setNotice(m)
-          }}
-        />
-      ) : null}
+      {/* body 에 띄운다 — 다른 창의 머리줄에서 열면 그 창 안에 갇힌다(backdrop-filter). */}
+      {open
+        ? createPortal(
+            <ErrorReportModal
+              initial={open}
+              onClose={() => setOpen(null)}
+              onSent={(m) => {
+                setOpen(null)
+                setNotice(m)
+              }}
+            />,
+            document.body,
+          )
+        : null}
     </>
   )
 }
@@ -218,6 +224,7 @@ function ErrorReportModal({
       {hidden ? null : (
       <Modal
         title="오류 보고"
+        noExtra
         width={960}
         onClose={onClose}
         isDirty={message.trim().length > 0 || rects.length > 0}
@@ -232,7 +239,7 @@ function ErrorReportModal({
           </>
         }
       >
-        <div data-error-report="" style={{ display: 'grid', gap: 10 }}>
+        <div data-error-report="" data-error-report-body="" style={{ display: 'grid', gap: 10 }}>
           <div className={ui.field}>
             <span className={ui.label}>
               화면 캡처 {shot && useShot ? <span className={ui.hint}>— 문제 부분을 끌어서 빨간 네모로 표시하세요</span> : null}

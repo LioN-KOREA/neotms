@@ -2055,6 +2055,9 @@
 .dateInputWrap { position: relative; }
 /* 날짜 칸 안 양쪽 ‹ › — 하루씩 (팀장님 2026-12-04). 칸 글자는 두 단추 사이에. */
 .dateStepWrap { position: relative; display: block; flex: 1 1 auto; min-width: 0; }
+/* 세로로 쌓는 칸 안에서는 늘어나지 않는다 — 옆 칸 설명 글만큼 상자가 커지면 ‹ › 가 아래로 흘러내린다 (팀장님 2026-12-16). */
+.field > .dateStepWrap,
+.filterField > .dateStepWrap { flex: none; }
 .dateStepWrap > input { padding-left: 22px !important; padding-right: 22px !important; }
 .dateStepWrapIcon > input { padding-right: 50px !important; }
 .dateStep {

@@ -67,6 +67,13 @@
   background-position: top left;
 }
 
+.headerEnd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
 .title {
   margin: 0;
   font-size: 13px;

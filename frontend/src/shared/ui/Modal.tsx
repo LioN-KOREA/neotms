@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useRef, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useRef, type ReactNode } from 'react'
 import { askConfirm } from './dialogs'
+import { ModalHeaderExtra } from './modalHeader'
 import styles from './Modal.module.css'
 
 interface ModalProps {
@@ -17,6 +18,8 @@ interface ModalProps {
    * 사용자는 같은 일을 처음부터 다시 한다. 묻는 비용(확인 한 번)이 잃는 비용보다 훨씬 작다.
    */
   isDirty?: boolean
+  /** 머리줄에 [오류 보고] 를 넣지 않는다 (보고 창 자신). */
+  noExtra?: boolean
 }
 
 /** 열린 창 순서 — 맨 끝이 맨 위. */
@@ -28,7 +31,8 @@ const openStack: object[] = []
  * Escape 와 배경 클릭으로 닫히고, 열릴 때 포커스가 패널로 들어온다 — 그렇지 않으면 키보드
  * 사용자는 뒤에 있는 페이지에 그대로 남는다.
  */
-export function Modal({ title, onClose, children, footer, width = 560, isDirty = false }: ModalProps) {
+export function Modal({ title, onClose, children, footer, width = 560, isDirty = false, noExtra = false }: ModalProps) {
+  const headerExtra = useContext(ModalHeaderExtra)
   const panelRef = useRef<HTMLDivElement>(null)
 
   /**
@@ -112,9 +116,12 @@ export function Modal({ title, onClose, children, footer, width = 560, isDirty =
       >
         <header className={styles.header}>
           <h2 className={styles.title}>{title}</h2>
-          <button type="button" className={styles.close} onClick={requestClose} aria-label="닫기">
-            ×
-          </button>
+          <div className={styles.headerEnd}>
+            {noExtra ? null : headerExtra?.(title)}
+            <button type="button" className={styles.close} onClick={requestClose} aria-label="닫기">
+              ×
+            </button>
+          </div>
         </header>
         <div className={styles.body}>{children}</div>
         {footer ? <footer className={styles.footer}>{footer}</footer> : null}
