@@ -40,7 +40,8 @@ import { ImcDashHistoryModal } from './ImcDashHistoryModal'
 import { XlsxDownloadButton } from '@/features/pmsheet/XlsxDownloadButton'
 import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
 import { hiddenGaps } from '@/shared/sheetHide'
-import { applyRowHide, readHiddenRowIds } from '@/shared/sheetHideRows'
+import { readHiddenRowIds } from '@/shared/hiddenRowStore'
+import { applyRowHide } from '@/shared/sheetHideRows'
 
 const RH = 'RH'
 /** 화면 채움 칸의 열·줄 id 머리 (저장하지 않음). */
