@@ -92,9 +92,9 @@ describe("divider wiring (2026-11-30)", () => {
   const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
   test("menu, panel, line, borders while sorted", () => {
     expect(sheet).toContain(`<MenuGlyph kind="divider">〰</MenuGlyph> {props.divider ? '구분선 무늬 바꾸기' : '구분선 추가'} ▸`);
-    expect(sheet).toContain(`<MenuGlyph kind="zone">⤵</MenuGlyph> 구분선 아래로 이동`);
-    expect(sheet).toContain("구분선 위의 별도 관리 프로젝트");
-    expect(sheet).toContain("height: String(r.rowId) === dividerSlot && dividerStyle ? h + Math.round(DIVIDER_H * z) : h");
+    expect(sheet).toContain(`<MenuGlyph kind="zone">⤵</MenuGlyph> 구분선 {props.moveTargets.length > 1`);
+    expect(sheet).toContain("다른 곳의 별도 관리 프로젝트");
+    expect(sheet).toContain("height: dividerAt.has(String(r.rowId)) ? h + Math.round(DIVIDER_H * z) : h");
     expect(sheet).toContain("withGroupEdges(c.style, { l: ci === 0, r: ci === cells.length - 1, t: true, b: true }, color, '2px')");
     expect(sheet).toContain("placeInBlanks(order, plain, freeRows,");
     // 실행취소·재실행은 한 줄로 차례로 — 앞 저장이 끝난 뒤 (2026-12-01)
@@ -541,3 +541,17 @@ test("구분선 메뉴 묶음 (2026-12-15) — 자연·동물 친구들·패턴,
   const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
   expect(sheet).toContain("DIVIDER_STYLES.filter((d) => d.group === group)");
 });
+
+describe('two dividers (팀장님 2026-12-16)', () => {
+  const spans = [
+    { id: 'A', start: 'a1', members: [], end: 'a2', label: { id: 'A' } },
+    { id: 'B', start: 'b1', members: [], end: 'b2', label: { id: 'B' } },
+  ] as never
+  const order = ['j1', 'd1', 'a1', 'a2', 'd2', 'b1', 'b2']
+  it('keeps the other zone as it was', () => {
+    const others = new Set(['d2'])
+    expect(labelsBelow(order, 'd1', spans, others).map((s) => s.id)).toEqual(['A'])
+    expect(relayoutZone(order, 'd1', spans, ['A'], () => true, others)).toEqual(['j1', 'd1', 'a1', 'a2', 'f:-1', 'd2', 'b1', 'b2'])
+    expect(relayoutZone(order, 'd1', spans, ['A', 'B'], () => true, others)).toEqual(['j1', 'd1', 'a1', 'a2', 'f:-1', 'b1', 'b2', 'f:-1', 'd2'])
+  })
+})

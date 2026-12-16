@@ -233,7 +233,8 @@ export function placeInBlanks(
 ): string[] {
   const out = [...order]
   const byPos = new Map(freeRows.map((r) => [r.pos, r]))
-  const div = freeRows.find((r) => r.divider && Number.isInteger(r.pos) && r.pos >= 0)
+  // 일반 행은 맨 위 구분선 위로.
+  const div = freeRows.filter((r) => r.divider && Number.isInteger(r.pos) && r.pos >= 0).sort((a, b) => a.pos - b.pos)[0]
   const divId = div ? freeRowId(div.pos) : null
   const blank = (s: string) => s === 'f:-1' || (isFreeRowId(s) && s !== divId && !blocked(s) && isBlankFreeRow(byPos.get(freePosOf(s))))
   for (const id of ids) {

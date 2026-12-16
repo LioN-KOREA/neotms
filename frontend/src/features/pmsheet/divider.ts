@@ -2,7 +2,8 @@
  * 나의 업무 시트의 구분선 (팀장님 2026-11-30).
  *
  * 별도 관리 프로젝트(라벨)를 모아 두는 구역을 시트 안에 만든다.
- *   * 구분선은 시트에 하나. 우클릭한 행 바로 아래에 긋는다.
+ *   * 구분선은 여러 개 (팀장님 2026-12-16) — 무늬 하나는 한 구분선에만. 우클릭한 행 바로 아래에 긋는다.
+ *     구분선 k 의 구역은 다음 구분선 직전까지.
  *   * 행을 따로 차지하지 않는다 — 구분선 바로 아래 '빈 행'(구역의 맨 윗줄 = 관리행과 띄우는 빈 행 하나)의 위쪽 가장자리에
  *     선을 그린다. 그 빈 줄에 `divider` 표시가 붙어 자리와 함께 움직인다(PmFreeRow.divider). 칸을 합치지 않으므로
  *     필터·정렬과 부딪히지 않는다.
@@ -317,10 +318,17 @@ export function dividerBackground(style: DividerStyle, x: number, z = 1): { back
 export const spanSlots = (s: LabelSpan): string[] => [s.start, ...s.members, s.end]
 
 /** 구분선 아래(구역)에 있는 라벨 — 시작 행이 구분선 줄보다 아래. 화면 순서. */
-export function labelsBelow(order: readonly string[], dividerSlot: string, spans: readonly LabelSpan[]): LabelSpan[] {
+/** `from` 구분선 구역의 끝 — 다음 구분선 자리(없으면 끝). */
+function zoneEnd(order: readonly string[], from: number, others: ReadonlySet<string>): number {
+  for (let i = from + 1; i < order.length; i++) if (others.has(order[i]!)) return i
+  return order.length
+}
+
+export function labelsBelow(order: readonly string[], dividerSlot: string, spans: readonly LabelSpan[], others: ReadonlySet<string> = new Set()): LabelSpan[] {
   const d = order.indexOf(dividerSlot)
   if (d < 0) return []
-  return spans.filter((s) => order.indexOf(s.start) > d).sort((a, b) => order.indexOf(a.start) - order.indexOf(b.start))
+  const e = zoneEnd(order, d, others)
+  return spans.filter((s) => order.indexOf(s.start) > d && order.indexOf(s.start) < e).sort((a, b) => order.indexOf(a.start) - order.indexOf(b.start))
 }
 
 /**
@@ -336,6 +344,7 @@ export function relayoutZone(
   spans: readonly LabelSpan[],
   wanted: readonly string[],
   isLive: (slot: string) => boolean,
+  others: ReadonlySet<string> = new Set(),
 ): string[] {
   const d = order.indexOf(dividerSlot)
   if (d < 0) return [...order]
@@ -345,14 +354,17 @@ export function relayoutZone(
   moving.delete(dividerSlot)
   const above = order.slice(0, d).filter((s) => !moving.has(s))
   // 구역에 있지만 고른 목록에 없는 라벨도 지키려면(목록에서 빠질 일은 없지만) 라벨 아닌 행처럼 아래에 둔다.
-  const rest = order.slice(d + 1).filter((s) => !moving.has(s) && isLive(s))
+  const e = zoneEnd(order, d, others)
+  const rest = order.slice(d + 1, e).filter((s) => !moving.has(s) && isLive(s))
   const zone: string[] = [dividerSlot]
   chosen.forEach((s, i) => {
     if (i > 0) zone.push('f:-1')
     zone.push(...spanSlots(s))
   })
   if (rest.length > 0) zone.push('f:-1', ...rest)
-  return [...above, ...zone]
+  // 다음 구분선부터는 그대로 — 사이에 빈 행 하나를 둔다.
+  const tail = order.slice(e).filter((s) => !moving.has(s))
+  return [...above, ...zone, ...(tail.length > 0 && zone.length > 1 ? ['f:-1'] : []), ...tail]
 }
 
 /**
