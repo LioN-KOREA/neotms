@@ -19,9 +19,21 @@
  * 그 숫자여야 한다. 그래서 섞인 묶음은 금액을 비워 두고 사람이 적게 한다 — 인보이스 창의
  * '합계 옮겨 적기' 가 KRW 가 아닐 때 비활성인 것과 같은 판단이다.
  */
-import { PO_STATES_INVOICEABLE } from '@/apis/neotms.codes'
-import type { PurchaseOrderRow } from '@/apis/neotms.types'
-import { decimalSum } from '@/shared/utils/money'
+/*
+ * 상대 경로다. 이 파일만 `@/` 를 쓰지 않는 이유가 있다.
+ *
+ * 이 모듈은 **테스트가 직접 import 한다**(test/neotms.poinvoice.test.ts). 그런데 루트의
+ * `tsconfig.app.json` — `npm run build` 이자 `cdk deploy` 가 돌리는 검사 — 는 `test/**` 를
+ * 포함하므로 거기서 이 파일까지 따라 들어오고, 루트 설정에는 `@/` 별칭이 없다. 별칭을 쓰면
+ * 화면과 테스트는 멀쩡한데 **배포 직전 타입 검사만** TS2307 로 깨진다.
+ *
+ * 루트 설정에 별칭을 더하는 쪽은 택하지 않았다. 그러면 루트 검사가 프론트엔드 모듈을 따라
+ * 들어가다 결국 React·DOM 에 닿는데, 루트 프로젝트에는 그 타입이 없다(`lib: es2022`). 같은 이유로
+ * `archiveActions.ts` 도 상대 경로를 쓰고 있다 — 테스트가 읽는 프론트엔드 모듈의 규칙이다.
+ */
+import { PO_STATES_INVOICEABLE } from '../../apis/neotms.codes'
+import type { PurchaseOrderRow } from '../../apis/neotms.types'
+import { decimalSum } from '../../shared/utils/money'
 
 export interface InvoiceGroup {
   translatorId: string
