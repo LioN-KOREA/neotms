@@ -3,7 +3,7 @@
  *
  * 열: A 인계 | B 날짜 | C 아지트 | D 담당자 | E 내용 | F 언어 | G PRCODE | H~W 16개 언어 |
  *     X 분량(단어수) | Y 분량(자수) | Z 납기일 | AA 시간 | AB 비고 | AC 경로 | AD 아지트 | AE 구글닥스
- * - 1행: A1 [월별 라벨링] 단추, H~W 는 그 언어 담당 PM (고르면 이름 + 숨은 열쇠 'h1:_pm_<열>' 에 사람 id).
+ * - 1행: A1 [월별 라벨링] 단추, B1(C1 까지) [완료 업무 숨김/표시] 단추(숨은 열쇠 'h1:_hidedone'), H~W 는 그 언어 담당 PM (고르면 이름 + 숨은 열쇠 'h1:_pm_<열>' 에 사람 id).
  * - 2행: 머리글. 아래는 적는 줄 'd1'…
  * - 날짜·납기일: 어떤 날짜 모양이든 'mm/dd' 로 보이고, 전체 날짜는 숨은 열쇠 '<줄>:_dB'·'<줄>:_dZ'.
  * - 월별 라벨링(숨은 열쇠 'h1:_month'): 적은 줄을 날짜 순으로 놓고 달마다 머리행. 값은 옮기지 않는다(보이는 순서만).
@@ -31,8 +31,8 @@ export const KAKAO_LANGS: readonly { col: string; head: string; lang: string }[]
   { col: 'R', head: '베트남', lang: '베트남어' },
   { col: 'S', head: '태국', lang: '태국어' },
   { col: 'T', head: '아랍어', lang: '아랍어' },
-  { col: 'U', head: '스페인어(유럽)', lang: '스페인어(유럽)' },
-  { col: 'V', head: '포르투갈(남미)', lang: '포르투갈어(남미)' },
+  { col: 'U', head: '스페인어(유럽)', lang: '스페인어' },
+  { col: 'V', head: '포르투갈(남미)', lang: '포르투갈어' },
   { col: 'W', head: '말레이시아', lang: '말레이시아어' },
 ]
 const LANG_COLS = new Set(KAKAO_LANGS.map((l) => l.col))
@@ -87,6 +87,7 @@ export const KAKAO_MIN_ROWS = 50
 export const pmKey = (col: string) => `h1:_pm_${col}`
 export const dayKey = (rowId: string, col: string) => `${rowId}:_d${col}`
 export const MONTH_KEY = 'h1:_month'
+export const HIDE_DONE_KEY = 'h1:_hidedone'
 export const handoverKey = (rowId: string, col: string) => `${rowId}|${col}`
 
 export function normalizeKakaoCols(order?: readonly string[]): string[] {
@@ -148,7 +149,9 @@ export function buildKakaoGrid(input: {
 
   const top = empty()
   for (const c of cols) top[c] = { ...top[c]!, base: CENTER }
-  top.A = { text: '', editable: false, base: CENTER, button: { action: 'month', label: month ? '월별 해제' : '월별 라벨링' } }
+  top.A = { text: '', editable: false, base: CENTER, button: { action: 'month', label: month ? '월별 해제' : '월별 라벨링', only: true } }
+  const hideDone = values[HIDE_DONE_KEY] === '1'
+  top.B = { text: '', editable: false, base: CENTER, colspan: 2, button: { action: 'done', label: hideDone ? '완료 업무 표시' : '완료 업무 숨김', only: true } }
   const names = input.staff.map((s) => s.name)
   for (const l of KAKAO_LANGS) top[l.col] = { ...top[l.col]!, choices: names }
   rows.push({ id: 'h1', kind: 'head', fmtRow: 'h1', cells: top })
@@ -225,13 +228,19 @@ export function buildKakaoGrid(input: {
     }
   }
 
-  if (!month) return all
   const isLine = (r: DashRowModel) => r.kind === 'line'
+  // 완료 업무 숨김 — 상태를 적은 언어가 모두 '납품완료' 인 줄 (취소는 세지 않는다). 값은 그대로, 보이기만.
+  const done = (r: DashRowModel) => {
+    const states = KAKAO_LANGS.map((l) => r.cells[l.col]?.text ?? '').filter((s) => s && s !== '취소')
+    return states.length > 0 && states.every((s) => s === '납품완료')
+  }
+  const view = hideDone ? all.filter((r) => !(isLine(r) && done(r))) : all
+  if (!month) return view
   const dayOf = (r: DashRowModel) => fullDay(values, r.id, 'B', input.year)
-  const filled = all.filter(isLine).filter((r) => cols.some((c) => c !== 'A' && !!r.cells[c]?.text))
-  const blank = all.filter(isLine).filter((r) => !filled.includes(r))
+  const filled = view.filter(isLine).filter((r) => cols.some((c) => c !== 'A' && !!r.cells[c]?.text))
+  const blank = view.filter(isLine).filter((r) => !filled.includes(r))
   const sorted = [...filled].sort((a, b) => (dayOf(a) || '9999').localeCompare(dayOf(b) || '9999'))
-  const out = all.filter((r) => !isLine(r))
+  const out = view.filter((r) => !isLine(r))
   let seen = ''
   for (const r of sorted) {
     const ym = dayOf(r).slice(0, 7)

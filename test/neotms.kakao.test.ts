@@ -1,6 +1,6 @@
 import { freshKakaoItems } from '../lambdas/neotms/nodejs/neotms/imcsheet/NeotmsPmKakao'
 import { planKakaoAccept } from '../frontend/src/features/kakao/kakaoAccept'
-import { buildKakaoGrid, expandKakaoRow, fixKakaoEdits, hourText, MONTH_KEY, rowSig } from '../frontend/src/features/kakao/kakaoModel'
+import { buildKakaoGrid, expandKakaoRow, fixKakaoEdits, HIDE_DONE_KEY, hourText, MONTH_KEY, rowSig } from '../frontend/src/features/kakao/kakaoModel'
 import { labelSpans } from '../frontend/src/features/pmsheet/labels'
 import { slotsOf } from '../frontend/src/features/pmsheet/freeRows'
 
@@ -70,6 +70,15 @@ describe('카카오 시트 칸', () => {
     const build = (x: Record<string, string>) => buildKakaoGrid({ mayEdit: true, values: x, staff, year: 2026 }).map((r) => r.id)
     expect(build(v).slice(0, 4)).toEqual(['h1', 'h2', 'd1', 'd2'])
     expect(build({ ...v, [MONTH_KEY]: '1' }).slice(0, 6)).toEqual(['h1', 'h2', 'mon-2026-12', 'd2', 'mon-2027-01', 'd1'])
+  })
+})
+
+describe('카카오 완료 업무 숨김', () => {
+  it('hides only rows whose every entered language is 납품완료, and brings them back', () => {
+    const v = { 'd1:H': '납품완료', 'd1:I': '취소', 'd2:H': '납품완료', 'd2:I': '진행중', 'd3:E': '상태 없음', 'd4:H': '납품완료', 'd4:L': '납품완료' }
+    const ids = (x: Record<string, string>) => buildKakaoGrid({ mayEdit: true, values: x, staff, year: 2026 }).map((r) => r.id).slice(2, 6)
+    expect(ids({ ...v, [HIDE_DONE_KEY]: '1' })).toEqual(['d2', 'd3', 'd5', 'd6'])
+    expect(ids(v)).toEqual(['d1', 'd2', 'd3', 'd4'])
   })
 })
 
