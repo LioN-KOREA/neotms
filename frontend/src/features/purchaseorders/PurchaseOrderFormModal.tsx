@@ -218,9 +218,10 @@ export function PurchaseOrderFormModal({
      * 시각이 생긴다.
      */
     poSday: po ? toDateInputValue(po.poSday) : todayKst(),
-    poSdayTime: po ? (po.poSdayTime ?? '') : nowTimeKst(),
+    // 저장된 시각은 'HH:MM:SS' — 칸은 'HH:MM' 만 읽는다.
+    poSdayTime: po ? (po.poSdayTime ?? '').slice(0, 5) : nowTimeKst(),
     poEday: toDateInputValue(po?.poEday ?? draft?.poEday),
-    poEdayTime: po?.poEdayTime ?? draft?.poEdayTime ?? '',
+    poEdayTime: (po?.poEdayTime ?? draft?.poEdayTime ?? '').slice(0, 5),
     poState: po?.poState ?? PO_STATE_UNAPPROVED,
     poMoneyState: po?.poMoneyState ?? MONEY_STATE_UNPAID,
     poMoneyDay: toDateInputValue(po?.poMoneyDay),

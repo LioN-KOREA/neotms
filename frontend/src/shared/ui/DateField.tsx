@@ -755,6 +755,18 @@ function TimePresets({
 }) {
   const values = DEFAULT_TIMES.map((d, i) => time.presets?.[i] || d)
   const [edit, setEdit] = useState<{ i: number; x: number; y: number; value: string } | null>(null)
+  const open = !!edit
+  // Esc 는 이 작은 창만 닫는다 — 포커스가 어디 있든 뒤의 PO 창까지 가지 않게 먼저 받는다.
+  useEffect(() => {
+    if (!open) return
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      setEdit(null)
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [open])
   const save = () => {
     if (!edit || !edit.value) return
     time.onPresetsChange?.(values.map((v, i) => (i === edit.i ? edit.value : v)))
@@ -784,10 +796,6 @@ function TimePresets({
             <div
               style={{ position: 'fixed', left: Math.min(edit.x, window.innerWidth - 240), top: Math.min(edit.y + 6, window.innerHeight - 120), zIndex: 1300, display: 'flex', gap: 6, alignItems: 'center', padding: 8, background: '#fff', border: '1px solid #c6cbd2', borderRadius: 8, boxShadow: '0 6px 20px rgba(0,0,0,0.18)' }}
               onKeyDown={(e) => {
-                if (e.key === 'Escape') {
-                  e.stopPropagation()
-                  setEdit(null)
-                }
                 if (e.key === 'Enter') {
                   e.preventDefault()
                   e.stopPropagation()
