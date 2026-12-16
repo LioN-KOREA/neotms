@@ -123,6 +123,9 @@ export interface PmLabel {
   prjSynced?: string | null
   /** 월별 머리행 (예전 별도 관리 묶음의 기능). */
   monthly?: boolean
+  /** 납품 완료·홀딩/캔슬 행 숨기기 (팀장님 2026-12-16). `doneOpen` = 시작 행 단추로 펼친 상태. */
+  hideDone?: boolean
+  doneOpen?: boolean
   /** 시작·끝 행과 테두리 색 (팀장님 2026-12-01, ⚙ 에서 고름). 없으면 기본 진한 빨강. */
   color?: string | null
   /** 월별 머리행('26년 12월') 색 (팀장님 2026-12-07, ⚙ 에서 고름). 없으면 기본 주황. */

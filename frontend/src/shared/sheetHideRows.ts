@@ -15,23 +15,31 @@ interface HideRow {
   height?: number
 }
 
-export function applyRowHide<C extends object, R extends HideRow & { cells: C[] }>(rows: readonly R[], hidden: ReadonlySet<string>, show: (ids: string[]) => void): R[] {
+export function applyRowHide<C extends object, R extends HideRow & { cells: C[] }>(rows: readonly R[], hidden: ReadonlySet<string>,
+  show: (ids: string[]) => void,
+  /** 숨기되 화살표를 남기지 않을 줄 (라벨의 완료 행처럼 따로 펼치는 단추가 있는 것). */
+  quiet: ReadonlySet<string> = new Set(),
+): R[] {
   const ids = rows.map((r) => String(r.rowId))
-  if (!ids.some((id) => hidden.has(id))) return [...rows]
-  const gaps = hiddenGaps(ids, (id) => hidden.has(id))
+  if (!ids.some((id) => hidden.has(id) || quiet.has(id))) return [...rows]
+  const gaps = hiddenGaps(ids, (id) => hidden.has(id) || quiet.has(id))
   return rows.flatMap((row, i) => {
     const id = ids[i]!
-    if (hidden.has(id)) return []
+    if (hidden.has(id) || quiet.has(id)) return []
     const cells = row.cells.map((cell) => {
       const c = cell as HideCell
       if (!c.rowspan || c.rowspan <= 1) return cell
-      const block = rows.slice(i, i + c.rowspan).filter((r) => !hidden.has(String(r.rowId)))
+      const block = rows.slice(i, i + c.rowspan).filter((r) => !hidden.has(String(r.rowId)) && !quiet.has(String(r.rowId)))
       if (block.length === c.rowspan) return cell
       const height = block.reduce((n, r) => n + (r.height ?? 0), 0) - 1
       return { ...cell, rowspan: block.length, ...(typeof c.inner?.height === 'number' ? { inner: { ...c.inner, height } } : {}) }
     })
-    const above = gaps.before.get(id)
-    const below = gaps.after.get(id)
+    const manual = (list: string[] | undefined) => {
+      const own = list?.filter((x) => hidden.has(x))
+      return own && own.length > 0 ? own : undefined
+    }
+    const above = manual(gaps.before.get(id))
+    const below = manual(gaps.after.get(id))
     if (above || below) cells[0] = { ...cells[0]!, gapAbove: above ? () => show(above) : undefined, gapBelow: below ? () => show(below) : undefined }
     return [{ ...row, cells }]
   })

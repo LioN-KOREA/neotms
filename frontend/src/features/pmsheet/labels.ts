@@ -18,6 +18,8 @@ export const LABEL_RULE_NAMES: Record<PmLabelRule, string> = { customer: '동일
 export const LABEL_STATES: readonly PmLabelState[] = ['대기', '진행', '완료', '취소']
 /** 이 상태가 되면 라벨 안의 행은 끝난 것으로 본다. */
 export const LABEL_DONE_STATE = '납품 완료'
+/** 라벨의 '완료 행 숨기기' 에 들어가는 진행 상태. */
+export const LABEL_HIDDEN_STATES: ReadonlySet<string> = new Set([LABEL_DONE_STATE, '홀딩/캔슬'])
 /** 시작 행의 '통합 열' — 번역본 도착일부터 감수자까지. */
 export const LABEL_MERGE_FROM = 'trEday'
 export const LABEL_MERGE_TO = 'reviewer'

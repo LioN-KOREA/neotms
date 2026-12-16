@@ -148,6 +148,7 @@ import {
   labelRoles,
   labelSpans,
   layoutWith,
+  LABEL_HIDDEN_STATES,
   LABEL_RULE_NAMES,
   LABEL_RULES,
   moveIntoSpan,
@@ -843,6 +844,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     if (r && col) return cellValue(r, col, { columns, cells, merged: [], inGroup: true, rowNo: 0, overrides }, null).raw
     return freeAt(slot)?.values[key] ?? ''
   }
+  /** 라벨 안의 납품 완료·홀딩/캔슬 행. */
+  const doneRowsOf = (span: LabelSpan): string[] => span.members.filter((m) => LABEL_HIDDEN_STATES.has((rowById.get(m)?.pmState ?? freeAt(m)?.values.pmState ?? '').trim()))
   /** 라벨의 자동 상태와 보이는 상태 — 라벨 안 모든 행이 '납품 완료' 면 완료, 아니면 진행. */
   const labelStateOf = new Map(
     spans.map((s) => {
@@ -2446,8 +2449,16 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         return { ...plain, text: t, raw: t, nonEditable: true, tooltip: '라벨 안 행들의 합계' }
       }
       if (ci === optionCol) {
+        // 완료 행 숨기기 — 통합 칸 오른쪽 끝의 펼치기·접기 (팀장님 2026-12-16).
+        const doneCount = span.label.hideDone ? doneRowsOf(span).length : 0
         return {
           ...plain,
+          ...(doneCount > 0
+            ? {
+                openLabel: `완료 행 ${span.label.doneOpen ? '접기' : '펼치기'} (${String(doneCount)})`,
+                onOpen: () => void patchLabel(span.id, { doneOpen: !span.label.doneOpen }, '완료 행 펼치기·접기'),
+              }
+            : {}),
           text: "⚙",
           muted: labelOptionText(span.label, whenText),
           inner: { justifyContent: "flex-start", textAlign: "left" },
@@ -3037,7 +3048,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
   const hiddenSet = new Set(gridRows.map((r) => String(r.rowId)).filter(isHiddenRow))
   const spanRows = applyMerges(gridRows, [RH, ...columns.map((c) => c.key)], mergeAt, { rows: freezeRows, cols: freezeCols })
-  const viewRows: Row<GridCell>[] = applyRowHide(spanRows, hiddenSet, showRows)
+  const foldedDone = new Set(spans.filter((sp) => sp.label.hideDone && !sp.label.doneOpen).flatMap(doneRowsOf))
+  const viewRows: Row<GridCell>[] = applyRowHide(spanRows, hiddenSet, showRows, foldedDone)
   const gridIndex = new Map(viewRows.map((r, i) => [String(r.rowId), i]))
 
   /* 숨긴 열 화살표 — 열 글자 줄에. */
@@ -3110,7 +3122,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           const divider = DIVIDER_COLOR[line.style]
           cells = cells.map((c) => ({ ...c, style: { ...(c.style ?? {}), border: { ...((c.style?.border as Record<string, unknown>) ?? {}), top: { color: divider, width: '3px', style: 'solid' } } } }))
         }
-        return { height: r.height, hidden: (filtering && !shownIds.has(id)) || isHiddenRow(id), cells }
+        return { height: r.height, hidden: (filtering && !shownIds.has(id)) || isHiddenRow(id) || foldedDone.has(id), cells }
       }),
     ]
     await downloadSheetXlsx(xlsxFileName([mode === 'sales' ? '영업 업무 워크시트' : 'PM 업무 워크시트', sheet.staff.name]), {
@@ -4116,6 +4128,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           onClose={() => setLabelOptions(null)}
           onPlace={(place) => void patchLabel(labelOptions.id, { place }, '라벨 배치')}
           onMonthly={(monthly) => void patchLabel(labelOptions.id, { monthly }, '라벨 월별 정리')}
+          onHideDone={(hideDone) => void patchLabel(labelOptions.id, { hideDone, doneOpen: false }, '완료 행 숨기기')}
           onColor={(color) => void patchLabel(labelOptions.id, { color }, '라벨 색')}
           onMonthColor={(monthColor) => void patchLabel(labelOptions.id, { monthColor }, '라벨 월 머리행 색')}
           onGather={(kind) => void gatherInto(labelOptions.id, kind)}
@@ -4628,6 +4641,7 @@ function LabelOptions(props: {
   onClose: () => void
   onPlace: (place: PmLabelRule | null) => void
   onMonthly: (monthly: boolean) => void
+  onHideDone: (hide: boolean) => void
   onGather: (kind: PmLabelRule) => void
   onColor: (color: string | null) => void
   onMonthColor: (color: string | null) => void
@@ -4674,6 +4688,10 @@ function LabelOptions(props: {
       <label className={css.stateItem} style={{ display: 'flex', alignItems: 'center', gap: 6, borderTop: '1px solid #e3e6ea', marginTop: 4 }}>
         <input type="checkbox" checked={!!props.label?.monthly} onChange={(e) => props.onMonthly(e.target.checked)} />
         월별 정리 (인계일 기준 월별 머리행)
+      </label>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '2px 10px 4px', fontSize: 12.5 }}>
+        <input type="checkbox" checked={!!props.label?.hideDone} onChange={(e) => props.onHideDone(e.target.checked)} />
+        납품 완료·홀딩/캔슬 행 숨기기
       </label>
       {/* 행 색깔 — 시작·끝 행과 테두리 (팀장님 2026-12-01). 팔레트는 도구모음 것 그대로. */}
       <div className={css.stateItem} style={{ display: 'flex', alignItems: 'center', gap: 8, borderTop: '1px solid #e3e6ea', marginTop: 4, cursor: 'default' }}>
