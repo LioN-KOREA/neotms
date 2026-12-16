@@ -4168,7 +4168,7 @@ function RowMenu(props: {
       </button>
       {props.onArchive ? (
         <button type="button" className={css.stateItem} onClick={props.onArchive} title="고른 행을 완료 업무 시트로 옮깁니다 (확인 창이 먼저 뜹니다)">
-          <MenuGlyph kind="move">⇲</MenuGlyph> 선택 행 {n}아카이빙
+          <span aria-hidden="true" style={{ display: 'inline-flex', justifyContent: 'center', minWidth: '1.15em', verticalAlign: 'middle' }}>{TOOL_ICONS.archive}</span> 선택 행 {n}아카이빙
         </button>
       ) : null}
       <div style={{ borderTop: '1px solid #e3e6ea', margin: '4px 0' }} />
