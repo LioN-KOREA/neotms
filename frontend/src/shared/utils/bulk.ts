@@ -26,11 +26,22 @@
  * 요약을 정직하게 적는 것이 이 함수의 존재 이유다. "삭제했습니다" 만 띄우고 세 건이 남아 있으면
  * 담당자는 목록을 새로고침해서야 그 사실을 발견하고, 그때는 이유를 알 수 없다.
  */
-export interface BulkResult {
+export interface BulkResult<T = unknown> {
   /** 성공한 건수. */
   ok: number
   /** 실패한 건수. */
   failed: number
+  /**
+   * 실패한 항목들 그대로.
+   *
+   * 건수만으로는 **다음 동작을 이어서 할 수 없다** (팀장님 2026-12-16). 정산과 동시에 인보이스를
+   * 발행할 때, 정산에 실패한 PO 는 청구서에서 빠져야 한다 — 지급되지 않은 건을 올리면 받지 못할
+   * 돈을 청구한 문서가 번역가에게 간다. 그걸 알려면 어느 건이 실패했는지가 필요하다.
+   *
+   * 쓰지 않는 쪽은 그냥 무시하면 된다. 그래서 선택적 필드가 아니라 **언제나 채워지는** 배열이다 —
+   * 비어 있음이 "실패 없음" 을 뜻하고, 없음이 "모름" 을 뜻하는 일이 없다.
+   */
+  failedItems: T[]
   /**
    * 첫 번째 실패의 오류. 화면이 `ErrorNotice` 로 그대로 내보낸다.
    *
@@ -43,10 +54,11 @@ export interface BulkResult {
 export async function runSequential<T>(
   items: readonly T[],
   run: (item: T) => Promise<unknown>,
-): Promise<BulkResult> {
+): Promise<BulkResult<T>> {
   let ok = 0
   let failed = 0
   let firstError: unknown = null
+  const failedItems: T[] = []
 
   for (const item of items) {
     try {
@@ -54,11 +66,12 @@ export async function runSequential<T>(
       ok += 1
     } catch (error) {
       failed += 1
+      failedItems.push(item)
       if (firstError === null) firstError = error
     }
   }
 
-  return { ok, failed, firstError }
+  return { ok, failed, failedItems, firstError }
 }
 
 /**

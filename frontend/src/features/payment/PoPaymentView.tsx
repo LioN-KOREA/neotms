@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { useProfile, usePurchaseOrders } from '@/apis/queries/neotms.query'
 import {
   useApprovePurchaseOrder,
+  useCreateInvoice,
   useDeletePurchaseOrder,
   useSettlePurchaseOrder,
 } from '@/apis/queries/neotms.mutation'
@@ -21,6 +22,7 @@ import { useRowSelection } from '@/shared/hooks/useRowSelection'
 import { useUrlFilters } from '@/shared/hooks/useUrlFilters'
 import { may } from '@/shared/permissions'
 import {
+  NEOTMS_PERMISSION_INVOICE_CREATE,
   NEOTMS_PERMISSION_PO_APPROVE,
   NEOTMS_PERMISSION_PO_DELETE,
 } from '@/apis/neotms.authorities'
@@ -39,6 +41,8 @@ import ui from '@/shared/ui/ui.module.css'
 import { ALL_ALREADY_APPROVED, approvalPrompt, unapprovedOf } from './poBulkApprove'
 import { SettlementModal } from './SettlementModal'
 import { BulkSettleModal } from './BulkSettleModal'
+import { InvoiceFormModal } from './InvoiceFormModal'
+import { describeSkipped, splitForInvoice, type InvoiceGroup } from './poInvoiceGroups'
 import { ExpenseDocumentModal } from '@/features/purchaseorders/ExpenseDocumentModal'
 import { askConfirmText, showAlert } from '@/shared/ui/dialogs'
 
@@ -111,6 +115,12 @@ export function PoPaymentView() {
   /** 금액 승인·정산 권한. */
   const mayWrite = may(profile, NEOTMS_PERMISSION_PO_APPROVE)
   const mayDelete = may(profile, NEOTMS_PERMISSION_PO_DELETE)
+  /*
+   * 인보이스 발행은 PO 승인과 **다른 권한**이다 (팀장님 2026-12-16). 이 화면에 올 수 있다고 해서
+   * 번역가에게 보낼 청구 문서를 만들 수 있는 것은 아니다 — 번역가 인보이스 화면이 묻는 것과 같은
+   * 질문을 여기서도 묻는다. 서버도 같은 권한으로 막는다(POST /api/v0/invoices).
+   */
+  const mayIssueInvoice = may(profile, NEOTMS_PERMISSION_INVOICE_CREATE)
 
   const pristine = activeCount === 0
   const dateKind = asKind(filters.dateKind)
@@ -133,6 +143,19 @@ export function PoPaymentView() {
    * 문서 하나에 행으로 들어간다.
    */
   const [expenseDoc, setExpenseDoc] = useState<readonly PurchaseOrderRow[] | null>(null)
+
+  /*
+   * 인보이스 발행 (팀장님 2026-12-16). 고른 PO 를 번역가별로 나눠 **차례로** 발행창을 연다.
+   *
+   * 인보이스는 번역가 한 명짜리 문서이므로 여러 번역가를 고르면 문서도 여러 장이다. 한 장씩
+   * 창을 띄우는 이유는 인쇄되는 금액이 실제로 지급될 금액이기 때문이다 — 사람이 한 번은 보고
+   * 넘겨야 한다. 저장하면 다음 번역가로 넘어가고, 창을 닫으면 **거기서 멈춘다**(이미 발행된
+   * 것은 그대로 남는다 — 발행은 각각 독립된 문서다).
+   */
+  const [invoiceQueue, setInvoiceQueue] = useState<{ groups: InvoiceGroup[]; at: number } | null>(null)
+  const [invoiceDone, setInvoiceDone] = useState<string[]>([])
+  /* 정산과 함께 발행할 때만 쓴다 — 창을 거치는 발행은 `InvoiceFormModal` 이 자기 뮤테이션을 쓴다. */
+  const createInvoice = useCreateInvoice()
   const [downloading, setDownloading] = useState(false)
 
   const query: PurchaseOrderListQuery = {
@@ -260,7 +283,7 @@ export function PoPaymentView() {
     setBulkSettle({ targets, skipped: { unapproved: unapproved.length, paid: paid.length, cancelled: cancelled.length } })
   }
 
-  const runBulkSettle = async (day: string) => {
+  const runBulkSettle = async (day: string, alsoInvoice: boolean) => {
     const targets = bulkSettle?.targets ?? []
     setBulkSettle(null)
     setBulkError(null)
@@ -277,8 +300,129 @@ export function PoPaymentView() {
       }),
     )
     setBulkError(result.firstError)
-    setNotice(describeBulk(result, targets.length, '정산완료로 변경'))
+    let message = describeBulk(result, targets.length, '정산완료로 변경')
+
+    /*
+     * 정산과 함께 발행 (팀장님 2026-12-16). **정산이 끝난 뒤**에만 한다.
+     *
+     * 순서가 중요하다. 인보이스에 올릴 수 있는 PO 는 납품·완료 상태여야 하는데, 정산이 그 상태를
+     * '완료' 로 만든다 — 먼저 발행하려 들면 아직 '진행' 인 PO 가 서버에서 거절된다. 그리고 정산에
+     * 실패한 PO 는 **빼고** 발행한다: 지급되지 않은 건을 청구서에 올리면 번역가에게 받지 못할 돈을
+     * 청구한 문서가 간다.
+     */
+    if (alsoInvoice) {
+      const settled = targets.filter((row) => !result.failedItems.includes(row))
+      const issued = await issueInvoicesFor(settled, day)
+      if (issued) message = `${message} ${issued}`
+    }
+    setNotice(message)
     sel.clear()
+  }
+
+  /**
+   * 정산한 PO 로 번역가별 인보이스를 **창 없이** 발행한다 (팀장님 2026-12-16).
+   *
+   * 발행일과 지급일이 모두 정산일이고 입금 상태는 지급완료다 — 이 흐름은 "돈이 이미 나갔다" 를
+   * 기록하는 것이므로, 미입금으로 두면 방금 지급한 건을 누군가 다시 지급 처리해야 한다.
+   *
+   * 금액은 통화가 하나인 묶음에서만 채운다(`splitForInvoice`). 섞여 있으면 인보이스는 만들되
+   * 금액 칸을 비워 두고 누가 적어야 하는지 알린다 — 환산해서 만든 숫자는 지급하기로 한 금액이
+   * 아니다.
+   */
+  const issueInvoicesFor = async (rows: readonly PurchaseOrderRow[], day: string): Promise<string> => {
+    /* 정산이 방금 상태를 바꿨으므로, 손에 든 옛 상태로 거르지 않는다 — `assumeInvoiceable` 주석. */
+    const split = splitForInvoice(rows, { assumeInvoiceable: true })
+    if (split.groups.length === 0) {
+      const note = describeSkipped(split.skipped)
+      return note ? `인보이스는 발행하지 않았습니다 (${note}).` : ''
+    }
+
+    const made: string[] = []
+    const blank: string[] = []
+    let failed = 0
+    for (const group of split.groups) {
+      try {
+        const invoice = await createInvoice.mutateAsync({
+          translatorId: group.translatorId,
+          poIds: group.rows.map((r) => r.id),
+          invDay: day,
+          coinCode: group.coinCode,
+          invSum: group.total,
+          invMoDay: day,
+          invMoSum: group.total,
+          invMoState: MONEY_STATE_PAID,
+          invState: '발행',
+        })
+        made.push(invoice.invTranCode)
+        if (!group.total) blank.push(group.translatorName)
+      } catch (err) {
+        failed += 1
+        setBulkError(err)
+      }
+    }
+
+    const parts = [
+      made.length > 0 ? `인보이스 ${String(made.length)}건 발행 (${made.join(', ')}).` : '',
+      failed > 0 ? `${String(failed)}명은 발행하지 못했습니다.` : '',
+      blank.length > 0 ? `금액을 비워 둔 인보이스: ${blank.join(', ')} — 통화가 섞였거나 금액이 없는 PO 가 있어 합계를 만들지 못했습니다. 금액을 적어 주세요.` : '',
+      describeSkipped(split.skipped) ? `제외: ${describeSkipped(split.skipped)}.` : '',
+    ].filter(Boolean)
+    return parts.join(' ')
+  }
+
+  /**
+   * 선택한 PO 로 인보이스 발행 (팀장님 2026-12-16).
+   *
+   * 고른 것을 번역가별로 나누고, 뺀 것이 있으면 무엇을 왜 뺐는지 먼저 알린 뒤 첫 창을 연다.
+   * 아무것도 남지 않으면 창을 열지 않는다 — 빈 발행창은 "고장" 으로 읽힌다.
+   */
+  const onBulkInvoice = async () => {
+    if (await needPick('인보이스 발행')) return
+    const split = splitForInvoice(sel.selected)
+    const note = describeSkipped(split.skipped)
+    if (split.groups.length === 0) {
+      await showAlert({
+        title: '인보이스 발행',
+        message: '인보이스를 발행할 수 있는 PO 가 없습니다.',
+        detail: note ? `${note} 은(는) 발행할 수 없습니다.` : '납품 또는 완료 상태이면서 아직 청구되지 않은 PO 를 골라 주세요.',
+      })
+      return
+    }
+    if (note) {
+      const ok = await askConfirmText(
+        [
+          `번역가 ${String(split.groups.length)}명에게 인보이스 ${String(split.groups.length)}건을 발행합니다.`,
+          '',
+          `${note} 은(는) 제외합니다.`,
+        ].join('\n'),
+        { title: '인보이스 발행', confirmLabel: '계속' },
+      )
+      if (!ok) return
+    }
+    setInvoiceDone([])
+    setInvoiceQueue({ groups: split.groups, at: 0 })
+  }
+
+  /** 한 장 저장했거나 창을 닫았을 때 — 다음 번역가로 넘기거나, 결과를 알리고 끝낸다. */
+  const advanceInvoice = (saved: string | null) => {
+    const queue = invoiceQueue
+    if (!queue) return
+    const done = saved ? [...invoiceDone, saved] : invoiceDone
+    setInvoiceDone(done)
+    const next = saved ? queue.at + 1 : queue.groups.length
+    if (next < queue.groups.length) {
+      setInvoiceQueue({ ...queue, at: next })
+      return
+    }
+    setInvoiceQueue(null)
+    if (done.length > 0) {
+      const stopped = queue.groups.length - done.length
+      setNotice(
+        `인보이스 ${String(done.length)}건을 발행했습니다 — ${done.join(', ')}.` +
+          (stopped > 0 ? ` 남은 ${String(stopped)}명은 발행하지 않았습니다.` : ''),
+      )
+      sel.clear()
+    }
   }
 
   /** 선택한 PO 미정산 — 정산완료·부분정산이 있으면 경고하고 확인을 받는다. */
@@ -519,6 +663,17 @@ export function PoPaymentView() {
                 >
                   품의 올리기{countSuffix}
                 </button>
+                {mayIssueInvoice ? (
+                  <button
+                    type="button"
+                    className={`${ui.btn} ${ui.btnSm}`}
+                    disabled={busy}
+                    onClick={() => void onBulkInvoice()}
+                    title="고른 PO 로 번역가별 인보이스를 발행합니다"
+                  >
+                    인보이스 발행{countSuffix}
+                  </button>
+                ) : null}
                 <span className={ui.payActionsSep} aria-hidden="true">
                   |
                 </span>
@@ -626,8 +781,31 @@ export function PoPaymentView() {
         <BulkSettleModal
           count={bulkSettle.targets.length}
           skipped={bulkSettle.skipped}
+          invoicePreview={mayIssueInvoice ? splitForInvoice(bulkSettle.targets, { assumeInvoiceable: true }) : null}
           onClose={() => setBulkSettle(null)}
-          onConfirm={(day) => void runBulkSettle(day)}
+          onConfirm={(day, alsoInvoice) => void runBulkSettle(day, alsoInvoice)}
+        />
+      ) : null}
+
+      {invoiceQueue ? (
+        <InvoiceFormModal
+          /*
+           * `key` 가 번역가다. 없으면 다음 번역가로 넘어갈 때 React 가 같은 컴포넌트로 보고
+           * 상태를 그대로 둔다 — 앞 사람의 체크와 금액이 그대로 남은 창이 열린다.
+           */
+          key={invoiceQueue.groups[invoiceQueue.at]!.translatorId}
+          invoice={null}
+          preset={{
+            translator: {
+              id: invoiceQueue.groups[invoiceQueue.at]!.translatorId,
+              title: invoiceQueue.groups[invoiceQueue.at]!.translatorName,
+            },
+            rows: invoiceQueue.groups[invoiceQueue.at]!.rows,
+            coinCode: invoiceQueue.groups[invoiceQueue.at]!.coinCode,
+            step: { index: invoiceQueue.at + 1, total: invoiceQueue.groups.length },
+          }}
+          onClose={() => advanceInvoice(null)}
+          onSaved={(_message, created) => advanceInvoice(created?.invTranCode ?? null)}
         />
       ) : null}
     </div>

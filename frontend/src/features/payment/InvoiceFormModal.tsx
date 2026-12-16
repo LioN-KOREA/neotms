@@ -28,11 +28,35 @@ import { NumberInput } from '@/shared/ui/NumberInput'
  */
 const PO_PAGE = 30
 
+/**
+ * PO 승인·정산에서 고른 PO 로 창을 미리 채운다 (팀장님 2026-12-16).
+ *
+ * 행을 **그대로** 받는다. id 만 받아서 조회에 맡기지 않는 이유는, 아래 `addableQuery` 가 한 번에
+ * 30건만 읽기 때문이다 — 미청구 PO 가 그보다 많은 번역가에서는 고른 PO 가 목록에 없을 수 있고,
+ * 그러면 체크는 되어 있는데 화면에는 안 보이고 합계에도 안 들어간다. 부른 쪽은 이미 그 행들을
+ * 손에 들고 있으므로 넘겨받는 편이 조회 한 번보다 정확하다.
+ */
+export interface InvoicePreset {
+  translator: PickerOption
+  rows: readonly PurchaseOrderRow[]
+  /** 묶음의 통화. 섞여 있으면 생략한다 — 그러면 창은 KRW 로 열리고 사람이 고른다. */
+  coinCode?: string | null
+  /** 여러 번역가를 차례로 발행할 때 제목에 붙는 '2 / 3'. */
+  step?: { index: number; total: number }
+}
+
 interface Props {
   /** null 이면 신규 발행. */
   invoice: InvoiceRow | null
+  /** 신규 발행에서만 쓴다 — 수정에는 이미 명세가 있다. */
+  preset?: InvoicePreset | null
   onClose: () => void
-  onSaved: (message: string) => void
+  /*
+   * 두 번째 인자는 방금 발행한 인보이스다. 여러 장을 차례로 발행하는 쪽이 문서번호를 모아
+   * 결과를 알리기 위해 쓴다 — 안내 문장에서 번호를 다시 뽑아내지 않도록(그 문장은 사람이 읽는
+   * 글이지 자료가 아니다). 수정일 때는 넘기지 않는다.
+   */
+  onSaved: (message: string, created?: InvoiceRow) => void
 }
 
 /**
@@ -71,7 +95,7 @@ interface Props {
  * 적힌 숫자가 우리 PO 합계와 다를 수 있고(원천징수·수수료·협의), 그때 맞아야 하는 쪽은 종이다.
  * 그래서 PO 합계는 참고선으로만 보여 주고, 옮겨 적는 것은 버튼 한 번으로 둔다.
  */
-export function InvoiceFormModal({ invoice, onClose, onSaved }: Props) {
+export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: Props) {
   const isEdit = !!invoice
   const createInvoice = useCreateInvoice()
   const updateInvoice = useUpdateInvoice()
@@ -80,12 +104,13 @@ export function InvoiceFormModal({ invoice, onClose, onSaved }: Props) {
   const [translator, setTranslator] = useState<PickerOption | null>(
     invoice?.translatorId
       ? { id: invoice.translatorId, title: invoice.tranName ?? invoice.translatorId }
-      : null,
+      : (preset?.translator ?? null),
   )
 
   const [form, setForm] = useState({
     invDay: toDateInputValue(invoice?.invDay) || todayKst(),
-    coinCode: invoice?.coinCode ?? 'KRW',
+    /* 미리 채운 발행에서는 고른 PO 의 통화. 전부 USD 인 묶음을 KRW 로 열면 단위가 틀린 문서가 된다. */
+    coinCode: invoice?.coinCode ?? preset?.coinCode ?? 'KRW',
     invSum: invoice?.invSum ?? '',
     invTax: invoice?.invTax ?? '',
     invMoPday: toDateInputValue(invoice?.invMoPday),
@@ -98,8 +123,13 @@ export function InvoiceFormModal({ invoice, onClose, onSaved }: Props) {
   })
   const [dirty, setDirty] = useState(false)
 
-  /** 체크된 PO. 신규에서는 비어 있고, 수정에서는 아래 조회가 끝난 뒤 한 번 채워진다. */
-  const [picked, setPicked] = useState<readonly string[]>([])
+  /**
+   * 체크된 PO. 수정에서는 아래 조회가 끝난 뒤 한 번 채워지고, 미리 채운 발행에서는 처음부터
+   * 고른 것들이 들어 있다.
+   */
+  const [picked, setPicked] = useState<readonly string[]>(() =>
+    invoice ? [] : (preset?.rows.map((r) => r.id) ?? []),
+  )
   /** 수정 모드에서 현재 명세를 picked 에 한 번만 옮겨 넣기 위한 표시. */
   const [seeded, setSeeded] = useState(!isEdit)
 
@@ -130,6 +160,15 @@ export function InvoiceFormModal({ invoice, onClose, onSaved }: Props) {
   const pos = useMemo<readonly PurchaseOrderRow[]>(() => {
     const seen = new Set<string>()
     const out: PurchaseOrderRow[] = []
+    /*
+     * 미리 고른 행이 **맨 앞**이다. 창을 열면 내가 고른 것이 위에 있어야 하고, 30건 조회에
+     * 들어오지 않았더라도 여기 있어야 보이고 합계에도 들어간다(`InvoicePreset` 주석).
+     */
+    for (const row of preset?.rows ?? []) {
+      if (seen.has(row.id)) continue
+      seen.add(row.id)
+      out.push(row)
+    }
     const pages = [
       ...(currentQuery.data?.pages ?? []),
       ...(addableQuery.data?.pages ?? []),
@@ -142,7 +181,7 @@ export function InvoiceFormModal({ invoice, onClose, onSaved }: Props) {
       }
     }
     return out
-  }, [currentQuery.data, addableQuery.data])
+  }, [currentQuery.data, addableQuery.data, preset])
 
   /*
    * 수정 모드의 초기 체크. 조회가 끝나는 시점에 한 번만 한다.
@@ -206,7 +245,7 @@ export function InvoiceFormModal({ invoice, onClose, onSaved }: Props) {
     } else {
       const input: InvoiceInput = { ...common, translatorId: translator.id }
       const made = await createInvoice.mutateAsync(input)
-      onSaved(`인보이스 ${made.invTranCode} 를 발행했습니다. (PO ${picked.length}건)`)
+      onSaved(`인보이스 ${made.invTranCode} 를 발행했습니다. (PO ${picked.length}건)`, made)
     }
     onClose()
   }
@@ -215,7 +254,13 @@ export function InvoiceFormModal({ invoice, onClose, onSaved }: Props) {
 
   return (
     <Modal
-      title={isEdit ? '인보이스 수정' : '인보이스 발행'}
+      title={
+        isEdit
+          ? '인보이스 수정'
+          : preset?.step
+            ? `인보이스 발행 — ${preset.translator.title} (${String(preset.step.index)} / ${String(preset.step.total)})`
+            : '인보이스 발행'
+      }
       onClose={onClose}
       isDirty={dirty && !pending}
       width={900}

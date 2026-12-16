@@ -13,8 +13,9 @@
 //      with no message, months later, on somebody's slow hotel wifi.
 //   3. **A partly-uploaded set.** A 지출결의서 that reaches an approver with three of its five
 //      receipts, and nothing saying two are missing, is worse than one that was never raised.
-//   4. **`pAttachedFile[]` in the posted body.** The ids have to survive into the form the same
-//      way `pTitle` does; an id in the wrong shape attaches nothing and still answers 200.
+//   4. **`pAttahcedFile[]` in the posted body.** The ids have to survive into the form the same
+//      way `pTitle` does; an id in the wrong shape attaches nothing and still answers 200. The
+//      misspelling is Hiworks' own - see the test, which asserts it deliberately.
 //
 // The uploads are driven through the `sourceOf` seam, so nothing here opens a bucket: what is under
 // test is the scheduling, the ordering and the refusals, none of which is about S3.
@@ -268,7 +269,19 @@ describe("품의 첨부파일 — what the document carries", () => {
     }
 
     const form = new URLSearchParams(body);
+    /*
+     * `pAttahcedFile`, NOT `pAttachedFile`. The `ch` is transposed, and that is HIWORKS' spelling
+     * rather than ours - commit ffc20ad ("fixup the url-encoded form data parameter") exists for
+     * nothing else, so the name was read off a real request. Correcting the typo would send a
+     * parameter their server ignores, and a document with no attachments still answers 200: the
+     * failure would be silent, and would look like the upload having gone wrong rather than the
+     * name.
+     *
+     * Asserted with the misspelling on purpose, so that "fixing" it fails here instead of in
+     * somebody's approval queue.
+     */
     expect(form.getAll("pAttahcedFile[]")).toEqual(["101", "102"]);
+    expect(body).not.toContain("pAttachedFile");
     /* And the rest of the document is untouched by the attachments. */
     expect(form.get("pTitle")).toBe("지출결의서 - 첨부 시험");
     expect(form.get("pContent")).toBe("<table></table>");
@@ -304,7 +317,7 @@ describe("품의 첨부파일 — what the document carries", () => {
     } finally {
       globalThis.fetch = realFetch;
     }
-    expect(body).not.toContain("pAttachedFile");
+    expect(body).not.toContain("pAtta");
     expect(body).not.toContain("&&");
     expect([...new URLSearchParams(body).keys()].filter((k) => !k.startsWith("p"))).toEqual([]);
   });
