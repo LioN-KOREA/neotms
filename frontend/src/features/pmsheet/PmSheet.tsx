@@ -1415,7 +1415,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       const when = handoverOf(sp.start) ?? sp.members.map(handoverOf).filter((d): d is string => !!d).sort()[0] ?? null
       const color = sp.label.color || GROUP_COLOR
       // 묶음 모양을 그대로 — 자리(시작·행)마다 표시를 남기고, 끝에는 끝 띠 한 줄.
-      const marked = (item: PmArchiveItem, role: 'start' | 'row'): PmArchiveItem => ({ ...item, cells: { ...item.cells, [ARCHIVE_LABEL_KEY]: labelCell({ id: sp.id, role, color }) } })
+      const marked = (item: PmArchiveItem, role: 'start' | 'row'): PmArchiveItem => ({ ...item, cells: { ...item.cells, [ARCHIVE_LABEL_KEY]: labelCell({ id: sp.id, role, color, ...(role === 'start' ? { label: sp.label } : {}) }) } })
       ;[sp.start, ...sp.members].forEach((slot, i) => {
         const style = i === 0 ? labelArchiveStyle(color) : undefined
         const role = i === 0 ? 'start' : 'row'

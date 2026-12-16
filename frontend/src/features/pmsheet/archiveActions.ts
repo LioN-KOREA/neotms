@@ -13,7 +13,8 @@
  * 이 파일은 화면 코드를 가져오지 않는다 — 서버 테스트가 그대로 시험한다.
  */
 import type { PmFreeRow, PmStyle } from '../../apis/pmsheet.types'
-import { applySlots, layoutPositions, liveFreeRows, placeInBlanks, slotsOf } from './freeRows'
+import { applySlots, freePosOf, freeRowId, isBlankFreeRow, isFreeRowId, layoutPositions, liveFreeRows, placeInBlanks, slotsOf } from './freeRows'
+import { ARCHIVE_LABEL_KEY } from './archiveLabel'
 
 /** 열의 종류만 — sheetColumns 를 가져오지 않으려고. */
 export interface ColumnKind {
@@ -72,6 +73,7 @@ export function freeRowOfArchive(row: ArchiveRowLike, columns: readonly ColumnKi
   const rowStyle = isEmptyStyle(row.rowStyle) ? null : row.rowStyle
   const keys = new Set([...columns.map((c) => c.key), ...Object.keys(row.cells)])
   keys.delete('rowNo')
+  keys.delete(ARCHIVE_LABEL_KEY)
   for (const key of keys) {
     const cell = row.cells[key]
     const v = cell ? rawOfShown(byKey.get(key), cell.t, row.archivedAt) : ''
@@ -122,6 +124,48 @@ export function planLanding(
   const marks = Array.from({ length: n }, (_v, i) => `n:${String(i)}`)
   const order = placeInBlanks(slotsOf(posOf, live), marks, live)
   const slots = marks.map((m) => order.indexOf(m))
+  const r = applySlots(order.map((s) => (s.startsWith('n:') ? 'f:-1' : s)), live)
+  return { slots, jobPos: r.jobPos, freeRows: r.freeRows }
+}
+
+/**
+ * 라벨 묶음이 있는 [내 업무 이동] 자리 (팀장님 2026-12-16). `units` = 차례대로 옮길 덩어리의 행 수
+ * (라벨 묶음은 시작~끝 전부, 낱개 행은 1). 묶음은 **이어진** 빈 줄이 있어야 한다(사이에 다른 행이 끼면 라벨에
+ * 섞이므로) — 구분선 위에서 첫 자리, 없으면 구분선 바로 위에 끼운다. 낱개 행은 `planLanding` 과 같은 규칙.
+ * `blocked` = 이미 있는 라벨 안의 자리.
+ */
+export function planRestore(
+  jobs: readonly { jobId: string; ordNo: number | null; mergedInto?: string | null }[],
+  freeRows: readonly PmFreeRow[] | undefined,
+  units: readonly number[],
+  blocked: (slot: string) => boolean = () => false,
+): { slots: number[]; jobPos: Map<string, number>; freeRows: PmFreeRow[] } {
+  const ids = new Set(jobs.map((j) => j.jobId))
+  const top = jobs.filter((j) => !(j.mergedInto && ids.has(j.mergedInto)))
+  const live = liveFreeRows(freeRows)
+  const { posOf } = layoutPositions(top.map((j) => ({ jobId: j.jobId, ordNo: j.ordNo })), live)
+  let order = slotsOf(posOf, live)
+  const byPos = new Map(live.map((r) => [r.pos, r]))
+  const div = live.filter((r) => r.divider).sort((a, b) => a.pos - b.pos)[0]
+  const divId = div ? freeRowId(div.pos) : null
+  const blank = (s: string | undefined) => s === undefined || s === 'f:-1' || (isFreeRowId(s) && s !== divId && !blocked(s) && isBlankFreeRow(byPos.get(freePosOf(s))))
+  const marks = units.map((n, u) => Array.from({ length: n }, (_v, i) => `n:${String(u)}:${String(i)}`))
+  // 묶음 먼저 — 낱개가 묶음 자리를 쪼개지 않게.
+  for (const block of marks.filter((m) => m.length > 1)) {
+    const d = divId ? order.indexOf(divId) : -1
+    const last = d >= 0 ? d - block.length : order.length
+    let at = -1
+    for (let i = 0; i <= last && at < 0; i += 1) if (block.every((_m, k) => blank(order[i + k]))) at = i
+    if (at >= 0) order.splice(at, block.length, ...block)
+    else order.splice(d >= 0 ? d : order.length, 0, ...block)
+  }
+  order = placeInBlanks(
+    order,
+    marks.filter((m) => m.length === 1).map((m) => m[0]!),
+    live,
+    blocked,
+  )
+  const slots = marks.flat().map((m) => order.indexOf(m))
   const r = applySlots(order.map((s) => (s.startsWith('n:') ? 'f:-1' : s)), live)
   return { slots, jobPos: r.jobPos, freeRows: r.freeRows }
 }

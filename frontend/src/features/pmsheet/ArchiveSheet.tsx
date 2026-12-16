@@ -21,17 +21,20 @@ import {
   writePmPref,
   type PmArchiveRow,
   type PmFreeRow,
+  type PmLabel,
   type PmStyle,
 } from '@/apis/pmsheet.api'
 import { askConfirm } from '@/shared/ui/dialogs'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { todayKst } from '@/shared/utils/format'
-import { COPY_REMARK, COPY_STATE, freeRowOfArchive, planLanding } from './archiveActions'
+import { COPY_REMARK, COPY_STATE, freeRowOfArchive, planRestore } from './archiveActions'
 import { archiveLines, defaultCollapsed, visibleLines } from './archiveModel'
 import { TOOL_ICONS } from './menuIcons'
 import { buildColumns, mergeStyle, type SheetMode } from './sheetColumns'
 import css from './PmSheet.module.css'
-import { archiveLabelOf, orphanBands } from './archiveLabel'
+import { archiveLabelOf, withWholeGroups } from './archiveLabel'
+import { labelSpans } from './labels'
+import { layoutPositions, liveFreeRows, slotsOf } from './freeRows'
 import { useTableHide } from './useTableHide'
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -148,13 +151,16 @@ export function ArchiveSheet(props: {
   }
   const run = async (mode: 'move' | 'copy', list: readonly PmArchiveRow[]) => {
     if (list.length === 0 || busy) return
-    const n = String(list.length)
+    // 라벨 묶음의 행을 옮기면 묶음 전체가 라벨 그대로 (팀장님 2026-12-16). 추가 업무는 고른 행만 낱개로.
+    const chosen = mode === 'move' ? withWholeGroups(rows, list) : list
+    const n = String(chosen.filter((r) => !isBand(r)).length)
+    const grouped = mode === 'move' && chosen.some((r) => !!archiveLabelOf(r.cells))
     const ok = await askConfirm(
       mode === 'move'
         ? {
             title: '내 업무 이동',
             message: `${n}건을 내 업무로 옮깁니다.`,
-            detail: '완료 업무에서는 지워지고, 내 업무의 구분선 위 첫 빈 행(없으면 구분선 바로 위)에 놓입니다. 진행 상태는 그대로(납품 완료)입니다.',
+            detail: '완료 업무에서는 지워지고, 내 업무의 구분선 위 첫 빈 행(없으면 구분선 바로 위)에 놓입니다. 진행 상태는 그대로(납품 완료)입니다.' + (grouped ? ' 별도관리 프로젝트는 묶음 전체가 라벨 그대로 돌아옵니다.' : ''),
             confirmLabel: '옮기기',
           }
         : {
@@ -167,44 +173,64 @@ export function ArchiveSheet(props: {
     if (!ok) return
     setBusy(true)
     try {
-      const items = inOrder(list)
+      const items = inOrder(chosen)
       const fresh = await fetchSheetOf(sheetMode, props.staffId)
       // 이동·추가 업무 모두 위에서부터 구분선 위의 첫 전체 공란 행 — 없으면 구분선 바로 위에 끼운다 (팀장님 2026-12-15).
-      const plan = planLanding(fresh.rows, fresh.prefs.view?.freeRows, items.length)
+      // 라벨 묶음은 이어진 자리가 필요하다.
+      const groupOf = (r: PmArchiveRow) => (mode === 'move' ? (archiveLabelOf(r.cells)?.id ?? null) : null)
+      const units: { group: string | null; rows: PmArchiveRow[] }[] = []
+      for (const r of items) {
+        const group = groupOf(r)
+        const same = group ? units.find((u) => u.group === group) : undefined
+        if (same) same.rows.push(r)
+        else units.push({ group, rows: [r] })
+      }
+      const view = fresh.prefs.view ?? {}
+      const liveFree = liveFreeRows(view.freeRows)
+      const { posOf } = layoutPositions(fresh.rows.map((j) => ({ jobId: j.jobId, ordNo: j.ordNo })), liveFree)
+      const insideLabel = new Set(labelSpans(slotsOf(posOf, liveFree), liveFree, view.labels).flatMap((sp) => sp.members))
+      const plan = planRestore(fresh.rows, view.freeRows, units.map((u) => u.rows.length), (slot) => insideLabel.has(slot))
       const slots = plan.slots
       const today = todayKst()
       const made: PmFreeRow[] = []
       const jobs: { id: string; jobId: string; pos: number }[] = []
       const freeIds: string[] = []
-      items.forEach((r, i) => {
+      const restored: PmLabel[] = []
+      units.flatMap((u) => u.rows).forEach((r, i) => {
         const pos = slots[i]!
-        if (mode === 'move' && r.jobId) jobs.push({ id: r.id, jobId: r.jobId, pos })
+        const mark = mode === 'move' ? archiveLabelOf(r.cells) : null
+        if (mark?.role === 'start') restored.push({ ...(mark.label ?? { id: mark.id, color: mark.color }), jobId: r.jobId ?? null })
+        if (mode === 'move' && r.jobId) {
+          jobs.push({ id: r.id, jobId: r.jobId, pos })
+          return
+        }
+        if (mode === 'move') freeIds.push(r.id)
+        if (mark?.role === 'end') made.push({ pos, values: {}, label: { id: mark.id, role: 'end' } })
         else {
-          made.push(freeRowOfArchive(r, kinds, pos, mode === 'copy' ? { today } : null))
-          if (mode === 'move') freeIds.push(r.id)
+          // 시작 행의 색칠은 라벨이 다시 입힌다 — 칸 서식으로 남기지 않는다.
+          const free = freeRowOfArchive(mark?.role === 'start' ? { ...r, rowStyle: {} } : r, kinds, pos, mode === 'copy' ? { today } : null)
+          made.push(mark?.role === 'start' ? { ...free, label: { id: mark.id, role: 'start' } } : free)
         }
       })
       // 빈 줄을 먼저 쓰고 그다음 보관 행을 지운다 — 중간에 끊겨도 잃지 않게(두 군데 남을 뿐).
       // 구분선 위에 끼웠으면 아래 행(빈 줄·작업)이 한 줄씩 밀린 배치까지 함께 저장한다.
       const shifted = fresh.rows.filter((j) => plan.jobPos.has(j.jobId) && plan.jobPos.get(j.jobId) !== j.ordNo).map((j) => ({ jobId: j.jobId, ordNo: plan.jobPos.get(j.jobId)! }))
       const nextFree = [...plan.freeRows, ...made]
-      if (made.length > 0 || JSON.stringify(plan.freeRows) !== JSON.stringify(fresh.prefs.view?.freeRows ?? [])) {
-        await writePmPref(owner, prefKindFor(sheetMode, 'view'), { ...(fresh.prefs.view ?? {}), freeRows: nextFree })
+      if (made.length > 0 || restored.length > 0 || JSON.stringify(plan.freeRows) !== JSON.stringify(view.freeRows ?? [])) {
+        const labels = [...(view.labels ?? []).filter((l) => !restored.some((x) => x.id === l.id)), ...restored]
+        await writePmPref(owner, prefKindFor(sheetMode, 'view'), { ...view, freeRows: nextFree, ...(restored.length > 0 ? { labels } : {}) })
       }
       if (jobs.length > 0) await undoArchivePmRows(owner, jobs.map((j) => j.id), jobs.map((j) => j.jobId))
       const ordered = [...shifted, ...jobs.map((j) => ({ jobId: j.jobId, ordNo: j.pos }))]
       if (ordered.length > 0) await orderPmRows(owner, ordered)
       if (freeIds.length > 0) await undoArchivePmRows(owner, freeIds, [])
-      // 묶음이 통째로 빠지면 끝 띠도 지운다.
-      const bands = mode === 'move' ? orphanBands(rows, new Set(items.map((r) => r.id))) : []
-      if (bands.length > 0) await undoArchivePmRows(owner, bands, [])
       if (mode === 'move') setPicked(new Set([...picked].filter((x) => !list.some((r) => r.id === x))))
       await Promise.all([
         qc.invalidateQueries({ queryKey: sheetKeyOf(sheetMode, props.staffId) }),
         qc.invalidateQueries({ queryKey: pmKeys.archive(props.staffId, sheetMode) }),
       ])
       props.onNotice?.(mode === 'move' ? `${n}건을 내 업무로 옮겼습니다.` : `${n}건을 내 업무에 복사했습니다.`)
-      props.onLanded?.(items.map((_r, i) => slots[i]!))
+      props.onLanded?.(slots)
     } catch (err) {
       props.onError?.(messageOf(err))
     } finally {
