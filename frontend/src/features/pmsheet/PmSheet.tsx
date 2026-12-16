@@ -3811,7 +3811,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           title={pickedMode ? '선택 행 아카이빙' : '아카이빙'}
           message={
             pickedMode
-              ? `고른 ${String(archiveHeads.length + archiveFrees.length)}행을 완료 업무 시트로 보낼까요?`
+              ? `고른 ${String(archiveCount)}행을 완료 업무 시트로 보낼까요?`
               : mode === 'sales'
                 ? `조건에 맞는 ${String(archiveCount)}행을 완료 업무 시트로 보낼까요?`
                 : '완료된 업무를 완료 업무 시트로 보내시겠습니까?'
