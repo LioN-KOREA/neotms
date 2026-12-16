@@ -153,7 +153,7 @@ export interface DashCellModel extends GridCellModel {
   /** 한 번 누르면 화면이 여는 창 — ImcDashGrid onCellAction 의 action (더블클릭은 직접 입력). */
   quick?: string
   /** 칸 오른쪽 단추 — 누르면 onCellAction (예: 데일리리스트 언어 [입력]). */
-  button?: { action: string; label: string }
+  button?: { action: string; label: string; only?: boolean }
 }
 
 /** 칸 고치기 다듬기 (데일리리스트, 2026-12-15) — 고친 칸들을 받아 고칠 칸·숨은 열쇠 값을 돌려준다. */

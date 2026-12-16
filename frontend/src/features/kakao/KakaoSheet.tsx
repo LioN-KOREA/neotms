@@ -2,7 +2,7 @@
  * PM 공용시트 "카카오" (팀장님 2026-12-16) — PM 모두가 함께 쓰는 시트 한 장.
  *
  * 시트 엔진은 대시보드와 같은 ImcDashGrid (실행취소·서식·열 숨기기·엑셀 받기·셀 수정 기록), 칸 배치는 kakaoModel.ts.
- * 여기서는 단추 둘만: A1 [월별 라벨링], 인계 열 [인계].
+ * 여기서는 단추 셋: A1 [월별 라벨링], B1 [완료 업무 숨김/표시], 인계 열 [인계].
  */
 import { useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
@@ -12,7 +12,7 @@ import { askConfirm } from '@/shared/ui/dialogs'
 import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import ui from '@/shared/ui/ui.module.css'
 import { ImcDashGrid, type DashCellAction, type DashGridApi } from '@/features/imcdash/ImcDashGrid'
-import { expandKakaoRow, kakaoSpec, MONTH_KEY } from './kakaoModel'
+import { expandKakaoRow, HIDE_DONE_KEY, kakaoSpec, MONTH_KEY } from './kakaoModel'
 
 export function KakaoSheet() {
   const q = usePmKakao()
@@ -64,6 +64,7 @@ export function KakaoSheet() {
 
   const onAction = (act: DashCellAction) => {
     if (act.action === 'month') api.current?.writeKeys('월별 라벨링', { [MONTH_KEY]: act.values[MONTH_KEY] === '1' ? '' : '1' })
+    else if (act.action === 'done') api.current?.writeKeys('완료 업무 숨김', { [HIDE_DONE_KEY]: act.values[HIDE_DONE_KEY] === '1' ? '' : '1' })
     else if (act.action === 'handover') void handover(act)
   }
 

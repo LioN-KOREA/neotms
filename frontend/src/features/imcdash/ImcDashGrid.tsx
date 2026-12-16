@@ -970,6 +970,7 @@ export function ImcDashGrid({
         const action = m.button.action
         cell.onOpen = () => onCellAction({ rowId: row.id, col, action, x: 0, y: 0, values })
         cell.openLabel = m.button.label
+        if (m.button.only) cell.buttonOnly = true // 글 자리 없이 단추만 — 칸 맞춤대로 놓인다
       }
       if (m.copy) {
         const text = m.copy
