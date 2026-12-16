@@ -75,6 +75,8 @@ import { SheetCellTemplate, SheetHeaderTemplate, selectWholeSheet, type SheetCel
 import { formatDate } from '@/shared/utils/format'
 import { asNumber, dayState, formatHour, formatSheetDate, hourState, isYmd, parseHour, parseSheetDate, todayYmd, toYmd } from './sheetFormat'
 import { isFormula } from './sheetFormula'
+import { computeTyped } from './sheetCompute'
+import { wantsOperand } from '@/shared/sheetArithmetic'
 import {
   BLANK,
   buildEntries,
@@ -1971,8 +1973,10 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       if (!row || !column || column.key === 'pmState') return false
       return APPEND_KEYS.has(column.key) || isEditable(column, row)
     },
-    commit: (text) => {
+    commit: (typed) => {
       if (!cellAt) return
+      const text = computed(cellAt.rowId, cellAt.colKey, typed)
+      if (text === null) return
       if (isFreeRowId(cellAt.rowId)) {
         writeFree([{ pos: freePosOf(cellAt.rowId), colKey: cellAt.colKey, text }])
         return
@@ -2076,14 +2080,16 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       if (String(change.columnId) === RH) continue
       if (isFreeRowId(String(change.rowId))) {
         const next = change.newCell as unknown as SheetCell
-        free.push({ pos: freePosOf(String(change.rowId)), colKey: String(change.columnId), text: next.raw ?? next.text ?? '' })
+        const value = computed(String(change.rowId), String(change.columnId), next.raw ?? next.text ?? '')
+        if (value !== null) free.push({ pos: freePosOf(String(change.rowId)), colKey: String(change.columnId), text: value })
         continue
       }
       const row = rowById.get(String(change.rowId))
       const column = columnOf(String(change.columnId))
       if (!row || !column || (change.newCell as { type: string }).type !== 'sheet') continue
       const next = change.newCell as unknown as SheetCell
-      list.push({ row, column, text: next.raw ?? next.text, tid: next.pickedId ?? null })
+      const value = computed(row.jobId, column.key, next.raw ?? next.text)
+      if (value !== null) list.push({ row, column, text: value, tid: next.pickedId ?? null })
     }
     if (free.length > 0) writeFree(free)
     if (list.length === 0) return
@@ -2109,10 +2115,39 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     })
   }
 
+  /** 지금 화면의 (열, 행) 칸 글자 — 열은 A=0, 행은 왼쪽 번호-1. */
+  const shownAt = (col: number, row: number): string => {
+    const i = headNos.indexOf(row + 1)
+    const cell = i < 0 ? undefined : (gridRows[i]?.cells[col + 1] as SheetCell | undefined)
+    return cell?.text ?? ''
+  }
+
+  /** 친 글이 수식이면 계산한 값 (팀장님 2026-12-16). 계산할 수 없으면 알리고 null — 칸은 그대로 둔다. */
+  const computed = (rowId: string, colKey: string, text: string): string | null => {
+    const col = columns.findIndex((c) => c.key === colKey)
+    const at = gridRows.findIndex((r) => String(r.rowId) === rowId)
+    const rowNo = headNos[at] ?? null
+    const res = computeTyped(text, {
+      keepLive: !isFreeRowId(rowId) && isCustomKey(colKey),
+      self: rowNo === null || col < 0 ? null : { col, row: rowNo - 1, label: columns[col]!.label },
+      cell: shownAt,
+      named: (label) => {
+        const i = columns.findIndex((c) => c.label === label)
+        return i < 0 || rowNo === null ? null : shownAt(i, rowNo - 1)
+      },
+    })
+    if (res.ok) return res.text
+    onError(`'${text.trim()}' 을(를) 계산할 수 없습니다 — ${res.reason}`)
+    return null
+  }
+
+  /** 방금 누른 칸으로 넣은 주소 — 곧바로 다른 칸을 누르면 바꿔 넣는다. */
+  const pickedRef = useRef<{ input: Element; start: number; end: number; value: string; cell: Element } | null>(null)
+
   /**
-   * 수식을 쓰는 중에 다른 칸을 누르면 그 열의 `[열 이름]` 을 커서 자리에 넣는다 (팀장님 2026-12-08).
-   * 칸 안 입력란이든 위 데이터 줄이든, `=` 로 시작하는 글을 고치는 중일 때만. 수식은 같은 행의 열을
-   * 가리키므로(sheetFormula) 어느 행을 눌러도 열 이름만 들어간다. 누른 칸으로 포커스가 옮겨 가지 않게 막는다.
+   * 수식을 쓰는 중에 다른 칸을 누르면 그 칸 주소(I1)를 커서 자리에 넣는다 (팀장님 2026-12-16, 엑셀처럼 — 연산자·괄호 뒤에서만).
+   * 직접 추가한 열에서 같은 행의 칸을 누르면 전처럼 `[열 이름]` (행마다 따라 계산하는 수식, 2026-12-08).
+   * 칸 안 입력란이든 위 데이터 줄이든 같다. 누른 칸으로 포커스가 옮겨 가지 않게 막는다.
    */
   const insertFormulaRef = (e: ReactPointerEvent<HTMLDivElement> | ReactMouseEvent<HTMLDivElement>) => {
     const active = document.activeElement
@@ -2120,15 +2155,32 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     if (!active.value.trimStart().startsWith('=')) return
     const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-cell-colidx]')
     if (!cell || cell.contains(active)) return
-    const col = gridColumns[Number(cell.dataset.cellColidx)]
-    const column = col ? columnOf(String(col.columnId)) : null
-    if (!column) return
+    const last = pickedRef.current
+    // 같은 누름의 mousedown — pointerdown 에서 이미 넣었다.
+    if (e.type === 'mousedown' && last?.cell === cell && last.input === active && last.value === active.value) {
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
+    const col = Number(cell.dataset.cellColidx) - 1
+    const column = columns[col]
+    // 표의 0·1 번 줄은 열 글자·머리글.
+    const at = Number(cell.dataset.cellRowidx) - 2
+    const rowNo = headNos[at] ?? null
+    if (!column || rowNo === null) return
+    let start = active.selectionStart ?? active.value.length
+    let end = active.selectionEnd ?? start
+    if (last && last.input === active && last.value === active.value && start === last.end) {
+      start = last.start
+      end = last.end
+    } else if (!wantsOperand(active.value, start)) return
     e.preventDefault()
     e.stopPropagation()
     if (e.type !== 'pointerdown') return
-    const start = active.selectionStart ?? active.value.length
-    const end = active.selectionEnd ?? start
-    active.setRangeText(`[${column.label}]`, start, end, 'end')
+    const sameRowCustom = !!cellAt && !isFreeRowId(cellAt.rowId) && isCustomKey(cellAt.colKey) && String(gridRows[at]?.rowId) === cellAt.rowId
+    const ref = sameRowCustom ? `[${column.label}]` : `${columnLetter(col)}${String(rowNo)}`
+    active.setRangeText(ref, start, end, 'end')
+    pickedRef.current = { input: active, start, end: start + ref.length, value: active.value, cell }
     // 제어 입력란(React)이 바뀐 글을 받도록 input 이벤트를 보낸다.
     active.dispatchEvent(new Event('input', { bubbles: true }))
   }
@@ -3278,9 +3330,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       fxEditable = true
     } else fxValue = fxEntry.label
   }
-  const commitFx = (text: string) => {
+  const commitFx = (typed: string) => {
     setFxDraft(null)
-    if (!fxEntry || !fxColumn || !fxEditable || text === fxValue) return
+    if (!fxEntry || !fxColumn || !fxEditable || !cellAt || typed === fxValue) return
+    const text = computed(cellAt.rowId, fxColumn.key, typed)
+    if (text === null) return
     if (fxEntry.kind === 'data') void applyValues([{ row: fxEntry.row, column: fxColumn, text }])
     else if (fxEntry.kind === 'free') writeFree([{ pos: fxEntry.pos, colKey: fxColumn.key, text }])
   }
@@ -3486,7 +3540,6 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           enableColumnSelection
           enableFillHandle
           enableColumnResizeOnAllHeaders
-          moveRightOnEnter
         />
         <CopyMarquee />
       </div>
