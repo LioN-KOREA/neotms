@@ -1,3 +1,4 @@
+import { archiveLines as linesForFilter, filterLines } from '../frontend/src/features/pmsheet/archiveModel'
 import { archiveLabelOf, labelCell, withWholeGroups } from '../frontend/src/features/pmsheet/archiveLabel'
 import { freeRowOfArchive, planRestore } from '../frontend/src/features/pmsheet/archiveActions'
 import { archiveLines } from '../frontend/src/features/pmsheet/archiveModel'
@@ -37,5 +38,20 @@ describe('labelled group in the completed sheet', () => {
   it('does not write the mark into the restored row', () => {
     const made = freeRowOfArchive({ ...row('1', 'row'), jobId: null, rowStyle: {} }, [], 0, null)
     expect(made.values).toEqual({})
+  })
+})
+
+describe('완료 업무 열 필터', () => {
+  const row = (id: string, at: string, name: string, group: string | null = null) => ({ id, handoverAt: at, archivedAt: at, name, group })
+  const rows = [row('1', '2025-03-02T00:00:00Z', '가'), row('2', '2026-05-02T00:00:00Z', '나', 'g'), row('3', '2026-05-02T00:00:00Z', '가', 'g'), row('4', '2026-06-02T00:00:00Z', '다')]
+  const lines = linesForFilter(rows, 2026)
+  const run = (names: string[]) => filterLines(lines, { name: names }, (r) => r.name, (r) => r.group)
+  it('finds rows inside folded months and brings the whole labelled group', () => {
+    const out = run(['가'])
+    expect(out.map((l) => l.id)).toEqual(['h:2025-1', 'm:2025-03', '1', 'm:2026-05', '2', '3'])
+    expect(out.find((l) => l.id === 'm:2026-05')).toMatchObject({ count: 2 })
+  })
+  it('keeps everything without a filter', () => {
+    expect(run([])).toHaveLength(lines.length)
   })
 })

@@ -23,7 +23,8 @@ import { useUrlFilters } from '@/shared/hooks/useUrlFilters'
 import { may } from '@/shared/permissions'
 import {
   NEOTMS_PERMISSION_INVOICE_CREATE,
-  NEOTMS_PERMISSION_PO_APPROVE,
+  NEOTMS_PERMISSION_INVOICE_UPDATE,
+  NEOTMS_PERMISSION_PAYMENT_PO_APPROVE,
   NEOTMS_PERMISSION_PO_DELETE,
 } from '@/apis/neotms.authorities'
 import { Amount } from '@/shared/ui/Amount'
@@ -112,8 +113,10 @@ export function PoPaymentView() {
   const { data: profile } = useProfile()
   const { filters, setFilters, resetFilters, activeCount } = useUrlFilters(FILTER_KEYS)
 
-  /** 금액 승인·정산 권한. */
-  const mayWrite = may(profile, NEOTMS_PERMISSION_PO_APPROVE)
+  /** 금액 승인 권한. */
+  const mayWrite = may(profile, NEOTMS_PERMISSION_PAYMENT_PO_APPROVE)
+  /** 정산(지급 기록)은 승인과 다른 권한 — 서버의 PO settlement 길과 같다. 경지부처럼 승인 없이 정산만 하는 역할이 있다. */
+  const maySettle = may(profile, NEOTMS_PERMISSION_INVOICE_UPDATE)
   const mayDelete = may(profile, NEOTMS_PERMISSION_PO_DELETE)
   /*
    * 인보이스 발행은 PO 승인과 **다른 권한**이다 (팀장님 2026-12-16). 이 화면에 올 수 있다고 해서
@@ -643,11 +646,13 @@ export function PoPaymentView() {
                 {downloading ? '만드는 중…' : `다운로드${countSuffix}`}
               </button>
             </div>
-            {mayWrite ? (
+            {mayWrite || maySettle || mayIssueInvoice ? (
               <span className={`${ui.label} ${ui.payBulkLabel}`}>일괄 상태 변경</span>
             ) : null}
-            {mayWrite ? (
+            {mayWrite || maySettle || mayIssueInvoice ? (
               <div className={ui.payActionsBulk}>
+                {mayWrite ? (
+                  <>
                 <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkApproval(true)} title="선택한 PO 를 승인합니다">
                   승인{countSuffix}
                 </button>
@@ -663,6 +668,8 @@ export function PoPaymentView() {
                 >
                   품의 올리기{countSuffix}
                 </button>
+                  </>
+                ) : null}
                 {mayIssueInvoice ? (
                   <button
                     type="button"
@@ -674,6 +681,8 @@ export function PoPaymentView() {
                     인보이스 발행{countSuffix}
                   </button>
                 ) : null}
+                {maySettle ? (
+                  <>
                 <span className={ui.payActionsSep} aria-hidden="true">
                   |
                 </span>
@@ -683,6 +692,8 @@ export function PoPaymentView() {
                 <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkUnsettle()} title="선택한 PO 를 미정산으로 되돌립니다">
                   미정산{countSuffix}
                 </button>
+                  </>
+                ) : null}
               </div>
             ) : null}
           </div>
@@ -747,7 +758,7 @@ export function PoPaymentView() {
                     <ApprovalChip approved={row.poApproved} />
                   </td>
                   <td>
-                    {mayWrite && row.poApproved && row.poState !== PO_STATE_CANCELLED ? (
+                    {maySettle && row.poApproved && row.poState !== PO_STATE_CANCELLED ? (
                       <button type="button" className={ui.btnLink} title="눌러서 정산 내용 자세히 고치기" onClick={() => setSettling(row)}>
                         <StatusChip value={moneyOf(row)} />
                       </button>

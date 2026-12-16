@@ -1026,6 +1026,8 @@ const DB039_ADDED = [
   "NEOTMS_PERMISSION_MY_INFO_READ",
   // db/047 (팀장님 2026-12-15) — 운영관리 > 오류보고.
   "NEOTMS_PERMISSION_ERROR_REPORT_READ",
+  // db/048 (팀장님 2026-12-16) — 결제 화면의 PO 승인.
+  "NEOTMS_PERMISSION_PAYMENT_PO_APPROVE",
 ];
 const PERMISSIONS_BEFORE_039 = () => [...NEOTMS_PERMISSIONS].filter((p) => !DB039_ADDED.includes(p)).sort();
 
@@ -1489,8 +1491,8 @@ describe("the empty-database bootstrap", () => {
     const check = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlAll());
     expect(check).not.toBeNull();
     expect([...check![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual(PERMISSIONS_BEFORE_039());
-    // 그 뒤에 더한 이름까지 — 마지막으로 CHECK 를 다시 만든 db/047 이 지금의 전체 목록이다.
-    const latest = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("047_error_report.sql"));
+    // 그 뒤에 더한 이름까지 — 마지막으로 CHECK 를 다시 만든 db/048 이 지금의 전체 목록이다.
+    const latest = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("048_payment_po_approve.sql"));
     expect([...latest![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual([...NEOTMS_PERMISSIONS].sort());
   });
 
@@ -6656,7 +6658,7 @@ describe("approving purchase orders in bulk", () => {
      * still belongs to whoever owns purchase orders.
      */
     expect(project()).toContain("mayApprovePo = may(profile, NEOTMS_PERMISSION_PO_APPROVE)");
-    expect(payment()).toContain("mayWrite = may(profile, NEOTMS_PERMISSION_PO_APPROVE)");
+    expect(payment()).toContain("mayWrite = may(profile, NEOTMS_PERMISSION_PAYMENT_PO_APPROVE)");
     expect(payment()).toContain("mayDelete = may(profile, NEOTMS_PERMISSION_PO_DELETE)");
     // The buttons read those flags, not each other's.
     expect(project()).toMatch(/poSel\.selected\.length > 0 && mayApprovePo/);

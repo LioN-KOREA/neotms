@@ -2,7 +2,7 @@
  * HTML 표 시트(인계·완료 업무)의 행·열 숨기기 (팀장님 2026-12-16) — 우클릭으로 숨기고, 숨긴 자리의 화살표로 펼친다.
  * 이 컴퓨터에만 저장한다 (IMC 시트의 열 숨기기와 같은 방식).
  */
-import { useEffect, useState, type MouseEvent as ReactMouseEvent } from 'react'
+import { useEffect, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { hiddenGaps } from '@/shared/sheetHide'
 import { GapArrow } from './sheetCells'
 import css from './PmSheet.module.css'
@@ -21,7 +21,11 @@ function read(key: string): Stored {
   }
 }
 
-export function useTableHide(key: string) {
+export function useTableHide(
+  key: string,
+  /** 열 머리를 우클릭했을 때 숨기기 위에 붙일 항목 (완료 업무의 필터). */
+  extra?: (colId: string, at: { x: number; y: number }, close: () => void) => ReactNode,
+) {
   const [state, setState] = useState(() => ({ key, ...read(key) }))
   if (state.key !== key) setState({ key, ...read(key) })
   const [menu, setMenu] = useState<{ x: number; y: number; axis: 'rows' | 'cols'; ids: string[] } | null>(null)
@@ -79,7 +83,8 @@ export function useTableHide(key: string) {
       }
     },
     menu: menu ? (
-      <div className={css.ctxMenu} style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - 90) }} onContextMenu={(e) => e.preventDefault()}>
+      <div className={css.ctxMenu} style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - (extra ? 190 : 90)) }} onContextMenu={(e) => e.preventDefault()}>
+        {extra && menu.axis === 'cols' ? extra(menu.ids[0]!, { x: menu.x, y: menu.y }, () => setMenu(null)) : null}
         <button
           type="button"
           className={css.stateItem}

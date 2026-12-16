@@ -288,7 +288,7 @@ export interface FreeEntry {
 }
 export type Entry = DataEntry | MonthEntry | FreeEntry
 
-const compareValues = (a: string, b: string): number => {
+export const compareValues = (a: string, b: string): number => {
   const na = asNumber(a)
   const nb = asNumber(b)
   if (na !== null && nb !== null) return na - nb

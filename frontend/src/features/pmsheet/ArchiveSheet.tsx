@@ -7,7 +7,7 @@
  * 칸은 읽기만 한다. 행ID 왼쪽 '선택' 열로 고르고(하나·여럿, Shift 로 범위), 경로 오른쪽 '이동' 열 또는 위의
  * 단추로 [내 업무 이동]·[추가 업무] (팀장님 2026-12-02, archiveActions.ts).
  */
-import { useState, type CSSProperties } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
   fetchSheetOf,
@@ -28,7 +28,9 @@ import { askConfirm } from '@/shared/ui/dialogs'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { todayKst } from '@/shared/utils/format'
 import { COPY_REMARK, COPY_STATE, freeRowOfArchive, planRestore } from './archiveActions'
-import { archiveLines, defaultCollapsed, visibleLines } from './archiveModel'
+import { archiveLines, defaultCollapsed, filterLines, visibleLines } from './archiveModel'
+import { FilterPopover } from './PmSheet'
+import { BLANK, compareValues, type Filters } from './sheetModel'
 import { TOOL_ICONS } from './menuIcons'
 import { buildColumns, mergeStyle, type SheetMode } from './sheetColumns'
 import css from './PmSheet.module.css'
@@ -85,7 +87,51 @@ export function ArchiveSheet(props: {
   // 올해 — 반기 줄이 생기는 기준. 화면을 여는 동안 바뀌지 않는다.
   const [thisYear] = useState(() => new Date().getFullYear())
   const archive = usePmArchive(props.staffId, sheetMode)
-  const hide = useTableHide(`neotms.archive.hide.${sheetMode}.${props.staffId ?? 'me'}`)
+  // 열 필터 — 이 화면에서만 (시트를 다시 열면 풀린다).
+  const [filters, setFilters] = useState<Filters>({})
+  const [pop, setPop] = useState<{ key: string; x: number; y: number } | null>(null)
+  useEffect(() => {
+    if (!pop) return
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== 'Escape') return
+      setPop(null)
+    }
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', close)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', close)
+    }
+  }, [pop])
+  const filtering = Object.values(filters).some((v) => v.length > 0)
+  const hide = useTableHide(`neotms.archive.hide.${sheetMode}.${props.staffId ?? 'me'}`, (key, at, close) =>
+    key === 'rowNo' ? null : (
+      <>
+        <button
+          type="button"
+          className={css.stateItem}
+          onClick={() => {
+            setPop({ key, ...at })
+            close()
+          }}
+        >
+          ▼ 필터…
+        </button>
+        {(filters[key]?.length ?? 0) > 0 ? (
+          <button
+            type="button"
+            className={css.stateItem}
+            onClick={() => {
+              setFilters({ ...filters, [key]: [] })
+              close()
+            }}
+          >
+            ✕ 이 열 필터 해제
+          </button>
+        ) : null}
+      </>
+    ),
+  )
   const [collapsed, setCollapsed] = useState<Set<string> | null>(() => {
     const stored = readStored()
     return stored ? new Set(stored) : null
@@ -100,11 +146,17 @@ export function ArchiveSheet(props: {
   const isBand = (r: PmArchiveRow) => archiveLabelOf(r.cells)?.role === 'end'
   const lines = archiveLines(rows, thisYear, isBand)
   const shut = collapsed ?? defaultCollapsed(lines)
-  const opened = visibleLines(lines, shut)
+  const textOf = (r: PmArchiveRow, key: string) => r.cells[key]?.t || BLANK
+  // 필터 중에는 접기·행 숨기기와 상관없이 맞는 것을 모두 보여 준다.
+  const opened = filtering
+    ? filterLines(lines, filters, textOf, (r) => archiveLabelOf(r.cells)?.id ?? null, isBand)
+    : visibleLines(lines, shut)
+  const found = opened.filter((l) => l.kind === 'row' && !isBand(l.row)).length
+  const valuesOf = (key: string) => [...new Set(rows.filter((r) => !isBand(r)).map((r) => textOf(r, key)))].sort((a, b) => (a === BLANK ? 1 : b === BLANK ? -1 : compareValues(a, b)))
   const rowIds = opened.flatMap((l) => (l.kind === 'row' ? [l.row.id] : []))
   const rowArrows = hide.arrows('rows', rowIds)
   const colArrows = hide.arrows('cols', allColumns.map((c) => c.key))
-  const shown = opened.filter((l) => l.kind !== 'row' || !hide.rows.has(l.row.id))
+  const shown = filtering ? opened : opened.filter((l) => l.kind !== 'row' || !hide.rows.has(l.row.id))
   const save = (next: Set<string>) => {
     setCollapsed(next)
     try {
@@ -261,6 +313,15 @@ export function ArchiveSheet(props: {
           {rows.filter((r) => !isBand(r)).length}행 · 인계일 순 (내 업무의 [아카이빙] 으로 보낸 납품 완료 행)
         </span>
         <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+          {filtering ? (
+            <>
+              <span className={css.small}>필터 결과 {found}행</span>
+              <button type="button" className={css.iconTool} onClick={() => setFilters({})} title="모든 열의 필터를 풉니다">
+                ✕ 필터 해제
+              </button>
+              <span className={css.archiveSep} />
+            </>
+          ) : null}
           {/* 고른 행에 — [모두 펼치기] 왼쪽 (팀장님 2026-12-02). */}
           <span className={css.small}>{selected.length > 0 ? `${String(selected.length)}건 선택` : '선택 없음'}</span>
           <button type="button" className={css.iconTool} disabled={busy || selected.length === 0} onClick={() => void run('move', selected)} title="고른 행을 완료 업무에서 지우고 내 업무로 되돌립니다">
@@ -301,6 +362,7 @@ export function ArchiveSheet(props: {
                   <th key={c.key} title={c.spec.hint} onContextMenu={(e) => hide.open(e, 'cols', [c.key])}>
                     {colArrows(c.key)}
                     {c.label}
+                    {(filters[c.key]?.length ?? 0) > 0 ? <span title="필터 적용 중"> ▼</span> : null}
                   </th>,
                   i === moveAfter ? <th key="__move">이동</th> : null,
                 ])}
@@ -309,7 +371,7 @@ export function ArchiveSheet(props: {
             <tbody>
               {shown.map((line) => {
                 if (line.kind !== 'row') {
-                  const open = !shut.has(line.id)
+                  const open = filtering || !shut.has(line.id)
                   const isHalf = line.kind === 'half'
                   return (
                     <tr key={line.id} className={css.archiveLabel}>
@@ -319,6 +381,7 @@ export function ArchiveSheet(props: {
                           className={css.archiveToggle}
                           style={{ marginLeft: line.depth === 1 ? 18 : 0 }}
                           title={open ? '접기' : '펼치기'}
+                          disabled={filtering}
                           onClick={() => toggle(line.id)}
                         >
                           {open ? '−' : '+'}
@@ -382,6 +445,23 @@ export function ArchiveSheet(props: {
         </div>
       )}
       {hide.menu}
+      {pop ? (
+        <FilterPopover
+          key={pop.key}
+          x={pop.x}
+          y={pop.y}
+          label={columns.find((c) => c.key === pop.key)?.label ?? ''}
+          values={valuesOf(pop.key)}
+          selected={filters[pop.key] ?? []}
+          sortable={false}
+          onSort={() => {}}
+          onApply={(v) => {
+            setFilters({ ...filters, [pop.key]: v })
+            setPop(null)
+          }}
+          onClose={() => setPop(null)}
+        />
+      ) : null}
     </div>
   )
 }

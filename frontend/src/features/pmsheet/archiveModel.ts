@@ -105,3 +105,34 @@ export function visibleLines<T extends ArchiveLike>(lines: readonly ArchiveLine<
 export function defaultCollapsed<T extends ArchiveLike>(lines: readonly ArchiveLine<T>[]): Set<string> {
   return new Set(lines.filter((l) => l.kind === 'half').map((l) => l.id))
 }
+
+/**
+ * 열 필터 (팀장님 2026-12-16) — 접힌 묶음 안의 행까지 모두 찾는다. 별도관리 프로젝트(`groupOf`)는 한 행만 맞아도
+ * 묶음 전체(끝 띠 포함). 걸러진 뒤 비는 월·반기 줄은 빼고, 건수는 보이는 것으로 다시 센다. 행 번호는 그대로.
+ */
+export function filterLines<T extends ArchiveLike>(
+  lines: readonly ArchiveLine<T>[],
+  filters: Readonly<Record<string, readonly string[]>>,
+  textOf: (row: T, key: string) => string,
+  groupOf: (row: T) => string | null,
+  isBand: (row: T) => boolean = () => false,
+): ArchiveLine<T>[] {
+  const active = Object.entries(filters).filter(([, allowed]) => allowed.length > 0)
+  if (active.length === 0) return [...lines]
+  const hits = lines.flatMap((l) => (l.kind === 'row' && !isBand(l.row) && active.every(([key, allowed]) => allowed.includes(textOf(l.row, key))) ? [l.row] : []))
+  const ids = new Set(hits.map((r) => r.id))
+  const groups = new Set(hits.flatMap((r) => groupOf(r) ?? []))
+  const rows = lines.flatMap((l) => {
+    if (l.kind !== 'row') return []
+    const group = groupOf(l.row)
+    return ids.has(l.row.id) || (!!group && groups.has(group)) ? [l] : []
+  })
+  const counts = new Map<string, number>()
+  for (const l of rows) if (!isBand(l.row)) for (const p of l.parents) counts.set(p, (counts.get(p) ?? 0) + 1)
+  const kept = new Set(rows.map((l) => l.id))
+  const heads = new Set(rows.flatMap((l) => l.parents))
+  return lines.flatMap((l): ArchiveLine<T>[] => {
+    if (l.kind === 'row') return kept.has(l.id) ? [l] : []
+    return heads.has(l.id) ? [{ ...l, count: counts.get(l.id) ?? 0 }] : []
+  })
+}
