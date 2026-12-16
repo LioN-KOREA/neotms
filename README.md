@@ -2060,6 +2060,15 @@ made on a laptop cannot be pointed at the wrong backend, because it carries no b
 | `npx cdk synth` | Emit the CloudFormation template. |
 | `npm run build:site` | Install and build the console only. |
 
+> **`npm run build` and `npm test` are not interchangeable, and neither is enough on its own.**
+> `tsconfig.app.json` includes `test/**`, so the deploy gate follows a test's imports **into the
+> console** — a client module written with the `@/` alias typechecks in `frontend/` and fails here,
+> because the root project has no `paths` for it (TS2307, 2026-12-16). Jest deliberately does not
+> map that alias either, so the two agree: a client module a test imports uses relative paths. Run
+> `npm run build`, `npm test`, and `npm --prefix frontend run build` before calling a change done —
+> the first is the one that breaks a deploy, and it is the one easiest to skip while working on the
+> console.
+
 ### Why a third of the suite reads source files as text
 
 Unusual enough to explain, because it looks like laziness and is not. There is no database in CI and
