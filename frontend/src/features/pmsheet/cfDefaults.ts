@@ -2,6 +2,7 @@
  * 업무 시트 조건부 서식 기본값 (팀장님 2026-12-03): 팀장님 시트에 설정된 규칙(40개)을 그대로 옮겼다.
  * 자기 조건부 서식을 한 번도 저장하지 않은 시트(앞으로 새로 생길 시트 포함)는 이 규칙으로 보인다.
  * 조건부 서식 창에서 고쳐 저장하면 그 시트만의 규칙이 된다. 기본 제공 규칙(defaults)은 끈 상태.
+ * 2026-12-16: 시간 열(T·E·D) 규칙은 진행 상태가 번역 완·감수 완·납품 대기 이상이면 끈다(팀장님).
  * 만든 도구: `_db_tools/make_cf_defaults.py` (DB 의 pm_sheet_pref kind='cf' 를 읽어 만든다).
  *
  * 이 파일은 화면을 가져오지 않는다 — 서버 테스트가 그대로 시험할 수 있다.
@@ -270,7 +271,7 @@ export const DEFAULT_SHEET_CF: { rules: PmCondRule[]; defaults: boolean } = {
       "clauses": [
         {
           "op": "formula",
-          "value": "=AND({N|trEday}=TODAY(), {N|trTime}<>\"\", HOUR({N|trTime})=HOUR(NOW()), OR({N|pmState}=\"번역 의뢰\", {N|pmState}=\"번역 중\", {N|pmState}=\"번역 완\"))",
+          "value": "=AND({N|trEday}=TODAY(), {N|trTime}<>\"\", HOUR({N|trTime})=HOUR(NOW()), NOT(OR({N|pmState}=\"번역 완\", {N|pmState}=\"감수 의뢰\", {N|pmState}=\"감수 중\", {N|pmState}=\"감수 완\", {N|pmState}=\"후편집 요청\", {N|pmState}=\"후편집 중\", {N|pmState}=\"후편집 완\", {N|pmState}=\"납품 대기\", {N|pmState}=\"납품 완료\", {N|pmState}=\"홀딩/캔슬\", {N|pmState}=\"별도 관리 프로젝트(시작)\", {N|pmState}=\"별도 관리 프로젝트(종료)\")))",
           "column": null
         }
       ],
@@ -291,7 +292,7 @@ export const DEFAULT_SHEET_CF: { rules: PmCondRule[]; defaults: boolean } = {
       "clauses": [
         {
           "op": "formula",
-          "value": "=AND({N|trEday}=TODAY(), {N|trTime}<>\"\", HOUR({N|trTime})<HOUR(NOW()), OR({N|pmState}=\"번역 의뢰\", {N|pmState}=\"번역 중\", {N|pmState}=\"번역 완\"))",
+          "value": "=AND({N|trEday}=TODAY(), {N|trTime}<>\"\", HOUR({N|trTime})<HOUR(NOW()), NOT(OR({N|pmState}=\"번역 완\", {N|pmState}=\"감수 의뢰\", {N|pmState}=\"감수 중\", {N|pmState}=\"감수 완\", {N|pmState}=\"후편집 요청\", {N|pmState}=\"후편집 중\", {N|pmState}=\"후편집 완\", {N|pmState}=\"납품 대기\", {N|pmState}=\"납품 완료\", {N|pmState}=\"홀딩/캔슬\", {N|pmState}=\"별도 관리 프로젝트(시작)\", {N|pmState}=\"별도 관리 프로젝트(종료)\")))",
           "column": null
         }
       ],
@@ -312,7 +313,7 @@ export const DEFAULT_SHEET_CF: { rules: PmCondRule[]; defaults: boolean } = {
       "clauses": [
         {
           "op": "formula",
-          "value": "=AND({N|jobEday}=TODAY(), {N|jobTime}<>\"\", HOUR({N|jobTime})=HOUR(NOW()), {N|pmState}<>\"납품 완료\")",
+          "value": "=AND({N|jobEday}=TODAY(), {N|jobTime}<>\"\", HOUR({N|jobTime})=HOUR(NOW()), NOT(OR({N|pmState}=\"납품 대기\", {N|pmState}=\"납품 완료\", {N|pmState}=\"홀딩/캔슬\", {N|pmState}=\"별도 관리 프로젝트(시작)\", {N|pmState}=\"별도 관리 프로젝트(종료)\")))",
           "column": null
         }
       ],
@@ -372,7 +373,7 @@ export const DEFAULT_SHEET_CF: { rules: PmCondRule[]; defaults: boolean } = {
       "clauses": [
         {
           "op": "formula",
-          "value": "=AND(TODAY()={N|jobEday}, {N|jobTime}<>\"\", HOUR({N|jobTime})<HOUR(NOW()), {N|pmState}<>\"납품 완료\")",
+          "value": "=AND(TODAY()={N|jobEday}, {N|jobTime}<>\"\", HOUR({N|jobTime})<HOUR(NOW()), NOT(OR({N|pmState}=\"납품 대기\", {N|pmState}=\"납품 완료\", {N|pmState}=\"홀딩/캔슬\", {N|pmState}=\"별도 관리 프로젝트(시작)\", {N|pmState}=\"별도 관리 프로젝트(종료)\")))",
           "column": null
         }
       ],
@@ -393,7 +394,7 @@ export const DEFAULT_SHEET_CF: { rules: PmCondRule[]; defaults: boolean } = {
       "clauses": [
         {
           "op": "formula",
-          "value": "=AND({N|rvEday}=TODAY(), {N|rvTime}<>\"\", HOUR({N|rvTime})=HOUR(NOW()), OR({N|pmState}=\"번역 의뢰\", {N|pmState}=\"번역 중\", {N|pmState}=\"번역 완\", {N|pmState}=\"감수 의뢰\", {N|pmState}=\"감수 중\", {N|pmState}=\"감수 완\"))",
+          "value": "=AND({N|rvEday}=TODAY(), {N|rvTime}<>\"\", HOUR({N|rvTime})=HOUR(NOW()), NOT(OR({N|pmState}=\"감수 완\", {N|pmState}=\"후편집 요청\", {N|pmState}=\"후편집 중\", {N|pmState}=\"후편집 완\", {N|pmState}=\"납품 대기\", {N|pmState}=\"납품 완료\", {N|pmState}=\"홀딩/캔슬\", {N|pmState}=\"별도 관리 프로젝트(시작)\", {N|pmState}=\"별도 관리 프로젝트(종료)\")))",
           "column": null
         }
       ],
@@ -449,7 +450,7 @@ export const DEFAULT_SHEET_CF: { rules: PmCondRule[]; defaults: boolean } = {
       "clauses": [
         {
           "op": "formula",
-          "value": "=AND(TODAY()={N|rvEday}, {N|rvTime}<>\"\", HOUR({N|rvTime})<HOUR(NOW()), OR({N|pmState}=\"번역 의뢰\", {N|pmState}=\"번역 중\", {N|pmState}=\"번역 완\", {N|pmState}=\"감수 의뢰\", {N|pmState}=\"감수 중\", {N|pmState}=\"감수 완\"))",
+          "value": "=AND(TODAY()={N|rvEday}, {N|rvTime}<>\"\", HOUR({N|rvTime})<HOUR(NOW()), NOT(OR({N|pmState}=\"감수 완\", {N|pmState}=\"후편집 요청\", {N|pmState}=\"후편집 중\", {N|pmState}=\"후편집 완\", {N|pmState}=\"납품 대기\", {N|pmState}=\"납품 완료\", {N|pmState}=\"홀딩/캔슬\", {N|pmState}=\"별도 관리 프로젝트(시작)\", {N|pmState}=\"별도 관리 프로젝트(종료)\")))",
           "column": null
         }
       ],

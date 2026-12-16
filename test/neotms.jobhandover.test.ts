@@ -264,7 +264,7 @@ describe("work sheet fills the screen", () => {
     expect(view.indexOf("css.fullBody")).toBeLessThan(view.indexOf("{tabs}"));
     expect(view).not.toContain("<h1");
     const cssText = read("frontend/src/features/pmsheet/PmSheet.module.css");
-    expect(cssText).toContain(".gridWrap :global(.reactgrid-content .rg-pane .rg-cell) { font-size: calc(12px * var(--pm-zoom, 1)); }");
+    expect(cssText).toContain(".gridWrap :global(.reactgrid-content .rg-pane .rg-cell) { font-size: calc(11px * var(--pm-zoom, 1)); }");
   });
 });
 

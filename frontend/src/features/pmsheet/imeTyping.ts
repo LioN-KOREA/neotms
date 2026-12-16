@@ -86,7 +86,7 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
           'border:2px solid #1a73e8',
           'border-right:none',
           'padding:0 4px 0 5px',
-          'font-size:13px',
+          'font-size:11px',
           'box-sizing:border-box',
           'pointer-events:none',
         ].join(';')
@@ -108,7 +108,7 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
         head ? 'border-left:none' : '',
         'padding:0 4px',
         'margin:0',
-        'font-size:13px',
+        'font-size:11px',
         'box-sizing:border-box',
         'outline:none',
         'pointer-events:auto',

@@ -67,6 +67,16 @@ export function CondFormatModal(props: {
   const [drafts, setDrafts] = useState<Record<string, string>>({})
   const shownFormula = (rule: PmCondRule, ci: number) => drafts[`${rule.id}:${String(ci)}`] ?? decodeFormula(rule.clauses[ci]?.value ?? '', formulaCols)
 
+  /** 펼친 규칙 — 처음에는 모두 접혀 이름 줄만 보인다 (팀장님 2026-12-16). 창을 닫으면 잊는다. */
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set())
+  const toggleFold = (id: string) =>
+    setOpened((o) => {
+      const next = new Set(o)
+      if (!next.delete(id)) next.add(id)
+      return next
+    })
+  const allFolded = !rules.some((r) => opened.has(r.id))
+
   const update = (id: string, patch: Partial<PmCondRule>) => setRules((rs) => rs.map((r) => (r.id === id ? { ...r, ...patch } : r)))
   const updateClause = (rule: PmCondRule, i: number, patch: Partial<PmCondClause>) =>
     update(rule.id, { clauses: rule.clauses.map((c, j) => (j === i ? { ...c, ...patch } : c)) })
@@ -79,11 +89,15 @@ export function CondFormatModal(props: {
       return next
     })
 
-  const addRule = () =>
+  const addRule = () => {
+    // 새 규칙은 바로 고칠 수 있게 펼쳐 둔다.
+    const id = newId()
+    setOpened((o) => new Set(o).add(id))
     setRules((rs) => [
       ...rs,
-      { id: newId(), name: `규칙 ${String(rs.length + 1)}`, columns: [], join: 'and', clauses: [{ column: null, op: 'contains', value: '' }], style: { bg: '#FFF2CC' }, enabled: true },
+      { id, name: `규칙 ${String(rs.length + 1)}`, columns: [], join: 'and', clauses: [{ column: null, op: 'contains', value: '' }], style: { bg: '#FFF2CC' }, enabled: true },
     ])
+  }
 
   const clauseProblem = (c: PmCondClause): string | null =>
     c.op === 'formula' ? formulaProblem(c.value ?? '', labels) : isDateOp(c.op) && !resolveDate(c.value) ? '날짜로 읽을 수 없습니다' : null
@@ -137,6 +151,14 @@ export function CondFormatModal(props: {
       </div>
       )}
 
+      {rules.length > 0 ? (
+        <div style={{ marginBottom: 6, textAlign: 'right' }}>
+          <button type="button" className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`} onClick={() => setOpened(allFolded ? new Set(rules.map((r) => r.id)) : new Set())}>
+            {allFolded ? '▼ 모두 펼치기' : '▶ 모두 접기'}
+          </button>
+        </div>
+      ) : null}
+
       {rules.map((rule, i) => (
         <div
           key={rule.id}
@@ -175,11 +197,27 @@ export function CondFormatModal(props: {
             <input className={css.toolSelect} style={{ width: 140 }} value={rule.name ?? ''} onChange={(e) => update(rule.id, { name: e.target.value.slice(0, 40) })} />
             <button type="button" className={css.tool} disabled={i === 0} onClick={() => moveTo(i, i - 1)} title="위로">▲</button>
             <button type="button" className={css.tool} disabled={i === rules.length - 1} onClick={() => moveTo(i, i + 1)} title="아래로">▼</button>
+            <button
+              type="button"
+              className={css.tool}
+              aria-expanded={opened.has(rule.id)}
+              title={!opened.has(rule.id) ? '펼치기 — 적용할 열·조건·서식' : '접기 — 적용할 열·조건·서식'}
+              onClick={() => toggleFold(rule.id)}
+            >
+              {!opened.has(rule.id) ? '▶ 펼치기' : '▼ 접기'}
+            </button>
+            {!opened.has(rule.id) ? (
+              <span className={rule.clauses.some((c) => clauseProblem(c) !== null) ? css.cfBad : css.cfSummary}>
+                {rule.clauses.some((c) => clauseProblem(c) !== null) ? '틀린 조건 있음' : summarizeColumns(rule.columns, props.columns, rule.wholeRow)}
+              </span>
+            ) : null}
             <span style={{ marginLeft: 'auto' }} />
             <span className={css.preview} style={previewStyle(rule.style)}>미리보기 11/24(화)</span>
             <button type="button" className={css.tool} onClick={() => setRules((rs) => rs.filter((r) => r.id !== rule.id))}>삭제</button>
           </div>
 
+          {!opened.has(rule.id) ? null : (
+          <>
           <div className={css.small}>적용할 열 (범위) — 누르면 그 열, Ctrl+클릭 여러 개, Shift+클릭 이어서</div>
           <div style={{ margin: '3px 0' }}>
             <button
@@ -274,6 +312,8 @@ export function CondFormatModal(props: {
           </div>
 
           <StylePicker style={rule.style} onChange={(style) => update(rule.id, { style })} />
+          </>
+          )}
         </div>
       ))}
       {rules.length < 30 ? (

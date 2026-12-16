@@ -10,6 +10,7 @@
  * 이 파일은 화면을 가져오지 않는다 — 서버 테스트가 그대로 시험한다.
  */
 import type { PmCondClause, PmCondRule, PmStyle } from '../../apis/pmsheet.types'
+import { BUILTIN_STATES } from './pmStates'
 
 /** 구글 시트 A~Y 에 대응하는 기본 열 (X 아이콘 열은 없음). */
 const ALL = [
@@ -31,7 +32,12 @@ const RED_ALERT: PmStyle = { bg: '#FF0000', fg: '#FFFFFF', bold: true }
 const RED: PmStyle = { bg: '#FF0000' }
 
 const TR_STATES = ['번역 의뢰', '번역 중', '번역 완']
-const RV_STATES = ['번역 의뢰', '번역 중', '번역 완', '감수 의뢰', '감수 중', '감수 완']
+
+/** 시간 칸 알림은 진행 상태가 `from` 이상(목록의 그 자리부터 뒤)이면 끈다 (팀장님 2026-12-16). */
+const before = (from: (typeof BUILTIN_STATES)[number]) => `NOT(${anyState(BUILTIN_STATES.slice(BUILTIN_STATES.indexOf(from)))})`
+const T_OPEN = before('번역 완')
+const E_OPEN = before('감수 완')
+const D_OPEN = before('납품 대기')
 
 type Draft = { name: string; columns: readonly string[]; style: PmStyle } & ({ formula: string } | { clause: PmCondClause })
 
@@ -50,14 +56,14 @@ const GOOGLE_SHEET: Draft[] = [
   simple('완료', ALL, { column: 'pmState', op: 'contains', value: '완료' }, { bg: '#CCCCCC' }),
   rule('번역본 도착 오늘', ['trEday'], `=AND(${N('trEday')}=TODAY(), ${anyState(TR_STATES)})`, ORANGE),
   rule('번역본 도착 지남', ['trEday'], `=AND(${N('trEday')}<>"", TODAY()>${N('trEday')}, ${anyState(['번역 의뢰', '번역 중'])})`, RED_ALERT),
-  rule('T·시간 지금', ['trTime'], `=AND(${N('trEday')}=TODAY(), ${N('trTime')}<>"", HOUR(${N('trTime')})=HOUR(NOW()), ${anyState(TR_STATES)})`, ORANGE),
-  rule('T·시간 지남', ['trTime'], `=AND(${N('trEday')}=TODAY(), ${N('trTime')}<>"", HOUR(${N('trTime')})<HOUR(NOW()), ${anyState(TR_STATES)})`, RED_ALERT),
-  rule('D·시간 지금', ['jobTime'], `=AND(${N('jobEday')}=TODAY(), ${N('jobTime')}<>"", HOUR(${N('jobTime')})=HOUR(NOW()), ${STATE}<>"납품 완료")`, ORANGE),
+  rule('T·시간 지금', ['trTime'], `=AND(${N('trEday')}=TODAY(), ${N('trTime')}<>"", HOUR(${N('trTime')})=HOUR(NOW()), ${T_OPEN})`, ORANGE),
+  rule('T·시간 지남', ['trTime'], `=AND(${N('trEday')}=TODAY(), ${N('trTime')}<>"", HOUR(${N('trTime')})<HOUR(NOW()), ${T_OPEN})`, RED_ALERT),
+  rule('D·시간 지금', ['jobTime'], `=AND(${N('jobEday')}=TODAY(), ${N('jobTime')}<>"", HOUR(${N('jobTime')})=HOUR(NOW()), ${D_OPEN})`, ORANGE),
   state('납품 대기', upto('pmState'), { bg: '#38414F', fg: '#D5D5D5' }),
-  rule('D·시간 지남', ['jobTime'], `=AND(TODAY()=${N('jobEday')}, ${N('jobTime')}<>"", HOUR(${N('jobTime')})<HOUR(NOW()), ${STATE}<>"납품 완료")`, RED_ALERT),
-  rule('E·시간 지금', ['rvTime'], `=AND(${N('rvEday')}=TODAY(), ${N('rvTime')}<>"", HOUR(${N('rvTime')})=HOUR(NOW()), ${anyState(RV_STATES)})`, ORANGE),
+  rule('D·시간 지남', ['jobTime'], `=AND(TODAY()=${N('jobEday')}, ${N('jobTime')}<>"", HOUR(${N('jobTime')})<HOUR(NOW()), ${D_OPEN})`, RED_ALERT),
+  rule('E·시간 지금', ['rvTime'], `=AND(${N('rvEday')}=TODAY(), ${N('rvTime')}<>"", HOUR(${N('rvTime')})=HOUR(NOW()), ${E_OPEN})`, ORANGE),
   state('감수 완', upto('rvTime'), { bg: '#B89A00' }),
-  rule('E·시간 지남', ['rvTime'], `=AND(TODAY()=${N('rvEday')}, ${N('rvTime')}<>"", HOUR(${N('rvTime')})<HOUR(NOW()), ${anyState(RV_STATES)})`, RED_ALERT),
+  rule('E·시간 지남', ['rvTime'], `=AND(TODAY()=${N('rvEday')}, ${N('rvTime')}<>"", HOUR(${N('rvTime')})<HOUR(NOW()), ${E_OPEN})`, RED_ALERT),
   simple('번역가 문의 중', ['translator'], { column: null, op: 'equals', value: '문의 중' }, RED),
   state('번역 중', upto('translator'), { bg: '#669DF0' }),
   state('번역 의뢰', upto('task'), { bg: '#BFE1F6' }),

@@ -845,6 +845,13 @@
   color: var(--nt-ind-d);
 }
 
+/* 짝 단추 잠깐 강조 — 누르는 단추(.btnGhost:hover)와 같은 색 (팀장님 2026-12-16). */
+.btnGhost.btnFlash {
+  background: var(--nt-tint);
+  border-color: var(--nt-ind);
+  color: var(--nt-ind-d);
+}
+
 .btnDanger {
   background: var(--nt-surface);
   border-color: #eec2c9;

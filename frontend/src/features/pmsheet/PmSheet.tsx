@@ -181,7 +181,7 @@ import { DEFAULT_SHEET_CF } from './cfDefaults'
 const newColumnId = (i: number) => `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}${String(i)}`
 
 /** 칸 글자 기본 크기(px) — 글자 크기 `− 12 +` 의 기준 (팀장님 2026-12-03: 13 → 12, 머리행 포함). */
-const DEFAULT_SIZE = 12
+const DEFAULT_SIZE = 11
 /** 행 높이(px, 100%). */
 const ROW_H = 25
 /** 엑셀식 행 머리(1·2·3) 열과 열 머리(A·B·C) 행의 id. */

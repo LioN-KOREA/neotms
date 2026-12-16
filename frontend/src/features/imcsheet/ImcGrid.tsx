@@ -2350,7 +2350,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         {mayEdit ? (
           <>
             <span className={pm.group}>
-              <Stepper title="글자 크기" value={focusStyle.size ?? 12} min={6} max={40} step={1} onChange={(n) => applyStyle({ size: n }, '글자 크기')} />
+              <Stepper title="글자 크기" value={focusStyle.size ?? 11} min={6} max={40} step={1} onChange={(n) => applyStyle({ size: n }, '글자 크기')} />
               <button type="button" className={`${pm.tool} ${focusStyle.bold ? pm.toolOn : ''}`} title="굵게 (Ctrl+B)" onClick={() => toggle('bold', '굵게')}>
                 <b>B</b>
               </button>

@@ -14,7 +14,7 @@
 /** 화면 px → 엑셀: 글자 px 숫자를 pt 로 쓰므로 폭·높이도 4/3 배. */
 export const XLSX_SCALE = 4 / 3
 /** 시트 기본 글자 크기(px) — PmSheet.module.css `.rg-cell` 12px. */
-export const SHEET_BASE_FONT = 12
+export const SHEET_BASE_FONT = 11
 export const SHEET_FONT_NAME = '맑은 고딕'
 
 export interface XCellIn {

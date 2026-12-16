@@ -554,6 +554,8 @@ interface Props {
    * — 예: PO 목록 '부터' 는 오늘 · +1 · 1일 · 16일 (팀장님 2026-12-02).
    */
   quick?: readonly { label: string; pick: (current: string) => string }[]
+  /** 이 이름의 `quick` 단추를 누른 색으로 보인다 — 짝 단추 알려 주기 (팀장님 2026-12-16). */
+  flash?: string | null
   /**
    * 이름표를 화면에 쓰지 않는다 — 자리(높이)만 지키고 `label` 은 읽어 주는 이름으로만 쓴다.
    * 날짜 범위의 둘째 칸 ('까지' 를 지움, 팀장님 2026-12-03).
@@ -634,7 +636,7 @@ const DAY_STEPS = [2, 4, 7] as const
  * 높이에 선다. 넘치지도 겹치지도 않아 오류로는 안 보이고 그냥 어수선해 보인다 — 줄을 마크업이
  * 정하면 두 칸은 모달 폭과 상관없이 같은 모양이 된다.
  */
-export function DateField({ value, onChange, id, label, disabled = false, children, time, quick, quietLabel = false, noButtons = false, noLabel = false, buttonsFirst = false }: Props) {
+export function DateField({ value, onChange, id, label, disabled = false, children, time, quick, quietLabel = false, noButtons = false, noLabel = false, buttonsFirst = false, flash = null }: Props) {
   const [open, setOpen] = useState(false)
   const iconRef = useRef<HTMLButtonElement>(null)
 
@@ -688,7 +690,7 @@ export function DateField({ value, onChange, id, label, disabled = false, childr
         <div className={ui.dateBtns} style={buttonsFirst ? BUTTONS_FIRST : undefined}>
           {quick ? (
             quick.map((q) => (
-              <button key={q.label} type="button" className={small} disabled={disabled} onClick={() => onChange(q.pick(value))}>
+              <button key={q.label} type="button" className={q.label === flash ? `${small} ${ui.btnFlash}` : small} disabled={disabled} onClick={() => onChange(q.pick(value))}>
                 {q.label}
               </button>
             ))

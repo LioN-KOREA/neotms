@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useProfile, usePurchaseOrders } from '@/apis/queries/neotms.query'
 import { useApprovePurchaseOrder, useDeletePurchaseOrder } from '@/apis/queries/neotms.mutation'
@@ -202,12 +202,21 @@ export function PurchaseOrdersView() {
     const b = /^\d{4}-\d{2}-\d{2}$/.test(base) ? base : todayKst()
     return { from: dayOfThisMonthKst(first ? 1 : 16, b), to: dayOfThisMonthKst(first ? 15 : 'last', b) }
   }
+  /* 반달 단추를 누르면 짝(1일↔15일, 16일↔말일)을 두 칸 모두 잠깐 같은 색으로 (팀장님 2026-12-16). 새로 누를 때마다 시간을 다시 잰다. */
+  const [flash, setFlash] = useState<{ first: boolean } | null>(null)
+  useEffect(() => {
+    if (!flash) return
+    const t = window.setTimeout(() => setFlash(null), 800)
+    return () => window.clearTimeout(t)
+  }, [flash])
   const pairTo = (first: boolean) => (v: string) => {
+    setFlash({ first })
     const h = half(first, v)
     setDraft((p) => ({ ...p, to: h.to }))
     return h.from
   }
   const pairFrom = (first: boolean) => (v: string) => {
+    setFlash({ first })
     const h = half(first, v)
     setDraft((p) => ({ ...p, from: h.from }))
     return h.to
@@ -337,8 +346,8 @@ export function PurchaseOrdersView() {
           <DateKindToggle value={dateKind} onChange={(k) => setToggle('dateKind', k, 'start')} onReset={onReset} resetTitle={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'} />
 
           <div className={ui.poDateRange}>
-            <DateField id="of-from" label="날짜 범위" value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} quick={fromQuick} />
-            <DateField id="of-to" label="까지" quietLabel value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} quick={toQuick} />
+            <DateField id="of-from" label="날짜 범위" value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} quick={fromQuick} flash={flash ? (flash.first ? '1일' : '16일') : null} />
+            <DateField id="of-to" label="까지" quietLabel value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} quick={toQuick} flash={flash ? (flash.first ? '15일' : '말일') : null} />
           </div>
 
           <div className={ui.filterField}>
