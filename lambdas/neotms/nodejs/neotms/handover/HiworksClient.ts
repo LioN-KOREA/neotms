@@ -297,8 +297,8 @@ export async function attachFileToCompanyDocument({ sessionId, officeId }: Hiwor
             "Accept": "application/json, text/javascript, */*; q=0.01",
             "priority": "u=1, i",
             "Cookie": `PHPSESSID=${sessionId}; h_officeId=${officeId}`,
-            "Origin": "https://mails.office.hiworks.com",
-            "Referer": "https://mails.office.hiworks.com/",
+            "Origin": "https://approval.office.hiworks.com",
+            "Referer": "https://approval.office.hiworks.com/",
             "Content-Type": multipart.contentType,
             "Content-Length": String(multipart.contentLength)
         },
