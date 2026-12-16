@@ -45,6 +45,12 @@ import {
   type ExpenseDocumentRow,
 } from "../purchase-orders/NeotmsPoExpenseDocument.js";
 import { resolveHiworksCredentials } from "./NeotmsHiworksManager.js";
+import {
+  discardDocumentAttachments,
+  resolveDocumentAttachments,
+  uploadDocumentAttachments,
+  uploadDeadlineFrom,
+} from "./NeotmsDocumentAttachments.js";
 
 /**
  * The 지출결의서 form, and the two document settings that go with it.
@@ -120,6 +126,21 @@ export const ExpenseDocumentSchema = v.object({
       }),
     ),
     v.maxLength(50),
+  ),
+  /**
+   * 첨부파일 — the tokens of files already uploaded to S3 (팀장님 2026-12-16).
+   *
+   * Tokens rather than keys or URLs, which is the same decision the PO request mail made: WHICH
+   * file a document may carry is the server's to decide, and the server only believes rows it
+   * wrote itself. The console never names an object key.
+   *
+   * The cap is `MAX_DOCUMENT_ATTACHMENTS`, repeated here as a literal because a valibot pipe
+   * cannot take a value from another module without making this schema's shape depend on an import
+   * order; `resolveDocumentAttachments` checks the same bound and is what actually enforces it.
+   */
+  attachmentTokens: v.optional(
+    v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(200))), v.maxLength(5)),
+    [],
   ),
   /** The approval line, in order. Ids are re-checked against the company list - see the header. */
   approvers: v.pipe(
@@ -218,6 +239,13 @@ export async function submitPoExpenseDocument(
    * ends the request with a 404 - the same ordering the PO request mail uses, and for the same
    * reason: doing it later would tell somebody guessing at PO ids that their Hiworks account works.
    */
+  /*
+   * The clock starts HERE, not where the uploads do. Everything between this line and the uploads -
+   * the PO reads, the Hiworks sign-in, the approver list, the account lookup - spends the same 29
+   * seconds the gateway allows, so a deadline measured from the uploads would be measuring the
+   * wrong thing. See `uploadDeadlineFrom`.
+   */
+  const startedAt = Date.now();
   const ids = [...new Set(input.poIds)];
   const rows: PurchaseOrderRow[] = [];
   for (const id of ids) {
@@ -228,6 +256,17 @@ export async function submitPoExpenseDocument(
     if (po.status !== 200) return po as ResponseData<string>;
     rows.push(po.body as PurchaseOrderRow);
   }
+
+  /*
+   * The attachments are resolved BEFORE the sign-in, although they are uploaded long after it.
+   *
+   * Everything this step does is a DynamoDB read and an S3 HeadObject - cheap, and all of it is
+   * reason to refuse. Doing it here means a stale token, a file that never finished uploading or
+   * one that belongs to another PO ends the request without having signed in to somebody's
+   * groupware account, which is the same ordering the row-scope check above is written for.
+   */
+  const resolved = await resolveDocumentAttachments(new Set(ids), input.attachmentTokens);
+  if ("error" in resolved) return badRequest(resolved.error);
 
   const session = await signIn(caller);
   if (!session.ok) return session.response;
@@ -287,6 +326,24 @@ export async function submitPoExpenseDocument(
     };
   });
 
+  /*
+   * The uploads run last, once everything that could refuse the document has passed. Each one is
+   * registered against the same department, retention, security level and approval line the post
+   * carries - Hiworks ties a staged file to the document it was staged for.
+   */
+  const uploaded = await uploadDocumentAttachments(
+    session.session,
+    {
+      senderNodeId: Number(me.groupNodeId),
+      yearsPreserved: YEARS_PRESERVED,
+      securityLevel: SECURITY_LEVEL,
+      approvers,
+      deadline: uploadDeadlineFrom(startedAt),
+    },
+    resolved.attachments,
+  );
+  if ("error" in uploaded) return { status: 502, body: uploaded.error };
+
   const html = buildExpenseDocumentHtml(documentRows);
   const posted = await postCompanyDocumentForApproval(
     session.session,
@@ -297,6 +354,7 @@ export async function submitPoExpenseDocument(
     SECURITY_LEVEL,
     approvers,
     html,
+    uploaded.files,
   );
   if (!posted.result) {
     console.error(
@@ -308,8 +366,10 @@ export async function submitPoExpenseDocument(
 
   console.info(
     `[hiworks] staff ${caller.staffId} raised expense document ${String(posted.result)} ` +
-      `covering ${String(rows.length)} PO(s).`,
+      `covering ${String(rows.length)} PO(s) with ${String(uploaded.files.length)} attachment(s).`,
   );
+  /* The files live in Hiworks now; this staging copy is finished. Never throws - see the helper. */
+  await discardDocumentAttachments(resolved.attachments);
   return ok({
     documentNo: posted.result,
     poCodes: rows.map((row) => row.poCode),

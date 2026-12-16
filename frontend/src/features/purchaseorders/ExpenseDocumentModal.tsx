@@ -6,6 +6,8 @@ import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
 import { ApprovalLinePicker, type ChosenApprover } from './ApprovalLinePicker'
+import { DocumentAttachments } from './DocumentAttachments'
+import { type DocumentFile } from './documentUploads'
 
 /**
  * 품의 올리기 — 지출결의서를 PO 한 건 또는 여러 건으로 올린다.
@@ -76,6 +78,8 @@ export function ExpenseDocumentModal({ pos, onClose, onDone }: Props) {
   const initialTitle = useMemo(() => defaultTitle(pos.map((p) => p.poCode)), [pos])
   const [title, setTitle] = useState(initialTitle)
   const [chosen, setChosen] = useState<ChosenApprover[]>([])
+  /* 고른 즉시 S3 로 올라간 파일들. 창이 들고 있는 것은 토큰뿐이다 — `DocumentAttachments` 참고. */
+  const [attachedFiles, setAttachedFiles] = useState<DocumentFile[]>([])
   const [lines, setLines] = useState<Record<string, { summary: string; remark: string }>>(() =>
     Object.fromEntries(pos.map((p) => [p.id, { summary: '', remark: p.poCode }])),
   )
@@ -100,6 +104,7 @@ export function ExpenseDocumentModal({ pos, onClose, onDone }: Props) {
           remark: lines[p.id]?.remark ?? p.poCode,
         })),
         approvers: chosen.map((c) => ({ userId: c.user.userId, role: c.role })),
+        attachmentTokens: attachedFiles.map((f) => f.token),
       })
       onDone(
         `지출결의서를 올렸습니다 (문서번호 ${String(posted.documentNo)}) — ` +
@@ -121,6 +126,7 @@ export function ExpenseDocumentModal({ pos, onClose, onDone }: Props) {
       isDirty={
         chosen.length > 0 ||
         title.trim() !== initialTitle ||
+        attachedFiles.length > 0 ||
         Object.values(lines).some((l) => l.summary.trim().length > 0)
       }
       footer={
@@ -233,6 +239,18 @@ export function ExpenseDocumentModal({ pos, onClose, onDone }: Props) {
           </tbody>
         </table>
       </div>
+
+      {/*
+        * 첨부파일은 결재선 **위**에 둔다. 창을 위에서 아래로 읽으면 '무엇을' (제목·표·첨부)
+        * 다음에 '누구에게' (결재선) 가 오고, 결재선은 마지막에 고르는 것이기 때문이다.
+        */}
+      <DocumentAttachments
+        poId={pos[0]?.id ?? ''}
+        files={attachedFiles}
+        onChange={setAttachedFiles}
+        disabled={pending || !hasStored}
+        id="expense-doc-files"
+      />
 
       <ApprovalLinePicker enabled={hasStored} chosen={chosen} onChange={setChosen} disabled={pending} onError={setError} />
     </Modal>

@@ -573,6 +573,11 @@ export interface ExpenseDocumentInput {
   poIds: string[]
   lines: ExpenseDocumentLineInput[]
   approvers: { userId: string; role: ApprovalRole }[]
+  /**
+   * 첨부파일 토큰 (팀장님 2026-12-16). S3 에 먼저 올리고 받은 토큰만 보낸다 — 화면은 S3 키도
+   * 링크도 만들지 않는다. 어떤 파일을 이 품의가 달 수 있는지는 서버가 정한다.
+   */
+  attachmentTokens?: string[]
 }
 
 export interface ExpenseDocumentPosted {

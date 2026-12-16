@@ -1841,6 +1841,60 @@ here with a sentence instead of being posted into an approval line that routes t
 **Stored credentials only**, like the mail thread, and for a sharper reason: the document is raised
 in the caller's own name, so a typed account would put somebody else's name on it.
 
+#### 첨부파일 — real files on the approval document
+
+The dialog uploads files and the document carries them (팀장님 2026-12-16). Both 품의 screens have
+it: 지출결의서 and 품의 기안. Until now 품의 기안 took a dropped file, wrote its **name** into the
+붙임 list and told the submitter *"실제 파일은 제출한 뒤 하이웍스에서 붙여 주세요"* — so the document
+claimed an attachment that was not there until somebody remembered to add it by hand.
+
+The path is the PO request mail's, with one difference at the end. The browser registers each file,
+PUTs the bytes straight to S3, and the dialog holds only a **token**; on submit the server resolves
+the tokens, streams each object into `attachFileToCompanyDocument`, and passes the ids Hiworks hands
+back to `postCompanyDocumentForApproval` as `pAttachedFile[]`. Nothing reaches the API Lambda as
+bytes. Where the mail hands its attachments to a queue, these are uploaded **inside the submission
+request** — the document post needs the ids, so there is no attach-afterwards.
+
+**That is why the limits are 10MB and five files, and why they are not a policy.** The submission
+runs on the API Lambda behind API Gateway's hard **29 seconds**, and a Hiworks sign-in, an approver
+list and the document post are already inside it. Three bounds keep the request finishable: the per-file
+and per-set caps, three uploads in flight at a time, and a **deadline** — checked before each upload
+starts, because the arithmetic assumes a connection speed nobody here can promise. Hitting it ends
+the submission naming the file it stopped at, which is a sentence somebody can act on; the
+alternative is a bare 504 the console can only render as "something went wrong", with the document
+unraised either way. A mail attachment may still be 1.5GB, because the queue worker has fifteen
+minutes.
+
+**A failed upload refuses the whole document.** A 지출결의서 reaching an approver with three of its
+five receipts, and nothing saying two are missing, is worse than one that was never raised — the
+approver sees a complete-looking document. The S3 objects and token rows are left alone on failure,
+so a retry needs no re-upload from the browser; they are removed only once the document is safely in
+Hiworks.
+
+**The attachment order is the submitter's**, not the order the uploads finished. Results are written
+into their own slot rather than pushed as each arrives — with three in flight, pushing would order
+the attachments by upload speed, which on a document listing receipts against numbered rows looks
+like a mistake nobody made.
+
+**The upload token records what it was registered FOR** (`AttachmentPurpose`), and a 품의 refuses a
+token minted for a mail. Not because either endpoint is reachable without its own grant — both are
+gated in the route table — but because the ceilings differ by two orders of magnitude: without it,
+somebody holding both grants could register a 1.5GB file through the mail endpoint and name it on a
+품의, and the request would run into the gateway's ceiling. A row written before this field existed
+reads as a mail upload, which is the only thing it can have been.
+
+**The upload route is gated exactly like the submission it feeds** — `PO_READ` or `INVOICE_READ`,
+not the mail upload's `PO_EMAIL`. Somebody in accounting who raises documents but never mails a
+translator would otherwise find the file picker failing with a 403 and nothing on screen saying why.
+That is a separate path (`/api/v0/attachments/document-uploads`) rather than a `purpose` field on
+the body, so the gate stays declared in the route table instead of in a handler.
+
+> 품의 기안's 붙임 list and its attachments are **different things**, and the schema keeps them
+> apart: `attachments` is the text printed under 3. 첨부파일, `attachmentTokens` is what is actually
+> attached. Writing "붙임 1. 견적서" is not the same promise as attaching the 견적서. Dropping a file
+> now does both — upload first, then the line, so a failed upload cannot leave a document claiming a
+> file that never went up.
+
 #### `anyPermission` — the first route gated on either of two grants
 
 The feature is reachable from two menus behind two different grants, and somebody in accounting may

@@ -1967,8 +1967,16 @@ describe("the PO request mail and its attachments", () => {
     const sanitiser = /const safeKeyPart[\s\S]*?;\n/.exec(manager);
     expect(sanitiser).not.toBeNull();
     expect(sanitiser![0]).toMatch(/replace\(\/\[\\\\\/\]\/g/);
-    // The key is a template the server owns; `fileName` only reaches it through the sanitiser.
-    expect(manager).toMatch(/objectKey = `po-request\/\$\{input\.poId\}\/\$\{token\}\//);
+    /*
+     * The key is a template the server owns; `fileName` only reaches it through the sanitiser.
+     * The leading segment names the feature (2026-12-16: 품의 attachments land under
+     * `approval-document/`), so what is asserted is the SHAPE - a prefix the server chose, then the
+     * PO id, then the token, then the sanitised name. The browser contributes none of the first
+     * three.
+     */
+    expect(manager).toMatch(
+      /objectKey = `\$\{document \? "approval-document" : "po-request"\}\/\$\{input\.poId\}\/\$\{token\}\/\$\{safeKeyPart\(input\.fileName\)\}`/,
+    );
   });
 
   test("a mail can only link to files uploaded against the PO it is for", () => {
@@ -2154,13 +2162,30 @@ describe("the PO request mail and its attachments", () => {
      * worth the test, because "the button is not there" is the symptom.
      */
     const handler = lambdaSource("neotms.handler.ts");
+    /*
+     * `\b` on the constant, because `DOCUMENT_ATTACHMENT_UPLOADS` (2026-12-16) ends in the same
+     * word. Matching loosely would sweep the 품의 upload in here and assert the wrong gate on it -
+     * see below, where that route is checked for the opposite.
+     */
     const routes = handler
       .split("\n")
-      .filter((l) => /request-mail|ATTACHMENT_UPLOADS/.test(l) && /method:/.test(l));
+      .filter((l) => /request-mail|(?<![A-Z_])ATTACHMENT_UPLOADS/.test(l) && /method:/.test(l));
     expect(routes).toHaveLength(2);
     for (const route of routes) {
       expect(route).toContain("NEOTMS_PERMISSION_PO_EMAIL");
     }
+
+    /*
+     * And the 품의 upload is deliberately NOT this permission. It feeds the expense document, whose
+     * own gate is PO_READ or INVOICE_READ - somebody in accounting who raises documents but never
+     * mails a translator must be able to attach a file. Asserted here, next to the rule it is an
+     * exception to, rather than only in the document's own suite.
+     */
+    const documentUpload = handler
+      .split("\n")
+      .filter((l) => /DOCUMENT_ATTACHMENT_UPLOADS/.test(l) && /method:/.test(l));
+    expect(documentUpload).toHaveLength(1);
+    expect(documentUpload[0]).not.toContain("NEOTMS_PERMISSION_PO_EMAIL");
 
     // The screen asks the same question before showing the button.
     const view = src("features", "purchaseorders", "PurchaseOrdersView.tsx");

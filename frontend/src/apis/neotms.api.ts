@@ -220,6 +220,16 @@ export const createAttachmentUpload = (input: AttachmentUploadInput) =>
   neotmsApi<AttachmentUpload>('/api/v0/attachments/uploads', { method: 'POST', body: input })
 
 /**
+ * 품의 첨부파일을 등록한다 (팀장님 2026-12-16). 몸통은 위와 같고 **주소가 다르다**.
+ *
+ * 주소를 나눈 이유는 권한과 상한이 다르기 때문이다. 의뢰메일 첨부는 PO_EMAIL 권한에 1.5GB 까지,
+ * 품의 첨부는 품의를 올릴 수 있는 권한에 한 개당 10MB 까지다. 10MB 는 정책이 아니라 시간이다 —
+ * 품의는 29초짜리 요청 하나 안에서 하이웍스까지 올라간다(서버의 `MAX_DOCUMENT_UPLOAD_BYTES`).
+ */
+export const createDocumentAttachmentUpload = (input: AttachmentUploadInput) =>
+  neotmsApi<AttachmentUpload>('/api/v0/attachments/document-uploads', { method: 'POST', body: input })
+
+/**
  * 받은 주소로 파일을 올린다. **`neotmsApi` 가 아니라 평범한 `fetch` 다.**
  *
  * 대상이 우리 API 가 아니라 S3 이기 때문이다 — 액세스 토큰을 붙이면 안 되고(남의 도메인으로

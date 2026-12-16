@@ -268,6 +268,68 @@ export async function fetchLargeDataHTTP(
     });
 }
 
+export interface HiworksDocumentFileAttachResult { id : number, fileSize : number, fileExtension : string, fileName : string }
+export async function attachFileToCompanyDocument({ sessionId, officeId }: HiworksAuthData, 
+    senderNodeId: number, yearsPreserved: number, 
+    securityLevel: string /* S, A, etc.. */, 
+    approvers : { user : HiworksDocumentApproverUser, approvalType : HiworksApprovalType }[], fileToAttach: HiworksAttachmentSource): Promise<HiworksAPIResult<HiworksDocumentFileAttachResult | null>> {
+    // Same field names, same framing, same fixed Content-Length as the FormData version this
+    // replaces - only the bytes are now pulled from S3 one chunk at a time instead of being held.
+    const multipart = multipartStream({ 
+        node_id : `${senderNodeId}`,
+        preserved_term : `${yearsPreserved}`,
+        security_level : securityLevel,
+        approval_first_line : approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_APPROVER).map(fi => `${fi.user.userId}|${fi.user.groupNodeId}`).join(","),
+        approval_second_line : approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CONSENT).map(fi => `${fi.user.userId}|${fi.user.groupNodeId}`).join(","),
+        approval_third_line : approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_FINANCIAL_CONSENT).map(fi => `${fi.user.userId}|${fi.user.groupNodeId}`).join(","),
+        approval_fourth_line : approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CC).map(fi => `${fi.user.userId}|${fi.user.groupNodeId}`).join(","),
+
+    }, {
+        field: "file",
+        fileName: fileToAttach.fileName,
+        contentType: fileToAttach.contentType,
+        size: fileToAttach.size,
+        body: await fileToAttach.open(),
+    });
+    const res = await fetch("https://approval-storage-api.office.hiworks.com/upload/file", {
+        "headers": {
+            ...REQUEST_HEADERS_BASE,
+            "Accept": "application/json, text/javascript, */*; q=0.01",
+            "priority": "u=1, i",
+            "Cookie": `PHPSESSID=${sessionId}; h_officeId=${officeId}`,
+            "Origin": "https://approval.office.hiworks.com",
+            "Referer": "https://approval.office.hiworks.com/",
+            "Content-Type": multipart.contentType,
+            "Content-Length": String(multipart.contentLength)
+        },
+        "body": multipart.stream,
+        "duplex": "half",
+        "method": "POST"
+    } as RequestInit).catch(_ => null);
+    if (!res || res.status !== 200) {
+        return { status: res?.status ?? -1, result: null };
+    }
+    const resData = await res.json().catch(_ => null)
+    if (!resData || typeof resData !== "object" ||
+        !("data" in resData && typeof resData.data === "object" && resData.data != null
+            && "id" in resData.data && typeof resData.data.id === "number"
+            && "original_file_name" in resData.data && typeof resData.data.original_file_name === "string"
+            && "file_size" in resData.data && typeof resData.data.file_size === "number"
+            && "file_ext" in resData.data && typeof resData.data.file_ext === "string"
+        )
+    ) return { status: 204, result: null };
+    // Successful, but no content. Probably shouldn't flag as failure, since it's quite unlikely that we will need the response data for purposes other than debugging.
+    return {
+        status: 200,
+        result: {
+            id : resData.data.id,
+            fileSize : resData.data.file_size,
+            fileExtension : resData.data.file_ext,
+            fileName : resData.data.original_file_name,
+        }
+    }
+}
+
 export interface HiworksDocumentApproverUser {
     groupNodeId: string,
     groupName: string, // 부서명
@@ -339,7 +401,8 @@ export async function postCompanyDocumentForApproval({ sessionId, officeId }: Hi
     formId : number, senderNodeId: number, yearsPreserved: number, 
     securityLevel: string /* S, A, etc.. */, 
     approvers : { user : HiworksDocumentApproverUser, approvalType : HiworksApprovalType }[],
-    htmlContents : string) : Promise<HiworksAPIResult<number | null>> {
+    htmlContents : string,
+    attachedFiles : HiworksDocumentFileAttachResult[] = []) : Promise<HiworksAPIResult<number | null>> {
     try {
         const approvalLine = approvers.filter(fi => fi.approvalType !== HiworksApprovalType.APPROVAL_TYPE_CC).map((fi, idx) => ({user_no:fi.user.userId,node_id:fi.user.groupNodeId,group:idx+1,seq:idx+1,approval_type:fi.approvalType===HiworksApprovalType.APPROVAL_TYPE_APPROVER?"A":fi.approvalType===HiworksApprovalType.APPROVAL_TYPE_CONSENT?"D":"E"}))
         const res = await fetch("https://approval.office.hiworks.com/lion-korea.com/approval/document_ajax/", {
@@ -352,7 +415,7 @@ export async function postCompanyDocumentForApproval({ sessionId, officeId }: Hi
                 "cookie": `h_officeid=${officeId}; PHPSESSID=${sessionId};`,
                 "Referer": "https://approval.office.hiworks.com/lion-korea.com/approval/document/write"
             },
-            "body": `pMenu=save_document&pMode=WRITE&pExtraMode=&pDocumentNo=&pOriginalDocumentNo=&pFormNo=${formId}&pNodeId=${senderNodeId}&pPreservedTerm=${yearsPreserved}&pSecurityLevel=${securityLevel}&pFirstLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_APPROVER).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pSecondLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CONSENT).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pThirdLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_FINANCIAL_CONSENT).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pFourthLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CC).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pTitle=${encodeURIComponent(title)}&pContent=${encodeURIComponent(htmlContents)}&pCallback=ApprovalDocument.resultSaveDocument&pDocumentType=remittance&pApprovalMethod=ADEF&pDepartmentBox=%7B%22node_id%22%3A%22%22%2C%22node_name%22%3A%22%22%2C%22box_type%22%3A%22DEFAULT%22%7D&pSharedContent=&pUniversal=Y&pUniversalApprovalUsers=${encodeURIComponent(JSON.stringify([...approvalLine, ...approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CC).map((fi, idx) => ({user_no:fi.user.userId,node_id:fi.user.groupNodeId,group:approvalLine.length+idx+1,seq:idx+1,approval_type:"F"}))]))}`,
+            "body": `pMenu=save_document&pMode=WRITE&pExtraMode=&pDocumentNo=&pOriginalDocumentNo=&pFormNo=${formId}&pNodeId=${senderNodeId}&pPreservedTerm=${yearsPreserved}&pSecurityLevel=${securityLevel}&pFirstLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_APPROVER).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pSecondLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CONSENT).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pThirdLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_FINANCIAL_CONSENT).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pFourthLine=${approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CC).map(fi => `${fi.user.userId}%7C${fi.user.groupNodeId}`).join(",")}&pTitle=${encodeURIComponent(title)}&pContent=${encodeURIComponent(htmlContents)}&${attachedFiles.length > 0 ? `${attachedFiles.map(fi => `pAttahcedFile%5B%5D=${fi.id}`).join("&")}&` : ""}pCallback=ApprovalDocument.resultSaveDocument&pDocumentType=remittance&pApprovalMethod=ADEF&pDepartmentBox=%7B%22node_id%22%3A%22%22%2C%22node_name%22%3A%22%22%2C%22box_type%22%3A%22DEFAULT%22%7D&pSharedContent=&pUniversal=Y&pUniversalApprovalUsers=${encodeURIComponent(JSON.stringify([...approvalLine, ...approvers.filter(fi => fi.approvalType === HiworksApprovalType.APPROVAL_TYPE_CC).map((fi, idx) => ({user_no:fi.user.userId,node_id:fi.user.groupNodeId,group:approvalLine.length+idx+1,seq:idx+1,approval_type:"F"}))]))}`,
             "method": "POST"
         });
         if (!res || res.status !== 200) {

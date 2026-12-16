@@ -36,6 +36,7 @@ import {
   ATTACHMENT_TTL_DAYS,
   AttachmentGetOps,
   AttachmentPutOps,
+  type AttachmentPurpose,
 } from "./NeotmsAttachment.dbops.js";
 
 /**
@@ -53,8 +54,24 @@ const UPLOAD_URL_TTL_SECONDS = 15 * 60;
  */
 const DOWNLOAD_URL_TTL_SECONDS = 60;
 
-/** 100MB, the ceiling the bucket was sized for. */
+/** 1.5GB, the ceiling the bucket was sized for. The queue worker has fifteen minutes to send it. */
 const MAX_UPLOAD_BYTES = 1500 * 1024 * 1024;
+
+/**
+ * 10MB per file for a 품의 attachment (팀장님 2026-12-16), against 1.5GB for a mail one.
+ *
+ * The difference is not a policy choice, it is the two features' time budgets. A mail attachment is
+ * uploaded to Hiworks by the queue worker, which Lambda allows fifteen minutes. A document
+ * attachment is uploaded inside the request that raises the 품의, and that request lives on the API
+ * Lambda behind API Gateway's hard 29-second ceiling - so the bytes have to fit in what is left of
+ * those 29 seconds after a Hiworks sign-in, an approver list and the document post.
+ *
+ * `MAX_DOCUMENT_ATTACHMENTS` is the other half of the same budget. Five at 10MB is the set that
+ * still finishes on an ordinary connection; see `uploadDocumentAttachments`, which also stops on
+ * the clock rather than trusting this arithmetic.
+ */
+export const MAX_DOCUMENT_UPLOAD_BYTES = 10 * 1024 * 1024;
+export const MAX_DOCUMENT_ATTACHMENTS = 5;
 
 let client: S3Client | null = null;
 const s3 = (): S3Client => (client ??= new S3Client({}));
@@ -99,16 +116,32 @@ const safeKeyPart = (fileName: string): string =>
 export async function createUpload(
   caller: NeotmsCaller,
   input: AttachmentUploadInput,
+  /*
+   * Which feature is registering this, which decides the ceiling and the key prefix. Defaulted so
+   * that the mail path reads exactly as it did - the parameter exists for the 품의 one.
+   */
+  purpose: AttachmentPurpose = "po-mail",
 ): Promise<ResponseData<AttachmentUpload | string>> {
   const bucket = NeotmsEnv.NEOTMS_ATTACHMENT_BUCKET_NAME;
   if (!bucket) {
     console.error("NEOTMS_ATTACHMENT_BUCKET_NAME is not set; cannot accept uploads.");
     return { status: 500, body: "Attachment storage is not configured on this deployment." };
   }
-  if (input.sizeBytes > MAX_UPLOAD_BYTES) {
+  const document = purpose === "approval-document";
+  const ceiling = document ? MAX_DOCUMENT_UPLOAD_BYTES : MAX_UPLOAD_BYTES;
+  if (input.sizeBytes > ceiling) {
+    /*
+     * Korean for the document path and English for the mail path, which is not an oversight: the
+     * mail dialog's own copy is English here and the 품의 dialogs are Korean throughout. The number
+     * is spelled from the constant rather than written into the sentence, so the two cannot drift.
+     */
+    const megabytes = String(Math.round(ceiling / 1024 / 1024));
     return badRequest(
-      `That file is ${String(Math.round(input.sizeBytes / 1024 / 1024))}MB, over the 100MB ` +
-        `limit for one attachment. Split it or compress it before uploading.`,
+      document
+        ? `${input.fileName} 은(는) ${String(Math.round(input.sizeBytes / 1024 / 1024))}MB 로, ` +
+            `품의 첨부파일 한 개의 상한인 ${megabytes}MB 를 넘습니다. 압축하거나 나눠서 올려 주세요.`
+        : `That file is ${String(Math.round(input.sizeBytes / 1024 / 1024))}MB, over the ` +
+            `${megabytes}MB limit for one attachment. Split it or compress it before uploading.`,
     );
   }
 
@@ -118,8 +151,13 @@ export async function createUpload(
    * The key carries the PO and the token, and the token is what makes it unique. The PO id is in
    * there for the benefit of whoever is looking at the bucket a year from now trying to work out
    * what a file was - the application never reads it back out of the key.
+   *
+   * The prefix names the feature for the same reason, and is the only place the two kinds are told
+   * apart in the bucket. The lifecycle rule covers both: it is written against the bucket rather
+   * than a prefix (NeotmsStorage), so a document upload abandoned in a closed dialog is swept on
+   * the same schedule as a mail one.
    */
-  const objectKey = `po-request/${input.poId}/${token}/${safeKeyPart(input.fileName)}`;
+  const objectKey = `${document ? "approval-document" : "po-request"}/${input.poId}/${token}/${safeKeyPart(input.fileName)}`;
 
   const uploadUrl = await getSignedUrl(
     s3(),
@@ -134,6 +172,7 @@ export async function createUpload(
   const written = await dynamoDBPut(
     AttachmentPutOps(token, {
       objectKey,
+      purpose,
       fileName: input.fileName,
       contentType: input.contentType,
       createdBy: caller.mgrId,
