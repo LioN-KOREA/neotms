@@ -1919,6 +1919,51 @@ carries both forms.
 > for both. Removing either `encodeURIComponent` fails it — verified by doing so: the title came
 > back as `지출결의서 - A `.
 
+### 6.12 인보이스 발행 from PO 승인·정산 — two ways, one rule
+
+A translator invoice has always been raised from 번역가 인보이스, by picking a translator and then
+ticking their POs. Both new paths start from the other end — the POs are already selected in
+PO 승인·정산 — and both go through one module, `poInvoiceGroups.ts` (팀장님 2026-12-16):
+
+* **[인보이스 발행]** on the selection. Opens the existing dialog pre-filled, one translator at a
+  time, titled `인보이스 발행 — 김번역 (2 / 3)`.
+* **정산 창의 '정산과 함께 인보이스도 발행'.** Settles the POs and issues the invoices in one
+  operation, with no dialog.
+
+**An invoice bills one translator; a selection does not.** So the selection is split by translator
+and each group becomes its own document — the same thing 승인 and 정산 already do with a mixed
+selection. Three POs across two translators is two invoices, never one.
+
+**Three kinds of PO are left out, and the dialog says how many of each**: one with no translator
+(nobody to bill), one not yet delivered, and one **already on another invoice**. The server refuses
+that last one too, but its refusal is all-or-nothing and deliberately does not name the PO — so
+without the filter here, the ordinary case ("I selected the month, two are already billed") would
+fail the whole invoice with a message that cannot be acted on.
+
+**The total is blank unless it is a real total.** Summing a translator's KRW and USD POs produces a
+number with no unit; summing only the rows that have an amount produces one that is short by the
+rest. Either way the invoice is still created with its POs attached, the amount is left empty, and
+the notice names who needs it typed in. A group with one currency keeps **that** currency — opening
+a USD group as a KRW invoice would print a USD figure under a KRW heading.
+
+**정산 + 발행 settles first, and invoices only what settled.** The ordering is forced: a PO must be
+delivered or complete to go on an invoice, and it is the settlement that makes it complete. That
+also means the rows in hand still carry their pre-settlement state, which is what
+`assumeInvoiceable` is for. A PO whose settlement was refused is dropped from the invoice — billing
+it would send a translator a document saying they were paid when they were not. `runSequential` grew
+`failedItems` for exactly this: a count cannot tell you which ones to leave off.
+
+The invoice it writes is **issued and paid** — 발행일 and 지급일 both the settlement date, 입금
+상태 지급완료 — because this flow records money that has already gone out. Leaving it unpaid would
+put it on somebody's list of invoices to pay.
+
+> **The preset carries rows, not ids.** The dialog reads 30 uninvoiced POs per translator, and a
+> selection can name POs outside that page: an id that is checked but not in the list is invisible
+> on screen and missing from the reference total, while still being submitted. The caller already
+> holds those rows, so it passes them. The dialog also hands the created invoice back as an object
+> rather than having the caller pull a document number out of its Korean success sentence — that
+> sentence is prose for a person, and rewording it would quietly break the summary.
+
 ### 6.3 `003_access_control.sql` — moving a live database to named permissions
 
 The only file in `db/` that changes an existing database rather than building a new one, and the
