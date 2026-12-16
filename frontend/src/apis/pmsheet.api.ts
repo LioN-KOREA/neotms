@@ -139,6 +139,8 @@ export interface PmViewPref {
   ccFav?: CcFavorite[]
   /** 숨긴 작업 행 jobId (나만 적용, 팀장님 2026-12-16). */
   hiddenRows?: string[]
+  /** 작업 행에서 시작하는 합친 칸 — `jobId|열 키` → `줄 수|열 키,…`. */
+  merges?: Record<string, string>
   /** PO 창 시간 단추 두 개 'HH:MM' (나만 적용, 팀장님 2026-12-16). */
   poTimes?: string[]
   /** 품의 기안·지출결의서 창의 자주 쓰는 결재선 (나만 적용, 팀장님 2026-12-14). */

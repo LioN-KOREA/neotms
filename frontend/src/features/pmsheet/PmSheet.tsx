@@ -161,6 +161,8 @@ import {
 } from './labels'
 import css from './PmSheet.module.css'
 import { hiddenGaps } from '@/shared/sheetHide'
+import { applyRowHide } from '@/shared/sheetHideRows'
+import { applyMerges, mergeOfSelection, readMerge } from '@/shared/sheetMerge'
 import type { PmLabelRule } from '@/apis/pmsheet.types'
 import { XlsxDownloadButton } from './XlsxDownloadButton'
 import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
@@ -359,7 +361,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       ro.disconnect()
     }
   }, [bottomGap])
-  const [colMenu, setColMenu] = useState<{ key: string; x: number; y: number; jobId: string | null } | null>(null)
+  const [colMenu, setColMenu] = useState<{ key: string; x: number; y: number; jobId: string | null; rowId?: string } | null>(null)
   /** 셀 수정 기록 보기 (팀장님 2026-12-02) — 우클릭 메뉴에서. */
   const [historyAt, setHistoryAt] = useState<{ jobId: string; colKey: string } | null>(null)
   /** 업무 칸 한 번 클릭 — 작업 종류 목록 (팀장님 2026-11-26). */
@@ -2543,7 +2545,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
                     onNavigate: () => void openProjectByCode((entry.values.prjCode ?? '').trim()),
                   }
                 : {}),
-              onMenu: (x: number, y: number) => setColMenu({ key: c.key, x, y, jobId: null }),
+              onMenu: (x: number, y: number) => setColMenu({ key: c.key, x, y, jobId: null, rowId: entry.id }),
               // 임의 입력 행(업체명을 적은 줄): 행ID 자동 — 프로젝트 행과 한 줄 번호, 업체명을 지우면 사라진다 (팀장님 2026-11-30).
               ...(c.key === 'rowNo' && entry.rowNo !== undefined
                 ? {
@@ -2713,7 +2715,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             style: cellStyle,
             inner,
             wrap: style.wrap === 'wrap' || style.wrap === 'clip' ? style.wrap : null,
-            onMenu: (x: number, y: number) => setColMenu({ key: column.key, x, y, jobId: row.jobId }),
+            onMenu: (x: number, y: number) => setColMenu({ key: column.key, x, y, jobId: row.jobId, rowId: row.jobId }),
             // 통합 행: 행ID 숫자 뒤 'M' — 누르면 통합 해제 (팀장님 2026-11-25).
             badge:
               column.key === 'rowNo' && entry.merged.length > 0
@@ -2914,7 +2916,6 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
      행 번호·수식·합계는 숨긴 행까지 센 그대로이고 그리기에서만 뺀다. */
   const hiddenJobRows = new Set(prefs.view?.hiddenRows ?? [])
   const isHiddenRow = (id: string) => (isFreeRowId(id) ? !!freeAt(id)?.hide : hiddenJobRows.has(id))
-  const rowGaps = hiddenGaps(gridRows.map((r) => String(r.rowId)), isHiddenRow)
 
   const saveHidden = async (label: string, ids: readonly string[], hide: boolean) => {
     const before = prefs.view ?? {}
@@ -2955,15 +2956,61 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     onNotice(`행 ${String(list.length)}개를 숨겼습니다. 행 번호의 화살표를 누르면 다시 보입니다.`)
   }
 
-  const viewRows: Row<GridCell>[] = gridRows.flatMap((r) => {
-    const id = String(r.rowId)
-    if (isHiddenRow(id)) return []
-    const above = rowGaps.before.get(id)
-    const below = rowGaps.after.get(id)
-    if (!above && !below) return [r]
-    const head = { ...(r.cells[0] as SheetCell), gapAbove: above ? () => showRows(above) : undefined, gapBelow: below ? () => showRows(below) : undefined }
-    return [{ ...r, cells: [head, ...r.cells.slice(1)] }]
-  })
+  /* 셀 합치기 (팀장님 2026-12-16) — 정렬·필터 중에는 풀어서 보인다. */
+  const merged = !sort && !Object.values(filters).some((v) => v.length > 0)
+  const mergeAt = (rowId: string, key: string) =>
+    merged ? readMerge(isFreeRowId(rowId) ? freeAt(rowId)?.merges?.[key] : prefs.view?.merges?.[`${rowId}|${key}`]) : null
+
+  /** 합친 것을 바꿔 저장 — `clear` 칸들에서 시작하던 합치기는 지우고 `set` 을 적는다. */
+  const saveMerges = async (label: string, clear: { rows: readonly string[]; cols: readonly string[] }, set: { row: string; col: string; value: string } | null) => {
+    const before = prefs.view ?? {}
+    const jobs = { ...(before.merges ?? {}) }
+    const free = freeRows.map((r) => ({ ...r, merges: { ...(r.merges ?? {}) } }))
+    const freeRow = (id: string) => {
+      const pos = freePosOf(id)
+      let row = free.find((r) => r.pos === pos)
+      if (!row) {
+        row = { pos, values: {}, merges: {} }
+        free.push(row)
+      }
+      return row
+    }
+    for (const r of clear.rows) {
+      for (const c of clear.cols) {
+        if (isFreeRowId(r)) delete free.find((f) => f.pos === freePosOf(r))?.merges[c]
+        else delete jobs[`${r}|${c}`]
+      }
+    }
+    if (set) {
+      if (isFreeRowId(set.row)) freeRow(set.row).merges[set.col] = set.value
+      else jobs[`${set.row}|${set.col}`] = set.value
+    }
+    const next = { merges: jobs, freeRows: liveFreeRows(free).sort((a, b) => a.pos - b.pos) }
+    const was = { merges: before.merges ?? {}, freeRows }
+    await savePref('view', { ...before, ...next })
+    pushHistory({
+      label,
+      undo: async () => latest.current?.savePref('view', { ...(latest.current.prefs.view ?? {}), ...was }),
+      redo: async () => latest.current?.savePref('view', { ...(latest.current.prefs.view ?? {}), ...next }),
+    })
+  }
+
+  /** 지금 고른 범위를 합치는 동작 — 누른 칸이 그 범위 안이고 두 칸 이상일 때만. */
+  const mergeTarget = (rowId: string, key: string) => {
+    if (!merged) return null
+    for (const range of selection.ranges) {
+      const rows = range.rows.map((r) => String(r.rowId))
+      const cols = range.columns.map((c) => String(c.columnId))
+      if (!rows.includes(rowId) || !cols.includes(key)) continue
+      const m = mergeOfSelection(gridRows.map((r) => String(r.rowId)), columns.map((c) => c.key), rows, cols)
+      if (m && !m.rows.some(isLabelEndRow)) return m
+    }
+    return null
+  }
+
+  const hiddenSet = new Set(gridRows.map((r) => String(r.rowId)).filter(isHiddenRow))
+  const spanRows = applyMerges(gridRows, [RH, ...columns.map((c) => c.key)], mergeAt, { rows: freezeRows, cols: freezeCols })
+  const viewRows: Row<GridCell>[] = applyRowHide(spanRows, hiddenSet, showRows)
   const gridIndex = new Map(viewRows.map((r, i) => [String(r.rowId), i]))
 
   /* 숨긴 열 화살표 — 열 글자 줄에. */
@@ -3017,7 +3064,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       unsorted: zoneSlots,
     })
     const shownIds = new Set(sizedRows.map((r) => String(r.rowId)))
-    const painted = paintRows(allColumns, allEntries).sizedRows
+    const painted = applyMerges(paintRows(allColumns, allEntries).sizedRows, allColumns.map((c) => c.key), mergeAt)
     const head = allColumns.map(
       (c): SheetHeaderCell => ({
         type: 'sheetHeader',
@@ -3829,6 +3876,24 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             setFilters({})
             setColMenu(null)
           }}
+          onMerge={(() => {
+            const m = colMenu.rowId ? mergeTarget(colMenu.rowId, colMenu.key) : null
+            return m
+              ? () => {
+                  setColMenu(null)
+                  void saveMerges('셀 합치기', m, { row: m.row, col: m.col, value: m.value })
+                }
+              : undefined
+          })()}
+          onUnmerge={
+            colMenu.rowId && mergeAt(colMenu.rowId, colMenu.key)
+              ? () => {
+                  const at = { rows: [colMenu.rowId!], cols: [colMenu.key] }
+                  setColMenu(null)
+                  void saveMerges('셀 합치기 해제', at, null)
+                }
+              : undefined
+          }
           colCount={menuCols(colMenu.key).length}
           deletable={menuCols(colMenu.key).some(isCustomKey)}
           hiddenCount={(prefs.columns?.hidden ?? []).length}
@@ -4700,6 +4765,8 @@ function ColumnMenu(props: {
   /** 열 숨기기 · 추가 · 삭제 (팀장님 2026-11-25). count 는 고른 열 수. */
   colCount: number
   deletable: boolean
+  onMerge?: () => void
+  onUnmerge?: () => void
   hiddenCount: number
   onHide: () => void
   onAdd: (side: 'left' | 'right') => void
@@ -4744,6 +4811,12 @@ function ColumnMenu(props: {
   return (
     <div ref={box} className={css.ctxMenu} style={{ left, top }} onContextMenu={(e) => e.preventDefault()}>
       <div className={css.ctxHead}>{props.label}</div>
+      {props.onMerge ? (
+        <button type="button" className={css.ctxItem} onClick={props.onMerge}>⧉ 셀 합치기</button>
+      ) : null}
+      {props.onUnmerge ? (
+        <button type="button" className={css.ctxItem} onClick={props.onUnmerge}>⧈ 셀 합치기 해제</button>
+      ) : null}
       {props.onHistory ? (
         <>
           <button type="button" className={css.ctxItem} onClick={props.onHistory} title="이 칸의 값이 언제·누가·어떻게 바뀌었는지">🕘 수정 기록 보기</button>

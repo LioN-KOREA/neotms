@@ -90,6 +90,8 @@ export interface PmFreeRow {
   label?: { id: string; role: 'start' | 'item' | 'end' }
   /** 내 화면에서 숨긴 빈 줄 (팀장님 2026-12-16). 작업 행은 `prefs.view.hiddenRows`. */
   hide?: boolean
+  /** 합친 칸 (왼쪽 위 열 키 → `줄 수|열 키,…`, 팀장님 2026-12-16). 작업 행은 `prefs.view.merges`. */
+  merges?: Record<string, string>
   /** 구분선 (팀장님 2026-11-30) — 이 빈 줄 위 가장자리에 선을 그린다. 시트에 하나. 무늬: 무지개·바다·바람. */
   divider?: 'rainbow' | 'sea' | 'wind' | 'rain' | 'animals' | 'peek' | 'yoga' | 'coolcat' | 'flower' | 'blossom' | 'ribbon' | 'tomato' | 'teal' | 'meadow' | 'orangevine' | 'sunny' | 'daisy' | 'tangerine' | 'lemon'
 }
