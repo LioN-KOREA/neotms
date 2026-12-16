@@ -42,12 +42,15 @@ import {
   formatMoney,
   toDecimalInput,
 } from '@/shared/utils/money'
+import { useMyPmPrefs, useSavePoTimes } from '@/apis/pmsheet.api'
 import ui from '@/shared/ui/ui.module.css'
 import { LanguagePickers } from '@/features/jobs/TargetLanguages'
 import { CatTable } from './CatTable'
 import { catDetail, catWeightsFor, CAT_BANDS, DEFAULT_CAT_WEIGHTS } from './catMath'
 import { PoJobPicker, PoTranslatorPicker } from './PoPickers'
 import { NumberInput } from '@/shared/ui/NumberInput'
+
+const PO_TIMES: readonly string[] = ['09:00', '12:00']
 
 /**
  * 금액을 바꾸는 칸. 바뀌면 저장된 원화 금액은 더 이상 그 금액에 대한 사실이 아니다 —
@@ -178,6 +181,10 @@ export function PurchaseOrderFormModal({
         : null,
   )
 
+  // 시간 단추 9시·12시 — 우클릭으로 바꾼 값은 내 계정에 (팀장님 2026-12-16).
+  const myPrefs = useMyPmPrefs()
+  const savePoTimes = useSavePoTimes()
+  const poTimes = myPrefs.data?.view?.poTimes ?? PO_TIMES
   const [form, setForm] = useState({
     poWorkCode: po?.poWorkCode ?? draft?.poWorkCode ?? '번역',
     poCatUse: po?.poCatUse ?? false,
@@ -966,6 +973,8 @@ export function PurchaseOrderFormModal({
               value: form.poSdayTime,
               onChange: (v) => set('poSdayTime', v),
               ariaLabel: '시작 시각',
+              presets: poTimes,
+              onPresetsChange: (next) => savePoTimes.mutate(next),
             }}
           />
 
@@ -979,6 +988,8 @@ export function PurchaseOrderFormModal({
               value: form.poEdayTime,
               onChange: (v) => set('poEdayTime', v),
               ariaLabel: '납기 시각',
+              presets: poTimes,
+              onPresetsChange: (next) => savePoTimes.mutate(next),
             }}
           >
             <span className={ui.hint}>작업 납기보다 앞서야 검수 시간이 남습니다.</span>

@@ -11,9 +11,9 @@ const ctx: TypedContext = {
 
 describe('PM 워크시트 칸 수식', () => {
   test('칸 주소를 더하면 값만 남는다', () => {
-    expect(computeTyped('=I1+I2', ctx)).toEqual({ ok: true, text: '11555' })
-    expect(computeTyped('=SUM(I1:I3)', ctx)).toEqual({ ok: true, text: '11555' })
-    expect(computeTyped('=[감수 분량]*2', ctx)).toEqual({ ok: true, text: '2000' })
+    expect(computeTyped('=I1+I2', ctx)).toEqual({ ok: true, text: '11,555' })
+    expect(computeTyped('=SUM(I1:I3)', ctx)).toEqual({ ok: true, text: '11,555' })
+    expect(computeTyped('=[감수 분량]*2', ctx)).toEqual({ ok: true, text: '2,000' })
   })
   test('수식이 아니면 그대로', () => {
     expect(computeTyped('6,000', ctx)).toEqual({ ok: true, text: '6,000' })
@@ -26,7 +26,7 @@ describe('PM 워크시트 칸 수식', () => {
   test('추가 열의 [열 이름] 수식은 수식째, 주소가 있으면 값', () => {
     const live = { ...ctx, keepLive: true }
     expect(computeTyped('=[감수 분량]*2', live)).toEqual({ ok: true, text: '=[감수 분량]*2' })
-    expect(computeTyped('=I1*2', live)).toEqual({ ok: true, text: '12000' })
+    expect(computeTyped('=I1*2', live)).toEqual({ ok: true, text: '12,000' })
   })
   test('따옴표·[] 안 글은 주소로 보지 않는다', () => {
     expect(hasCellAddress('=IF([A1 분량]="B2", 1, 2)')).toBe(false)

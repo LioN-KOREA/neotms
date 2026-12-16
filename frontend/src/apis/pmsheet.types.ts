@@ -95,6 +95,9 @@ export interface PmFreeRow {
 /** 시작 행 진행 상태 — 간략화한 네 가지 (팀장님 2026-11-30). */
 export type PmLabelState = '대기' | '진행' | '완료' | '취소'
 
+/** 라벨의 취합·배치 규칙 (팀장님 2026-12-16 고객사·담당자 추가). */
+export type PmLabelRule = 'customer' | 'contact' | 'project' | 'group'
+
 /**
  * 별도 관리 프로젝트 라벨 (팀장님 2026-11-30, 개인 설정 `prefs.view.labels`).
  *
@@ -106,9 +109,9 @@ export interface PmLabel {
   /** 시작 행이 작업 행이면 그 작업. 빈 줄이면 없음. */
   jobId?: string | null
   /** 인계 건 배치 — 앞으로 인계 받는 작업 중 같은 PRCODE / 같은 작업 그룹을 라벨 안으로. */
-  place?: 'project' | 'group' | null
+  place?: PmLabelRule | null
   /** 마지막 기존 행 취합 (버튼을 누를 때 한 번 옮긴다). */
-  gather?: { kind: 'project' | 'group'; at: string } | null
+  gather?: { kind: PmLabelRule; at: string } | null
   /** 손으로 고른 시작 행 상태. `stateAuto` 는 그때의 자동 상태 — 자동 상태가 바뀌면 손으로 고른 것은 물러난다. */
   state?: PmLabelState | null
   stateAuto?: PmLabelState | null

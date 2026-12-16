@@ -7,8 +7,12 @@
  *
  * 이 파일은 화면 코드를 가져오지 않는다 — 서버 테스트(jest)가 그대로 시험한다.
  */
-import type { PmFreeRow, PmLabel, PmLabelState } from '../../apis/pmsheet.types'
+import type { PmFreeRow, PmLabel, PmLabelRule, PmLabelState } from '../../apis/pmsheet.types'
 import { applySlots, freeRowId, isFreeRowId, freePosOf, liveFreeRows } from './freeRows'
+
+/** 취합·배치 규칙 — 메뉴 순서대로. */
+export const LABEL_RULES: readonly PmLabelRule[] = ['customer', 'contact', 'project', 'group']
+export const LABEL_RULE_NAMES: Record<PmLabelRule, string> = { customer: '동일 고객사', contact: '동일 담당자', project: '동일 프로젝트', group: '동일 그룹' }
 
 /** 시작 행의 진행 상태 — 간략화한 네 가지. */
 export const LABEL_STATES: readonly PmLabelState[] = ['대기', '진행', '완료', '취소']
@@ -118,14 +122,22 @@ export function shownLabelState(label: PmLabel, auto: PmLabelState): PmLabelStat
 
 /** 행 정보 (취합·배치 판단용). 빈 줄은 PRCODE 글자만 있다. */
 export interface SlotInfo {
+  /** 업체명·업체 담당 (팀장님 2026-12-16 — 동일 고객사·동일 담당자). */
+  cusName?: string
+  cusMgr?: string
   prjCode: string
   projectId: string | null
   jobGroup: string | null
 }
 
 /** 두 행이 라벨 규칙상 같은지 — 동일 프로젝트: PRCODE, 동일 그룹: 같은 프로젝트의 같은 작업 그룹. */
-export function sameFor(kind: 'project' | 'group', a: SlotInfo, b: SlotInfo): boolean {
+export function sameFor(kind: PmLabelRule, a: SlotInfo, b: SlotInfo): boolean {
   const code = (x: SlotInfo) => x.prjCode.trim().toLowerCase()
+  const name = (v: string | undefined) => (v ?? '').trim().toLowerCase()
+  const sameCus = name(a.cusName) !== '' && name(a.cusName) === name(b.cusName)
+  if (kind === 'customer') return sameCus
+  // 담당자는 같은 고객사의 같은 담당자.
+  if (kind === 'contact') return sameCus && name(a.cusMgr) !== '' && name(a.cusMgr) === name(b.cusMgr)
   if (kind === 'project') return code(a) !== '' && code(a) === code(b)
   return !!a.projectId && a.projectId === b.projectId && !!a.jobGroup && a.jobGroup === b.jobGroup
 }
@@ -137,7 +149,7 @@ export function gatherCandidates(
   slots: readonly string[],
   spans: readonly LabelSpan[],
   target: LabelSpan,
-  kind: 'project' | 'group',
+  kind: PmLabelRule,
   infoOf: (slot: string) => SlotInfo | null,
 ): string[] {
   const start = infoOf(target.start)
@@ -172,8 +184,7 @@ export function placeLabelFor(spans: readonly LabelSpan[], job: SlotInfo, infoOf
 
 /** 옵션 칸 글자 — '배치: 동일 프로젝트 · 취합: 동일 그룹 11. 30(월) 14:20'. 날짜 모양은 `when` 이 만든다. */
 export function labelOptionText(label: PmLabel, when: (iso: string) => string): string {
-  const kindName = (k: 'project' | 'group') => (k === 'project' ? '동일 프로젝트' : '동일 그룹')
-  const place = label.place ? `배치: ${kindName(label.place)}` : '배치 없음'
+  const place = label.place ? `배치: ${LABEL_RULE_NAMES[label.place]}` : '배치 없음'
   // 취합 노트는 칸에 보이지 않는다 — 배치 노트만 (팀장님 2026-11-30).
   void when
   return place

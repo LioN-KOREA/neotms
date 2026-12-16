@@ -8,7 +8,12 @@
  * [보기] = 바꿀 값(draft) 없이 연 'edit', [변경] 은 draft 가 있어 바로 수정 창.
  */
 import { useMemo, useState } from 'react'
-import { usePurchaseOrder, usePurchaseOrders } from '@/apis/queries/neotms.query'
+import { useApprovePurchaseOrder } from '@/apis/queries/neotms.mutation'
+import { useProfile, usePurchaseOrder, usePurchaseOrders } from '@/apis/queries/neotms.query'
+import { approvalPrompt } from '@/features/payment/poBulkApprove'
+import { NEOTMS_PERMISSION_PO_APPROVE } from '@/apis/neotms.authorities'
+import { may } from '@/shared/permissions'
+import { askConfirmText } from '@/shared/ui/dialogs'
 import { PO_STATE_CANCELLED } from '@/apis/neotms.codes'
 import { PoPrintModal } from '@/features/payment/print/PoPrintModal'
 import { PurchaseOrderFormModal } from '@/features/purchaseorders/PurchaseOrderFormModal'
@@ -32,6 +37,9 @@ export function SheetPoModal(props: {
   const viewing = action.mode === 'edit' && !action.draft
   const po = usePurchaseOrder(pickedId ?? (action.mode === 'edit' ? action.poId : null))
   const [editing, setEditing] = useState(!viewing)
+  const { data: profile } = useProfile()
+  const approve = useApprovePurchaseOrder()
+  const [approveError, setApproveError] = useState<unknown>(null)
   const siblingsQuery = usePurchaseOrders({ jobId: siblingsOf?.jobId ?? null, limit: 100 }, viewing && !!siblingsOf)
   const siblings = useMemo(() => {
     if (!siblingsOf) return []
@@ -62,8 +70,24 @@ export function SheetPoModal(props: {
     return <PurchaseOrderFormModal purchaseOrder={null} jobScopeProjectId={projectId} draft={action.draft} onClose={onClose} onSaved={onSaved} />
   }
   if (shown && !editing) {
+    // [PO 승인] (팀장님 2026-12-16) — 금액 승인 권한이 있고 아직 승인 전·취소 아닌 PO 만.
+    const approvable = may(profile, NEOTMS_PERMISSION_PO_APPROVE) && !shown.poApproved && shown.poState !== PO_STATE_CANCELLED
+    const onApprove = async () => {
+      if (!(await askConfirmText(approvalPrompt([shown], 1), { title: 'PO 승인', confirmLabel: '승인' }))) return
+      setApproveError(null)
+      try {
+        await approve.mutateAsync({ id: shown.id, input: { approved: true } })
+        await po.refetch()
+        onSaved(`PO [${shown.poCode}]를 승인했습니다.`)
+      } catch (err) {
+        setApproveError(err)
+      }
+    }
     return (
+      <>
+      {approveError ? <ErrorNotice error={approveError} onDone={() => setApproveError(null)} /> : null}
       <PoPrintModal
+        onApprove={approvable ? () => void onApprove() : undefined}
         po={shown}
         onClose={onClose}
         onEdit={() => setEditing(true)}
@@ -71,6 +95,7 @@ export function SheetPoModal(props: {
         choices={siblings}
         onPick={setPickedId}
       />
+      </>
     )
   }
   if (po.data) {

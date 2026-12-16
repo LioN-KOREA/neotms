@@ -936,6 +936,17 @@ export const NoticeInsertOps = (input: {
   mapper: (rows) => rows.length,
 });
 
+/** 인계 반려 알림을 함께 받을 사람 — 역할이 PM 이고 직위가 팀장 (팀장님 2026-12-16). */
+export const PmLeaderStaffOps = (): SqlOps<string[]> => ({
+  sql: `
+    SELECT s.id FROM staff s
+      JOIN sys_role r ON r.id = s.role_id AND r.role_code = 'PRJ_MGR'
+     WHERE s.deleted = false AND s.active IS DISTINCT FROM false AND btrim(s.mgr_position) = '팀장'
+  `,
+  parameters: [],
+  mapper: (rows) => rows.map((r) => readId(r, "id") ?? "").filter(Boolean),
+});
+
 export const NoticesOps = (staffId: string): SqlOps<PmNotice[]> => ({
   sql: `
     SELECT n.id, n.kind, n.job_id, n.handover_id, n.message, n.from_name, n.created_at,

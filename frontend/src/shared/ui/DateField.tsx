@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { createPortal } from 'react-dom'
 import {
   addDays,
   addMonths,
@@ -574,6 +575,10 @@ interface Props {
     ariaLabel: string
     /** 빈 시각 칸에 보일 글 (기본 '00:00'). */
     emptyText?: string
+    /** 아래 시각 단추 'HH:MM' (기본 12시·18시). */
+    presets?: readonly string[]
+    /** 주면 단추 우클릭으로 그 단추의 시각을 바꾼다 (팀장님 2026-12-16). */
+    onPresetsChange?: (next: string[]) => void
   }
 }
 
@@ -712,12 +717,7 @@ export function DateField({ value, onChange, id, label, disabled = false, childr
 
         {time ? (
           <div className={`${ui.dateBtns} ${ui.dateTimeBtns}`}>
-            <button type="button" className={small} disabled={disabled} onClick={() => time.onChange('12:00')}>
-              12시
-            </button>
-            <button type="button" className={small} disabled={disabled} onClick={() => time.onChange('18:00')}>
-              18시
-            </button>
+            <TimePresets time={time} className={small} disabled={disabled} />
           </div>
         ) : null}
 
@@ -737,5 +737,74 @@ export function DateField({ value, onChange, id, label, disabled = false, childr
 
       {children}
     </div>
+  )
+}
+
+const DEFAULT_TIMES = ['12:00', '18:00'] as const
+const timeLabel = (v: string) => (v.endsWith(':00') ? `${String(Number(v.slice(0, 2)))}시` : v)
+
+/** 시각 칸 아래 두 단추 — 누르면 그 시각, 우클릭하면 단추의 시각을 바꾼다. */
+function TimePresets({
+  time,
+  className,
+  disabled,
+}: {
+  time: { onChange: (v: string) => void; presets?: readonly string[]; onPresetsChange?: (next: string[]) => void }
+  className: string
+  disabled?: boolean
+}) {
+  const values = DEFAULT_TIMES.map((d, i) => time.presets?.[i] || d)
+  const [edit, setEdit] = useState<{ i: number; x: number; y: number; value: string } | null>(null)
+  const save = () => {
+    if (!edit || !edit.value) return
+    time.onPresetsChange?.(values.map((v, i) => (i === edit.i ? edit.value : v)))
+    setEdit(null)
+  }
+  return (
+    <>
+      {values.map((v, i) => (
+        <button
+          key={i}
+          type="button"
+          className={className}
+          disabled={disabled}
+          title={time.onPresetsChange ? '우클릭: 이 단추의 시각 바꾸기' : undefined}
+          onClick={() => time.onChange(v)}
+          onContextMenu={(e) => {
+            if (!time.onPresetsChange) return
+            e.preventDefault()
+            setEdit({ i, x: e.clientX, y: e.clientY, value: v })
+          }}
+        >
+          {timeLabel(v)}
+        </button>
+      ))}
+      {edit
+        ? createPortal(
+            <div
+              style={{ position: 'fixed', left: Math.min(edit.x, window.innerWidth - 240), top: Math.min(edit.y + 6, window.innerHeight - 120), zIndex: 1300, display: 'flex', gap: 6, alignItems: 'center', padding: 8, background: '#fff', border: '1px solid #c6cbd2', borderRadius: 8, boxShadow: '0 6px 20px rgba(0,0,0,0.18)' }}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') {
+                  e.stopPropagation()
+                  setEdit(null)
+                }
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  e.stopPropagation()
+                  ;(document.activeElement as HTMLElement | null)?.blur()
+                }
+              }}
+            >
+              <span style={{ fontSize: 12 }}>단추 시각</span>
+              <div style={{ width: 90 }}>
+                <TimeInput value={edit.value} onChange={(value) => setEdit({ ...edit, value })} ariaLabel="단추 시각" />
+              </div>
+              <button type="button" className={`${ui.btn} ${ui.btnPrimary} ${ui.btnSm}`} onClick={save}>저장</button>
+              <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => setEdit(null)}>취소</button>
+            </div>,
+            document.body,
+          )
+        : null}
+    </>
   )
 }

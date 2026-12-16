@@ -47,6 +47,7 @@ import {
   HandoverInsertOps,
   JobSnapshotOps,
   NoticeInsertOps,
+  PmLeaderStaffOps,
   NoticesOps,
   NoticesReadOps,
   PendingHandoverCountOps,
@@ -434,6 +435,17 @@ export async function answerHandover(
           }),
           client,
         );
+      }
+      if (status === -1) {
+        // PM 팀장 모두에게도 (팀장님 2026-12-16). 인계한 사람(위에서 이미 보냄)과 반려한 본인은 뺀다.
+        const leaders = (await pgQuery(PmLeaderStaffOps(), client)).data ?? [];
+        for (const staffId of leaders) {
+          if (staffId === handover.fromStaffId || staffId === caller.staffId) continue;
+          await pgExecute(
+            NoticeInsertOps({ staffId, kind: "reject", jobId: handover.jobId, handoverId: id, message: reply, fromName: caller.name }),
+            client,
+          );
+        }
       }
       return ok({ status });
     });

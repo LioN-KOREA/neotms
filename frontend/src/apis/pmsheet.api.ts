@@ -137,6 +137,8 @@ export interface PmViewPref {
   langFav?: LangFav
   /** 인계정보 입력의 자주쓰는 참조 메일 (나만 적용, 팀장님 2026-11-26). */
   ccFav?: CcFavorite[]
+  /** PO 창 시간 단추 두 개 'HH:MM' (나만 적용, 팀장님 2026-12-16). */
+  poTimes?: string[]
   /** 품의 기안·지출결의서 창의 자주 쓰는 결재선 (나만 적용, 팀장님 2026-12-14). */
   approvalFav?: ApprovalFavorite[]
   /** 별도 관리 프로젝트 라벨 (팀장님 2026-11-30). 묶음의 시작·끝 자리는 행(작업 id·빈 줄 표시)이 정한다. */
@@ -482,6 +484,21 @@ export function useSaveLangFav() {
     },
     onMutate: (langFav) => {
       qc.setQueryData<PmPrefs>(myPrefsKey, (old) => ({ ...(old ?? {}), view: { ...(old?.view ?? {}), langFav } }))
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: pmKeys.all }),
+  })
+}
+
+/** PO 창 시간 단추 저장 — 참조 메일 즐겨찾기와 같은 방식. */
+export function useSavePoTimes() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (poTimes: string[]) => {
+      const fresh = await fetchMyPmPrefs()
+      await writePmPref(undefined, 'view', { ...(fresh.view ?? {}), poTimes })
+    },
+    onMutate: (poTimes) => {
+      qc.setQueryData<PmPrefs>(myPrefsKey, (old) => ({ ...(old ?? {}), view: { ...(old?.view ?? {}), poTimes } }))
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: pmKeys.all }),
   })

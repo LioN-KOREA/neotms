@@ -148,6 +148,8 @@ import {
   labelRoles,
   labelSpans,
   layoutWith,
+  LABEL_RULE_NAMES,
+  LABEL_RULES,
   moveIntoSpan,
   newLabelId,
   placeLabelFor,
@@ -158,6 +160,7 @@ import {
   type SlotInfo,
 } from './labels'
 import css from './PmSheet.module.css'
+import type { PmLabelRule } from '@/apis/pmsheet.types'
 import { XlsxDownloadButton } from './XlsxDownloadButton'
 import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
 import { SheetPoModal } from './SheetPoModal'
@@ -641,9 +644,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   /** 취합·배치 판단용 행 정보 — 직접 입력한 행은 PRCODE 글자만. */
   const infoOf = (slot: string): SlotInfo | null => {
     const r = rowById.get(slot)
-    if (r) return { prjCode: r.prjCode, projectId: r.projectId, jobGroup: r.jobGroup ?? null }
+    if (r) return { prjCode: r.prjCode, projectId: r.projectId, jobGroup: r.jobGroup ?? null, cusName: r.cusCodeName ?? '', cusMgr: r.cusMgrName ?? '' }
     const f = freeAt(slot)
-    return f ? { prjCode: f.values.prjCode ?? '', projectId: null, jobGroup: null } : null
+    return f ? { prjCode: f.values.prjCode ?? '', projectId: null, jobGroup: null, cusName: f.values.cusCodeName ?? '', cusMgr: f.values.cusMgrName ?? '' } : null
   }
 
   /** 새로 인계 받은 작업(자리 없음) 중 배치 규칙이 맞는 것을 라벨 안으로 옮긴 자리 목록. 옮길 것이 없으면 null. */
@@ -790,7 +793,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   }
 
   /** 기존 행 취합 — 누를 때 한 번, 규칙이 같은 행을 라벨 맨 아래로 옮긴다 (빈 자리는 남기지 않는다). */
-  const gatherInto = async (labelId: string, kind: 'project' | 'group') => {
+  const gatherInto = async (labelId: string, kind: PmLabelRule) => {
     setLabelOptions(null)
     if (slotEditBlocked()) return
     const span = spans.find((s) => s.id === labelId)
@@ -4405,15 +4408,22 @@ function ZonePanel(props: {
   )
 }
 
+const RULE_HINT: Record<PmLabelRule, string> = {
+  customer: '업체명이 같은 작업',
+  contact: '업체명과 업체 담당이 같은 작업',
+  project: 'PRCODE 가 같은 작업',
+  group: '같은 프로젝트의 같은 작업 그룹',
+}
+
 /** 라벨 ⚙ 옵션 — 인계 건 배치(고르기), 기존 행 취합(누를 때 한 번), 월별 정리 (팀장님 2026-11-30). */
 function LabelOptions(props: {
   x: number
   y: number
   label: PmLabel | null
   onClose: () => void
-  onPlace: (place: 'project' | 'group' | null) => void
+  onPlace: (place: PmLabelRule | null) => void
   onMonthly: (monthly: boolean) => void
-  onGather: (kind: 'project' | 'group') => void
+  onGather: (kind: PmLabelRule) => void
   onColor: (color: string | null) => void
   onMonthColor: (color: string | null) => void
 }) {
@@ -4440,27 +4450,20 @@ function LabelOptions(props: {
   return (
     <div ref={box} className={css.stateMenu} style={{ left: Math.min(props.x, window.innerWidth - 300), top: Math.min(props.y + 2, window.innerHeight - 330), minWidth: 280 }}>
       <div style={head}>인계 건 배치 — 앞으로 인계 받는 작업</div>
-      {(
-        [
-          [null, '배치 안 함', '새 작업은 빈 자리에 들어갑니다'],
-          ['project', '동일 프로젝트', 'PRCODE 가 같은 작업을 이 라벨 안으로'],
-          ['group', '동일 그룹', '같은 프로젝트의 같은 작업 그룹을 이 라벨 안으로'],
-        ] as const
-      ).map(([value, name, hint]) => (
-        <button key={name} type="button" className={css.stateItem} title={hint} onClick={() => props.onPlace(value)}>
-          {place === value ? '●' : '○'} {name}
+      {([null, ...LABEL_RULES] as const).map((value) => (
+        <button key={value ?? 'none'} type="button" className={css.stateItem} title={value ? RULE_HINT[value] : '새 작업은 빈 자리에 들어갑니다'} onClick={() => props.onPlace(value)}>
+          {place === value ? '●' : '○'} {value ? LABEL_RULE_NAMES[value] : '배치 안 함'}
         </button>
       ))}
       <div style={{ ...head, borderTop: '1px solid #e3e6ea', marginTop: 4 }}>기존 행 취합 — 누르면 한 번 옮깁니다</div>
-      <button type="button" className={css.stateItem} title="PRCODE 가 같은 행(라벨 밖)을 이 라벨 맨 아래로" onClick={() => props.onGather('project')}>
-        ⇲ 동일 프로젝트 취합
-      </button>
-      <button type="button" className={css.stateItem} title="같은 프로젝트의 같은 작업 그룹 행(라벨 밖)을 이 라벨 맨 아래로" onClick={() => props.onGather('group')}>
-        ⇲ 동일 그룹 취합
-      </button>
+      {LABEL_RULES.map((kind) => (
+        <button key={kind} type="button" className={css.stateItem} title={`${RULE_HINT[kind]} — 라벨 밖의 행을 라벨 맨 아래로`} onClick={() => props.onGather(kind)}>
+          ⇲ {LABEL_RULE_NAMES[kind]} 취합
+        </button>
+      ))}
       {gather ? (
         <div style={{ fontSize: 11, color: '#5F6368', padding: '2px 10px' }}>
-          마지막 취합: {gather.kind === 'project' ? '동일 프로젝트' : '동일 그룹'} · {new Date(gather.at).toLocaleString('ko-KR')}
+          마지막 취합: {LABEL_RULE_NAMES[gather.kind]} · {new Date(gather.at).toLocaleString('ko-KR')}
         </div>
       ) : null}
       <label className={css.stateItem} style={{ display: 'flex', alignItems: 'center', gap: 6, borderTop: '1px solid #e3e6ea', marginTop: 4 }}>

@@ -43,6 +43,7 @@ export function PoPrintModal({
   lang,
   onClose,
   onEdit,
+  onApprove,
   onMailSent,
   choices,
   onPick,
@@ -53,6 +54,8 @@ export function PoPrintModal({
   onClose: () => void
   /** 주면 PDF저장 오른쪽에 [PO 수정] — 누르면 PO 수정 창으로 (팀장님 2026-12-01). */
   onEdit?: () => void
+  /** 주면 [PO 수정] 왼쪽에 [PO 승인] (팀장님 2026-12-16). */
+  onApprove?: () => void
   /** [의뢰메일] 로 보낸 뒤 알림 — 주지 않으면 창만 닫힌다. */
   onMailSent?: (message: string) => void
   /**
@@ -110,6 +113,7 @@ export function PoPrintModal({
       }
       extraActions={[
         ...(po.projectId ? [{ label: '의뢰메일', onClick: () => setMailing(true) }] : []),
+        ...(onApprove ? [{ label: 'PO 승인', onClick: onApprove }] : []),
         ...(onEdit ? [{ label: 'PO 수정', onClick: onEdit }] : []),
       ]}
     >

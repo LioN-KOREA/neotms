@@ -25,7 +25,7 @@ export interface TypedContext {
   named: (label: string) => string | null
 }
 
-/** 친 글이 수식이 아니면 그대로, 수식이면 계산한 값 글(쉼표 없음). */
+/** 친 글이 수식이 아니면 그대로, 수식이면 계산한 값 글 — 빈 줄은 저장한 글이 그대로 보이므로 세 자리 쉼표를 넣는다(숫자 칸은 저장할 때 뗀다). */
 export function computeTyped(text: string, ctx: TypedContext): { ok: true; text: string } | { ok: false; reason: string } {
   const t = text.trim()
   if (!isFormula(t) || (ctx.keepLive && !hasCellAddress(t))) return { ok: true, text }
@@ -47,7 +47,7 @@ export function computeTyped(text: string, ctx: TypedContext): { ok: true; text:
   const v = res.value
   if (typeof v === 'number') {
     const r = Math.round(v * 1e6) / 1e6
-    return { ok: true, text: String(Object.is(r, -0) ? 0 : r) }
+    return { ok: true, text: (Object.is(r, -0) ? 0 : r).toLocaleString('ko-KR', { maximumFractionDigits: 6 }) }
   }
   return { ok: true, text: typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : v }
 }
