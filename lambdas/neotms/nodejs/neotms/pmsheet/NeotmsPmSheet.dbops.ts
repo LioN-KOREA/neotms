@@ -172,7 +172,7 @@ export type PmStaffKind = PmStaff & { roleCode: string | null; admin: boolean; s
 /* Readers                                                                    */
 /* -------------------------------------------------------------------------- */
 
-const readJson = <T>(row: SqlRow, column: string, fallback: T): T => {
+export const readJson = <T>(row: SqlRow, column: string, fallback: T): T => {
   const raw = row[column];
   if (raw === null || raw === undefined) return fallback;
   if (typeof raw === "string") {

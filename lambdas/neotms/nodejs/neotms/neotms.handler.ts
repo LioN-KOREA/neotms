@@ -265,6 +265,17 @@ import { ImcDashHistoryPostSchema, listImcDashHistory, patchImcDashFormat, postI
 import { listMiceDashHistory, patchMiceDashFormat, postMiceDashHistory, readMiceDashboard } from "./imcsheet/NeotmsMiceDashboard.js";
 import { listSalesDailyHistory, patchSalesDailyFormat, postSalesDailyHistory, readSalesDaily } from "./imcsheet/NeotmsSalesDaily.js";
 import {
+  answerKakaoHandovers,
+  KakaoAnswerSchema,
+  KakaoSendSchema,
+  listKakaoHistory,
+  listKakaoInbox,
+  patchKakaoFormat,
+  postKakaoHistory,
+  readKakao,
+  sendKakaoHandovers,
+} from "./imcsheet/NeotmsPmKakao.js";
+import {
   PmCellsSchema,
   PmHandoverAnswerSchema,
   PmHandoverCreateSchema,
@@ -1100,6 +1111,27 @@ const handlePostSalesDailyHistory: RRHandler = async (request) => {
   return parsed.ok ? postSalesDailyHistory(callerOf(request), request, parsed.value) : parsed.response;
 };
 const handleListSalesDailyHistory: RRHandler = async (request) => listSalesDailyHistory(callerOf(request), request);
+// PM 공용시트 "카카오" (팀장님 2026-12-16). 누가 쓰는지는 매니저가 본다(PM·시스템관리자).
+const PM_KAKAO = "/api/v0/pm-kakao";
+const handleReadKakao: RRHandler = async (request) => readKakao(callerOf(request), request);
+const handlePatchKakaoFormat: RRHandler = async (request) => {
+  const parsed = parseBody(ImcSheetFormatPatchSchema, request.body);
+  return parsed.ok ? patchKakaoFormat(callerOf(request), request, parsed.value) : parsed.response;
+};
+const handlePostKakaoHistory: RRHandler = async (request) => {
+  const parsed = parseBody(ImcDashHistoryPostSchema, request.body);
+  return parsed.ok ? postKakaoHistory(callerOf(request), request, parsed.value) : parsed.response;
+};
+const handleListKakaoHistory: RRHandler = async (request) => listKakaoHistory(callerOf(request), request);
+const handleListKakaoInbox: RRHandler = async (request) => listKakaoInbox(callerOf(request));
+const handleSendKakao: RRHandler = async (request) => {
+  const parsed = parseBody(KakaoSendSchema, request.body);
+  return parsed.ok ? sendKakaoHandovers(callerOf(request), request, parsed.value) : parsed.response;
+};
+const handleAnswerKakao: RRHandler = async (request) => {
+  const parsed = parseBody(KakaoAnswerSchema, request.body);
+  return parsed.ok ? answerKakaoHandovers(callerOf(request), request, parsed.value) : parsed.response;
+};
 // 인보이스 확인·제출 (팀장님 2026-12-07, db/029). 누가 무엇을 할 수 있는지는 매니저가 줄마다 거른다.
 const INVOICE_SUBMISSIONS = "/api/v0/invoice-submissions";
 const handleMatchInvoicePos: RRHandler = async (request) => {
@@ -1875,6 +1907,13 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${SALES_DAILY}/format`, method: "PATCH", handler: handlePatchSalesDailyFormat, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: `${SALES_DAILY}/history`, method: "POST", handler: handlePostSalesDailyHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: `${SALES_DAILY}/history`, method: "GET", handler: handleListSalesDailyHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: PM_KAKAO, method: "GET", handler: handleReadKakao, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${PM_KAKAO}/format`, method: "PATCH", handler: handlePatchKakaoFormat, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${PM_KAKAO}/history`, method: "POST", handler: handlePostKakaoHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${PM_KAKAO}/history`, method: "GET", handler: handleListKakaoHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${PM_KAKAO}/handovers`, method: "GET", handler: handleListKakaoInbox, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${PM_KAKAO}/handovers`, method: "POST", handler: handleSendKakao, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: `${PM_KAKAO}/handovers/answer`, method: "POST", handler: handleAnswerKakao, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: INVOICE_SUBMISSIONS, method: "GET", handler: handleListInvoiceSubmissions, anyStaff: true },
   { path: INVOICE_SUBMISSIONS, method: "POST", handler: handleCreateInvoiceSubmission, permission: NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ },
   { path: `${INVOICE_SUBMISSIONS}/:id`, method: "PATCH", handler: handleActOnInvoiceSubmission, anyStaff: true },

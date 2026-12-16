@@ -22,6 +22,8 @@ import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../reqres/RequestResponse.js";
 import { ok, runDb } from "../NeotmsResult.js";
 import { mayReadErrorReports, OpenErrorReportCountOps } from "../errorreport/NeotmsErrorReport.js";
+import { KakaoPendingCountOps } from "../imcsheet/NeotmsPmKakao.js";
+import { canUsePmSheet } from "../pmsheet/NeotmsSheetAccess.js";
 import { PROJECT_STATE_ACTIVE, PROJECT_STATE_CANCELLED, PROJECT_STATE_DONE } from "../NeotmsProjectStates.js";
 
 export type NeotmsBadges = {
@@ -107,8 +109,11 @@ export async function getBadges(caller: NeotmsCaller): Promise<ResponseData<Neot
   return runDb("read menu badges", async () => {
     const mine = (await pgQuery(PersonalOps(caller.staffId))).data;
     const finance = isFinanceRole(caller.roleName) ? (await pgQuery(FinanceOps)).data : null;
+    // 카카오 공용시트에서 온 대기 인계도 '인계' 배지에 (팀장님 2026-12-16).
+    const kakao = canUsePmSheet(caller) ? ((await pgQuery(KakaoPendingCountOps(caller.staffId))).data ?? 0) : 0;
     return ok({
       ...mine,
+      handover: mine.handover + kakao,
       billingRequests: finance ? finance.billingRequests : null,
       invoices: finance ? finance.invoices : null,
       errorReports: mayReadErrorReports(caller) ? (await pgQuery(OpenErrorReportCountOps)).data : null,

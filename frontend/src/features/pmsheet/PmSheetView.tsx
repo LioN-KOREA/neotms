@@ -24,10 +24,13 @@ import { ArchiveSheet } from './ArchiveSheet'
 import { HandoverSheet } from './HandoverSheet'
 import { PmSheet } from './PmSheet'
 import { SalesDailySheet } from '@/features/salesdaily/SalesDailySheet'
+import { useKakaoInbox } from '@/apis/pmKakao.api'
+import { KakaoInbox } from '@/features/kakao/KakaoInbox'
+import { KakaoSheet } from '@/features/kakao/KakaoSheet'
 import css from './PmSheet.module.css'
 import type { SheetMode } from './sheetColumns'
 
-type Kind = 'mine' | 'handover' | 'archive' | 'daily'
+type Kind = 'mine' | 'handover' | 'archive' | 'daily' | 'kakao'
 /** 지금 보는 시트 — owner 가 null 이면 내 것, 아니면 그 PM 의 것. */
 type Tab = { owner: string | null; kind: Kind }
 
@@ -61,7 +64,8 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
   const [error, setError] = useState<string | null>(null)
   const [pickOpen, setPickOpen] = useState(false)
   const pending = usePendingHandovers(null)
-  const pendingCount = pending.data?.length ?? 0
+  const kakaoInbox = useKakaoInbox(!sales)
+  const pendingCount = (pending.data?.length ?? 0) + (kakaoInbox.data?.items.length ?? 0)
   const staff = usePmStaff(true, mode)
   const me = useSheetOf(mode, null)
   const myId = me.data?.staff.id
@@ -119,6 +123,18 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
       {opened.map((id) => (
         <PmGroupTabs key={id} kinds={kinds} sales={sales} staffId={id} name={nameOf(id)} tag={tagOf(id)} tab={view} onTab={setTab} onClose={() => closePm(id)} />
       ))}
+      {!sales ? (
+        <button
+          type="button"
+          role="tab"
+          aria-selected={view.kind === 'kakao'}
+          className={`${css.bottomTab} ${view.kind === 'kakao' ? css.bottomTabOn : ''}`}
+          onClick={() => setTab({ owner: null, kind: 'kakao' })}
+          title="PM 공용시트"
+        >
+          카카오
+        </button>
+      ) : null}
       <SelectionStatSlot />
     </div>
   )
@@ -154,6 +170,16 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
                 <OwnerBadge name={nameOf(owner)} /> 앞으로 온 인계입니다. 여기서 받으면 {nameOf(owner)} 님의 시트로 들어갑니다.
               </p>
             ) : null}
+            {!owner ? (
+              <KakaoInbox
+                onNotice={show}
+                onError={fail}
+                onAccepted={(positions) => {
+                  setLanded({ owner: null, positions })
+                  setTab({ owner: null, kind: 'mine' })
+                }}
+              />
+            ) : null}
             <HandoverSheet
               staffId={owner}
               onNotice={show}
@@ -177,6 +203,7 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
               setTab({ owner, kind: 'mine' })
             }}
           /> : null}
+        {view.kind === 'kakao' && !sales ? <KakaoSheet /> : null}
         {view.kind === 'daily' && sales ? (
           <div key={owner ?? 'me'} style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 }}>
             {owner ? (
