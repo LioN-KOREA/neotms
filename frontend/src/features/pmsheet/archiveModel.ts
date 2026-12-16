@@ -43,13 +43,19 @@ const byId = (a: string, b: string): number => {
 }
 
 /** 줄 목록을 만든다. `thisYear` 보다 앞선 해만 반기 줄이 생긴다. */
-export function archiveLines<T extends ArchiveLike>(rows: readonly T[], thisYear: number): ArchiveLine<T>[] {
+export function archiveLines<T extends ArchiveLike>(
+  rows: readonly T[],
+  thisYear: number,
+  /** 별도관리 프로젝트의 끝 띠 — 행으로 세지 않는다 (팀장님 2026-12-16). */
+  isBand: (row: T) => boolean = () => false,
+): ArchiveLine<T>[] {
   const dated = rows
     .map((row) => ({ row, ym: kstYearMonth(row.handoverAt ?? row.archivedAt) ?? { year: thisYear, month: 1 }, at: row.handoverAt ?? row.archivedAt }))
     .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : byId(a.row.id, b.row.id)))
   const out: ArchiveLine<T>[] = []
   const counts = new Map<string, number>()
-  for (const { ym } of dated) {
+  for (const { row, ym } of dated) {
+    if (isBand(row)) continue
     const m = monthId(ym.year, ym.month)
     counts.set(m, (counts.get(m) ?? 0) + 1)
     if (ym.year < thisYear) {
@@ -80,7 +86,7 @@ export function archiveLines<T extends ArchiveLike>(rows: readonly T[], thisYear
         parent: h,
       })
     }
-    no += 1
+    if (!isBand(row)) no += 1
     out.push({ kind: 'row', id: row.id, row, no, parents: h ? [h, m] : [m] })
   }
   return out

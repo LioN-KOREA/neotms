@@ -160,6 +160,7 @@ import {
   type SlotInfo,
 } from './labels'
 import css from './PmSheet.module.css'
+import { ARCHIVE_LABEL_KEY, labelCell } from './archiveLabel'
 import { hiddenGaps } from '@/shared/sheetHide'
 import { applyRowHide } from '@/shared/sheetHideRows'
 import { applyMerges, mergeOfSelection, readMerge } from '@/shared/sheetMerge'
@@ -1361,7 +1362,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           return pickedMode ? archivePicked.includes(id) : salesReady(f.values.jobState, freeProjectOf(f)?.billState)
         })
       : freeRows.filter((f) => (f.values.pmState ?? '').trim() === DONE_STATE && !inLabel.has(freeRowId(f.pos)))
-  const archiveSpansNow = pickedMode ? [] : archiveSpans
+  // 별도관리 프로젝트는 통째로 — '선택 행 아카이빙' 도 고른 행이 든 묶음 전체 (팀장님 2026-12-16).
+  const archiveSpansNow = pickedMode ? spans.filter((sp) => [sp.start, ...sp.members, sp.end].some((s) => archivePicked.includes(s))) : archiveSpans
   const archiveGroupRows = archiveSpansNow.reduce((n, sp) => n + 1 + sp.members.length, 0)
   const archiveCount = archiveHeads.length + archiveFrees.length + archiveGroupRows
 
@@ -1401,21 +1403,30 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       return { jobId: null, handoverAt, cells: out, ...(rowStyle ? { rowStyle } : {}) }
     }
     for (const sp of archiveSpansNow) {
-      const startRow = rowById.get(sp.start)
-      const startFree = freeAt(sp.start)
-      const when = startRow ? startRow.handoverAt : startFree ? freeHandover(startFree) : null
+      // 정렬은 시작 행의 인계일 — 없으면 묶음에서 가장 이른 인계일.
+      const handoverOf = (slot: string) => {
+        const row = rowById.get(slot)
+        const f = freeAt(slot)
+        return row ? row.handoverAt : f ? freeHandover(f) : null
+      }
+      const when = handoverOf(sp.start) ?? sp.members.map(handoverOf).filter((d): d is string => !!d).sort()[0] ?? null
+      const color = sp.label.color || GROUP_COLOR
+      // 묶음 모양을 그대로 — 자리(시작·행)마다 표시를 남기고, 끝에는 끝 띠 한 줄.
+      const marked = (item: PmArchiveItem, role: 'start' | 'row'): PmArchiveItem => ({ ...item, cells: { ...item.cells, [ARCHIVE_LABEL_KEY]: labelCell({ id: sp.id, role, color }) } })
       ;[sp.start, ...sp.members].forEach((slot, i) => {
-        const style = i === 0 ? labelArchiveStyle(sp.label.color || GROUP_COLOR) : undefined
+        const style = i === 0 ? labelArchiveStyle(color) : undefined
+        const role = i === 0 ? 'start' : 'row'
         const row = rowById.get(slot)
         if (row) {
-          items.push(jobItem(row, when, style))
+          items.push(marked(jobItem(row, when, style), role))
           groupJobs.push(row.jobId)
           return
         }
         const f = freeAt(slot)
         const item = f ? freeItem(f, when, style) : null
-        if (item) items.push(item)
+        if (item) items.push(marked(item, role))
       })
+      items.push({ jobId: null, handoverAt: when, cells: { [ARCHIVE_LABEL_KEY]: labelCell({ id: sp.id, role: 'end', color }) } })
       groupSlots.push(sp.start, ...sp.members, sp.end)
     }
     for (const row of archiveHeads) items.push(jobItem(row, row.handoverAt))
@@ -3797,7 +3808,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           detail={
             pickedMode
               ? archiveCount > 0
-                ? `고른 행이 조건과 상관없이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. Ctrl+Z 로 되돌릴 수 있습니다.${archivePicked.some((id) => inLabel.has(id)) ? ' 별도관리 프로젝트에 속한 행은 낱개로 옮기지 않습니다.' : ''}`
+                ? `고른 행이 조건과 상관없이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. Ctrl+Z 로 되돌릴 수 있습니다.${archivePicked.some((id) => inLabel.has(id)) ? ' 별도관리 프로젝트에 속한 행을 고르면 그 묶음 전체가 옮겨집니다.' : ''}`
                 : '옮길 수 있는 행이 없습니다 (별도관리 프로젝트에 속한 행은 낱개로 옮기지 않습니다).'
               : mode === 'sales'
                 ? `진행 상태가 '완료' 이고 청구가 '전체 청구 요청' 이상(전체 청구 요청 · 일부 발행 · 전체 발행)인 ${String(archiveHeads.length + archiveFrees.length)}행(프로젝트 행 ${String(archiveHeads.length)} · 임의 입력 행 ${String(archiveFrees.length)})${archiveSpansNow.length > 0 ? `과 완료된 별도관리 프로젝트 ${String(archiveSpansNow.length)}묶음(${String(archiveGroupRows)}행)` : ''}이 '완료 업무' 시트로 옮겨지고, 이 시트에서는 빠집니다. Ctrl+Z 로 되돌릴 수 있습니다.`

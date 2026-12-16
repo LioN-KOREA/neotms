@@ -419,7 +419,7 @@ describe("label groups archive together (2026-12-01)", () => {
     const s = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
     expect(s).toContain("(r.pmState ?? '') === DONE_STATE && !inLabel.has(r.jobId)");
     expect(s).toContain("const archiveSpans = spans.filter((sp) => labelStateOf.get(sp.id)?.shown === '완료')");
-    expect(s).toContain("const when = startRow ? startRow.handoverAt : startFree ? freeHandover(startFree) : null");
+    expect(s).toContain("const when = handoverOf(sp.start) ?? sp.members.map(handoverOf)");
     expect(s).toContain("groupSlots.push(sp.start, ...sp.members, sp.end)");
   });
 });
@@ -441,7 +441,8 @@ test("label start row color: picked in ⚙ with the toolbar palette, used for st
   expect(s).toContain('noneLabel="기본 색 (진한 빨강)"');
   expect(s).toContain("const labelColorOf = (id: string | undefined): string => (id ? spanById.get(id)?.label.color : null) || GROUP_COLOR");
   expect(s).toContain("if (isGroupMarker) style = mergeStyle({ bg: groupColor, fg: textOn(groupColor), bold: true }, style)");
-  expect(s).toContain("labelArchiveStyle(sp.label.color || GROUP_COLOR)");
+  expect(s).toContain("const color = sp.label.color || GROUP_COLOR");
+  expect(s).toContain("labelArchiveStyle(color)");
   expect(s).toContain("color: group.color ?? GROUP_COLOR");
 });
 

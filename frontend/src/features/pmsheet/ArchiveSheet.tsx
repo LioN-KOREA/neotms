@@ -31,6 +31,7 @@ import { archiveLines, defaultCollapsed, visibleLines } from './archiveModel'
 import { TOOL_ICONS } from './menuIcons'
 import { buildColumns, mergeStyle, type SheetMode } from './sheetColumns'
 import css from './PmSheet.module.css'
+import { archiveLabelOf, orphanBands } from './archiveLabel'
 import { useTableHide } from './useTableHide'
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
@@ -93,7 +94,8 @@ export function ArchiveSheet(props: {
   const allColumns = buildColumns(sheet.data?.prefs.columns, sheetMode)
   const columns = allColumns.filter((c) => !hide.cols.has(c.key))
   const rows: PmArchiveRow[] = archive.data ?? []
-  const lines = archiveLines(rows, thisYear)
+  const isBand = (r: PmArchiveRow) => archiveLabelOf(r.cells)?.role === 'end'
+  const lines = archiveLines(rows, thisYear, isBand)
   const shut = collapsed ?? defaultCollapsed(lines)
   const opened = visibleLines(lines, shut)
   const rowIds = opened.flatMap((l) => (l.kind === 'row' ? [l.row.id] : []))
@@ -118,7 +120,7 @@ export function ArchiveSheet(props: {
   const firstWidth = Math.max(columns[0]?.width ?? 56, 56)
 
   /* 선택 (팀장님 2026-12-02) — 하나·여럿, Shift+클릭은 범위. 없어진 행은 저절로 빠진다. */
-  const shownRows = shown.flatMap((l) => (l.kind === 'row' ? [l.row] : []))
+  const shownRows = shown.flatMap((l) => (l.kind === 'row' && !isBand(l.row) ? [l.row] : []))
   const live = new Set(rows.map((r) => r.id))
   const selected = rows.filter((r) => picked.has(r.id))
   const allOn = shownRows.length > 0 && shownRows.every((r) => picked.has(r.id))
@@ -193,6 +195,9 @@ export function ArchiveSheet(props: {
       const ordered = [...shifted, ...jobs.map((j) => ({ jobId: j.jobId, ordNo: j.pos }))]
       if (ordered.length > 0) await orderPmRows(owner, ordered)
       if (freeIds.length > 0) await undoArchivePmRows(owner, freeIds, [])
+      // 묶음이 통째로 빠지면 끝 띠도 지운다.
+      const bands = mode === 'move' ? orphanBands(rows, new Set(items.map((r) => r.id))) : []
+      if (bands.length > 0) await undoArchivePmRows(owner, bands, [])
       if (mode === 'move') setPicked(new Set([...picked].filter((x) => !list.some((r) => r.id === x))))
       await Promise.all([
         qc.invalidateQueries({ queryKey: sheetKeyOf(sheetMode, props.staffId) }),
@@ -227,7 +232,7 @@ export function ArchiveSheet(props: {
       <div className={css.archiveBar}>
         <b>완료 업무</b>
         <span className={css.small}>
-          {rows.length}행 · 인계일 순 (내 업무의 [아카이빙] 으로 보낸 납품 완료 행)
+          {rows.filter((r) => !isBand(r)).length}행 · 인계일 순 (내 업무의 [아카이빙] 으로 보낸 납품 완료 행)
         </span>
         <span style={{ marginLeft: 'auto', display: 'inline-flex', gap: 6, alignItems: 'center' }}>
           {/* 고른 행에 — [모두 펼치기] 왼쪽 (팀장님 2026-12-02). */}
@@ -299,13 +304,22 @@ export function ArchiveSheet(props: {
                   )
                 }
                 const { row } = line
+                const mark = archiveLabelOf(row.cells)
+                const edge = mark ? `3px solid ${mark.color}` : undefined
+                if (mark?.role === 'end') {
+                  return (
+                    <tr key={line.id}>
+                      <td colSpan={columns.length + 2} style={{ height: 6, padding: 0, background: '#F8F9FA', borderTop: edge }} />
+                    </tr>
+                  )
+                }
                 return (
                   <tr
                     key={line.id}
                     className={picked.has(row.id) ? css.archivePicked : undefined}
                     onContextMenu={(e) => hide.open(e, 'rows', picked.has(row.id) ? selected.map((r) => r.id) : [row.id])}
                   >
-                    <td className={css.archiveCheck}>
+                    <td className={css.archiveCheck} style={mark ? { borderLeft: edge, ...(mark.role === 'start' ? { borderTop: edge } : {}) } : undefined}>
                       {rowArrows(row.id)}
                       <input
                         type="checkbox"
@@ -321,7 +335,12 @@ export function ArchiveSheet(props: {
                       const td = (
                         <td
                           key={c.key}
-                          style={{ ...cellCss(style), ...(c.key === 'rowNo' ? { textAlign: 'center' } : {}) }}
+                          style={{
+                            ...cellCss(style),
+                            ...(c.key === 'rowNo' ? { textAlign: 'center' } : {}),
+                            ...(mark?.role === 'start' ? { borderTop: edge } : {}),
+                            ...(ci === columns.length - 1 && mark && moveAfter !== ci ? { borderRight: edge } : {}),
+                          }}
                           title={text.length > 12 ? text : undefined}
                         >
                           {text}
