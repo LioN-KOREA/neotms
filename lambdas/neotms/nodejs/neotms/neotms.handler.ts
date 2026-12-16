@@ -53,6 +53,7 @@ import {
   NEOTMS_PERMISSION_MAINTENANCE_READ,
   NEOTMS_PERMISSION_MAINTENANCE_UPDATE,
   NEOTMS_PERMISSION_PO_APPROVE,
+  NEOTMS_PERMISSION_PAYMENT_PO_APPROVE,
   NEOTMS_PERMISSION_DASHBOARD_IMC_READ,
   NEOTMS_PERMISSION_DASHBOARD_MICE_READ,
   NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ,
@@ -1797,7 +1798,7 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   // The permissions are the ones NeotmsMenus.PAYMENT documents: `INVOICE_READ` sees the screens and
   // the printable documents, `PO_APPROVE` signs off a purchase order, `INVOICE_UPDATE` settles one,
   // `INVOICE_CREATE` issues an invoice and `INVOICE_DELETE` voids one.
-  { path: `${PURCHASE_ORDERS}/:id/approval`, method: "PATCH", handler: handleApprovePurchaseOrder, permission: NEOTMS_PERMISSION_PO_APPROVE },
+  { path: `${PURCHASE_ORDERS}/:id/approval`, method: "PATCH", handler: handleApprovePurchaseOrder, anyPermission: [NEOTMS_PERMISSION_PO_APPROVE, NEOTMS_PERMISSION_PAYMENT_PO_APPROVE] },
   { path: `${PURCHASE_ORDERS}/:id/settlement`, method: "PATCH", handler: handleSettlePurchaseOrder, permission: NEOTMS_PERMISSION_INVOICE_UPDATE },
   { path: INVOICES, method: "GET", handler: handleListInvoices, permission: NEOTMS_PERMISSION_INVOICE_READ },
   { path: INVOICES, method: "POST", handler: handleCreateInvoice, permission: NEOTMS_PERMISSION_INVOICE_CREATE },
