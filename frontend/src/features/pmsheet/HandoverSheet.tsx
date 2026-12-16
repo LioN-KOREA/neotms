@@ -11,6 +11,7 @@ import ui from '@/shared/ui/ui.module.css'
 import { asNumber, formatHour, formatNumber } from './sheetFormat'
 import { formatDate } from '@/shared/utils/format'
 import css from './PmSheet.module.css'
+import { useTableHide } from './useTableHide'
 
 type Pending = PmHandover & { row: PmSheetRow }
 
@@ -49,7 +50,8 @@ export function HandoverSheet(props: {
   const q = usePendingHandovers(props.staffId)
   const answer = useAnswerHandover()
   const [replying, setReplying] = useState<{ item: Pending; action: 'revision' | 'reject' } | null>(null)
-  const items = q.data ?? []
+  const all = q.data ?? []
+  const hide = useTableHide(`neotms.handover.hide.${props.staffId ?? 'me'}`)
 
   const accept = async (item: Pending) => {
     try {
@@ -63,17 +65,36 @@ export function HandoverSheet(props: {
 
   if (q.isLoading) return <p style={{ padding: 16 }}>불러오는 중…</p>
   if (q.error) return <p style={{ padding: 16, color: '#d93025' }}>인계 목록을 불러오지 못했습니다.</p>
-  if (items.length === 0) return <p style={{ padding: 16 }}>받을 인계가 없습니다.</p>
+  if (all.length === 0) return <p style={{ padding: 16 }}>받을 인계가 없습니다.</p>
+
+  const items = all.filter((i) => !hide.rows.has(i.id))
+  const cols = COLS.filter((c) => !hide.cols.has(c.key))
+  const rowArrows = hide.arrows('rows', all.map((i) => i.id))
+  const colArrows = hide.arrows('cols', COLS.map((c) => c.key))
+  const hiddenCount = all.length - items.length
 
   return (
     <div className={css.hoWrap}>
+      {/* 모두 숨기면 화살표를 붙일 행이 없다. */}
+      {hiddenCount > 0 && items.length === 0 ? (
+        <p style={{ padding: 8 }}>
+          <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => hide.show('rows', all.map((i) => i.id))}>
+            숨긴 인계 {hiddenCount}건 보이기
+          </button>
+        </p>
+      ) : null}
       <table className={css.hoTable}>
         <thead>
           <tr>
             <th>처리</th>
             <th>인계일</th>
             <th>보낸 사람</th>
-            {COLS.map((c) => <th key={c.key}>{c.label}</th>)}
+            {cols.map((c) => (
+              <th key={c.key} onContextMenu={(e) => hide.open(e, 'cols', [c.key])}>
+                {colArrows(c.key)}
+                {c.label}
+              </th>
+            ))}
             <th>인계 메시지</th>
           </tr>
         </thead>
@@ -81,8 +102,9 @@ export function HandoverSheet(props: {
           {items.map((item) => {
             const changed = new Set(item.changedKeys)
             return (
-              <tr key={item.id}>
+              <tr key={item.id} onContextMenu={(e) => hide.open(e, 'rows', [item.id])}>
                 <td>
+                  {rowArrows(item.id)}
                   <div className={css.hoActions}>
                     {/* 재인계는 이미 내 시트에 있는 작업 — 확인 차원이라 '확인'·'수정 요청' 만 (팀장님 2026-11-25). */}
                     <button type="button" className={`${ui.btn} ${ui.btnPrimary} ${ui.btnSm}`} disabled={answer.isPending} onClick={() => void accept(item)}>{item.rehandover ? '확인' : '인계 받기'}</button>
@@ -94,7 +116,7 @@ export function HandoverSheet(props: {
                 </td>
                 <td>{formatDate(item.createdAt)}{item.rehandover || changed.size > 0 ? <span className={`${css.badge} ${css.badgeMuted}`} title={item.rehandover ? '이미 내 시트에 있는 작업 — 확인하면 시트의 바뀐 칸 표시도 지워집니다' : '수정 요청 뒤 다시 넘어온 인계'}>재인계</span> : null}</td>
                 <td>{item.fromName ?? ''}</td>
-                {COLS.map((c) => (
+                {cols.map((c) => (
                   <td key={c.key} className={changed.has(c.key) ? css.hoChanged : undefined} title={changed.has(c.key) ? '지난 인계에서 바뀐 칸' : undefined}>
                     {c.get(item.snapshot)}
                   </td>
@@ -105,6 +127,7 @@ export function HandoverSheet(props: {
           })}
         </tbody>
       </table>
+      {hide.menu}
 
       {replying ? (
         <ReplyModal

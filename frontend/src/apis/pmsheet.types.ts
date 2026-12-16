@@ -88,6 +88,8 @@ export interface PmFreeRow {
   notes?: Record<string, string>
   /** 별도 관리 프로젝트 라벨의 행 (팀장님 2026-11-30) — 시작(빈 줄이 시작일 때)·추가 행·끝. */
   label?: { id: string; role: 'start' | 'item' | 'end' }
+  /** 내 화면에서 숨긴 빈 줄 (팀장님 2026-12-16). 작업 행은 `prefs.view.hiddenRows`. */
+  hide?: boolean
   /** 구분선 (팀장님 2026-11-30) — 이 빈 줄 위 가장자리에 선을 그린다. 시트에 하나. 무늬: 무지개·바다·바람. */
   divider?: 'rainbow' | 'sea' | 'wind' | 'rain' | 'animals' | 'peek' | 'yoga' | 'coolcat' | 'flower' | 'blossom' | 'ribbon' | 'tomato' | 'teal' | 'meadow' | 'orangevine' | 'sunny' | 'daisy' | 'tangerine' | 'lemon'
 }

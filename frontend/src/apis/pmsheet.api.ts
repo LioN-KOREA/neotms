@@ -137,6 +137,8 @@ export interface PmViewPref {
   langFav?: LangFav
   /** 인계정보 입력의 자주쓰는 참조 메일 (나만 적용, 팀장님 2026-11-26). */
   ccFav?: CcFavorite[]
+  /** 숨긴 작업 행 jobId (나만 적용, 팀장님 2026-12-16). */
+  hiddenRows?: string[]
   /** PO 창 시간 단추 두 개 'HH:MM' (나만 적용, 팀장님 2026-12-16). */
   poTimes?: string[]
   /** 품의 기안·지출결의서 창의 자주 쓰는 결재선 (나만 적용, 팀장님 2026-12-14). */

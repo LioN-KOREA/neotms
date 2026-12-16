@@ -618,3 +618,16 @@
 
 /* 선택 영역의 가운데로 (IMC·MICE 작업 라벨 줄, 팀장님 2026-12-14) — 글자 띠가 옆 칸 위로 넘쳐 보이게. */
 .acrossCell { overflow: visible !important; z-index: 1; }
+
+/* 숨긴 행·열 자리의 화살표 (팀장님 2026-12-16, 구글 스프레드시트처럼) */
+.gapArrow {
+  position: absolute; z-index: 3; border: 1px solid #9aa0a6; background: #fff; color: #3c4043; border-radius: 2px;
+  font-size: 9px; line-height: 9px; padding: 0 1px; cursor: pointer;
+}
+.gapArrow:hover { background: #1a73e8; border-color: #1a73e8; color: #fff; }
+.gapTop { top: 0; right: 1px; }
+.gapBottom { bottom: 0; right: 1px; }
+.gapLeft { left: 1px; top: 50%; transform: translateY(-50%); }
+.gapRight { right: 1px; top: 50%; transform: translateY(-50%); }
+.headerCell:has(> .gapArrow) { position: relative; }
+th:has(> .gapArrow), td:has(> .gapArrow) { position: relative; }

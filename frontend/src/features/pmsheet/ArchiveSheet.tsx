@@ -31,6 +31,7 @@ import { archiveLines, defaultCollapsed, visibleLines } from './archiveModel'
 import { TOOL_ICONS } from './menuIcons'
 import { buildColumns, mergeStyle, type SheetMode } from './sheetColumns'
 import css from './PmSheet.module.css'
+import { useTableHide } from './useTableHide'
 
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
@@ -80,6 +81,7 @@ export function ArchiveSheet(props: {
   // 올해 — 반기 줄이 생기는 기준. 화면을 여는 동안 바뀌지 않는다.
   const [thisYear] = useState(() => new Date().getFullYear())
   const archive = usePmArchive(props.staffId, sheetMode)
+  const hide = useTableHide(`neotms.archive.hide.${sheetMode}.${props.staffId ?? 'me'}`)
   const [collapsed, setCollapsed] = useState<Set<string> | null>(() => {
     const stored = readStored()
     return stored ? new Set(stored) : null
@@ -88,11 +90,16 @@ export function ArchiveSheet(props: {
   if (archive.isLoading || sheet.isLoading) return <p style={{ padding: 16 }}>완료 업무를 불러오는 중…</p>
   if (archive.error) return <ErrorNotice error={archive.error} sticky />
 
-  const columns = buildColumns(sheet.data?.prefs.columns, sheetMode)
+  const allColumns = buildColumns(sheet.data?.prefs.columns, sheetMode)
+  const columns = allColumns.filter((c) => !hide.cols.has(c.key))
   const rows: PmArchiveRow[] = archive.data ?? []
   const lines = archiveLines(rows, thisYear)
   const shut = collapsed ?? defaultCollapsed(lines)
-  const shown = visibleLines(lines, shut)
+  const opened = visibleLines(lines, shut)
+  const rowIds = opened.flatMap((l) => (l.kind === 'row' ? [l.row.id] : []))
+  const rowArrows = hide.arrows('rows', rowIds)
+  const colArrows = hide.arrows('cols', allColumns.map((c) => c.key))
+  const shown = opened.filter((l) => l.kind !== 'row' || !hide.rows.has(l.row.id))
   const save = (next: Set<string>) => {
     setCollapsed(next)
     try {
@@ -260,7 +267,8 @@ export function ArchiveSheet(props: {
                   <input type="checkbox" aria-label="모두 선택" checked={allOn} onChange={(e) => pickAll(e.target.checked)} />
                 </th>
                 {columns.map((c, i) => [
-                  <th key={c.key} title={c.spec.hint}>
+                  <th key={c.key} title={c.spec.hint} onContextMenu={(e) => hide.open(e, 'cols', [c.key])}>
+                    {colArrows(c.key)}
                     {c.label}
                   </th>,
                   i === moveAfter ? <th key="__move">이동</th> : null,
@@ -292,8 +300,13 @@ export function ArchiveSheet(props: {
                 }
                 const { row } = line
                 return (
-                  <tr key={line.id} className={picked.has(row.id) ? css.archivePicked : undefined}>
+                  <tr
+                    key={line.id}
+                    className={picked.has(row.id) ? css.archivePicked : undefined}
+                    onContextMenu={(e) => hide.open(e, 'rows', picked.has(row.id) ? selected.map((r) => r.id) : [row.id])}
+                  >
                     <td className={css.archiveCheck}>
+                      {rowArrows(row.id)}
                       <input
                         type="checkbox"
                         aria-label={`${String(line.no)}행 선택`}
@@ -323,6 +336,7 @@ export function ArchiveSheet(props: {
           </table>
         </div>
       )}
+      {hide.menu}
     </div>
   )
 }

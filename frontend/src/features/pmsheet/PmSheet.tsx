@@ -160,6 +160,7 @@ import {
   type SlotInfo,
 } from './labels'
 import css from './PmSheet.module.css'
+import { hiddenGaps } from '@/shared/sheetHide'
 import type { PmLabelRule } from '@/apis/pmsheet.types'
 import { XlsxDownloadButton } from './XlsxDownloadButton'
 import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
@@ -2168,7 +2169,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const col = Number(cell.dataset.cellColidx) - 1
     const column = columns[col]
     // 표의 0·1 번 줄은 열 글자·머리글.
-    const at = Number(cell.dataset.cellRowidx) - 2
+    const at = gridRows.findIndex((r) => r.rowId === viewRows[Number(cell.dataset.cellRowidx) - 2]?.rowId)
     const rowNo = headNos[at] ?? null
     if (!column || rowNo === null) return
     let start = active.selectionStart ?? active.value.length
@@ -2908,7 +2909,88 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     }
     return { ...r, cells }
   })
-  const gridIndex = new Map(gridRows.map((r, i) => [String(r.rowId), i]))
+
+  /* 행·열 숨기기 (팀장님 2026-12-16, 내 화면에만). 작업 행은 view.hiddenRows, 빈 줄은 그 줄의 hide.
+     행 번호·수식·합계는 숨긴 행까지 센 그대로이고 그리기에서만 뺀다. */
+  const hiddenJobRows = new Set(prefs.view?.hiddenRows ?? [])
+  const isHiddenRow = (id: string) => (isFreeRowId(id) ? !!freeAt(id)?.hide : hiddenJobRows.has(id))
+  const rowGaps = hiddenGaps(gridRows.map((r) => String(r.rowId)), isHiddenRow)
+
+  const saveHidden = async (label: string, ids: readonly string[], hide: boolean) => {
+    const before = prefs.view ?? {}
+    const jobs = new Set(before.hiddenRows ?? [])
+    let free = freeRows.map((r) => ({ ...r }))
+    for (const id of ids) {
+      if (!isFreeRowId(id)) {
+        if (hide) jobs.add(id)
+        else jobs.delete(id)
+        continue
+      }
+      const pos = freePosOf(id)
+      let row = free.find((r) => r.pos === pos)
+      if (!row) {
+        if (!hide) continue
+        row = { pos, values: {} }
+        free.push(row)
+      }
+      if (hide) row.hide = true
+      else delete row.hide
+    }
+    free = liveFreeRows(free).sort((a, b) => a.pos - b.pos)
+    const next = { ...before, hiddenRows: [...jobs], freeRows: free }
+    await savePref('view', next)
+    const was = { hiddenRows: before.hiddenRows ?? [], freeRows }
+    pushHistory({
+      label,
+      undo: async () => latest.current?.savePref('view', { ...(latest.current.prefs.view ?? {}), ...was }),
+      redo: async () => latest.current?.savePref('view', { ...(latest.current.prefs.view ?? {}), hiddenRows: next.hiddenRows, freeRows: next.freeRows }),
+    })
+  }
+  const showRows = (ids: readonly string[]) => void saveHidden('숨긴 행 보이기', ids, false)
+  const hideFromView = async (ids: readonly string[]) => {
+    const list = ids.filter((id) => !isLabelEndRow(id))
+    if (list.length === 0) return
+    if (gridRows.every((r) => isHiddenRow(String(r.rowId)) || list.includes(String(r.rowId)))) return onError('모든 행을 숨길 수는 없습니다.')
+    await saveHidden(list.length > 1 ? `행 ${String(list.length)}개 숨기기` : '행 숨기기', list, true)
+    onNotice(`행 ${String(list.length)}개를 숨겼습니다. 행 번호의 화살표를 누르면 다시 보입니다.`)
+  }
+
+  const viewRows: Row<GridCell>[] = gridRows.flatMap((r) => {
+    const id = String(r.rowId)
+    if (isHiddenRow(id)) return []
+    const above = rowGaps.before.get(id)
+    const below = rowGaps.after.get(id)
+    if (!above && !below) return [r]
+    const head = { ...(r.cells[0] as SheetCell), gapAbove: above ? () => showRows(above) : undefined, gapBelow: below ? () => showRows(below) : undefined }
+    return [{ ...r, cells: [head, ...r.cells.slice(1)] }]
+  })
+  const gridIndex = new Map(viewRows.map((r, i) => [String(r.rowId), i]))
+
+  /* 숨긴 열 화살표 — 열 글자 줄에. */
+  const everyColumn = buildColumns({ ...(prefs.columns ?? {}), hidden: [] }, mode).map((c) => c.key)
+  const shownKeys = new Set(columns.map((c) => c.key))
+  const colGaps = hiddenGaps(everyColumn, (k) => !shownKeys.has(k))
+  const showCols = (keys: readonly string[]) => {
+    const pref = prefs.columns ?? {}
+    const next = { ...pref, hidden: (pref.hidden ?? []).filter((k) => !keys.includes(k)) }
+    void savePref('columns', next).then(() =>
+      pushHistory({
+        label: '숨긴 열 보이기',
+        undo: async () => latest.current?.savePref('columns', pref),
+        redo: async () => latest.current?.savePref('columns', next),
+      }),
+    )
+  }
+  const lettersShown: Row<GridCell> = {
+    ...lettersRow,
+    cells: lettersRow.cells.map((cell, i) => {
+      const key = columns[i - 1]?.key
+      const left = key ? colGaps.before.get(key) : undefined
+      const right = key ? colGaps.after.get(key) : undefined
+      if (!left && !right) return cell
+      return { ...(cell as SheetHeaderCell), gapLeft: left ? () => showCols(left) : undefined, gapRight: right ? () => showCols(right) : undefined }
+    }),
+  }
 
   /**
    * 엑셀 다운로드 (팀장님 2026-12-09) — 지금 시트 한 장: 숨긴 열·필터로 가린 행까지 모두 넣고 엑셀에서도 숨긴 채로,
@@ -2953,7 +3035,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         if (divider && id === dividerSlot) {
           cells = cells.map((c) => ({ ...c, style: { ...(c.style ?? {}), border: { ...((c.style?.border as Record<string, unknown>) ?? {}), top: { color: divider, width: '3px', style: 'solid' } } } }))
         }
-        return { height: r.height, hidden: filtering && !shownIds.has(id), cells }
+        return { height: r.height, hidden: (filtering && !shownIds.has(id)) || isHiddenRow(id), cells }
       }),
     ]
     await downloadSheetXlsx(xlsxFileName([mode === 'sales' ? '영업 업무 워크시트' : 'PM 업무 워크시트', sheet.staff.name]), {
@@ -2988,7 +3070,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const at = gridIndex.get(slot)
     if (!box || at === undefined) return false
     const head = (lettersRow.height ?? rowH) + (headerRow.height ?? rowH)
-    const top = head + gridRows.slice(0, at).reduce((n, r) => n + (r.height ?? rowH), 0)
+    const top = head + viewRows.slice(0, at).reduce((n, r) => n + (r.height ?? rowH), 0)
     box.scrollTo({ top: Math.max(0, top - box.clientHeight * 0.3), behavior: 'smooth' })
     return true
   }
@@ -2999,6 +3081,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const jumpToLabel = (id: string) => {
     const span = spans.find((sp) => sp.id === id)
     if (!span) return
+    if (isHiddenRow(span.start)) return showRows([span.start])
     if (scrollToSlot(span.start)) return
     setFilters({})
     setSort(null)
@@ -3023,6 +3106,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     })
 
   const goTo = (jobId: string, colKey: string) => {
+    if (isHiddenRow(jobId)) showRows([jobId])
     if (!entries.some((e) => e.kind === 'data' && e.row.jobId === jobId)) {
       setFilters({})
       onNotice('필터에 가려진 행이라 필터를 풀었습니다.')
@@ -3345,7 +3429,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const can = { undo: histSize.undo > 0, redo: histSize.redo > 0 }
   const focusColumn = focus ? columnOf(focus.colKey) : null
   // 고른 칸 정보 — 탭 줄 오른쪽 끝 (팀장님 2026-12-14).
-  useSelectionStat([lettersRow, headerRow, ...gridRows], gridColumns.map((c) => c.columnId), selection.ranges)
+  useSelectionStat([lettersRow, headerRow, ...viewRows], gridColumns.map((c) => c.columnId), selection.ranges)
 
   return (
     <div onKeyDownCapture={onKeyDownCapture} onMouseMove={(e) => (mouse.current = { x: e.clientX, y: e.clientY })}>
@@ -3523,7 +3607,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           </p>
         ) : null}
         <ReactGrid
-          rows={[lettersRow, headerRow, ...markLanded(gridRows)]}
+          rows={[lettersShown, headerRow, ...markLanded(viewRows)]}
           columns={gridColumns}
           minRowHeight={4}
           customCellTemplates={{ sheet: new SheetCellTemplate(), sheetHeader: new SheetHeaderTemplate() }}
@@ -3876,6 +3960,15 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           onClose={() => setRowMenu(null)}
           onInsert={(below) => void insertRows(rowMenu.rowId, below)}
           onDelete={() => void deleteRows(rowMenu.rowId)}
+          onHide={() => {
+            void hideFromView(rowsForMenu(rowMenu.rowId))
+            setRowMenu(null)
+          }}
+          hiddenRowCount={gridRows.filter((r) => isHiddenRow(String(r.rowId))).length}
+          onShowRows={() => {
+            showRows(gridRows.map((r) => String(r.rowId)).filter(isHiddenRow))
+            setRowMenu(null)
+          }}
           labelRole={labelOf.get(rowMenu.rowId)?.role ?? null}
           labelTargets={sort || Object.values(filters).some((v) => v.length > 0) ? [] : spans.map((s) => ({ id: s.id, name: labelName(s) }))}
           onLabel={() => void labelRow(rowMenu.rowId)}
@@ -4161,6 +4254,9 @@ function RowMenu(props: {
   onClose: () => void
   onInsert: (below: boolean) => void
   onDelete: () => void
+  onHide: () => void
+  hiddenRowCount: number
+  onShowRows: () => void
   /** 별도 관리 프로젝트 라벨 (팀장님 2026-11-30). */
   labelRole: 'start' | 'item' | 'member' | 'end' | null
   labelTargets: { id: string; name: string }[]
@@ -4212,6 +4308,10 @@ function RowMenu(props: {
       {/* 아이콘: 열 메뉴의 ⇤ ⇥ 처럼 (팀장님 2026-11-30). */}
       <button type="button" className={css.stateItem} onClick={() => props.onInsert(false)}><MenuGlyph kind="add">⤒</MenuGlyph> 위에 행 {ins}추가</button>
       <button type="button" className={css.stateItem} onClick={() => props.onInsert(true)}><MenuGlyph kind="add">⤓</MenuGlyph> 아래에 행 {ins}추가</button>
+      <button type="button" className={css.stateItem} onClick={props.onHide}><MenuGlyph kind="remove">👁</MenuGlyph> 행 {n}숨기기</button>
+      {props.hiddenRowCount > 0 ? (
+        <button type="button" className={css.stateItem} onClick={props.onShowRows}><MenuGlyph kind="add">👁</MenuGlyph> 숨긴 행 모두 보이기 ({String(props.hiddenRowCount)}개)</button>
+      ) : null}
       <button
         type="button"
         className={css.stateItem}

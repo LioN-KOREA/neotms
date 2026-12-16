@@ -65,6 +65,9 @@ export interface SheetCell extends Cell {
   /** 글자 앞의 작은 단추 (통합 행의 'M'). */
   /** `hover` — 마우스를 올렸을 때만 보인다 (라벨 추가 행의 +, 2026-11-30). */
   badge?: { text: string; title: string; onClick?: (x: number, y: number) => void; hover?: boolean; /** 'tag' = 누르는 단추가 아니라 작은 꼬리표 (IMC 소액부징수, 2026-12-09). */ tone?: 'tag' }
+  /** 숨긴 행 화살표 (행 번호 칸, 팀장님 2026-12-16) — 누르면 펼친다. */
+  gapAbove?: () => void
+  gapBelow?: () => void
   /** 옆 칸을 덮는 칸 수 — ReactGrid 가 모든 칸에서 읽는다 (라벨 시작 행의 ⚙ 칸, 2026-11-30). */
   colspan?: number
   /** 엑셀 받기에서 세로로 합칠 줄 수 (화면은 inner 로 그린다, IMC/MICE 산출내역서 2026-12-14). */
@@ -371,6 +374,8 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           ) : cell.choices && !cell.nonEditable && !cell.step ? (
             <span className={css.caret}>▾</span>
           ) : null}
+          {cell.gapAbove ? <GapArrow side="Top" onOpen={cell.gapAbove} /> : null}
+          {cell.gapBelow ? <GapArrow side="Bottom" onOpen={cell.gapBelow} /> : null}
           {cell.note ? <span className={css.noteMark} /> : null}
         </div>
       )
@@ -514,6 +519,28 @@ export interface SheetHeaderCell extends Cell {
   selectAll?: boolean
   /** 필수 열 — 이름 뒤에 빨간 * (팀장님 2026-12-10, 입력창 시트). */
   required?: boolean
+  /** 숨긴 열 화살표 (열 글자 칸) — 누르면 펼친다. */
+  gapLeft?: () => void
+  gapRight?: () => void
+}
+
+const GAP_MARK = { Top: '▴', Bottom: '▾', Left: '◂', Right: '▸' } as const
+
+export function GapArrow({ side, onOpen }: { side: keyof typeof GAP_MARK; onOpen: () => void }) {
+  return (
+    <button
+      type="button"
+      className={`${css.gapArrow} ${css[`gap${side}`]}`}
+      title={side === 'Top' || side === 'Bottom' ? '숨긴 행 펼치기' : '숨긴 열 펼치기'}
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={(e) => {
+        e.stopPropagation()
+        onOpen()
+      }}
+    >
+      {GAP_MARK[side]}
+    </button>
+  )
 }
 
 /**
@@ -559,6 +586,8 @@ export class SheetHeaderTemplate implements CellTemplate<SheetHeaderCell> {
           cell.onMenu?.(e.clientX, e.clientY)
         }}
       >
+        {cell.gapLeft ? <GapArrow side="Left" onOpen={cell.gapLeft} /> : null}
+        {cell.gapRight ? <GapArrow side="Right" onOpen={cell.gapRight} /> : null}
         {cell.onRename ? <HeaderName text={cell.text} onRename={cell.onRename} /> : <span className={css.headerText}>{cell.text}{cell.required ? <span style={{ color: '#d93025' }}> *</span> : null}</span>}
         {cell.onSettings ? (
           <button

@@ -185,6 +185,7 @@ export function PurchaseOrderFormModal({
   const myPrefs = useMyPmPrefs()
   const savePoTimes = useSavePoTimes()
   const poTimes = myPrefs.data?.view?.poTimes ?? PO_TIMES
+  const savedSdayTime = po?.poSdayTime?.slice(0, 5)
   const [form, setForm] = useState({
     poWorkCode: po?.poWorkCode ?? draft?.poWorkCode ?? '번역',
     poCatUse: po?.poCatUse ?? false,
@@ -219,7 +220,7 @@ export function PurchaseOrderFormModal({
      */
     poSday: po ? toDateInputValue(po.poSday) : todayKst(),
     // 저장된 시각은 'HH:MM:SS' — 칸은 'HH:MM' 만 읽는다.
-    poSdayTime: po ? (po.poSdayTime ?? '').slice(0, 5) : nowTimeKst(),
+    poSdayTime: po ? (savedSdayTime ?? '') : nowTimeKst(),
     poEday: toDateInputValue(po?.poEday ?? draft?.poEday),
     poEdayTime: (po?.poEdayTime ?? draft?.poEdayTime ?? '').slice(0, 5),
     poState: po?.poState ?? PO_STATE_UNAPPROVED,
