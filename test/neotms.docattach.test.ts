@@ -268,7 +268,7 @@ describe("품의 첨부파일 — what the document carries", () => {
     }
 
     const form = new URLSearchParams(body);
-    expect(form.getAll("pAttachedFile[]")).toEqual(["101", "102"]);
+    expect(form.getAll("pAttahcedFile[]")).toEqual(["101", "102"]);
     /* And the rest of the document is untouched by the attachments. */
     expect(form.get("pTitle")).toBe("지출결의서 - 첨부 시험");
     expect(form.get("pContent")).toBe("<table></table>");

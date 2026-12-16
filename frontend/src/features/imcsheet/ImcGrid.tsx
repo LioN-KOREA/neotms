@@ -2013,6 +2013,11 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   }
   useSelectionStatValues(statValues)
 
+  // 숨긴 행 (팀장님 2026-12-16) — 훅은 아래 '불러오는 중' 돌아가기보다 먼저.
+  const hiddenRowsKey = `neotms.imcSheet.hiddenRows.${projectId}.${isMice ? tab : onEst ? 'estimate' : 'project'}`
+  const [hiddenState, setHiddenState] = useState(() => ({ key: hiddenRowsKey, ids: readHiddenRowIds(hiddenRowsKey) }))
+  if (hiddenState.key !== hiddenRowsKey) setHiddenState({ key: hiddenRowsKey, ids: readHiddenRowIds(hiddenRowsKey) })
+
   if (sheet.isLoading || (data && !st)) return <p className={css.empty}>시트를 불러오는 중…</p>
   if (!data || !st) return <ErrorNotice error={sheet.error} sticky />
 
@@ -2310,9 +2315,6 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     return { rowId: row.id, height: rowHeightOf(row), cells }
   })
   /* 행 숨기기 (팀장님 2026-12-16) — 이 컴퓨터에만. 행 번호·수식은 숨긴 줄까지 센 그대로. */
-  const hiddenRowsKey = `neotms.imcSheet.hiddenRows.${projectId}.${isMice ? tab : onEst ? 'estimate' : 'project'}`
-  const [hiddenState, setHiddenState] = useState(() => ({ key: hiddenRowsKey, ids: readHiddenRowIds(hiddenRowsKey) }))
-  if (hiddenState.key !== hiddenRowsKey) setHiddenState({ key: hiddenRowsKey, ids: readHiddenRowIds(hiddenRowsKey) })
   const hiddenIds = new Set(hiddenState.ids)
   const saveHiddenIds = (ids: string[]) => {
     setHiddenState({ key: hiddenRowsKey, ids })
