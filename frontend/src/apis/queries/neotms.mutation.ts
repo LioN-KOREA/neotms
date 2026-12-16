@@ -33,6 +33,7 @@ import {
   updateProject,
   updatePurchaseOrder,
   createAttachmentUpload,
+  createDocumentAttachmentUpload,
   createRole,
   forgetHiworksCredential,
   forgetSearch,
@@ -275,6 +276,24 @@ export function useUploadAttachment() {
   return useMutation({
     mutationFn: async ({ input, file }: { input: AttachmentUploadInput; file: File }) => {
       const registered = await createAttachmentUpload(input)
+      await uploadAttachmentBytes(registered.uploadUrl, file)
+      return registered
+    },
+  })
+}
+
+/**
+ * 품의 첨부파일 하나를 등록하고 곧바로 올린다 (팀장님 2026-12-16).
+ *
+ * 위의 의뢰메일용과 두 단계를 묶는 방식은 같고, **등록 주소만 다르다**
+ * (`createDocumentAttachmentUpload`). 같은 뮤테이션에 플래그를 하나 받는 대신 함수를 나눈 것은,
+ * 부르는 쪽에서 '메일 첨부인지 품의 첨부인지' 를 고르는 일이 없게 하기 위해서다 — 잘못 고르면
+ * 화면에서는 아무 일도 안 일어나고 서버에서 403 이나 크기 초과로 떨어진다.
+ */
+export function useUploadDocumentAttachment() {
+  return useMutation({
+    mutationFn: async ({ input, file }: { input: AttachmentUploadInput; file: File }) => {
+      const registered = await createDocumentAttachmentUpload(input)
       await uploadAttachmentBytes(registered.uploadUrl, file)
       return registered
     },

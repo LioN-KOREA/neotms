@@ -5,6 +5,12 @@ import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
 import { ApprovalLinePicker, type ChosenApprover } from './ApprovalLinePicker'
+import {
+  MAX_DOCUMENT_FILES,
+  MAX_DOCUMENT_FILE_BYTES,
+  useDocumentUploads,
+  type DocumentFile,
+} from './documentUploads'
 
 /**
  * 품의 기안 — 품의서(지출/예산) (팀장님 2026-12-14). IMC·MICE 프로젝트 상세의 PO [품의](한 건)와
@@ -33,6 +39,8 @@ export function PoApprovalModal({
   const [title, setTitle] = useState('')
   const [texts, setTexts] = useState<ApprovalTexts | null>(null)
   const [chosen, setChosen] = useState<ChosenApprover[]>([])
+  /* 올라간 첨부파일. 창이 들고 있는 것은 토큰뿐이고, 붙임 목록 글(`texts.attachments`) 과는 다른 것이다. */
+  const [attachedFiles, setAttachedFiles] = useState<DocumentFile[]>([])
   const [step, setStep] = useState<'form' | 'preview'>('form')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<unknown>(null)
@@ -78,6 +86,7 @@ export function PoApprovalModal({
         ...texts,
         attachments: texts.attachments.filter((a) => a.trim().length > 0),
         approvers: chosen.map((c) => ({ userId: c.user.userId, role: c.role })),
+        attachmentTokens: attachedFiles.map((f) => f.token),
       })
       onDone(`품의서를 올렸습니다 (문서번호 ${String(posted.documentNo)}) — PO ${String(posted.poCodes.length)}건.`, posted.marked)
       onClose()
@@ -123,7 +132,7 @@ export function PoApprovalModal({
       }
       onClose={onClose}
       width={step === 'form' ? 820 : 900}
-      isDirty={chosen.length > 0 || (!!data && !ling && title !== data.title) || (!!ling && (texts?.subject !== ling.subject || texts?.background !== ling.background))}
+      isDirty={chosen.length > 0 || attachedFiles.length > 0 || (!!data && !ling && title !== data.title) || (!!ling && (texts?.subject !== ling.subject || texts?.background !== ling.background))}
       footer={footer}
     >
       {!hasStored && !credential.isLoading ? (
@@ -149,6 +158,9 @@ export function PoApprovalModal({
             lines={texts.attachments}
             onLines={(next) => setTexts((t) => (t ? { ...t, attachments: next } : t))}
             disabled={pending}
+            poId={poIds[0] ?? ''}
+            files={attachedFiles}
+            onFiles={setAttachedFiles}
           />
         </>
       ) : step === 'preview' && ling ? (
@@ -192,6 +204,9 @@ export function PoApprovalModal({
             lines={texts.attachments}
             onLines={(next) => setTexts((t) => (t ? { ...t, attachments: next } : t))}
             disabled={pending}
+            poId={poIds[0] ?? ''}
+            files={attachedFiles}
+            onFiles={setAttachedFiles}
           />
         </>
       ) : (
@@ -602,10 +617,41 @@ export function PoApprovalPickModal({
  * 붙이는 주소를 아직 몰라서, 이름만 적고 실제 파일은 제출 뒤 하이웍스에서 붙인다(팀장님 '이름만 목록에').
  * 칩의 ✕ 는 그 줄을 지운다. 미리보기의 첨부파일 칸과 같은 목록이다.
  */
-function AttachmentDrop({ lines, onLines, disabled }: { lines: string[]; onLines: (next: string[]) => void; disabled: boolean }) {
+/**
+ * 첨부파일 — 문서에 찍히는 **붙임 목록 글**과, 결재 문서에 진짜로 달리는 **파일** 둘 다.
+ *
+ * ## 2026-12-16 이전에는 이름만 받았다
+ *
+ * 파일을 끌어다 놓으면 이름만 '- 파일명' 으로 문서에 적히고, 안내문이 "실제 파일은 제출한 뒤
+ * 하이웍스에서 붙여 주세요" 라고 말했다. 하이웍스 API 에 첨부 기능이 생겼으므로(팀장님
+ * 2026-12-16) 이제 같은 자리에서 **올라간다**. 자리를 새로 만들지 않은 이유는, 파일을 끌어다 놓은
+ * 사람이 기대하는 일이 원래 이것이기 때문이다 — 두 칸으로 나누면 "이름 칸" 과 "파일 칸" 중 어디에
+ * 놓아야 하는지를 매번 생각해야 한다.
+ *
+ * 글과 파일은 **따로** 들고 있다. 붙임 목록은 미리보기에서 자유롭게 고칠 수 있는 글이고(파일이
+ * 없는 줄도 얼마든지 있을 수 있다 — '붙임 1. 별도 송부' 같은), 파일은 토큰으로 식별된다. 파일을
+ * 빼면 그 파일이 만든 줄도 같이 빠지지만, 사람이 직접 고쳐 쓴 줄은 건드리지 않는다.
+ */
+function AttachmentDrop({
+  lines,
+  onLines,
+  disabled,
+  poId,
+  files,
+  onFiles,
+}: {
+  lines: string[]
+  onLines: (next: string[]) => void
+  disabled: boolean
+  poId: string
+  files: DocumentFile[]
+  onFiles: (next: DocumentFile[]) => void
+}) {
   const [over, setOver] = useState(false)
   const picker = useRef<HTMLInputElement>(null)
   const filled = lines.filter((l) => l.trim().length > 0)
+  const { pick, error, clearError, isPending } = useDocumentUploads({ poId, files, onChange: onFiles })
+  const busy = disabled || isPending
 
   // 창 안 다른 곳에 잘못 놓아도 브라우저가 파일을 열어 작성 중인 내용을 잃지 않게.
   useEffect(() => {
@@ -620,15 +666,22 @@ function AttachmentDrop({ lines, onLines, disabled }: { lines: string[]; onLines
     }
   }, [])
 
-  const add = (files: FileList | File[]) => {
+  /*
+   * 올리기가 **먼저**, 붙임 줄은 올라간 것만. 줄부터 적고 올리면, 올리기가 실패했을 때 문서에는
+   * '- 견적서.pdf' 가 남고 파일은 없는 상태가 된다 — 결재자에게는 첨부가 빠진 것이 아니라 첨부가
+   * 있다고 적힌 문서로 보인다.
+   */
+  const add = async (picked: FileList | File[]) => {
+    const added = await pick([...picked])
+    if (added.length === 0) return
     const seen = new Set(filled.map((l) => l.trim()))
-    const names = [...files].map((f) => f.name.trim()).filter((n) => n && !seen.has(n) && (seen.add(n), true))
+    const names = added.map((f) => f.fileName.trim()).filter((n) => n && !seen.has(n) && (seen.add(n), true))
     if (names.length > 0) onLines([...filled, ...names])
   }
   const onDrop = (e: DragEvent) => {
     e.preventDefault()
     setOver(false)
-    if (!disabled && e.dataTransfer.files.length > 0) add(e.dataTransfer.files)
+    if (!busy && e.dataTransfer.files.length > 0) void add(e.dataTransfer.files)
   }
 
   return (
@@ -637,16 +690,16 @@ function AttachmentDrop({ lines, onLines, disabled }: { lines: string[]; onLines
       <div
         onDragOver={(e) => {
           e.preventDefault()
-          if (!disabled) setOver(true)
+          if (!busy) setOver(true)
         }}
         onDragLeave={() => setOver(false)}
         onDrop={onDrop}
-        onClick={() => !disabled && picker.current?.click()}
+        onClick={() => !busy && picker.current?.click()}
         role="button"
         tabIndex={0}
         aria-label="첨부파일 놓는 곳"
         onKeyDown={(e) => {
-          if ((e.key === 'Enter' || e.key === ' ') && !disabled) {
+          if ((e.key === 'Enter' || e.key === ' ') && !busy) {
             e.preventDefault()
             picker.current?.click()
           }
@@ -663,18 +716,49 @@ function AttachmentDrop({ lines, onLines, disabled }: { lines: string[]; onLines
         <div>
           <b>첨부할 파일을 여기로 끌어다 놓으세요</b> (또는 눌러서 고르기)
         </div>
-        <div className={ui.hint}>파일 이름이 문서 '3. 첨부파일' 아래에 '- 파일명' 으로 한 줄씩 들어갑니다. 실제 파일은 제출한 뒤 하이웍스에서 붙여 주세요.</div>
+        <div className={ui.hint}>
+          고르는 즉시 올라가고, <b>품의를 올릴 때 하이웍스 결재 문서에 그대로 첨부됩니다.</b> 파일
+          이름은 문서 '3. 첨부파일' 아래에 '- 파일명' 으로 한 줄씩 들어갑니다. 한 개당 최대{' '}
+          {String(MAX_DOCUMENT_FILE_BYTES / 1024 / 1024)}MB, 최대 {String(MAX_DOCUMENT_FILES)}개.
+        </div>
+        {isPending ? <div className={ui.hint}>올리는 중…</div> : null}
         <input
           ref={picker}
           type="file"
           multiple
           style={{ display: 'none' }}
           onChange={(e) => {
-            if (e.target.files) add(e.target.files)
+            if (e.target.files) void add(e.target.files)
             e.target.value = ''
           }}
+          disabled={busy}
         />
       </div>
+      {error ? <ErrorNotice error={new Error(error)} /> : null}
+      {files.length > 0 ? (
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
+          {files.map((file) => (
+            <span key={file.token} className={ui.badge}>
+              {file.fileName}
+              <button
+                type="button"
+                className={ui.btnLink}
+                style={{ marginLeft: 4 }}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  clearError()
+                  onFiles(files.filter((f) => f.token !== file.token))
+                  /* 그 파일이 만든 줄도 같이 뺀다. 사람이 고쳐 쓴 줄은 이름이 달라 그대로 남는다. */
+                  onLines(filled.filter((l) => l.trim() !== file.fileName.trim()))
+                }}
+                disabled={busy}
+              >
+                빼기
+              </button>
+            </span>
+          ))}
+        </div>
+      ) : null}
       {filled.length > 0 ? (
         <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center', marginTop: 6 }}>
           {filled.map((name, i) => (

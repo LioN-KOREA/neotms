@@ -1394,6 +1394,26 @@ const handleCreateAttachmentUpload: RRHandler = async (request) => {
   return parsed.ok ? createUpload(callerOf(request), parsed.value) : parsed.response;
 };
 
+/*
+ * The same registration for a 품의 attachment (팀장님 2026-12-16).
+ *
+ * A separate handler and a separate route rather than a `purpose` field on the body, because the
+ * two differ in exactly one thing that matters - WHO MAY CALL THEM - and in this API that is
+ * declared in the route table and nowhere else. A purpose in the body would move the decision into
+ * this function, where it would be a permission check written in TypeScript that nothing in the
+ * table mentions.
+ *
+ * The ceiling follows the purpose: 10MB here against 1.5GB for a mail. See
+ * `MAX_DOCUMENT_UPLOAD_BYTES` for why the number is a consequence of the 29-second request and not
+ * a policy.
+ */
+const handleCreateDocumentAttachmentUpload: RRHandler = async (request) => {
+  const parsed = parseBody(AttachmentUploadSchema, request.body);
+  return parsed.ok
+    ? createUpload(callerOf(request), parsed.value, "approval-document")
+    : parsed.response;
+};
+
 const handleDownloadAttachment: RRHandler = async (request) => {
   const token = request.pathParams?.["token"];
   if (!token) return { status: 404, body: "No such file" };
@@ -1614,6 +1634,8 @@ const ADMIN_STAFF = "/api/v0/admin/staff";
  */
 const ATTACHMENTS = "/api/v0/attachments";
 const ATTACHMENT_UPLOADS = "/api/v0/attachments/uploads";
+/** 품의 첨부파일 등록. A path of its own so the route table can gate it separately - see the route. */
+const DOCUMENT_ATTACHMENT_UPLOADS = "/api/v0/attachments/document-uploads";
 const RECENT_SEARCHES = "/api/v0/me/recent-searches";
 /**
  * The caller's own Hiworks sign-in. Singular on purpose - a person has one.
@@ -1908,6 +1930,15 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   // redirect, and names a token rather than a key.
   { path: `${PURCHASE_ORDERS}/:id/request-mail`, method: "POST", handler: handleSendPoRequestMail, permission: NEOTMS_PERMISSION_PO_EMAIL },
   { path: ATTACHMENT_UPLOADS, method: "POST", handler: handleCreateAttachmentUpload, permission: NEOTMS_PERMISSION_PO_EMAIL },
+  /*
+   * Uploading a file to attach to a 품의. The gate is the SUBMISSION's gate, not the mail's.
+   *
+   * PO_EMAIL would be the wrong one and the mismatch would be invisible: raising a 품의 needs
+   * PO_READ or INVOICE_READ, so somebody in accounting who may raise documents but never mails a
+   * translator would find the dialog's file picker failing with a 403 and no explanation. The rule
+   * is that the upload is gated exactly as the thing it feeds - see the 품의 routes below.
+   */
+  { path: DOCUMENT_ATTACHMENT_UPLOADS, method: "POST", handler: handleCreateDocumentAttachmentUpload, anyPermission: [NEOTMS_PERMISSION_PO_READ, NEOTMS_PERMISSION_INVOICE_READ] },
   { path: `${ATTACHMENTS}/:token`, method: "GET", handler: handleDownloadAttachment, publicRoute: true },
 
   // -- Recent searches (the caller's own) -----------------------------------

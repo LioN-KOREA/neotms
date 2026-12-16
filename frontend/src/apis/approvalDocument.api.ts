@@ -60,5 +60,11 @@ export const previewApprovalDocument = (poIds: string[]) =>
   neotmsApi<ApprovalPreview>('/api/v0/purchase-orders/approval-document/preview', { method: 'POST', body: { poIds } })
 
 export const submitApprovalDocument = (
-  input: ApprovalTexts & { title: string; poIds: string[]; approvers: { userId: string; role: ApprovalRole }[] },
+  /* `attachmentTokens` 는 진짜 파일이고, `ApprovalTexts.attachments` 는 문서에 찍히는 붙임 목록 글이다. 서로 다른 것이다. */
+  input: ApprovalTexts & {
+    title: string
+    poIds: string[]
+    approvers: { userId: string; role: ApprovalRole }[]
+    attachmentTokens?: string[]
+  },
 ) => neotmsApi<{ documentNo: number; poCodes: string[]; marked: string[] }>('/api/v0/purchase-orders/approval-document', { method: 'POST', body: input })

@@ -55,9 +55,30 @@ import {
  */
 export const ATTACHMENT_TTL_DAYS = 1;
 
+/**
+ * What the upload was made FOR, recorded so that the consuming feature can refuse a token minted
+ * for the other one (2026-12-16).
+ *
+ * This is not about reaching an endpoint - each send route carries its own permission and neither
+ * is weakened by holding the wrong kind of token. It is about the SIZE CEILING, which differs by an
+ * order of magnitude and is applied where the upload is registered. A mail attachment may be 1.5GB
+ * because the queue worker has fifteen minutes; a document attachment may be 10MB because the
+ * document is raised inside one 29-second API request. Without this field somebody holding both
+ * grants could register a 1.5GB file through the mail endpoint and name its token on a 품의 - the
+ * request would then run until API Gateway cut it off, which looks like a broken feature rather
+ * than a refused file.
+ *
+ * Absent on rows written before this existed. Those are mail uploads, which is what `?? "po-mail"`
+ * means at the read: the field was added when the second kind appeared, so an old row can only be
+ * the first kind.
+ */
+export type AttachmentPurpose = "po-mail" | "approval-document";
+
 export type AttachmentRecord = {
   /** The S3 object key. Never leaves the server - the translator only ever sees the token. */
   objectKey: string;
+  /** Which feature registered this upload, and therefore which ceiling it was checked against. */
+  purpose: AttachmentPurpose;
   /** What the uploader called it. The link text in the mail, and the download's filename. */
   fileName: string;
   /** Sent back on the download so the browser does the right thing with it. */
@@ -118,6 +139,8 @@ export const AttachmentGetOps = (token: string): GetOps<AttachmentRecord | null>
     const expiresAt = Number(item["expiresAt"]?.N ?? item["expiresAt"]?.S ?? 0);
     return {
       objectKey: read("objectKey"),
+      /* See `AttachmentPurpose`: a row with no purpose predates the second kind, so it is a mail one. */
+      purpose: read("purpose") === "approval-document" ? "approval-document" : "po-mail",
       fileName: read("fileName"),
       contentType: read("contentType"),
       createdBy: read("createdBy"),

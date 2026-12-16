@@ -47,6 +47,12 @@ import {
 } from "../purchase-orders/NeotmsLingApprovalDocument.js";
 import { resolveHiworksCredentials } from "./NeotmsHiworksManager.js";
 import { APPROVAL_ROLES, documentTitle, type ApprovalRole } from "./NeotmsCompanyDocument.js";
+import {
+  discardDocumentAttachments,
+  resolveDocumentAttachments,
+  uploadDocumentAttachments,
+  uploadDeadlineFrom,
+} from "./NeotmsDocumentAttachments.js";
 
 /** 품의서(지출/예산) — the Hiworks form number (팀장님 2026-12-14, read off the 기안하기 form list). */
 export const APPROVAL_FORM_ID = 16540;
@@ -83,6 +89,20 @@ export const ApprovalDocumentSchema = v.object({
   /** 비고 (팀장님 2026-12-14) — several lines allowed; blank = no 비고 in the document. */
   remark: v.optional(v.pipe(v.string(), v.maxLength(2000)), ""),
   attachments: v.pipe(v.array(v.pipe(v.string(), v.maxLength(200))), v.maxLength(20)),
+  /**
+   * 첨부파일 — the tokens of real files, uploaded to S3 and then to Hiworks (팀장님 2026-12-16).
+   *
+   * NOT the same thing as `attachments` above, and the two sit next to each other on purpose so
+   * that nobody has to guess which is which. `attachments` is the 붙임 LIST: lines of text printed
+   * in the document body, naming what accompanies it. `attachmentTokens` is what is actually
+   * attached to the Hiworks document. A document may have either, both or neither - writing
+   * "붙임 1. 견적서" is not the same promise as attaching the 견적서, and this feature does not
+   * conflate them.
+   */
+  attachmentTokens: v.optional(
+    v.pipe(v.array(v.pipe(v.string(), v.minLength(1), v.maxLength(200))), v.maxLength(5)),
+    [],
+  ),
   approvers: v.pipe(
     v.array(v.object({ userId: v.pipe(v.string(), v.minLength(1), v.maxLength(40)), role: v.picklist(APPROVAL_ROLES) })),
     v.minLength(1),
@@ -301,8 +321,14 @@ export async function submitApprovalDocument(
   caller: NeotmsCaller,
   input: ApprovalDocumentInput,
 ): Promise<ResponseData<ApprovalDocumentPosted | string>> {
+  /* The clock starts here: the sign-in and the lookups below share the gateway's 29 seconds. */
+  const startedAt = Date.now();
   const loaded = await load(caller, input.poIds);
   if (!loaded.ok) return loaded.response;
+
+  /* Before the sign-in: every refusal here is a cheap read, and none of it needs a session. */
+  const resolved = await resolveDocumentAttachments(new Set(input.poIds), input.attachmentTokens);
+  if ("error" in resolved) return badRequest(resolved.error);
 
   const session = await signIn(caller);
   if (!session.ok) return session.response;
@@ -338,6 +364,19 @@ export async function submitApprovalDocument(
     { task: input.task, purpose: input.purpose, rows: input.rows, remark: input.remark, attachments: input.attachments },
     approvalNumbers(loaded.pos, loaded.ctx),
   );
+  const uploaded = await uploadDocumentAttachments(
+    session.session,
+    {
+      senderNodeId: Number(me.groupNodeId),
+      yearsPreserved: YEARS_PRESERVED,
+      securityLevel: SECURITY_LEVEL,
+      approvers,
+      deadline: uploadDeadlineFrom(startedAt),
+    },
+    resolved.attachments,
+  );
+  if ("error" in uploaded) return { status: 502, body: uploaded.error };
+
   const posted = await postCompanyDocumentForApproval(
     session.session,
     title,
@@ -347,12 +386,14 @@ export async function submitApprovalDocument(
     SECURITY_LEVEL,
     approvers,
     html,
+    uploaded.files,
   );
   if (!posted.result) {
     console.error(`[hiworks] the approval document was refused for staff ${caller.staffId} (status ${String(posted.status)}).`);
     return { status: 502, body: "Hiworks 가 품의 등록을 거절했습니다. 결재선을 확인하고 다시 시도해 주세요." };
   }
-  console.info(`[hiworks] staff ${caller.staffId} raised approval document ${String(posted.result)} covering ${String(loaded.pos.length)} PO(s).`);
+  console.info(`[hiworks] staff ${caller.staffId} raised approval document ${String(posted.result)} covering ${String(loaded.pos.length)} PO(s) with ${String(uploaded.files.length)} attachment(s).`);
+  await discardDocumentAttachments(resolved.attachments);
   let marked: string[] = [];
   try {
     marked = await markApprovalDone(caller, loaded.pos);
