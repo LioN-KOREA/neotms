@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { corpNameOf } from './corps'
+import { BillingLinesModal } from './BillingLinesModal'
 import { BillingRequestModal } from './BillingRequestModal'
 import { progressColor, projectMoneyFacts } from './billingRequestMath'
 import { useProjectBilling } from '@/apis/billing.api'
@@ -186,6 +187,8 @@ export function ProjectDetailView() {
 
   const [editingProject, setEditingProject] = useState(false)
   const [requestingBilling, setRequestingBilling] = useState(false)
+  /** [청구·정산 등록] 창 (팀장님 2026-12-17). */
+  const [registeringBilling, setRegisteringBilling] = useState(false)
   /*
    * Which answer the dialog is open for: true accepting, false rejecting, null closed.
    *
@@ -621,6 +624,12 @@ export function ProjectDetailView() {
           {mayRequestBilling(profile) ? (
             <button type="button" className={`${ui.btn} ${ui.btnBilling}`} onClick={() => setRequestingBilling(true)}>
               청구 요청
+            </button>
+          ) : null}
+          {/* 청구·정산 등록 (팀장님 2026-12-17) — 아래 청구 확인·정산 확인 칸을 보고 프로젝트를 고칠 수 있는 사람. 청구·정산 입력창이 한 번에 뜬다. */}
+          {mayViewProjectBillingSection(profile) && mayUpdateProject ? (
+            <button type="button" className={`${ui.btn} ${ui.btnBilling}`} onClick={() => setRegisteringBilling(true)}>
+              청구·정산 등록
             </button>
           ) : null}
           {mayUpdateProject ? (
@@ -1753,6 +1762,7 @@ export function ProjectDetailView() {
       {requestingBilling ? (
         <BillingRequestModal projectId={project.id} prjCode={project.prjCode} onClose={() => setRequestingBilling(false)} onDone={setNotice} />
       ) : null}
+      {registeringBilling ? <BillingLinesModal projectId={project.id} onClose={() => setRegisteringBilling(false)} /> : null}
 
       {editingProject ? (
         <ProjectFormModal

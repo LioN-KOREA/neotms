@@ -12,11 +12,12 @@ import { askCloseUnconfirmed } from './billingClose'
 import { emptyDraft, hasUnconfirmed, type BillingKind } from './billingDraft'
 import { ProjectBillingTab } from './ProjectBillingTab'
 
-export function BillingLinesModal({ projectId, kind, onClose }: { projectId: string; kind: BillingKind; onClose: () => void }) {
+/** `kind` 를 생략하면 청구·정산 둘 다 (상세창 [청구·정산 등록], 팀장님 2026-12-17). */
+export function BillingLinesModal({ projectId, kind, onClose }: { projectId: string; kind?: BillingKind; onClose: () => void }) {
   const query = useProjectBilling(projectId)
   const [inputs, setInputs] = useState(emptyDraft)
   const [notice, setNotice] = useState<string | null>(null)
-  const word = kind === 'bill' ? '청구' : '정산'
+  const word = kind === undefined ? '청구·정산' : kind === 'bill' ? '청구' : '정산'
   const close = () => {
     if (!hasUnconfirmed(inputs, kind)) {
       onClose()
@@ -28,7 +29,7 @@ export function BillingLinesModal({ projectId, kind, onClose }: { projectId: str
   }
   return (
     <Modal
-      title={`${word} 확인 추가`}
+      title={kind === undefined ? '청구·정산 등록' : `${word} 확인 추가`}
       onClose={close}
       width={680}
       footer={
@@ -39,7 +40,7 @@ export function BillingLinesModal({ projectId, kind, onClose }: { projectId: str
     >
       <ErrorNotice error={query.error} />
       {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
-      <ProjectBillingTab projectId={projectId} data={query.data} loading={query.isLoading} inputs={inputs} onInputs={setInputs} kinds={[kind]} onNotice={setNotice} />
+      <ProjectBillingTab projectId={projectId} data={query.data} loading={query.isLoading} inputs={inputs} onInputs={setInputs} kinds={kind === undefined ? ['bill', 'settle'] : [kind]} onNotice={setNotice} />
     </Modal>
   )
 }

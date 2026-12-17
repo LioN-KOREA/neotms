@@ -2,7 +2,7 @@
  * [청구] — 경영지원부에 청구(발행·결제) 요청 (팀장님 2026-12-04, db/027).
  *
  * 프로젝트 상세의 [청구] 버튼과 영업 업무 워크시트 청구 칸의 [청구] 버튼이 같은 창을 띄운다.
- *   * 청구 방식: 세금계산서 / 나라빌 / 현금영수증 / 카드결제
+ *   * 청구 방식: 세금계산서 / 나라빌 / 현금영수증 (카드결제는 새 요청에서 뺌, 2026-12-17)
  *   * 청구액: 기본은 남은 금액(매출 − 선결제 소진 − 이미 요청한 금액), 고칠 수 있지만 그보다 크게는 안 된다. 공급가 기준.
  *   * 청구 방식 기본값은 세금계산서, 빈 값 글자는 '선택' (팀장님 2026-12-07).
  *   * 요청 일정: 카드결제는 결제요청일, 나머지는 발행요청일. 비워 둘 수 있다.
@@ -11,7 +11,7 @@
  */
 import { todayKst } from '@/shared/utils/format'
 import { useState } from 'react'
-import { REQUEST_METHODS, uploadBillingFile, useCreateBillingRequest, useProjectBilling } from '@/apis/billing.api'
+import { NEW_REQUEST_METHODS, uploadBillingFile, useCreateBillingRequest, useProjectBilling } from '@/apis/billing.api'
 import { useCustomer, useHiworksCredential, useMailSignature, useProfile, useProject } from '@/apis/queries/neotms.query'
 import { isL10nUser } from '@/shared/billingAccess'
 import koTemplate from '@/features/purchaseorders/mail/requestMail.ko.html?raw'
@@ -212,7 +212,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
               </label>
               <select id="brq-method" className={ui.select} value={method} onChange={(e) => setMethod(e.target.value)} disabled={pending}>
                 <option value="">선택</option>
-                {REQUEST_METHODS.map((m) => (
+                {NEW_REQUEST_METHODS.map((m) => (
                   <option key={m} value={m}>
                     {m}
                   </option>

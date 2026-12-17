@@ -10,7 +10,7 @@
 import { todayKst } from '@/shared/utils/format'
 import { useState } from 'react'
 import { useQueries } from '@tanstack/react-query'
-import { fetchProjectBilling, REQUEST_METHODS, uploadBillingFile, useCreateBillingRequest, billingKeys } from '@/apis/billing.api'
+import { fetchProjectBilling, NEW_REQUEST_METHODS, uploadBillingFile, useCreateBillingRequest, billingKeys } from '@/apis/billing.api'
 import { fetchCustomer, fetchProject } from '@/apis/neotms.api'
 import { neotmsKeys } from '@/apis/queries/neotms.keys'
 import { useHiworksCredential, useMailSignature, useProfile } from '@/apis/queries/neotms.query'
@@ -217,7 +217,7 @@ export function BulkBillingRequestModal({ projectIds, onClose, onDone }: { proje
                 청구 방식
               </label>
               <select id="bbr-method" className={ui.select} value={method} onChange={(e) => setMethod(e.target.value)}>
-                {REQUEST_METHODS.map((m) => (
+                {NEW_REQUEST_METHODS.map((m) => (
                   <option key={m} value={m}>
                     {m}
                   </option>

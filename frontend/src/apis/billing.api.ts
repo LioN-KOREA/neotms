@@ -112,6 +112,8 @@ export interface ProjectBilling {
 }
 
 export const REQUEST_METHODS = ['세금계산서', '나라빌', '현금영수증', '카드결제'] as const
+/** 청구 요청 창의 청구 방식 드롭다운 — 카드결제는 새로 요청하지 않는다 (팀장님 2026-12-17). 이미 만든 카드결제 건은 목록·처리에서 그대로 다룬다. */
+export const NEW_REQUEST_METHODS = REQUEST_METHODS.filter((m) => m !== '카드결제')
 export const REQUEST_STATES = ['요청', '발행', '입금', '반려'] as const
 
 export const billingKeys = {
