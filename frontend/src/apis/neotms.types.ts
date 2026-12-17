@@ -444,6 +444,8 @@ export interface MailSignatureView {
   position: string | null
   phone: string | null
   email: string | null
+  /** L10N 역할 — 고정 L10N 서명만 (팀장님 2026-12-17). */
+  l10n?: boolean
 }
 
 export interface RecentSearchRow {

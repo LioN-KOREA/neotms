@@ -10,7 +10,7 @@ export function useSignatureHtml(): { html: string; loading: boolean } {
   const signature = useMailSignature()
   const s = signature.data
   const html = s
-    ? signatureHtml(koTemplate, { name: s.name ?? null, position: s.position ?? null, phone: s.phone ?? null, email: s.email ?? null }, `${window.location.origin}/mail-logo.png`)
+    ? signatureHtml(koTemplate, { name: s.name ?? null, position: s.position ?? null, phone: s.phone ?? null, email: s.email ?? null, l10n: s.l10n }, `${window.location.origin}/mail-logo.png`)
     : ''
   return { html, loading: signature.isLoading }
 }

@@ -12,6 +12,7 @@
  * - 첨부 파일 링크는 서버가 `<!--neotms-attachments-->` 자리에 넣는다.
  */
 import type { PurchaseOrderRow } from '@/apis/neotms.types'
+import { l10nSignatureHtml, replaceSignatureTable } from '@/features/projects/billingRequestMail'
 
 export type MailLang = 'ko' | 'en'
 
@@ -21,6 +22,7 @@ export interface MailSender {
   position: string | null
   phone: string | null
   email: string | null
+  l10n?: boolean
 }
 
 export interface MailNames {
@@ -149,7 +151,9 @@ export function requestMailBody(lang: MailLang, template: string, f: MailFacts, 
     sigEmail: esc(s.email?.trim() || '-'),
     logoUrl: esc(f.logoUrl),
   }
-  return template.replace(/\{\{(\w+)\}\}/g, (all, key: string) => fields[key] ?? all)
+  const body = template.replace(/\{\{(\w+)\}\}/g, (all, key: string) => fields[key] ?? all)
+  // L10N 역할은 고정 L10N 서명만 (팀장님 2026-12-17)
+  return s.l10n ? replaceSignatureTable(body, lang === 'en' ? 'Thank you. :)' : '드림', l10nSignatureHtml(f.logoUrl)) : body
 }
 
 /** 보내기 전에 편집용 표시만 걷어 낸다 — 받는 사람에게는 필요 없는 속성. */

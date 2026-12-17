@@ -107,7 +107,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
         team: profile?.team ?? null,
         name: sender?.name ?? profile?.name ?? null,
       }
-      return { subject: l10nMailSubject(mail), html: l10nMailBody(mail) }
+      return { subject: l10nMailSubject(mail), html: l10nMailBody(mail, signatureHtml(koTemplate, { name: null, position: null, phone: null, email: null, l10n: true }, `${window.location.origin}/mail-logo.png`)) }
     }
     const facts = {
       vatZero: zeroRated,
@@ -120,7 +120,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
       amountVat: vat,
       dueDay: dueDay || null,
       memo: memo.trim() || null,
-      sender: { name: sender?.name ?? null, position: sender?.position ?? null, phone: sender?.phone ?? null, email: sender?.email ?? null },
+      sender: { name: sender?.name ?? null, position: sender?.position ?? null, phone: sender?.phone ?? null, email: sender?.email ?? null, l10n: sender?.l10n },
     }
     const sig = sender ? signatureHtml(koTemplate, facts.sender, `${window.location.origin}/mail-logo.png`) : ''
     return { subject: billingMailSubject(facts), html: billingMailBody(facts, sig) }

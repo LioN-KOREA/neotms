@@ -64,7 +64,7 @@ export function composeRequestMail(i: ComposeInput): { subject: string; html: st
       team: i.sender.team ?? null,
       name: i.sender.name,
     }
-    return { subject: l10nMailSubject(m), html: l10nMailBody(m) }
+    return { subject: l10nMailSubject(m), html: l10nMailBody(m, signatureHtml(i.koTemplate, { ...i.sender, l10n: true }, i.logoUrl)) }
   }
   const facts = {
     method: i.method || '세금계산서',
@@ -77,7 +77,7 @@ export function composeRequestMail(i: ComposeInput): { subject: string; html: st
     vatZero: i.basis === 'zero',
     dueDay: i.dueDay,
     memo: i.memo?.trim() || null,
-    sender: { name: i.sender.name, position: i.sender.position, phone: i.sender.phone, email: i.sender.email },
+    sender: { name: i.sender.name, position: i.sender.position, phone: i.sender.phone, email: i.sender.email, l10n: i.sender.l10n },
   }
   const sig = signatureHtml(i.koTemplate, facts.sender, i.logoUrl)
   return { subject: billingMailSubject(facts), html: billingMailBody(facts, sig) }

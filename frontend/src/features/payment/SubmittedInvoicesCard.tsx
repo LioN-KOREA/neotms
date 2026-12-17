@@ -1,5 +1,5 @@
 /**
- * 결제 > 번역가 인보이스 › '외부 인보이스 검토' (팀장님 2026-12-07, db/029) — 경영지원부·시스템관리자.
+ * 결제 > 번역가 인보이스 › '외부 제출 인보이스 검토' (팀장님 2026-12-07, db/029) — 경영지원부·시스템관리자.
  *
  *   PM 이 업무 > 인보이스 확인·제출에서 제출한 벤더 인보이스. 열:
  *   제출일 / 벤더 / 제출자 / PO / 인보이스 금액 / 원본 / 상태 / 지급 / 관리
@@ -64,7 +64,7 @@ export function SubmittedInvoicesCard({ me }: { me: string | undefined }) {
   return (
     <div className={ui.card}>
       <div className={ui.cardHeader} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <span>외부 인보이스 검토 ({rows.length}건)</span>
+        <span>외부 제출 인보이스 검토 ({rows.length}건)</span>
         <span className={ui.hint}>PM 이 업무 &gt; 인보이스 확인·제출에서 보낸 것</span>
         <span className={ui.spacer} />
         <button

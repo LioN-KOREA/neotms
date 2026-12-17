@@ -4,7 +4,6 @@ import { useProjects } from '@/apis/queries/neotms.query'
 import { codeOptions, PROJECT_STATES } from '@/apis/neotms.codes'
 import { LIST_PAGE_SIZE } from '@/shared/config'
 import { ErrorNotice, LoadMore, SuccessNotice, TableState } from '@/shared/ui/Feedback'
-import { SearchFieldPick } from '@/shared/ui/SearchFieldPick'
 import { StatusChip } from '@/shared/ui/StatusChip'
 import { formatDate } from '@/shared/utils/format'
 import ui from '@/shared/ui/ui.module.css'
@@ -79,14 +78,25 @@ export function ProjectBillingView() {
           <span>{rows.length}건 표시</span>
         </div>
 
-        <form className={ui.filterBar} onSubmit={onSearch}>
+        <form className={`${ui.filterBar} ${ui.poSearchBar}`} onSubmit={onSearch}>
+          {/* 검색분류 토글 위, 검색어 입력창 아래 (팀장님 2026-12-17) */}
           <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="pb-field">
-              검색분류·검색어
-            </label>
+            <span className={ui.label}>검색분류·검색어</span>
             <div className={ui.searchStack}>
-              <SearchFieldPick id="pb-field" value={draft.field} fields={SEARCH_FIELDS} onChange={(v) => setDraft((p) => ({ ...p, field: v as SearchField }))} />
-              <input className={ui.input} autoComplete="off" value={draft.term} onChange={(e) => setDraft((p) => ({ ...p, term: e.target.value }))} placeholder="찾을 말" />
+              <span className={ui.jobTabs} role="group" aria-label="검색 분류">
+                {SEARCH_FIELDS.map((f) => (
+                  <button
+                    key={f.value}
+                    type="button"
+                    className={`${ui.jobTab} ${draft.field === f.value ? ui.jobTabOn : ''}`}
+                    aria-pressed={draft.field === f.value}
+                    onClick={() => setDraft((p) => ({ ...p, field: f.value }))}
+                  >
+                    {f.label}
+                  </button>
+                ))}
+              </span>
+              <input aria-label="검색어" className={`${ui.input} ${ui.searchInput}`} autoComplete="off" value={draft.term} onChange={(e) => setDraft((p) => ({ ...p, term: e.target.value }))} placeholder="검색어 입력" />
             </div>
           </div>
           <div className={ui.filterField}>
@@ -102,9 +112,14 @@ export function ProjectBillingView() {
               ))}
             </select>
           </div>
-          <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
-            검색
-          </button>
+          <span className={ui.spacer} />
+          {/* 검색 버튼 — 1행(검색분류 줄)에 맞춰 오른쪽 끝 */}
+          <div className={ui.filterField}>
+            <span className={ui.label}>&nbsp;</span>
+            <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
+              검색
+            </button>
+          </div>
         </form>
 
         <ErrorNotice error={query.error} />

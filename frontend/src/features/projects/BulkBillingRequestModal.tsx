@@ -110,7 +110,7 @@ export function BulkBillingRequestModal({ projectIds, onClose, onDone }: { proje
       basis,
       dueDay: r.day || null,
       memo,
-      sender: { name: signature?.name ?? profile?.name ?? null, position: signature?.position ?? null, phone: signature?.phone ?? null, email: signature?.email ?? null, team: profile?.team ?? null },
+      sender: { name: signature?.name ?? profile?.name ?? null, position: signature?.position ?? null, phone: signature?.phone ?? null, email: signature?.email ?? null, team: profile?.team ?? null, l10n: signature?.l10n },
       contactName: contact?.name ?? r.p?.cusMgrName ?? null,
       contactEmail: contact?.email ?? null,
       today: todayKst(),

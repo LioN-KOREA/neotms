@@ -69,7 +69,7 @@ export function InvoiceMailModal({ sub, pending, error, onClose, onSend }: Props
       { name: sender?.name ?? null, position: sender?.position ?? null },
       now,
       sender
-        ? signatureHtml(koTemplate, { name: sender.name ?? null, position: sender.position ?? null, phone: sender.phone ?? null, email: sender.email ?? null }, `${window.location.origin}/mail-logo.png`)
+        ? signatureHtml(koTemplate, { name: sender.name ?? null, position: sender.position ?? null, phone: sender.phone ?? null, email: sender.email ?? null, l10n: sender.l10n }, `${window.location.origin}/mail-logo.png`)
         : '',
     ),
   }

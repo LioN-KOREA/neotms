@@ -18,6 +18,7 @@ export type MailSignature = {
   position: string | null;
   phone: string | null;
   email: string | null;
+  l10n?: boolean;
 };
 
 const SignatureGetOps = (staffId: string): SqlOps<MailSignature | null> => ({
@@ -52,7 +53,7 @@ const NameEngSetOps = (staffId: string, nameEng: string | null): SqlOps<boolean>
 export async function getMailSignature(caller: NeotmsCaller): Promise<ResponseData<MailSignature | string>> {
   return runDb("read mail signature", async () => {
     const row = (await pgQuery(SignatureGetOps(caller.staffId))).data;
-    return row ? ok(row) : notFound("staff");
+    return row ? ok({ ...row, l10n: caller.roleCode === "L10N" }) : notFound("staff");
   });
 }
 

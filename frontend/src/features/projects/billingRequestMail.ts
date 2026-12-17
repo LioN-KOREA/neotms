@@ -16,12 +16,13 @@ const dayWithWeekday = (day: string): string => {
   return `${day}(${'일월화수목금토'[new Date(Date.UTC(y, m - 1, d)).getUTCDay()] ?? ''})`
 }
 
-
 export interface BillingMailSender {
   name: string | null
   position: string | null
   phone: string | null
   email: string | null
+  /** L10N 역할이면 서명은 고정 L10N 서명만 (팀장님 2026-12-17). */
+  l10n?: boolean
 }
 
 export interface BillingMailFacts {
@@ -75,8 +76,48 @@ const blank = para('<br>')
 const bullet = (label: string, value: string) => para(`<b>•&nbsp;${escHtml(label)}: ${escHtml(value).replace(/\n/g, '<br>')}</b>`)
 const withVat = (supply: number, vat: number) => `${won(supply)}(공급가액) / ${won(supply + vat)}(부가세포함가)`
 
+
+/**
+ * L10N 역할 메일 서명 (팀장님 2026-12-17) — L10N 사용자가 보내는 모든 메일은 이름·직함을 채우지 않고 이 고정 서명만 쓴다.
+ * 로고는 `public/l10n-sign-logo.png` (팀장님이 주신 sign_162163_6816_1736237237.jpg). 하이웍스 서명 표를 그대로 옮겼다.
+ */
+const L10N_LOGO_FILE = 'l10n-sign-logo.png'
+const SIG_FONT = 'font-family:&quot;맑은 고딕&quot;,sans-serif;'
+const sigLabel = (t: string) => `<p style="margin:0;"><span style="font-family:Arial;font-size:12px;color:rgb(255,165,0);font-weight:700;">${t}</span></p>`
+const sigText = (t: string, size = '8.5pt') => `<p style="margin:0;"><span style="${SIG_FONT}font-size:${size};color:rgb(0,0,0);">${t}</span></p>`
+
+export function l10nSignatureHtml(logoUrl: string): string {
+  const logo = logoUrl.replace(/[^/]*$/, L10N_LOGO_FILE)
+  const cell = 'color:rgb(0,0,0);text-align:left;vertical-align:top;padding:0;border:none;'
+  const row = (label: string, value: string) =>
+    `<tr><td style="${cell}width:64px;">${sigLabel(label)}</td><td style="${cell}width:285px;">${value}</td></tr>`
+  return (
+    `<table style="border-collapse:collapse;width:577px;margin:5px;${SIG_FONT}font-size:16px;color:rgb(0,0,0);" data-template-id="0"><tbody>` +
+    `<tr><td style="padding:5px;width:26px;border-top:4px solid rgb(255,172,0);border-bottom:1px solid rgb(0,0,0);" rowspan="5">&nbsp;</td>` +
+    `<td style="padding:5px;width:200px;border-top:4px solid rgb(255,172,0);border-bottom:1px solid rgb(0,0,0);" rowspan="5"><img src="${escHtml(logo)}" width="164" height="110" alt="LioNKOREA" style="vertical-align:bottom;width:164px;height:110px;"></td>` +
+    `<td style="padding:0;border-top:4px solid rgb(255,172,0);" colspan="2"><table style="border-collapse:collapse;width:332px;"><tbody><tr>` +
+    `<td style="padding:5px;vertical-align:bottom;border:none;"><p style="margin:0;"><span style="${SIG_FONT}font-size:12px;font-weight:700;">Phoebe Jaeyeon Yu</span></p><p style="margin:0;"><span style="${SIG_FONT}font-size:12px;font-weight:700;">Paul Juon Kim</span></p><p style="margin:0;"><span style="${SIG_FONT}font-size:12px;font-weight:700;">Simon Donghyeok Im</span></p></td>` +
+    `<td style="padding:5px;vertical-align:middle;border:none;"><p style="margin:0;line-height:1;"><span style="${SIG_FONT}font-size:11px;font-weight:700;">PM |&nbsp;Language Solutions</span></p></td>` +
+    `</tr></tbody></table></td></tr>` +
+    row('Phone:', sigText('+82-70-5096-0015 (Phoebe)') + sigText('+82-70-5096-0071 (Paul)') + sigText('+82-70-5138-0373&nbsp;(Simon)')) +
+    row('E-mail:', `<p style="margin:0;"><a href="mailto:global@lion-korea.com" style="text-decoration:underline;color:rgb(22,63,199);"><span style="${SIG_FONT}font-size:8.5pt;color:rgb(0,0,0);">global@lion-korea.com</span></a></p>`) +
+    row('Website:', sigText('www.lion-korea.com', '11px')) +
+    `<tr><td style="${cell}width:64px;">${sigLabel('Address:')}</td><td style="${cell}width:285px;border-bottom:1px solid rgb(0,0,0);">${sigText('#508, Daerung Post Tower 5-cha, 68, Digital-ro 9-gil, Geumcheon-gu, Seoul, Republic of Korea', '11px')}</td></tr>` +
+    `</tbody></table>`
+  )
+}
+
+/** 본문 html 안에서 `marker` 뒤 첫 `<table` 부터 마지막 `</table>` 까지(서명 표)를 `signature` 로 바꾼다. 못 찾으면 그대로. */
+export function replaceSignatureTable(html: string, marker: string, signature: string): string {
+  const after = html.indexOf(marker)
+  const start = after < 0 ? -1 : html.indexOf('<table', after)
+  const end = html.lastIndexOf('</table>')
+  if (start < 0 || end < start) return html
+  return html.slice(0, start) + signature + html.slice(end + '</table>'.length)
+}
 /** 의뢰메일 국문 양식에서 서명 표만 잘라 칸을 채운다. 못 찾으면 ''. */
 export function signatureHtml(template: string, sender: BillingMailSender, logoUrl: string): string {
+  if (sender.l10n) return l10nSignatureHtml(logoUrl)
   const after = template.indexOf('드림')
   const start = after < 0 ? -1 : template.indexOf('<table', after)
   const end = template.lastIndexOf('</table>')
@@ -166,7 +207,7 @@ export function l10nMailSubject(f: Pick<L10nMailFacts, 'customer' | 'dueDay' | '
  * 본문 — 팀장님이 정한 양식 그대로.
  *   2. VAT 포함 유무: 영세율이면 '미포함', 그 외 '포함' / 영세율·공급가액 입력이면 '공급가액', 부가세 포함 입력이면 '부가세 포함' 금액.
  */
-export function l10nMailBody(f: L10nMailFacts): string {
+export function l10nMailBody(f: L10nMailFacts, signature = ''): string {
   const team = f.team?.trim() || ''
   const name = f.name?.trim() || ''
   const zero = f.basis === 'zero'
@@ -190,5 +231,5 @@ export function l10nMailBody(f: L10nMailFacts): string {
     para('감사합니다.'),
     para(escHtml(`${name} 드림`)),
   ]
-  return `<div style="font-family:&quot;맑은 고딕&quot;,sans-serif;font-size:14px;">${lines.join('')}</div>`
+  return `<div style="font-family:&quot;맑은 고딕&quot;,sans-serif;font-size:14px;">${lines.join('')}${signature ? blank + signature : ''}</div>`
 }

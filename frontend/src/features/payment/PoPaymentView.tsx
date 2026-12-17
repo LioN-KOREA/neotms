@@ -650,50 +650,42 @@ export function PoPaymentView() {
               <span className={`${ui.label} ${ui.payBulkLabel}`}>일괄 상태 변경</span>
             ) : null}
             {mayWrite || maySettle || mayIssueInvoice ? (
+              /* 일괄 상태 변경 (팀장님 2026-12-17) — 왼쪽 칸(조회 폭): 승인·미승인 / 정산·미정산, 오른쪽 칸(다운로드 폭): 품의 올리기 / 인보이스 발행 */
               <div className={ui.payActionsBulk}>
-                {mayWrite ? (
-                  <>
-                <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkApproval(true)} title="선택한 PO 를 승인합니다">
-                  승인{countSuffix}
-                </button>
-                <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkApproval(false)} title="선택한 PO 의 승인을 해제합니다">
-                  미승인{countSuffix}
-                </button>
-                <button
-                  type="button"
-                  className={`${ui.btn} ${ui.btnSm}`}
-                  disabled={busy}
-                  onClick={() => setExpenseDoc(sel.selected)}
-                  title="선택한 PO 로 지출결의서 품의를 올립니다"
-                >
-                  품의 올리기{countSuffix}
-                </button>
-                  </>
-                ) : null}
-                {mayIssueInvoice ? (
-                  <button
-                    type="button"
-                    className={`${ui.btn} ${ui.btnSm}`}
-                    disabled={busy}
-                    onClick={() => void onBulkInvoice()}
-                    title="고른 PO 로 번역가별 인보이스를 발행합니다"
-                  >
-                    인보이스 발행{countSuffix}
-                  </button>
-                ) : null}
-                {maySettle ? (
-                  <>
-                <span className={ui.payActionsSep} aria-hidden="true">
-                  |
-                </span>
-                <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkSettle()} title="선택한 PO 를 정산완료로 (지급일을 고릅니다)">
-                  정산{countSuffix}
-                </button>
-                <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkUnsettle()} title="선택한 PO 를 미정산으로 되돌립니다">
-                  미정산{countSuffix}
-                </button>
-                  </>
-                ) : null}
+                <div className={ui.payBulkCol}>
+                  {mayWrite ? (
+                    <>
+                      <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkApproval(true)} title="선택한 PO 를 승인합니다">
+                        승인{countSuffix}
+                      </button>
+                      <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkApproval(false)} title="선택한 PO 의 승인을 해제합니다">
+                        미승인{countSuffix}
+                      </button>
+                    </>
+                  ) : null}
+                  {maySettle ? (
+                    <>
+                      <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkSettle()} title="선택한 PO 를 정산완료로 (지급일을 고릅니다)">
+                        정산{countSuffix}
+                      </button>
+                      <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkUnsettle()} title="선택한 PO 를 미정산으로 되돌립니다">
+                        미정산{countSuffix}
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+                <div className={`${ui.payBulkCol} ${ui.payBulkColOne}`}>
+                  {mayWrite ? (
+                    <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => setExpenseDoc(sel.selected)} title="선택한 PO 로 지출결의서 품의를 올립니다">
+                      품의 올리기{countSuffix}
+                    </button>
+                  ) : null}
+                  {mayIssueInvoice ? (
+                    <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkInvoice()} title="고른 PO 로 번역가별 인보이스를 발행합니다">
+                      인보이스 발행{countSuffix}
+                    </button>
+                  ) : null}
+                </div>
               </div>
             ) : null}
           </div>

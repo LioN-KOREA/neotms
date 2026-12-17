@@ -39,3 +39,21 @@ describe("PO bulk sheet", () => {
     expect(bad.get(0)).toMatch(/번역가가 비어/);
   });
 });
+
+import { l10nSignatureHtml, replaceSignatureTable, signatureHtml } from "../frontend/src/features/projects/billingRequestMail";
+
+describe("L10N mail signature (2026-12-17)", () => {
+  it("is the fixed L10N signature with its own logo, whatever the sender's name", () => {
+    const tpl = "<p>드림</p><table><tr><td>{{sigName}}</td></tr></table>";
+    const sig = signatureHtml(tpl, { name: "홍길동", position: "매니저", phone: "010", email: "a@b.c", l10n: true }, "https://x.test/mail-logo.png");
+    expect(sig).toContain("https://x.test/l10n-sign-logo.png");
+    expect(sig).toContain("Phoebe Jaeyeon Yu");
+    expect(sig).toContain("global@lion-korea.com");
+    expect(sig).not.toContain("홍길동");
+    expect(sig).toBe(l10nSignatureHtml("https://x.test/mail-logo.png"));
+  });
+  it("replaces the signature table of a template after a marker", () => {
+    expect(replaceSignatureTable("<p>드림</p><table>A</table>", "드림", "<i>S</i>")).toBe("<p>드림</p><i>S</i>");
+    expect(replaceSignatureTable("<p>x</p>", "드림", "<i>S</i>")).toBe("<p>x</p>");
+  });
+});
