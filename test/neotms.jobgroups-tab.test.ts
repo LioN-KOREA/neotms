@@ -50,7 +50,9 @@ describe("group tab wiring", () => {
 
   test("the group form saves each job, only changed common fields, and money only when touched", () => {
     const f = read("frontend/src/features/jobs/JobFormModal.tsx");
-    expect(f).toContain("const [targets, setTargets] = useState<TargetLine[]>(() => (groupList ? groupList.map(lineOf) : job ? [lineOf(job)] : []))");
+    expect(f).toContain("const [targets, setTargets] = useState<TargetLine[]>(() =>");
+    expect(f).toContain("? groupList.map(lineOf)");
+    expect(f).toContain("? [lineOf(job)]");
     expect(f).toContain("if (form[k].trim() === initForm[k].trim()) continue");
     expect(f).toContain("...(moneyTouched");
     expect(f).toContain("if (next.length === targets.length && moneyKey(next) === moneyKey(targets)) return");

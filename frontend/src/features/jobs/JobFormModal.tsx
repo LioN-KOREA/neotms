@@ -77,6 +77,21 @@ interface Props {
   groupJobs?: JobRow[]
   /** 프로젝트 모양(분야) — 'mice' 면 누가 열어도 MICE 작업 창으로 시작 (팀장님 2026-12-10). 모르면 프로젝트 정보가 오면 맞춘다. */
   projectKind?: ProjectKind
+  /** 새 작업에 미리 채울 값 (데일리리스트 JOB생성, 팀장님 2026-12-17). 금액은 채우지 않는다. */
+  defaults?: JobDefaults
+  /** 새 작업을 등록한 직후 — 만든 작업 코드들. */
+  onCreated?: (codes: string[]) => void
+}
+
+/** 새 작업 창에 미리 채울 값. */
+export interface JobDefaults {
+  workCode?: string
+  source?: string
+  /** 도착어 목록 — 한 줄(작업)씩. */
+  targets?: string[]
+  jobName?: string
+  jobSday?: string
+  jobMemo?: string
 }
 
 /** 그룹 작업들의 금액 합 (모두 비었으면 ''). */
@@ -182,7 +197,7 @@ const JOB_TYPE_TOGGLE: readonly (readonly [string, string])[] = [
   ['IMC', 'IMC'],
 ]
 
-export function JobFormModal({ job: single, groupJobs, fixedProject = null, onClose, onSaved, projectKind }: Props) {
+export function JobFormModal({ job: single, groupJobs, fixedProject = null, onClose, onSaved, projectKind, defaults, onCreated }: Props) {
   /** 그룹 수정이면 그 작업들 (둘 이상일 때만). 공통 칸은 첫 작업 값으로 보인다. */
   const groupList = groupJobs && groupJobs.length > 1 ? groupJobs : null
   const isGroup = !!groupList
@@ -295,10 +310,10 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   }
 
   const [form, setForm] = useState({
-    jobName: job?.jobName ?? '',
-    workCode: job?.workCode ?? (startNonLing ? '기타' : '번역'),
+    jobName: job?.jobName ?? defaults?.jobName ?? '',
+    workCode: job?.workCode ?? defaults?.workCode ?? (startNonLing ? '기타' : '번역'),
     jobType: job?.jobType ?? startType,
-    jobSlang: job?.jobSlang ?? '',
+    jobSlang: job?.jobSlang ?? defaults?.source ?? '',
     jobElang: job?.jobElang ?? '',
     jobCategory: job?.jobCategory ?? '',
     jobVolume: job?.jobVolume ?? '',
@@ -327,14 +342,14 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
      * nowTimeKst()` 는 시작 시각이 비어 있는 기존 작업을 열었다 닫는 것만으로 없던 시각을
      * 만들어 낸다.
      */
-    jobSday: job ? toDateInputValue(job.jobSday) : todayKst(),
+    jobSday: job ? toDateInputValue(job.jobSday) : (defaults?.jobSday || todayKst()),
     // IMC 작업은 시간이 중요하지 않아 새 작업도 시간 칸 공란이 기본 (팀장님 2026-12-08).
     jobSdayTime: job ? (job.jobSdayTime ?? '') : startNonLing ? '' : nowTimeKst(),
     jobEday: toDateInputValue(job?.jobEday),
     jobEdayTime: job?.jobEdayTime ?? '',
     // IMC·MICE 작업은 '진행' 으로 시작 (팀장님 2026-12-10 — 인계 흐름이 없는 작업), 번역 작업은 '대기'(인계 때 진행).
     jobState: job?.jobState ?? (startNonLing ? JOB_STATE_IN_PROGRESS : JOB_STATE_WAITING),
-    jobMemo: job?.jobMemo ?? '',
+    jobMemo: job?.jobMemo ?? defaults?.jobMemo ?? '',
   })
   /** 처음 연 때의 값 — 그룹 수정은 **바꾼 공통 칸만** 보낸다(작업마다 다른 작업명·날짜를 첫 작업 값으로 덮지 않게). */
   const [initForm] = useState(form)
@@ -368,7 +383,21 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
    * 언어별 설정 (팀장님 2026-11-25). 등록 창은 도착어마다 한 줄 → 저장하면 줄마다 작업 하나.
    * 수정 창은 그 작업의 한 줄 — 기존 작업은 원래 물량·기준이 없으면 기준 1, 원래 물량 = 액면 물량.
    */
-  const [targets, setTargets] = useState<TargetLine[]>(() => (groupList ? groupList.map(lineOf) : job ? [lineOf(job)] : []))
+  const [targets, setTargets] = useState<TargetLine[]>(() =>
+    groupList
+      ? groupList.map(lineOf)
+      : job
+        ? [lineOf(job)]
+        : (defaults?.targets ?? []).map((lang, i) =>
+            refreshFace({
+              ...EMPTY_LINE,
+              key: `${lang}-d${String(i)}`,
+              lang,
+              pmId: pm?.id ?? null,
+              pmName: pm?.title ?? null,
+            }),
+          ),
+  )
 
   /**
    * 합계를 사람이 직접 고쳤는지. 수정 화면은 **처음부터 고쳐진 것으로 취급한다** — 저장된
@@ -1064,6 +1093,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
       const input: JobInput = { ...common, projectId: project.id, jobName: name, ...(group ? { jobGroup: group } : {}) }
       const created = await createJob.mutateAsync(input)
       onSaved(`${name} 작업을 등록했습니다. (코드: ${created.jobCode})`)
+      onCreated?.([created.jobCode])
     }
     onClose()
   }
@@ -1163,6 +1193,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
       throw err
     }
     onSaved(`${name} 작업 ${made.length}개를 등록했습니다. (${made.join(', ')})`)
+    onCreated?.(made)
     onClose()
   }
 

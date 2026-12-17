@@ -113,8 +113,8 @@ export interface SheetCell extends Cell {
 
 
 
-/** 한 번 클릭 목록(onQuickPick)을 더블클릭과 가르는 타이머 — 더블클릭이면 목록 대신 직접 입력. */
-let quickTimer = 0
+/** 한 번 클릭 목록(onQuickPick)을 연 마우스 누름의 자리·횟수 — 뗄 때 같은 칸에서 한 번 누른 것인지 본다. */
+let quickDown: { x: number; y: number; n: number } | null = null
 
 let datalistSeq = 0
 
@@ -252,15 +252,21 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
                 }
               : undefined
           }
-          onClick={
+          // 한 번 클릭 목록 — 마우스를 떼는 순간 바로 연다 (타이머 없음, 팀장님 2026-12-17: 0.1초 안에).
+          // 누를 때 ReactGrid 가 칸을 다시 그려 안쪽 요소가 바뀌면 브라우저가 click 을 보내지 않으므로(사람 손으로 누를 때만
+          // 겪는 일: 첫 클릭에 목록이 안 뜨고 더블클릭해야 했다), click 대신 누른 자리와 뗀 자리로 판단한다.
+          // 끌어서 범위를 고른 것(4px 넘게 움직임)과 더블클릭(두 번째 누름)에는 열지 않는다 — 더블클릭은 직접 입력.
+          onMouseDown={cell.onQuickPick ? (e) => void (quickDown = e.button === 0 ? { x: e.clientX, y: e.clientY, n: e.detail } : null) : undefined}
+          onMouseUp={
             cell.onQuickPick
               ? (e) => {
-                  // 끌어서 범위를 고른 것이 아니라 한 칸을 누른 것일 때만 (click 은 같은 칸에서 떼야 생긴다).
-                  // 두 번째 클릭(더블클릭)이면 목록을 열지 않는다 — 더블클릭은 직접 입력.
-                  window.clearTimeout(quickTimer)
-                  if (e.detail > 1) return
+                  const down = quickDown
+                  quickDown = null
+                  if (!down || e.button !== 0 || down.n > 1 || e.detail > 1) return
+                  if (Math.abs(e.clientX - down.x) > 4 || Math.abs(e.clientY - down.y) > 4) return
                   const r = e.currentTarget.getBoundingClientRect()
-                  quickTimer = window.setTimeout(() => cell.onQuickPick?.(r.left, r.bottom), 230)
+                  if (down.x < r.left || down.x > r.right || down.y < r.top || down.y > r.bottom) return
+                  cell.onQuickPick?.(r.left, r.bottom)
                 }
               : undefined
           }

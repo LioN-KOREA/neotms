@@ -11,6 +11,7 @@ import { googleSheetRules } from './cfPresets'
 import { buildColumns, fixedColumnsOf, type SheetColumn, type SheetMode } from './sheetColumns'
 import { ACTIONS, DEFAULT_SHORTCUTS, comboOf } from './shortcuts'
 import { ColorPalette } from './ColorPalette'
+import { FoldIcon } from './menuIcons'
 import { DEFAULT_STATES } from './pmStates'
 import css from './PmSheet.module.css'
 import { showAlert } from '@/shared/ui/dialogs'
@@ -154,7 +155,8 @@ export function CondFormatModal(props: {
       {rules.length > 0 ? (
         <div style={{ marginBottom: 6, textAlign: 'right' }}>
           <button type="button" className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`} onClick={() => setOpened(allFolded ? new Set(rules.map((r) => r.id)) : new Set())}>
-            {allFolded ? '▼ 모두 펼치기' : '▶ 모두 접기'}
+            <FoldIcon open={!allFolded} />
+            {allFolded ? '모두 펼치기' : '모두 접기'}
           </button>
         </div>
       ) : null}
@@ -204,7 +206,8 @@ export function CondFormatModal(props: {
               title={!opened.has(rule.id) ? '펼치기 — 적용할 열·조건·서식' : '접기 — 적용할 열·조건·서식'}
               onClick={() => toggleFold(rule.id)}
             >
-              {!opened.has(rule.id) ? '▶ 펼치기' : '▼ 접기'}
+              <FoldIcon open={opened.has(rule.id)} />
+              {!opened.has(rule.id) ? '펼치기' : '접기'}
             </button>
             {!opened.has(rule.id) ? (
               <span className={rule.clauses.some((c) => clauseProblem(c) !== null) ? css.cfBad : css.cfSummary}>

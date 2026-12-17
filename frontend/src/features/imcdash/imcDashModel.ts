@@ -209,6 +209,8 @@ export interface DashSheetSpec {
   fixEdits?: DashFixEdits
   /** 엑셀 받기 시트 이름 (없으면 '<팀> 현황'). */
   xlsxSheetName?: string
+  /** 실행취소·다시 실행으로 되돌아가지 않고 지금 값을 지키는 열쇠 (데일리리스트의 프로젝트 연결 열쇠). */
+  stickyKey?: (key: string) => boolean
 }
 
 export const dashKey = (row: Pick<DashRowModel, 'fmtRow' | 'cells'>, col: string) => row.cells[col]?.key ?? fmtKey(row, col)

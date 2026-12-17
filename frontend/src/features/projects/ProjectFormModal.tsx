@@ -55,6 +55,24 @@ interface Props {
   onSaved: (message: string) => void
   /** 처음 보일 탭 — 영업 시트의 정산 칸을 누르면 '청구·정산' (팀장님 2026-12-04). */
   initialTab?: 'general' | 'billing'
+  /** 새 프로젝트의 미리 채울 값 (데일리리스트 PR생성, 팀장님 2026-12-17). */
+  defaults?: ProjectDefaults
+  /**
+   * 새 프로젝트를 등록한 직후 — 주면 프로젝트 상세 화면으로 넘어가지 않고 이 창만 닫는다
+   * (데일리리스트에서 이어서 JOB생성을 하려고).
+   */
+  onCreated?: (created: ProjectRow) => void
+}
+
+/** 새 프로젝트 창에 미리 채울 값. */
+export interface ProjectDefaults {
+  customer?: PickerOption
+  cusMgrName?: string
+  prjName?: string
+  prjContent?: string
+  /** 시작일 'YYYY-MM-DD'. */
+  prjSday?: string
+  salesManager?: PickerOption
 }
 
 /**
@@ -99,7 +117,7 @@ const SHOW_MONEY_STATE = false
 /** 새 프로젝트의 진행 상태 기본값 — IMC·MICE 는 보통 확정된 건을 등록하므로 '진행' (팀장님 2026-12-10), 번역은 '견적'. */
 const defaultStateFor = (kind: ProjectKind) => (kind === 'imc' || kind === 'mice' ? PROJECT_STATE_ACTIVE : PROJECT_STATE_QUOTE)
 
-export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'general' }: Props) {
+export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'general', defaults, onCreated }: Props) {
   const isEdit = !!project
   const navigate = useNavigate()
   const createProject = useCreateProject()
@@ -134,7 +152,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
   const [customer, setCustomer] = useState<PickerOption | null>(
     project?.customerId
       ? { id: project.customerId, title: project.cusCodeName ?? project.customerId }
-      : null,
+      : (defaults?.customer ?? null),
   )
 
   /*
@@ -213,6 +231,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
         ? { id: project.prjMgrId, title: project.prjMgrName ?? project.prjMgrId }
         : null
     }
+    if (defaults?.salesManager) return defaults.salesManager
     const mine = profile?.staffId
     // 영업담당 속성 또는 역할 '영업담당자'(SALES_MGR) — 서버의 지정 가능 기준과 같다 (팀장님 2026-12-03). 고칠 수 있다.
     const eligible = (profile?.attributes.includes(SALES_MANAGER_ATTRIBUTE) ?? false) || profile?.roleCode === 'SALES_MGR'
@@ -220,9 +239,9 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
   })
 
   const [form, setForm] = useState({
-    prjName: project?.prjName ?? '',
+    prjName: project?.prjName ?? defaults?.prjName ?? '',
     coinCode: project?.coinCode ?? 'KRW',
-    cusMgrName: project?.cusMgrName ?? '',
+    cusMgrName: project?.cusMgrName ?? defaults?.cusMgrName ?? '',
     prjField: project?.prjField ?? '',
     prjField2: project?.prjField2 ?? '',
     prjState: project?.prjState ?? defaultStateFor(kind),
@@ -236,12 +255,12 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
      * **시작 시각이 비어 있는 기존 행을 수정할 때 현재 시각을 집어넣는다** — 폼을 열었다
      * 그대로 저장하면 없던 시각이 생긴다. 기본값은 신규에만 해당한다.
      */
-    prjSday: project ? toDateInputValue(project.prjSday) : todayKst(),
+    prjSday: project ? toDateInputValue(project.prjSday) : (defaults?.prjSday || todayKst()),
     // IMC·MICE 창은 시간이 중요하지 않아 새 프로젝트도 시간 칸 공란이 기본 (팀장님 2026-12-08).
     prjSdayTime: project ? (project.prjSdayTime ?? '') : kind === 'translation' ? nowTimeKst() : '',
     prjEday: toDateInputValue(project?.prjEday),
     prjEdayTime: project?.prjEdayTime ?? '',
-    prjContent: project?.prjContent ?? '',
+    prjContent: project?.prjContent ?? defaults?.prjContent ?? '',
     prjPath: project?.prjPath ?? '',
   })
   const [dirty, setDirty] = useState(false)
@@ -426,6 +445,12 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
     } else {
       const created = await createProject.mutateAsync(input)
       onSaved(`${name} 프로젝트를 등록했습니다. (코드: ${created.prjCode})`)
+      if (onCreated) {
+        // 부르는 쪽이 이어서 처리한다 (데일리리스트 PR생성) — 상세 화면으로 넘어가지 않는다.
+        onCreated(created)
+        onClose()
+        return
+      }
       // 등록하면 그 프로젝트 상세 화면으로 간다 — 어디서 열었든 (팀장님 2026-12-10, 전체 공통).
       onClose()
       void navigate(`/projects/${created.id}`)
