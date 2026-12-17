@@ -20,6 +20,10 @@ interface Props {
   customer: CustomerRow | null
   onClose: () => void
   onSaved: (message: string) => void
+  /** 새 고객사의 업체명 미리 채우기 (데일리리스트에서 목록에 없는 업체를 적었을 때, 팀장님 2026-12-17). */
+  defaultName?: string
+  /** 새 고객사를 등록한 직후 — 만든 고객사. */
+  onCreated?: (created: CustomerRow) => void
 }
 
 /**
@@ -38,14 +42,14 @@ const DEFAULT_NATION = '대한민국'
  * 안이다 — 화면에서 미리 보여 줄 수 있는 값이 아니고, 보여 주면 두 사람이 동시에 등록할 때
  * 같은 코드를 본 뒤 하나가 실패한다.
  */
-export function CustomerFormModal({ customer, onClose, onSaved }: Props) {
+export function CustomerFormModal({ customer, onClose, onSaved, defaultName, onCreated }: Props) {
   const isEdit = !!customer
   const createCustomer = useCreateCustomer()
   const updateCustomer = useUpdateCustomer()
   const pending = createCustomer.isPending || updateCustomer.isPending
 
   const [form, setForm] = useState({
-    cusName: customer?.cusName ?? '',
+    cusName: customer?.cusName ?? defaultName ?? '',
     cusEmail: customer?.cusEmail ?? '',
     cusPhone: customer?.cusPhone ?? '',
     /*
@@ -136,6 +140,7 @@ export function CustomerFormModal({ customer, onClose, onSaved }: Props) {
     } else {
       const created = await createCustomer.mutateAsync(input)
       onSaved(`${name} 고객사를 등록했습니다. (코드: ${created.cusCode})`)
+      onCreated?.(created)
     }
     onClose()
   }

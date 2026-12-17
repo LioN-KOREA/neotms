@@ -226,5 +226,55 @@ export function layoutWith(
   return r
 }
 
+/**
+ * 라벨의 '완전히 빈 행' (팀장님 2026-12-17) — 추가 행(`item`)인데 적힌 값이 하나도 없는 줄.
+ * 라벨을 처음 만들 때 PRCODE·작업명이 미리 채워진 줄은 빈 행으로 치지 않는다.
+ */
+export function isBlankItem(row: PmFreeRow | undefined): boolean {
+  return !!row && row.label?.role === 'item' && !Object.values(row.values ?? {}).some((v) => String(v ?? '').trim() !== '')
+}
+
+/** 빈 행이 하나도 없는 라벨들 — 그 라벨 맨 아래(끝 띠 바로 위)에 빈 행을 하나 넣어야 한다. */
+export function spansNeedingBlank(spans: readonly LabelSpan[], freeRows: readonly PmFreeRow[]): LabelSpan[] {
+  const byId = new Map(liveFreeRows(freeRows).map((r) => [freeRowId(r.pos), r]))
+  return spans.filter((sp) => !sp.members.some((m) => isBlankItem(byId.get(m))))
+}
+
+/** `spans` 마다 끝 띠 바로 위에 빈 행을 하나씩 끼운 자리 목록과, 그 새 행(임시 id 'n:blank…') 정의. */
+export function withBlankItems(
+  order: readonly string[],
+  spans: readonly LabelSpan[],
+): { order: string[]; added: Record<string, Omit<PmFreeRow, 'pos'>> } {
+  const added: Record<string, Omit<PmFreeRow, 'pos'>> = {}
+  const ends = new Map(spans.map((sp, i) => [sp.end, { id: `n:blank${String(i)}`, label: sp.id }]))
+  const out: string[] = []
+  for (const slot of order) {
+    const hit = ends.get(slot)
+    if (hit) {
+      out.push(hit.id)
+      added[hit.id] = { values: {}, label: { id: hit.label, role: 'item' } }
+    }
+    out.push(slot)
+  }
+  return { order: out, added }
+}
+
+/**
+ * 붙여넣기가 라벨의 끝을 넘는지 (팀장님 2026-12-17). `anchor`·`end` 는 화면 행 번호(위에서 0부터),
+ * `lines` 는 붙여넣을 줄 수. 반환: 끝 띠 자리부터 넘치는 줄 수(= 새로 만들 행 수). 넘치지 않으면 0.
+ * 붙여넣기는 고른 칸에서 아래로 줄마다 한 행씩 써 내려가므로, 끝 띠 행에 닿는 줄부터가 넘치는 줄이다.
+ */
+export function pasteOverflow(anchor: number, end: number, lines: number): number {
+  if (anchor < 0 || end <= anchor || lines < 1) return 0
+  return Math.max(0, anchor + lines - end)
+}
+
+/** 클립보드 글자 → 줄·칸 (탭·줄바꿈 표). 끝의 빈 줄 하나와 줄 끝의 \r 은 버린다. */
+export function parseClipboardTable(text: string): string[][] {
+  const t = text.replace(/\r?\n$/, '')
+  if (t === '') return []
+  return t.split('\n').map((line) => line.replace(/\r$/, '').split('\t'))
+}
+
 /** 새 라벨 id. */
 export const newLabelId = () => `L${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`

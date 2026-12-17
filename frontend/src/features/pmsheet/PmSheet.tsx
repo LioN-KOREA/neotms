@@ -153,10 +153,14 @@ import {
   LABEL_RULES,
   moveIntoSpan,
   newLabelId,
+  parseClipboardTable,
+  pasteOverflow,
   placeLabelFor,
   shownLabelState,
   spanContaining,
+  spansNeedingBlank,
   sumText,
+  withBlankItems,
   type LabelSpan,
   type SlotInfo,
 } from './labels'
@@ -284,7 +288,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const z = zoom / 100
   const cells = useMemo(() => indexCells(sheet.cells), [sheet.cells])
   // 자기 조건부 서식을 저장한 적 없는 시트는 팀장님 시트 규칙을 기본으로 (팀장님 2026-12-03, cfDefaults.ts).
-  const cfPref = prefs.cf ?? DEFAULT_SHEET_CF
+  // 영업 업무 워크시트는 기본 규칙 없이 시작한다 (팀장님 2026-12-17 — 저장해 둔 영업 시트 규칙은 따로 없었다).
+  const cfPref = prefs.cf ?? (mode === 'sales' ? { rules: [], defaults: false } : DEFAULT_SHEET_CF)
   const rules: PmCondRule[] = cfPref.rules ?? []
   const defaultsOn = cfPref.defaults !== false
   // 맞춤 수식의 [열 이름] → 열 키 — 숨긴 기본 열도 이름으로 찾는다 (팀장님 2026-12-03).
@@ -517,18 +522,20 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const dataCount = entries.filter((e) => e.kind === 'data').length
 
 
+  /** 날짜 칸은 저장할 때 날짜로 — 어떻게 적어도 YYYY-MM-DD (팀장님 2026-12-03). 못 읽는 글자는 적은 그대로. */
+  const freeTextFor = (colKey: string, text: string): string => {
+    const column = columnOf(colKey)
+    if (!column) return text
+    if (column.spec.kind === 'date') return toYmd(text) ?? text
+    if (column.spec.source === 'custom' && !isFormula(text.trim()) && /[-./월]/.test(text) && /^\d/.test(text.trim())) {
+      return toYmd(text, false) ?? text
+    }
+    return text
+  }
+
   /** 빈 줄 글 고치기 (여러 칸 한꺼번에). */
   const writeFree = (input: { pos: number; colKey: string; text: string }[], record = true): Promise<void> => {
-    // 날짜 칸은 저장할 때 날짜로 — 어떻게 적어도 YYYY-MM-DD (팀장님 2026-12-03). 못 읽는 글자는 적은 그대로.
-    const changes = input.map((c) => {
-      const column = columnOf(c.colKey)
-      if (!column) return c
-      if (column.spec.kind === 'date') return { ...c, text: toYmd(c.text) ?? c.text }
-      if (column.spec.source === 'custom' && !isFormula(c.text.trim()) && /[-./월]/.test(c.text) && /^\d/.test(c.text.trim())) {
-        return { ...c, text: toYmd(c.text, false) ?? c.text }
-      }
-      return c
-    })
+    const changes = input.map((c) => ({ ...c, text: freeTextFor(c.colKey, c.text) }))
     let next = freeRows
     const before = changes.map((c) => ({ ...c, text: freeRows.find((f) => f.pos === c.pos)?.values[c.colKey] ?? '' }))
     for (const c of changes) next = setFreeValue(next, c.pos, c.colKey, c.text)
@@ -706,9 +713,14 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const code = job ? job.prjCode : (freeAt(rowId)?.values.prjCode ?? '')
     if (code) itemValues.prjCode = code
     const next = layoutWith(
-      [...order.slice(0, at + 1), 'n:item', 'n:end', ...order.slice(at + 1)],
+      [...order.slice(0, at + 1), 'n:item', 'n:blank', 'n:end', ...order.slice(at + 1)],
       freeRows,
-      { 'n:item': { values: itemValues, label: { id, role: 'item' } }, 'n:end': { values: {}, label: { id, role: 'end' } } },
+      {
+        'n:item': { values: itemValues, label: { id, role: 'item' } },
+        // 라벨에는 늘 완전히 빈 행이 하나 (팀장님 2026-12-17) — 붙여넣기가 여기서 시작해 라벨을 늘린다.
+        'n:blank': { values: {}, label: { id, role: 'item' } },
+        'n:end': { values: {}, label: { id, role: 'end' } },
+      },
       isFreeRowId(rowId) ? new Map([[rowId, { id, role: 'start' as const }]]) : new Map(),
     )
     await commitLabels('라벨링', next, [...labels, { id, jobId: job ? job.jobId : null, place: null }])
@@ -955,6 +967,33 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         void qc.invalidateQueries({ queryKey: sheetKey })
       } catch {
         // 화면 자리는 이미 맞다 — 다시 시도하지 않는다(볼 권한만 있는 시트 등). 자리가 또 바뀌면 그때 저장한다.
+      }
+    })()
+  })
+
+  /*
+   * 라벨에는 늘 완전히 빈 행이 하나 (팀장님 2026-12-17, 내 PM 시트만) — 없는 라벨(옛 라벨·빈 행에 글을 적은 라벨)은
+   * 끝 띠 바로 위에 빈 행을 하나 넣는다. 실행취소에는 올리지 않는다(저절로 맞추는 일이라).
+   */
+  const blankNeeded = mode === 'pm' && !ownerId ? spansNeedingBlank(spans, freeRows) : []
+  const blankKey = blankNeeded.map((sp) => sp.id).join(',')
+  const blankTried = useRef('')
+  useEffect(() => {
+    if (!blankKey) {
+      blankTried.current = ''
+      return
+    }
+    // 자리 저장 중·새 인계 자리 저장 전에는 쉰다 — 저장이 끝나 다시 읽은 뒤에 남는 것만.
+    if (layoutBusy.current > 0 || movesKey || blankTried.current === blankKey) return
+    blankTried.current = blankKey
+    void (async () => {
+      try {
+        const base = withBlankItems(slotsOf(layout.posOf, freeRows), blankNeeded)
+        const next = layoutWith(base.order, freeRows, base.added)
+        await saveLayout(next.jobPos, next.freeRows, labels)
+        refresh()
+      } catch {
+        // 볼 권한만 있는 시트 등 — 다시 시도하지 않는다 (라벨이 또 바뀌면 그때).
       }
     })()
   })
@@ -2106,7 +2145,80 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     return () => window.removeEventListener('keydown', onKey)
   }, [])
 
-  const onCellsChanged = (changes: CellChange<GridCell>[]) => {
+  /*
+   * 라벨 안에서 시작한 여러 줄 붙여넣기 (팀장님 2026-12-17, 내 PM 시트만) — 줄이 라벨 끝 띠를 넘으면 넘치는 줄만큼
+   * 라벨에 행이 늘어나서 거기에 들어간다 (아래 행·다른 라벨은 덮어쓰지 않고 밀려 내려간다).
+   * ReactGrid 는 고른 칸에서 아래로 줄마다 한 행씩 써 내려가며, 글을 못 쓰는 끝 띠 행의 줄은 건너뛴다 — 그래서
+   * 클립보드의 줄(`pasteClip`, 붙여넣기 직전에 기록)로 넘치는 줄을 정한다.
+   * 라벨 안 빈 줄에 쓰는 값과 새 행은 한 번에 저장해 Ctrl+Z 한 번으로 되돌아간다. 라벨 안 작업 행의 값은 평소대로.
+   * 돌려주는 값: 평소대로 처리할 나머지 변경. 해당이 없으면 null.
+   */
+  const pasteClip = useRef<{ lines: string[][] } | null>(null)
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const clip = { lines: parseClipboardTable(e.clipboardData?.getData('text/plain') ?? '') }
+      pasteClip.current = clip
+      // 붙여넣기 직후 곧바로 쓰이는 값 — 2초 지나면 버린다(그 뒤 고친 칸을 붙여넣기로 오해하지 않게).
+      window.setTimeout(() => {
+        if (pasteClip.current === clip) pasteClip.current = null
+      }, 2000)
+    }
+    document.addEventListener('paste', onPaste, true)
+    return () => document.removeEventListener('paste', onPaste, true)
+  }, [])
+  const growLabelForPaste = (changes: CellChange<GridCell>[]): CellChange<GridCell>[] | null => {
+    const clip = pasteClip.current
+    pasteClip.current = null
+    if (mode !== 'pm' || ownerId || !clip || clip.lines.length < 2) return null
+    if (sort || Object.values(filters).some((v) => v.length > 0)) return null
+    const range = selection.ranges[selection.ranges.length - 1]
+    const anchorId = range ? String(range.rows[0]?.rowId ?? '') : ''
+    const anchorCol = range ? String(range.columns[0]?.columnId ?? '') : ''
+    const anchorIdx = gridIndex.get(anchorId)
+    const span = spans.find((sp) => sp.start === anchorId || sp.members.includes(anchorId))
+    const endIdx = span ? gridIndex.get(span.end) : undefined
+    if (!span || anchorIdx === undefined || endIdx === undefined) return null
+    const extra = pasteOverflow(anchorIdx, endIdx, clip.lines.length)
+    if (extra === 0) return null
+
+    // 라벨 안 빈 줄의 값은 새 행과 같은 저장에 — 끝 띠 행부터는 새 행으로 가므로 ReactGrid 가 쓴 것은 버린다.
+    let free = freeRows
+    const rest: CellChange<GridCell>[] = []
+    for (const change of changes) {
+      const idx = gridIndex.get(String(change.rowId))
+      if (idx === undefined || idx >= endIdx) continue
+      if (String(change.columnId) !== RH && isFreeRowId(String(change.rowId))) {
+        const next = change.newCell as unknown as SheetCell
+        const value = computed(String(change.rowId), String(change.columnId), next.raw ?? next.text ?? '')
+        if (value !== null) free = setFreeValue(free, freePosOf(String(change.rowId)), String(change.columnId), freeTextFor(String(change.columnId), value))
+        continue
+      }
+      rest.push(change)
+    }
+    const colIds = [RH, ...columns.map((c) => c.key)]
+    const from = Math.max(0, colIds.indexOf(anchorCol))
+    const first = endIdx - anchorIdx
+    const added: Record<string, Omit<PmFreeRow, 'pos'>> = {}
+    const newIds = Array.from({ length: extra }, (_, k) => `n:paste${String(k)}`)
+    newIds.forEach((id, k) => {
+      const values: Record<string, string> = {}
+      ;(clip.lines[first + k] ?? []).forEach((text, j) => {
+        const key = colIds[from + j]
+        if (!key || key === RH || key === 'rowNo' || key === 'bill' || text.trim() === '') return
+        const value = computed('f:-1', key, text)
+        if (value !== null && value.trim() !== '') values[key] = freeTextFor(key, value)
+      })
+      added[id] = { values, label: { id: span.id, role: 'item' } }
+    })
+    const order = orderWith()
+    const at = order.indexOf(span.end)
+    if (at < 0) return null
+    void commitLabels('붙여넣기', layoutWith([...order.slice(0, at), ...newIds, ...order.slice(at)], free, added), labels)
+    return rest
+  }
+
+  const onCellsChanged = (rawChanges: CellChange<GridCell>[]) => {
+    const changes = growLabelForPaste(rawChanges) ?? rawChanges
     const list: { row: PmSheetRow; column: SheetColumn; text: string; tid?: string | null }[] = []
     const free: { pos: number; colKey: string; text: string }[] = []
     for (const change of changes) {
@@ -3641,7 +3753,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           <span>{todayOpen ? '▾' : '▸'}</span>
           <b>오늘 할 일</b>
           {todayItems.length > 0 ? <span className={css.badge}>{todayItems.length}</span> : <span className={css.small}>없음</span>}
-          <span className={css.small} style={{ marginLeft: 'auto' }}>{formatDate(today)} · 진행 상태가 납품 완료·홀딩/캔슬인 행은 빼고 셉니다</span>
+          <span className={css.small} style={{ marginLeft: 'auto' }}>{formatDate(today)}</span>
         </button>
         {todayOpen && todayItems.length > 0 ? (
           <div className={css.todayList}>

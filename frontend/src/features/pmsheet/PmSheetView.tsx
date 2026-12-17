@@ -17,7 +17,7 @@
  * 대신한다 — 비교할 것이 없어진 뒤로는 같은 일을 하는 화면이 둘 있다는 사실만 남았다.
  */
 import { SelectionStatSlot } from '@/shared/ui/SelectionStat'
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useMyPmPrefs, usePendingHandovers, usePmStaff, useSaveOtherPms, useSheetOf } from '@/apis/pmsheet.api'
 import { ERROR_HIDE_MS, ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { ArchiveSheet } from './ArchiveSheet'
@@ -49,9 +49,9 @@ const TAG_COLORS: [string, string][] = [
 const KINDS: [Kind, string][] = [
   ['mine', '내 업무'],
   ['handover', '인계'],
-  ['archive', '완료 업무'],
-  // 영업 업무 워크시트만 (팀장님 2026-12-15).
+  // 영업 업무 워크시트만 (팀장님 2026-12-15) — 완료 업무보다 앞 (팀장님 2026-12-17: 영업 탭은 내 업무·데일리리스트·완료 업무 순).
   ['daily', '데일리리스트'],
+  ['archive', '완료 업무'],
 ]
 
 export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
@@ -71,6 +71,19 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
   const myId = me.data?.staff.id
   const prefs = useMyPmPrefs()
   const saveOthers = useSaveOtherPms(sales ? 'otherSales' : 'otherPms')
+  const saveHiddenDaily = useSaveOtherPms('hiddenDaily')
+  /** 데일리리스트 탭을 숨긴 묶음 ('me' = 내 묶음) — 우클릭으로 숨기고 다시 보인다 (팀장님 2026-12-17). */
+  const hiddenDaily = prefs.data?.view?.hiddenDaily ?? []
+  const [tabMenu, setTabMenu] = useState<{ x: number; y: number; owner: string | null } | null>(null)
+  const dailyHidden = (owner: string | null) => hiddenDaily.includes(owner ?? 'me')
+  const kindsOf = (owner: string | null) => (dailyHidden(owner) ? kinds.filter(([id]) => id !== 'daily') : kinds)
+  const toggleDaily = (owner: string | null) => {
+    const key = owner ?? 'me'
+    const hide = !hiddenDaily.includes(key)
+    saveHiddenDaily.mutate(hide ? [...hiddenDaily, key] : hiddenDaily.filter((x) => x !== key))
+    if (hide && tab.owner === owner && tab.kind === 'daily') setTab({ owner, kind: 'mine' })
+    setTabMenu(null)
+  }
   const others = (staff.data ?? []).filter((s) => s.id !== myId)
   // 열어 둔 묶음 — 직원 목록에 있는 사람만 (그만둔 사람은 저절로 빠진다).
   const opened = ((sales ? prefs.data?.view?.otherSales : prefs.data?.view?.otherPms) ?? []).filter((id) => others.some((s) => s.id === id))
@@ -104,9 +117,13 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
   const gone = !!tab.owner && !!staff.data && !!prefs.data && !openedKey.split(',').includes(tab.owner)
   const view: Tab = gone ? { owner: null, kind: 'mine' } : tab
 
+  const openTabMenu = (e: ReactMouseEvent, owner: string | null) => {
+    e.preventDefault()
+    setTabMenu({ x: e.clientX, y: e.clientY, owner })
+  }
   const tabs = (
     <div className={css.bottomTabs} role="tablist">
-      {kinds.map(([id, label]) => (
+      {kindsOf(null).map(([id, label]) => (
         <button
           key={id}
           type="button"
@@ -114,6 +131,7 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
           aria-selected={view.owner === null && view.kind === id}
           className={`${css.bottomTab} ${view.owner === null && view.kind === id ? css.bottomTabOn : ''}`}
           onClick={() => setTab({ owner: null, kind: id })}
+          onContextMenu={sales ? (e) => openTabMenu(e, null) : undefined}
         >
           {label}
           {id === 'handover' && pendingCount > 0 ? <span className={css.badge}>{pendingCount}</span> : null}
@@ -121,7 +139,7 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
       ))}
       <OthersPicker sales={sales} open={pickOpen} setOpen={setPickOpen} loading={staff.isLoading} list={others} opened={opened} onPick={openPm} />
       {opened.map((id) => (
-        <PmGroupTabs key={id} kinds={kinds} sales={sales} staffId={id} name={nameOf(id)} tag={tagOf(id)} tab={view} onTab={setTab} onClose={() => closePm(id)} />
+        <PmGroupTabs key={id} kinds={kindsOf(id)} sales={sales} staffId={id} name={nameOf(id)} tag={tagOf(id)} tab={view} onTab={setTab} onClose={() => closePm(id)} onMenu={sales ? (e) => openTabMenu(e, id) : undefined} />
       ))}
       {!sales ? (
         <button
@@ -217,6 +235,31 @@ export function PmSheetView({ mode = 'pm' }: { mode?: SheetMode } = {}) {
       </div>
 
       {tabs}
+      {tabMenu ? <TabMenu x={tabMenu.x} y={tabMenu.y} hidden={dailyHidden(tabMenu.owner)} onToggle={() => toggleDaily(tabMenu.owner)} onClose={() => setTabMenu(null)} /> : null}
+    </div>
+  )
+}
+
+/** 아래 탭 우클릭 — 그 묶음의 데일리리스트 탭 숨기기·다시 보이기 (팀장님 2026-12-17, 영업 시트). */
+function TabMenu(props: { x: number; y: number; hidden: boolean; onToggle: () => void; onClose: () => void }) {
+  const { onClose } = props
+  useEffect(() => {
+    const down = () => onClose()
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose()
+    }
+    window.addEventListener('mousedown', down)
+    window.addEventListener('keydown', key)
+    return () => {
+      window.removeEventListener('mousedown', down)
+      window.removeEventListener('keydown', key)
+    }
+  }, [onClose])
+  return (
+    <div className={css.ctxMenu} style={{ left: Math.min(props.x, window.innerWidth - 200), top: Math.max(6, props.y - 44) }} role="menu" onMouseDown={(e) => e.stopPropagation()}>
+      <button type="button" className={css.ctxItem} onClick={props.onToggle}>
+        {props.hidden ? '데일리리스트 탭 보이기' : '데일리리스트 탭 숨기기'}
+      </button>
     </div>
   )
 }
@@ -303,13 +346,14 @@ function PmGroupTabs(props: {
   tab: Tab
   onTab: (t: Tab) => void
   onClose: () => void
+  onMenu?: (e: ReactMouseEvent) => void
 }) {
   const pending = usePendingHandovers(props.staffId)
   const count = props.sales ? 0 : (pending.data?.length ?? 0)
   const active = props.tab.owner === props.staffId
   return (
     <div className={`${css.pmGroup} ${active ? css.pmGroupOn : ''}`}>
-      <span className={css.pmGroupName} style={{ background: props.tag[0], color: props.tag[1] }}>
+      <span className={css.pmGroupName} style={{ background: props.tag[0], color: props.tag[1] }} onContextMenu={props.onMenu}>
         {props.name}
       </span>
       {props.kinds.map(([id, label]) => (
@@ -320,6 +364,7 @@ function PmGroupTabs(props: {
           aria-selected={active && props.tab.kind === id}
           className={`${css.bottomTab} ${active && props.tab.kind === id ? css.bottomTabOn : ''}`}
           onClick={() => props.onTab({ owner: props.staffId, kind: id })}
+          onContextMenu={props.onMenu}
         >
           {label}
           {id === 'handover' && count > 0 ? <span className={css.badge}>{count}</span> : null}

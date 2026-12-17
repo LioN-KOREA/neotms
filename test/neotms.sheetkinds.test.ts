@@ -168,7 +168,7 @@ describe("날짜 칸 서식 (2026-12-03)", () => {
     const s = src("frontend/src/features/pmsheet/PmSheet.tsx");
     expect(s).toContain("📅 서식: 날짜");
     expect(s).toContain("text: freeRead(c.key).shown,");
-    expect(s).toContain("if (column.spec.kind === 'date') return { ...c, text: toYmd(c.text) ?? c.text }");
+    expect(s).toContain("if (column.spec.kind === 'date') return toYmd(text) ?? text");
     expect(src("frontend/src/features/pmsheet/sheetModel.ts")).toContain("const raw = (freeByPos.get(nextPos)?.handoverAt ?? '').trim()");
   });
 });

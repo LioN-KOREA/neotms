@@ -158,8 +158,12 @@ export interface DashCellAction {
 }
 export interface DashGridApi {
   /** 열쇠(행:열 또는 숨은 열쇠) 값을 한 번에 — 실행취소 한 단계. 빈 글은 지운다. */
-  writeKeys: (label: string, values: Record<string, string>) => void
+  writeKeys: (label: string, values: Record<string, string>, opts?: { quiet?: boolean }) => void
 }
+/** 행 우클릭 메뉴에 더 넣는 항목 (데일리리스트 PR생성·JOB생성, 2026-12-17) — 누르면 onCellAction 으로 간다. */
+export type DashRowMenuItems = (rowId: string, values: Readonly<Record<string, string>>) => { label: string; action: string }[]
+/** 한 칸을 직접 쳐서 고친 직후 (붙여넣기·여러 칸 제외) — 화면이 창을 띄울 때 쓴다. */
+export type DashTypedEdit = (edit: { rowId: string; col: string; text: string; before: string }, values: Readonly<Record<string, string>>) => void
 
 export function ImcDashGrid({
   data,
@@ -168,6 +172,8 @@ export function ImcDashGrid({
   spec,
   onCellAction,
   apiRef,
+  rowMenuItems,
+  onTypedEdit,
 }: {
   data: DashSheetData
   dataUpdatedAt: number
@@ -175,6 +181,8 @@ export function ImcDashGrid({
   spec: DashSheetSpec
   onCellAction?: (a: DashCellAction) => void
   apiRef?: MutableRefObject<DashGridApi | null>
+  rowMenuItems?: DashRowMenuItems
+  onTypedEdit?: DashTypedEdit
 }) {
   const VIEW_KEY = `neotms.${spec.id}Dash.view`
   const navigate = useNavigate()
@@ -195,6 +203,22 @@ export function ImcDashGrid({
     stRef.current = next
     setSt(next)
   }
+  /** 방금 붙여넣었는가 — 붙여넣은 한 칸은 '직접 쳐서 고친 것' 이 아니다 (onTypedEdit 이 창을 띄우지 않게). */
+  const pastedRef = useRef(false)
+  useEffect(() => {
+    let timer = 0
+    const onPaste = () => {
+      pastedRef.current = true
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => (pastedRef.current = false), 1500)
+    }
+    document.addEventListener('paste', onPaste, true)
+    return () => {
+      document.removeEventListener('paste', onPaste, true)
+      window.clearTimeout(timer)
+    }
+  }, [])
+  const pasteJustNow = () => pastedRef.current
   const [undoStack, setUndoStack] = useState<UndoEntry[]>([])
   const [redoStack, setRedoStack] = useState<UndoEntry[]>([])
   /** 저장 중인 요청 수 — 0 일 때만 서버에서 새로 읽은 것을 받아들인다. */
@@ -292,7 +316,7 @@ export function ImcDashGrid({
     cf: d.cf,
     hideCols: [...d.hideCols],
   })
-  const act = (label: string, change: (d: Draft) => void) => {
+  const act = (label: string, change: (d: Draft) => void, opts?: { quiet?: boolean }) => {
     if (!mayEdit) return
     const before = stRef.current
     const d = copyDraft(before)
@@ -300,12 +324,22 @@ export function ImcDashGrid({
     setAll(d)
     persist(before, d)
     recordNext.current = true
-    setUndoStack((u) => [...u.slice(-99), { label, before, after: d }])
-    setRedoStack([])
+    // quiet = 실행취소 목록에 올리지 않는다 (프로젝트·작업을 만든 기록 — 되돌리면 같은 프로젝트를 또 만들게 된다).
+    if (!opts?.quiet) {
+      setUndoStack((u) => [...u.slice(-99), { label, before, after: d }])
+      setRedoStack([])
+    }
     setError(null)
   }
   const restore = (target: Draft) => {
     const cur = stRef.current
+    // 되돌려도 지워지면 안 되는 열쇠 (데일리리스트의 프로젝트 연결) — 지금 값을 그대로 지킨다.
+    if (spec.stickyKey) {
+      const keep = spec.stickyKey
+      target = { ...target, cells: { ...target.cells } }
+      for (const k of Object.keys(target.cells)) if (keep(k) && !(k in cur.cells)) delete target.cells[k]
+      for (const [k, c] of Object.entries(cur.cells)) if (keep(k)) target.cells[k] = c
+    }
     setAll(target)
     persist(cur, target)
     recordNext.current = true
@@ -454,7 +488,7 @@ export function ImcDashGrid({
     if (Object.keys(next).length === 0) delete d.cells[k]
     else d.cells[k] = next
   }
-  if (apiRef) apiRef.current = { writeKeys: (label, vals) => act(label, (d) => { for (const [k, v] of Object.entries(vals)) setKeyValue(d, k, v) }) }
+  if (apiRef) apiRef.current = { writeKeys: (label, vals, opts) => act(label, (d) => { for (const [k, v] of Object.entries(vals)) setKeyValue(d, k, v) }, opts) }
   const writeCells = (label: string, rawEdits: { rowId: string; col: string; text: string }[]) => {
     const fixed = spec.fixEdits ? spec.fixEdits(rawEdits, values) : { edits: rawEdits }
     const edits = fixed.edits
@@ -477,6 +511,9 @@ export function ImcDashGrid({
   const onCellsChanged = (changes: CellChange<SheetCell>[]) => {
     const edits = changes.filter((c) => String(c.columnId) !== RH && !String(c.columnId).startsWith(FILL) && !String(c.rowId).startsWith(FILL)).map((c) => ({ rowId: String(c.rowId), col: String(c.columnId), text: c.newCell.text ?? '' }))
     if (edits.length > 0) writeCells(edits.length > 1 ? `칸 ${String(edits.length)}개 고치기` : '칸 고치기', edits)
+    // 한 칸을 직접 쳐서 고친 것만 (붙여넣기·여러 칸·끌어 복사·실행취소 제외).
+    const only = edits.length === 1 && changes.length === 1 ? edits[0] : undefined
+    if (only && onTypedEdit && !pasteJustNow()) onTypedEdit({ ...only, before: values[`${only.rowId}:${only.col}`] ?? '' }, values)
   }
 
   /* --- 꾸밈 --- */
@@ -961,6 +998,7 @@ export function ImcDashGrid({
         cell.onQuickPick = open
         cell.onCaret = open
       }
+      if (m.tag) cell.badge = { text: m.tag.text, title: m.tag.title, tone: 'tag' } // 보이기만 하는 꼬리표 (데일리리스트 ⓟ ⓙ)
       if (m.complete && m.editable) cell.complete = m.complete
       if (m.quick && m.editable && onCellAction) {
         const action = m.quick
@@ -1414,6 +1452,20 @@ export function ImcDashGrid({
                     const deletable = rows.some((r) => r.kind === 'extra' || BLANK_KINDS.has(r.kind))
                     return (
                       <>
+                        {(rowMenuItems?.(menu.rowId, values) ?? []).map((it) => (
+                          <button
+                            key={it.action}
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              const m = menu
+                              setMenu(null)
+                              onCellAction?.({ rowId: m.rowId, col: m.col ?? '', action: it.action, x: m.x, y: m.y, values })
+                            }}
+                          >
+                            {it.label}
+                          </button>
+                        ))}
                         {firstIdx > 0 ? (
                           <button type="button" role="menuitem" onClick={() => insertRows(menu.rowId, 'above')}>
                             위에 행 {rows.length}개 넣기

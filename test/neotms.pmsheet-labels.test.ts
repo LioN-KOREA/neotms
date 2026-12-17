@@ -14,15 +14,20 @@ import {
   autoLabelState,
   expandToLabels,
   gatherCandidates,
+  isBlankItem,
   itemNo,
   labelOptionText,
   labelRoles,
   labelSpans,
   layoutWith,
   moveIntoSpan,
+  parseClipboardTable,
+  pasteOverflow,
   placeLabelFor,
   shownLabelState,
+  spansNeedingBlank,
   sumText,
+  withBlankItems,
   type SlotInfo,
 } from "../frontend/src/features/pmsheet/labels";
 import { groupDigits } from "../frontend/src/shared/utils/format";
@@ -234,5 +239,102 @@ describe("labeling does not push the next row to the bottom (2026-11-30)", () =>
     });
     expect(r.jobPos.get("j4")).toBe(5);
     expect(r.jobPos.get("j5")).toBe(6);
+  });
+});
+
+describe("a label always keeps one blank row; a long paste grows the label (2026-12-17)", () => {
+  // 0=jobA(start) 1=f:1 item(prefilled) 2=jobB 3=f:3 end 4=jobC
+  const order = ["jobA", "f:1", "jobB", "f:3", "jobC"];
+  test("a prefilled item row is not blank; a label without a blank row needs one", () => {
+    expect(isBlankItem(free[0])).toBe(false);
+    expect(isBlankItem({ pos: 5, values: {}, label: { id: "L1", role: "item" } })).toBe(true);
+    expect(isBlankItem({ pos: 5, values: { cusCodeName: " " }, label: { id: "L1", role: "item" } })).toBe(true);
+    expect(isBlankItem({ pos: 5, values: {}, label: { id: "L1", role: "end" } })).toBe(false);
+    expect(isBlankItem(undefined)).toBe(false);
+    const spans = labelSpans(order, free, labels);
+    expect(spansNeedingBlank(spans, free).map((s) => s.id)).toEqual(["L1"]);
+  });
+  test("the blank row goes right above the end band and satisfies the rule", () => {
+    const spans = labelSpans(order, free, labels);
+    const made = withBlankItems(order, spans);
+    expect(made.order).toEqual(["jobA", "f:1", "jobB", "n:blank0", "f:3", "jobC"]);
+    const next = layoutWith(made.order, free, made.added);
+    expect(next.jobPos.get("jobC")).toBe(5);
+    const slots2 = ["jobA", "f:1", "jobB", "f:3", "f:4", "jobC"];
+    expect(next.freeRows.map((r) => [r.pos, r.label?.role])).toEqual([
+      [1, "item"],
+      [3, "item"],
+      [4, "end"],
+    ]);
+    expect(slots2.length).toBe(6);
+    const spans2 = labelSpans(["jobA", "f:1", "jobB", "f:3", "f:4", "jobC"], next.freeRows, labels);
+    expect(spansNeedingBlank(spans2, next.freeRows)).toEqual([]);
+  });
+  test("typing into the only blank row makes the label need a new one", () => {
+    const withBlank: PmFreeRow[] = [...free, { pos: 2, values: {}, label: { id: "L1", role: "item" } }];
+    const slotsB = ["jobA", "f:1", "f:2", "f:3", "jobC"];
+    expect(spansNeedingBlank(labelSpans(slotsB, withBlank, labels), withBlank)).toEqual([]);
+    const typed = withBlank.map((r) => (r.pos === 2 ? { ...r, values: { cusCodeName: "새 건" } } : r));
+    expect(spansNeedingBlank(labelSpans(slotsB, typed, labels), typed).map((s) => s.id)).toEqual(["L1"]);
+  });
+  test("paste overflow counts the lines that reach the end band", () => {
+    // blank row right above the end band: anchor row 5, end band row 6
+    expect(pasteOverflow(5, 6, 1)).toBe(0);
+    expect(pasteOverflow(5, 6, 2)).toBe(1);
+    expect(pasteOverflow(5, 6, 4)).toBe(3);
+    // two blank rows above the band: the first two lines fit
+    expect(pasteOverflow(4, 6, 2)).toBe(0);
+    expect(pasteOverflow(4, 6, 5)).toBe(3);
+    expect(pasteOverflow(-1, 6, 3)).toBe(0);
+    expect(pasteOverflow(7, 6, 3)).toBe(0);
+  });
+  test("clipboard text becomes rows and columns", () => {
+    expect(parseClipboardTable("a\tb\r\nc\td\r\n")).toEqual([
+      ["a", "b"],
+      ["c", "d"],
+    ]);
+    expect(parseClipboardTable("x\ny")).toEqual([["x"], ["y"]]);
+    expect(parseClipboardTable("")).toEqual([]);
+    expect(parseClipboardTable("a\t\tb")).toEqual([["a", "", "b"]]);
+  });
+  test("the sheet wires the guarantee and the growing paste into one undo step", () => {
+    const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+    expect(sheet).toContain("spansNeedingBlank(spans, freeRows)");
+    expect(sheet).toContain("'n:blank': { values: {}, label: { id, role: 'item' } }");
+    expect(sheet).toContain("void commitLabels('붙여넣기', layoutWith(");
+    expect(sheet).toContain("const changes = growLabelForPaste(rawChanges) ?? rawChanges");
+  });
+});
+
+describe("condition-rule fold button uses a drawn icon, not arrows (2026-12-17)", () => {
+  test("no ▶/▼ glyph on the fold buttons that sit beside the ▲▼ move buttons", () => {
+    const modals = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheetModals.tsx"), "utf8");
+    expect(modals).toContain("<FoldIcon open={opened.has(rule.id)} />");
+    expect(modals).not.toContain("'▶ 펼치기'");
+    expect(modals).not.toContain("'▼ 접기'");
+    expect(modals).not.toContain("'▼ 모두 펼치기'");
+  });
+});
+
+describe("sales worksheet starts without conditional formatting (2026-12-17)", () => {
+  test("no default rules in sales mode, the PM default stays", () => {
+    const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+    expect(sheet).toContain("prefs.cf ?? (mode === 'sales' ? { rules: [], defaults: false } : DEFAULT_SHEET_CF)");
+  });
+});
+
+describe("today bar shows only the date, without the counting note (2026-12-17)", () => {
+  test("the explanation text is gone", () => {
+    const sheet = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/PmSheet.tsx"), "utf8");
+    expect(sheet).not.toContain("빼고 셉니다");
+  });
+});
+
+describe("one-click dropdown opens on mouse release, not on a delayed click (2026-12-17)", () => {
+  test("no 230ms timer; decided from press and release positions", () => {
+    const cells = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/sheetCells.tsx"), "utf8");
+    expect(cells).not.toContain("setTimeout(() => cell.onQuickPick");
+    expect(cells).toContain("onMouseUp={");
+    expect(cells).toContain("cell.onQuickPick?.(r.left, r.bottom)");
   });
 });

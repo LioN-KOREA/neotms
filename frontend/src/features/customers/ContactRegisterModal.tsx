@@ -17,9 +17,23 @@ export function ContactRegisterModal(props: {
   onChangeCustomer: () => void
   onClose: () => void
   onSaved: (message: string) => void
+  /** 첫 줄 미리 채우기 (데일리리스트에서 목록에 없는 담당자를 적었을 때, 팀장님 2026-12-17). */
+  initial?: { name?: string; phone?: string; email?: string }
+  /** 저장한 직후 — 첫 번째로 등록한 담당자. */
+  onCreated?: (c: { name: string; phone: string; email: string }) => void
 }) {
   const add = useAddCustomerContact()
-  const [rows, setRows] = useState<ContactSheetRow[]>(() => contactRowsOf([], 5))
+  const [rows, setRows] = useState<ContactSheetRow[]>(() => {
+    const list = contactRowsOf([], 5)
+    const first = list[0]
+    const init = props.initial
+    if (first && init) {
+      const phone = (init.phone ?? '').trim()
+      // 칸 순서: 이름·부서·직책·연락처·핸드폰·이메일·비고. 01 로 시작하면 핸드폰.
+      first.cells = first.cells.map((v, i) => (i === 0 ? (init.name ?? '') : i === 3 && !/^01/.test(phone) ? phone : i === 4 && /^01/.test(phone) ? phone : i === 5 ? (init.email ?? '') : v))
+    }
+    return list
+  })
   const [bad, setBad] = useState<ReadonlyMap<number, string>>(new Map())
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -48,6 +62,8 @@ export function ContactRegisterModal(props: {
         done += 1
       }
       props.onSaved(`${name} 에 담당자 ${String(done)}명을 등록했습니다.`)
+      const one = read.contacts[0]
+      if (one) props.onCreated?.({ name: one.name ?? '', phone: one.mobile || one.phone || '', email: one.email ?? '' })
       props.onClose()
     } catch (e) {
       // 앞줄은 이미 저장됐다 — 저장된 줄은 시트에서 빼고, 남은 줄만 다시 등록하게 한다.

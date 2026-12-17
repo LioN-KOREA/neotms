@@ -112,3 +112,17 @@ export function MenuGlyph({ kind, children }: { kind: keyof typeof MENU_ICON_COL
     </span>
   )
 }
+
+/**
+ * 접기·펼치기 아이콘 (팀장님 2026-12-17) — 위·아래 이동 화살표(▲▼)와 헷갈리지 않게 화살표를 쓰지 않고,
+ * 상자 속 ＋(펼치기)·－(접기)로 그렸다.
+ */
+export function FoldIcon({ open }: { open: boolean }) {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" aria-hidden="true" style={{ verticalAlign: '-2px', marginRight: 4 }}>
+      <rect x="1.75" y="1.75" width="10.5" height="10.5" rx="2" />
+      <path d="M4.5 7h5" />
+      {open ? null : <path d="M7 4.5v5" />}
+    </svg>
+  )
+}
