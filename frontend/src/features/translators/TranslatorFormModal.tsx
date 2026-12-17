@@ -309,7 +309,7 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
           <label className={ui.label} htmlFor="tran-give">
             지급 방법
           </label>
-          {/* 계좌이체·Paypal·직접입력 (팀장님 2026-12-17) — 계좌이체를 고르면 원천징수 3.3 이 자동으로 들어간다. */}
+          {/* 계좌이체·Paypal·직접입력 (팀장님 2026-12-17) — 계좌이체를 고르면 원천징수 3.3, Paypal 이면 0 이 자동으로 들어간다. */}
           <select
             id="tran-give"
             className={ui.select}
@@ -321,6 +321,7 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
               else if (mode === GIVE_CUSTOM) set('tranGive', GIVE_CHOICES.some((c) => c === form.tranGive) ? '' : form.tranGive)
               else set('tranGive', mode)
               if (mode === '계좌이체') set('tranIctax', BANK_TRANSFER_ICTAX)
+              else if (mode === 'Paypal') set('tranIctax', PAYPAL_ICTAX)
             }}
           >
             <option value="">선택</option>
@@ -467,6 +468,8 @@ const GIVE_CHOICES = ['계좌이체', 'Paypal'] as const
 const GIVE_CUSTOM = '직접입력'
 /** 계좌이체를 고르면 자동으로 들어가는 원천징수 (3.3%). */
 const BANK_TRANSFER_ICTAX = '3.3'
+/** Paypal 을 고르면 자동으로 들어가는 원천징수 (0 — 해외 지급, 팀장님 2026-12-17). */
+const PAYPAL_ICTAX = '0'
 
 /** 저장된 글 → 드롭다운 상태: 빈 값 '', 계좌이체/Paypal(대소문자 무시), 그 밖은 '직접입력'. */
 function giveModeOf(value: string): string {

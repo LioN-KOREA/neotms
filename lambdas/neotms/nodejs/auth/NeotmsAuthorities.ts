@@ -203,6 +203,14 @@ export const NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS = "NEOTMS_PERMISSION_I
 export const NEOTMS_PERMISSION_SETTLEMENT_DELETE = "NEOTMS_PERMISSION_SETTLEMENT_DELETE";
 /** 선결제 세부 — 선결제 생성·수정·삭제. 예전: 영업·경영지원부·MICE·IMC·관리자 속성. */
 export const NEOTMS_PERMISSION_PREPAYMENT_WRITE = "NEOTMS_PERMISSION_PREPAYMENT_WRITE";
+/** 나의 업무 세부 — IMC 업무 워크시트 (팀장님 2026-12-17, db/051). 예전: IMC 속성. */
+export const NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET = "NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET";
+/** 나의 업무 세부 — MICE 업무 워크시트·MICE 대시보드 편집. 예전: MICE 속성·MICE 역할 이름. */
+export const NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET = "NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET";
+/** PO 세부 — 경영지원부 화면: PO 목록 기본이 '승인된 것', PO 창의 세금·지급 칸 편집. 예전: 경영지원부·시스템관리자 속성. */
+export const NEOTMS_PERMISSION_PO_FINANCE_VIEW = "NEOTMS_PERMISSION_PO_FINANCE_VIEW";
+/** PO 세부 — PM 화면: PO·작업 목록이 '내 것' 위주, 금액·인보이스 필터 숨김 (관리자·경영지원부 화면 권한자는 제외). 예전: 담당PM 속성. */
+export const NEOTMS_PERMISSION_PM_OWN_VIEW = "NEOTMS_PERMISSION_PM_OWN_VIEW";
 
 /**
  * Every permission this build knows, in the order the administration screen lists them.
@@ -269,6 +277,10 @@ export const NEOTMS_PERMISSIONS = [
   NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS,
   NEOTMS_PERMISSION_SETTLEMENT_DELETE,
   NEOTMS_PERMISSION_PREPAYMENT_WRITE,
+  NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET,
+  NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET,
+  NEOTMS_PERMISSION_PO_FINANCE_VIEW,
+  NEOTMS_PERMISSION_PM_OWN_VIEW,
 ] as const;
 
 export type NeotmsPermission = (typeof NEOTMS_PERMISSIONS)[number];

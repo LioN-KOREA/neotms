@@ -7,8 +7,7 @@ import {
   useUpdatePurchaseOrder,
 } from '@/apis/queries/neotms.mutation'
 import { useFxRate, useJob, useProfile, useProject } from '@/apis/queries/neotms.query'
-import { NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT, NEOTMS_USER_ATTRIBUTE_SUPERUSER } from '@/apis/neotms.authorities'
-import { hasAttribute, isImcUser, isMiceUser } from '@/shared/permissions'
+import { isFinanceView, isImcUser, isMiceUser } from '@/shared/permissions'
 import { isMiceRole } from '@/features/projects/miceForm'
 import { MicePoModal } from '@/features/mice/MicePoModal'
 import type { ProjectKind } from '@/features/imc/imc'
@@ -435,10 +434,9 @@ export function PurchaseOrderFormModal({
     setForm((prev) => withCat(prev, words, weights))
   }
 
-  /** 세금·지급 칸은 경영지원부와 시스템관리자에게만 (팀장님 2026-11-25). */
+  /** 세금·지급 칸은 세부 권한 'PO > 경영지원부 화면' 이 있는 사람에게만 (팀장님 2026-11-25 → 2026-12-17 db/051). */
   const { data: profile } = useProfile()
-  const mayFinance =
-    hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT) || hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER)
+  const mayFinance = isFinanceView(profile)
 
   const applySuggestion = () => {
     setDirty(true)

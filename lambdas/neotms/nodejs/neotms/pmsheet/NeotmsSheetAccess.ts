@@ -18,10 +18,10 @@
  */
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import {
+  NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET,
+  NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET,
   NEOTMS_PERMISSION_WORKSPACE_PM_SHEET,
   NEOTMS_PERMISSION_WORKSPACE_SALES_SHEET,
-  NEOTMS_USER_ATTRIBUTE_IMC,
-  NEOTMS_USER_ATTRIBUTE_MICE,
   NEOTMS_USER_ATTRIBUTE_SUPERUSER,
 } from "../../auth/NeotmsAuthorities.js";
 import type { ResponseData } from "../../reqres/RequestResponse.js";
@@ -46,10 +46,9 @@ export const isSheetAdmin = (who: Who): boolean =>
 /** PM·영업 업무 워크시트는 나의 업무 세부 권한으로 (팀장님 2026-12-17, db/050 — 예전: PM·영업담당 역할). */
 export const canUsePmSheet = (who: Who): boolean => isSheetAdmin(who) || (who.permissions?.has(NEOTMS_PERMISSION_WORKSPACE_PM_SHEET) ?? false);
 export const canUseSalesSheet = (who: Who): boolean => isSheetAdmin(who) || (who.permissions?.has(NEOTMS_PERMISSION_WORKSPACE_SALES_SHEET) ?? false);
-/** IMC 업무 워크시트 (2026-12-08): IMC 속성(직무 IMC)이 있는 사람과 관리자. 역할이 아니라 속성으로 본다. */
-export const canUseImcSheet = (who: Who): boolean => isSheetAdmin(who) || who.attributes.has(NEOTMS_USER_ATTRIBUTE_IMC);
-/** MICE 업무 워크시트 (2026-12-10): MICE 속성이 있는 사람과 관리자 — IMC 와 같은 규칙. */
-export const canUseMiceSheet = (who: Who): boolean => isSheetAdmin(who) || who.attributes.has(NEOTMS_USER_ATTRIBUTE_MICE);
+/** IMC·MICE 업무 워크시트도 나의 업무 세부 권한으로 (팀장님 2026-12-17, db/051 — 예전: IMC·MICE 속성). */
+export const canUseImcSheet = (who: Who): boolean => isSheetAdmin(who) || (who.permissions?.has(NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET) ?? false);
+export const canUseMiceSheet = (who: Who): boolean => isSheetAdmin(who) || (who.permissions?.has(NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET) ?? false);
 /** Any work sheet at all - the gate of the shared sheet routes (rows, cells, prefs, ...). */
 export const canUseSomeSheet = (who: Who): boolean => canUsePmSheet(who) || canUseSalesSheet(who);
 

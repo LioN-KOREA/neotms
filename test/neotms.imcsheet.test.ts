@@ -131,9 +131,10 @@ describe("IMC 시트 — 권한 (팀장님 2026-12-08)", () => {
     expect(staffRank("PM")).toBe(-1);
     expect(staffRank(null)).toBe(-1);
   });
-  test("보기: IMC 속성 또는 관리자", () => {
-    const who = (roleCode: string, attrs: string[] = []) => ({ roleCode, attributes: new Set(attrs), isSuperuser: false });
-    expect(canUseImcSheet(who("ROLE_X", ["NEOTMS_USER_ATTRIBUTE_IMC"]))).toBe(true);
+  test("보기: 세부 권한 'IMC 업무 워크시트' 또는 관리자 (db/051)", () => {
+    const who = (roleCode: string, attrs: string[] = [], perms: string[] = []) => ({ roleCode, attributes: new Set(attrs), isSuperuser: false, permissions: new Set(perms) });
+    expect(canUseImcSheet(who("ROLE_X", [], ["NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET"]))).toBe(true);
+    expect(canUseImcSheet(who("ROLE_X", ["NEOTMS_USER_ATTRIBUTE_IMC"]))).toBe(false);
     expect(canUseImcSheet(who("NEOTMS_SYSADMIN"))).toBe(true);
     expect(canUseImcSheet(who("PRJ_MGR", ["NEOTMS_USER_ATTRIBUTE_PM"]))).toBe(false);
   });

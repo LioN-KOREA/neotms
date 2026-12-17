@@ -176,17 +176,19 @@ describe("MICE 지출상세내역", () => {
 });
 
 describe("MICE 시트 종류·권한", () => {
-  const who = (attrs: string[]) => ({ attributes: new Set(attrs), roles: new Set<string>() }) as unknown as Parameters<typeof canUseImcSheet>[0];
+  const who = (perms: string[]) => ({ attributes: new Set<string>(), roles: new Set<string>(), permissions: new Set(perms) }) as unknown as Parameters<typeof canUseImcSheet>[0];
+  const IMC_P = "NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET";
+  const MICE_P = "NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET";
   it("?kind= 읽기", () => {
     expect(readSheetKind("mice")).toBe("MICE");
     expect(readSheetKind(undefined)).toBe("IMC");
     expect(readSheetKind("x")).toBe("IMC");
   });
-  it("MICE 속성만 MICE 시트, IMC 속성만 IMC 시트", () => {
-    expect(canUseMiceSheet(who([NEOTMS_USER_ATTRIBUTE_MICE]))).toBe(true);
-    expect(canUseMiceSheet(who([NEOTMS_USER_ATTRIBUTE_IMC]))).toBe(false);
-    expect(canUseSheetKind(who([NEOTMS_USER_ATTRIBUTE_IMC]), "MICE")).toBe(false);
-    expect(canUseSheetKind(who([NEOTMS_USER_ATTRIBUTE_IMC]), "IMC")).toBe(true);
+  it("MICE 권한만 MICE 시트, IMC 권한만 IMC 시트 (db/051)", () => {
+    expect(canUseMiceSheet(who([MICE_P]))).toBe(true);
+    expect(canUseMiceSheet(who([IMC_P]))).toBe(false);
+    expect(canUseSheetKind(who([IMC_P]), "MICE")).toBe(false);
+    expect(canUseSheetKind(who([IMC_P]), "IMC")).toBe(true);
   });
   it("시트 종류 목록에 MICE 업무 워크시트", () => {
     expect(SHEET_KINDS.find((k) => k.kind === "mice")?.path).toBe("/workspace/mice");

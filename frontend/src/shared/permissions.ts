@@ -16,6 +16,8 @@ import {
   NEOTMS_PERMISSION_PO_READ,
   NEOTMS_PERMISSION_PREPAYMENT_READ,
   NEOTMS_PERMISSION_PREPAYMENT_WRITE,
+  NEOTMS_PERMISSION_PM_OWN_VIEW,
+  NEOTMS_PERMISSION_PO_FINANCE_VIEW,
   NEOTMS_PERMISSION_PROJECT_READ,
   NEOTMS_PERMISSION_REPORT_READ,
   NEOTMS_PERMISSION_ROLE_ADMIN,
@@ -25,10 +27,8 @@ import {
   NEOTMS_PERMISSION_STAFF_READ,
   NEOTMS_PERMISSION_TRANSLATOR_READ,
   NEOTMS_PERMISSION_WORKSPACE_READ,
-  NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT,
   NEOTMS_USER_ATTRIBUTE_IMC,
   NEOTMS_USER_ATTRIBUTE_MICE,
-  NEOTMS_USER_ATTRIBUTE_PM,
   NEOTMS_USER_ATTRIBUTE_SUPERUSER,
 } from '@/apis/neotms.authorities'
 import { NeotmsMenuId, type NeotmsMenuIdValue } from '@/shared/config'
@@ -561,17 +561,23 @@ export function readableNav(profile: ProfileView | undefined): readonly NeotmsNa
 /** 시스템관리자 '역할' (속성이 아니라 sys_role.role_code). */
 export const SYSADMIN_ROLE_CODE = 'NEOTMS_SYSADMIN'
 
+const hasPermission = (profile: ProfileView | undefined, permission: string): boolean => profile?.permissions.includes(permission) ?? false
+
 /**
- * PM 유저 — 담당PM 속성이 있고 경영지원부·시스템관리자(속성·역할)가 아닌 사람 (팀장님 2026-11-30).
- * PO 화면의 같은 판단과 같은 기준.
+ * 경영지원부 화면 — 세부 권한 'PO > 경영지원부 화면' (팀장님 2026-12-17, db/051 — 예전: 경영지원부·시스템관리자 속성).
+ * PO 목록 기본이 '승인된 것', PO 창의 세금·지급 칸 편집.
+ */
+export function isFinanceView(profile: ProfileView | undefined): boolean {
+  return hasPermission(profile, NEOTMS_PERMISSION_PO_FINANCE_VIEW)
+}
+
+/**
+ * PM 유저 — 세부 권한 'PO > PM 화면'이 있고 경영지원부 화면 권한자·시스템관리자(속성·역할)가 아닌 사람
+ * (팀장님 2026-11-30 → 2026-12-17 db/051 권한으로, 예전: 담당PM 속성). 관리자는 모든 권한을 가지므로 따로 뺀다.
+ * PO·작업 화면의 같은 판단과 같은 기준.
  */
 export function isPmUser(profile: ProfileView | undefined): boolean {
-  return (
-    hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_PM) &&
-    !hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT) &&
-    !hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER) &&
-    profile?.roleCode !== SYSADMIN_ROLE_CODE
-  )
+  return hasPermission(profile, NEOTMS_PERMISSION_PM_OWN_VIEW) && !isFinanceView(profile) && !isSheetAdmin(profile)
 }
 
 /**

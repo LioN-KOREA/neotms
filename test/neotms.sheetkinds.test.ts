@@ -21,6 +21,7 @@ const SUPER = "NEOTMS_USER_ATTRIBUTE_SUPERUSER";
 // db/050 이 역할에 처음 넣어 주는 시트 권한 — 예전 "PM 역할 → PM 시트" 규칙을 그대로 재현한다.
 const SHEET_GRANTS: Record<string, string[]> = {
   PRJ_MGR: ["NEOTMS_PERMISSION_WORKSPACE_PM_SHEET"],
+  ROLE_IMC: ["NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET"],
   SALES_MGR: ["NEOTMS_PERMISSION_WORKSPACE_SALES_SHEET"],
 };
 const who = (roleCode: string | null, attrs: string[] = [], isSuperuser = false) => ({
@@ -72,10 +73,11 @@ describe("screen: sheet kinds", () => {
     expect(sheetKindsFor(profile("NEOTMS_SYSADMIN"))).toEqual(SHEET_KINDS);
     expect(sheetKindsFor(profile("SALES_MGR", [SUPER]))).toEqual(SHEET_KINDS);
     expect(sheetKindsFor(profile("SALES_MGR")).map((k) => k.kind)).toEqual(["sales"]);
-    expect(sheetKindsFor(profile("ROLE_IMC"))).toEqual([]);
-    // IMC 업무 워크시트는 역할이 아니라 IMC 속성으로 (2026-12-08).
-    expect(sheetKindsFor(profile("ROLE_IMC", ["NEOTMS_USER_ATTRIBUTE_IMC"])).map((k) => k.kind)).toEqual(["imc"]);
-    expect(sheetKindsFor(profile("PRJ_MGR", ["NEOTMS_USER_ATTRIBUTE_IMC"])).map((k) => k.kind)).toEqual(["pm", "imc"]);
+    expect(sheetKindsFor(profile("ROLE_OTHER"))).toEqual([]);
+    // IMC 업무 워크시트도 세부 권한으로 (db/051) — IMC 속성만으로는 안 보인다.
+    expect(sheetKindsFor(profile("ROLE_IMC")).map((k) => k.kind)).toEqual(["imc"]);
+    expect(sheetKindsFor(profile("ROLE_OTHER", ["NEOTMS_USER_ATTRIBUTE_IMC"]))).toEqual([]);
+    expect(sheetKindsFor({ ...profile("PRJ_MGR"), permissions: ["NEOTMS_PERMISSION_WORKSPACE_PM_SHEET", "NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET"] }).map((k) => k.kind)).toEqual(["pm", "imc"]);
     expect(sheetKindsFor(undefined)).toEqual([]);
     expect(isSheetAdmin(profile("ROLE_X", [SUPER]))).toBe(true);
   });

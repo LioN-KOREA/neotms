@@ -181,9 +181,8 @@ const toProject = (r: SqlRow): MiceDashProject => {
   };
 };
 
-/** 고칠 수 있는가 — MICE 역할·MICE 속성 사람과 시스템관리자 (팀장님 2026-12-14). 순수 함수(시험용). */
-export const mayEditMiceDash = (caller: Pick<NeotmsCaller, "roleName"> & Parameters<typeof canUseMiceSheet>[0]): boolean =>
-  canUseMiceSheet(caller) || (caller.roleName ?? "").trim().toUpperCase() === "MICE";
+/** 고칠 수 있는가 — 세부 권한 'MICE 업무 워크시트'와 시스템관리자 (팀장님 2026-12-17, db/051 — 예전: MICE 속성·역할 이름). 순수 함수(시험용). */
+export const mayEditMiceDash = (caller: Parameters<typeof canUseMiceSheet>[0]): boolean => canUseMiceSheet(caller);
 
 const resolveMice: DashResolver = async (caller) => ({ team: MICE_DASH_DOC, admin: isSheetAdmin(caller), mayEdit: mayEditMiceDash(caller) });
 

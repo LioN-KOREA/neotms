@@ -23,7 +23,7 @@ import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js"
 import { badRequest, created, notFound, ok, runDb } from "../NeotmsResult.js";
 import { DateSchema, IdSchema, MoneySchema, staffRank } from "../neotms.schemas.js";
 import { canUseImcSheet, canUseMiceSheet, isSheetAdmin } from "../pmsheet/NeotmsSheetAccess.js";
-import { NEOTMS_USER_ATTRIBUTE_IMC, NEOTMS_USER_ATTRIBUTE_MICE } from "../../auth/NeotmsAuthorities.js";
+import { NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET, NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET } from "../../auth/NeotmsAuthorities.js";
 
 /** 직위 서열에서 '팀장' 의 자리 (매니저 0 · 파트장 1 · 팀장 2 · 이사 3 · 대표 4). */
 const TEAM_LEADER_RANK = 2;
@@ -39,7 +39,7 @@ const TEAM_LEADER_RANK = 2;
 export const mayEditImcSheet = (who: { admin: boolean; imc: boolean; involved: boolean; position: string | null }): boolean =>
   who.admin || (who.imc && (who.involved || staffRank(who.position) >= TEAM_LEADER_RANK));
 
-const FORBIDDEN_VIEW: ResponseData<string> = { status: 403, body: "IMC·MICE 업무 워크시트는 IMC·MICE 직원과 시스템관리자만 볼 수 있습니다." };
+const FORBIDDEN_VIEW: ResponseData<string> = { status: 403, body: "IMC·MICE 업무 워크시트는 해당 세부 권한이 있는 역할과 시스템관리자만 볼 수 있습니다." };
 const FORBIDDEN_EDIT: ResponseData<string> = {
   status: 403,
   body: "이 시트는 고칠 수 없습니다 — 다른 사람의 업무 워크시트는 그 프로젝트의 PM 이나 팀장 이상만 고칠 수 있습니다.",
@@ -47,7 +47,11 @@ const FORBIDDEN_EDIT: ResponseData<string> = {
 
 /** 시트 종류 (팀장님 2026-12-10) — 프로젝트 분야 이름(PRJCAT code_name)과 같다. */
 export type SheetKind = "IMC" | "MICE";
-export const SHEET_KIND_ATTRIBUTE: Record<SheetKind, string> = { IMC: NEOTMS_USER_ATTRIBUTE_IMC, MICE: NEOTMS_USER_ATTRIBUTE_MICE };
+/** 시트 종류별 세부 권한 (팀장님 2026-12-17, db/051 — 예전: IMC·MICE 속성). 시트 주인 목록·고칠 자격도 이 권한을 가진 '역할'로 본다. */
+export const SHEET_KIND_PERMISSION: Record<SheetKind, string> = {
+  IMC: NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET,
+  MICE: NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET,
+};
 /** ?kind= 읽기 — 없거나 모르는 값이면 IMC (예전 화면 그대로). */
 export const readSheetKind = (raw: string | undefined): SheetKind => ((raw ?? "").trim().toUpperCase() === "MICE" ? "MICE" : "IMC");
 /** 이 종류의 시트를 볼 수 있는가. */
@@ -241,10 +245,10 @@ const PeopleOps = (kind: SheetKind): SqlOps<ImcSheetPerson[]> => ({
     SELECT s.id, s.mgr_name, s.mgr_team, s.mgr_position
       FROM staff s
      WHERE s.deleted = false AND s.active = true
-       AND EXISTS (SELECT 1 FROM staff_attribute a WHERE a.staff_id = s.id AND a.attribute = :attribute)
+       AND EXISTS (SELECT 1 FROM sys_role_permission rp WHERE rp.role_id = s.role_id AND rp.permission = :permission)
      ORDER BY s.mgr_name NULLS LAST, s.id
   `,
-  parameters: [param("attribute", SHEET_KIND_ATTRIBUTE[kind], "text")],
+  parameters: [param("permission", SHEET_KIND_PERMISSION[kind], "text")],
   mapper: (rows) =>
     rows.map((r) => ({ id: readId(r, "id") ?? "", name: readText(r, "mgr_name"), team: readText(r, "mgr_team"), position: readText(r, "mgr_position") })),
 });
@@ -252,8 +256,8 @@ const PeopleOps = (kind: SheetKind): SqlOps<ImcSheetPerson[]> => ({
 const StaffFactsOps = (staffId: string): SqlOps<{ position: string | null; imc: boolean; mice: boolean } | null> => ({
   sql: `
     SELECT s.mgr_position,
-           EXISTS (SELECT 1 FROM staff_attribute a WHERE a.staff_id = s.id AND a.attribute = '${NEOTMS_USER_ATTRIBUTE_IMC}') AS imc,
-           EXISTS (SELECT 1 FROM staff_attribute a WHERE a.staff_id = s.id AND a.attribute = '${NEOTMS_USER_ATTRIBUTE_MICE}') AS mice
+           EXISTS (SELECT 1 FROM sys_role_permission rp WHERE rp.role_id = s.role_id AND rp.permission = '${NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET}') AS imc,
+           EXISTS (SELECT 1 FROM sys_role_permission rp WHERE rp.role_id = s.role_id AND rp.permission = '${NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET}') AS mice
       FROM staff s
      WHERE s.id = :id AND s.deleted = false
   `,

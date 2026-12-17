@@ -84,11 +84,12 @@ describe("대시보드(MICE) 칸 배치", () => {
 
 describe("대시보드(MICE) 권한", () => {
   const who = (over: Record<string, unknown>) =>
-    ({ roleCode: "X", roleName: null, isSuperuser: false, attributes: new Set<string>(), ...over }) as unknown as Parameters<typeof mayEditMiceDash>[0];
-  it("MICE 역할·MICE 속성·시스템관리자만 고친다", () => {
-    expect(mayEditMiceDash(who({ roleName: "MICE" }))).toBe(true);
-    expect(mayEditMiceDash(who({ attributes: new Set(["NEOTMS_USER_ATTRIBUTE_MICE"]) }))).toBe(true);
+    ({ roleCode: "X", roleName: null, isSuperuser: false, attributes: new Set<string>(), permissions: new Set<string>(), ...over }) as unknown as Parameters<typeof mayEditMiceDash>[0];
+  it("세부 권한 'MICE 업무 워크시트'와 시스템관리자만 고친다 (db/051 — 속성·역할 이름은 더 안 본다)", () => {
+    expect(mayEditMiceDash(who({ permissions: new Set(["NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET"]) }))).toBe(true);
     expect(mayEditMiceDash(who({ isSuperuser: true }))).toBe(true);
+    expect(mayEditMiceDash(who({ roleName: "MICE" }))).toBe(false);
+    expect(mayEditMiceDash(who({ attributes: new Set(["NEOTMS_USER_ATTRIBUTE_MICE"]) }))).toBe(false);
     expect(mayEditMiceDash(who({ roleName: "PM" }))).toBe(false);
   });
   it("문서 열쇠는 팀 이름과 겹치지 않는다", () => {
@@ -97,8 +98,8 @@ describe("대시보드(MICE) 권한", () => {
   it("새 권한이 목록과 db/043 CHECK 에 있다", () => {
     expect(NEOTMS_PERMISSIONS).toContain(NEOTMS_PERMISSION_DASHBOARD_MICE_READ);
     expect(readFileSync("db/043_mice_dashboard_permission.sql", "utf8")).toContain("'NEOTMS_PERMISSION_DASHBOARD_MICE_READ'");
-    // 지금의 전체 목록은 마지막으로 CHECK 를 다시 만든 db/050 (세부 권한 7개, 2026-12-17).
-    const sql = readFileSync("db/050_detail_permissions.sql", "utf8");
+    // 지금의 전체 목록은 마지막으로 CHECK 를 다시 만든 db/051 (속성 → 세부 권한 4개, 2026-12-17).
+    const sql = readFileSync("db/051_attribute_permissions.sql", "utf8");
     for (const p of NEOTMS_PERMISSIONS) expect(sql).toContain(`'${p}'`);
   });
 });

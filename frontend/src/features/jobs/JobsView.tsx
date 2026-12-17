@@ -7,11 +7,8 @@ import { CODE_DOMAIN, isLinguistic } from '@/apis/neotms.codes'
 import type { JobRow } from '@/apis/neotms.types'
 import { LIST_PAGE_SIZE } from '@/shared/config'
 import { useUrlFilters } from '@/shared/hooks/useUrlFilters'
-import { hasAttribute, may } from '@/shared/permissions'
+import { isPmUser as checkPmUser, may } from '@/shared/permissions'
 import {
-  NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT,
-  NEOTMS_USER_ATTRIBUTE_PM,
-  NEOTMS_USER_ATTRIBUTE_SUPERUSER,
   NEOTMS_PERMISSION_JOB_CREATE,
   NEOTMS_PERMISSION_JOB_DELETE,
   NEOTMS_PERMISSION_JOB_UPDATE,
@@ -86,8 +83,7 @@ const asField = (v: string): SearchField => SEARCH_FIELDS.find((f) => f.value ==
 export function JobsView() {
   const { data: profile } = useProfile()
   /** PM 유저 — 담당PM 속성이 있고 경영지원부·시스템관리자가 아닌 사람 (PO 목록과 같은 기준). 업무 분류 조건을 숨긴다 (팀장님 2026-12-01). */
-  const isFinance = hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT) || hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_SUPERUSER)
-  const isPmUser = hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_PM) && !isFinance && profile?.roleCode !== 'NEOTMS_SYSADMIN'
+  const isPmUser = checkPmUser(profile)
   const { filters, setFilters, resetFilters, activeCount } = useUrlFilters(FILTER_KEYS)
 
   // 기본은 시작일 (팀장님 2026-12-02) — 주소에 dateKind=due 가 있을 때만 마감일.
