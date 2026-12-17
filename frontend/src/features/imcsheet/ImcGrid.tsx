@@ -135,6 +135,13 @@ const COST_CEO = '이경민'
 const PM_ATTRIBUTE = ASSIGNABLE_ATTRIBUTES[1]
 let gidSeq = 0
 const newGroupId = () => `${Date.now().toString(36)}${(++gidSeq).toString(36)}`
+/**
+ * IMC 시트의 '산출내역서'(F1 생성 단추·아래 시트 탭·탭 우클릭 삭제) 를 사이트에서 숨긴다 (팀장님 2026-12-17).
+ * 코드·저장 데이터(imc_sheet_format.data.estimate)는 그대로 — 다시 보이려면 true 로 바꾼다.
+ * MICE 업무 워크시트의 산출내역서 탭은 따로라 이 값과 상관없다.
+ */
+const IMC_ESTIMATE_VISIBLE = false
+
 /** MICE 산출내역서 — 작업마다 맞춤·설정 줄 앞에 두는 빈 입력 줄 수 (팀장님 2026-12-14: 빈 줄 없앰 — 행 추가는 우클릭). */
 const MICE_TAIL = 0
 /** 세부작업 금액이 모두 부가세 포함 기준인가 (새 줄도 그 기준으로). */
@@ -2275,7 +2282,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         }
       }
       if (m.est === 'roundUnit' && m.editable) cell.choices = ROUND_UNITS.map(([, l]) => l)
-      if (m.role === 'estimate') {
+      if (m.role === 'estimate' && IMC_ESTIMATE_VISIBLE) {
         cell.buttonOnly = true
         if (mayEdit) {
           cell.onOpen = makeEstimate
@@ -2623,7 +2630,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           프로젝트 시트
         </button>
         )}
-        {!isMice && st.est ? (
+        {IMC_ESTIMATE_VISIBLE && !isMice && st.est ? (
           <button
             type="button"
             role="tab"
