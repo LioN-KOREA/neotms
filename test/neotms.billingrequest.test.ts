@@ -23,15 +23,25 @@ import { addMonths, dayOfThisMonthKst } from "../frontend/src/shared/utils/forma
 import { billingMailBody, billingMailSubject, dueDayLabel, methodVerb, signatureHtml } from "../frontend/src/features/projects/billingRequestMail";
 import { confirmLines, draftFromLines, emptyDraft, hasUnconfirmed, lineStates, linesFromDraft } from "../frontend/src/features/projects/billingDraft";
 
-const who = (roleCode: string | null, attrs: string[] = []) => ({ roleCode, attributes: new Set(attrs), isSuperuser: false });
+const who = (roleCode: string | null, perms: string[] = [], attrs: string[] = []) => ({
+  roleCode,
+  attributes: new Set(attrs),
+  isSuperuser: false,
+  permissions: new Set(perms),
+});
 
-describe("청구 요청 권한", () => {
-  test("[청구] 는 영업담당 역할과 시스템관리자, 처리는 경영지원부와 시스템관리자", () => {
-    expect(mayRequestBilling(who("SALES_MGR"))).toBe(true);
+describe("청구 요청 권한 (db/050 — 세부 권한으로)", () => {
+  test("[청구 요청] 은 세부 권한 '청구 요청'(또는 시스템관리자), 인보이스 지급 처리는 '제출된 인보이스 처리'(또는 시스템관리자)", () => {
+    expect(mayRequestBilling(who("SALES_MGR", ["NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST"]))).toBe(true);
+    expect(mayRequestBilling(who("NEOTMS_ROLE_IMC", ["NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST"]))).toBe(true);
     expect(mayRequestBilling(who("NEOTMS_SYSADMIN"))).toBe(true);
+    // 역할 이름만으로는 안 된다 — 권한을 꺼 두면 영업담당도 못 한다.
+    expect(mayRequestBilling(who("SALES_MGR"))).toBe(false);
     expect(mayRequestBilling(who("PRJ_MGR"))).toBe(false);
-    expect(mayProcessBilling(who(null, ["NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT"]))).toBe(true);
+    expect(mayProcessBilling(who(null, ["NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS"]))).toBe(true);
     expect(mayProcessBilling(who("NEOTMS_SYSADMIN"))).toBe(true);
+    // 경영지원부 속성만으로는 안 된다 (db/050 이 그 사람들의 역할에 권한을 미리 넣었다).
+    expect(mayProcessBilling(who(null, [], ["NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT"]))).toBe(false);
     expect(mayProcessBilling(who("SALES_MGR"))).toBe(false);
   });
 });
@@ -249,7 +259,7 @@ describe("청구 및 정산 란·청구요청 목록 열 (팀장님 2026-12-07)"
     const d = read("frontend/src/features/projects/ProjectDetailView.tsx");
     expect(d.indexOf("<ProjectBillingRequests")).toBeGreaterThan(d.indexOf("<span>PO {pos.length}건</span>"));
     expect(d).toContain("canProcess={mayHandleBillingRequests(profile)}");
-    expect(d).toContain("{profile?.roleCode !== PM_ROLE ? (");
+    expect(d).toContain("{mayViewProjectBillingSection(profile) ? (");
     expect(d).toContain("시작일/마감일");
   });
 });

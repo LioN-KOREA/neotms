@@ -3,10 +3,9 @@ import { corpNameOf } from './corps'
 import { BillingRequestModal } from './BillingRequestModal'
 import { progressColor, projectMoneyFacts } from './billingRequestMath'
 import { useProjectBilling } from '@/apis/billing.api'
-import { mayHandleBillingRequests, mayRequestBilling } from '@/shared/billingAccess'
+import { mayHandleBillingRequests, mayRequestBilling, mayViewProjectBillingSection } from '@/shared/billingAccess'
 import { ProjectBillingRequests } from './ProjectBillingRequests'
 import { ProjectSettlements } from './ProjectSettlements'
-import { PM_ROLE } from '@/shared/sheetKinds'
 import { isImcProject, kindOfField } from '@/features/imc/imc'
 import { ImcPoModal } from '@/features/imc/ImcPoModal'
 import { MicePoModal } from '@/features/mice/MicePoModal'
@@ -1737,8 +1736,8 @@ export function ProjectDetailView() {
         )}
       </div>
 
-      {/* ── 청구 확인·정산 확인 (팀장님 2026-12-07) — 프로젝트 매니저(PRJ_MGR) 역할에게는 둘 다 숨김 ── */}
-      {profile?.roleCode !== PM_ROLE ? (
+      {/* ── 청구 확인·정산 확인 (팀장님 2026-12-07) — 세부 권한 '청구·정산 확인 칸'이 없으면 둘 다 숨김 (db/050, 예전: PM 역할) ── */}
+      {mayViewProjectBillingSection(profile) ? (
         <>
           <ProjectBillingRequests
             projectId={project.id}

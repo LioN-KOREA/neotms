@@ -11,7 +11,7 @@
 //
 //   줄 확인: 올린 사람은 모든 줄을 [확인] 할 수 있다. 다른 PM 의 PO 는 [확인요청] 으로 그 PM 에게 보낼 수 있고,
 //            그 PM 은 자기 '확인요청' 칸에서 [확인] 한다.
-//   경영지원부 = 청구요청과 같은 사람들 (mayProcessBilling: 경영지원부 속성·시스템관리자).
+//   경영지원부 = 세부 권한 '제출된 인보이스 처리' 를 가진 사람 (mayProcessBilling, db/050 — 예전: 경영지원부 속성)과 시스템관리자.
 //   PO 의 지급 상태(po_money_state)는 여기서 바꾸지 않는다 — 지급 기록은 이 표에 남는다.
 
 import { randomBytes } from "node:crypto";
@@ -382,7 +382,7 @@ export async function invoiceFileUrl(caller: NeotmsCaller, id: string): Promise<
 /* 권한                                                                        */
 /* -------------------------------------------------------------------------- */
 
-type Who = Pick<NeotmsCaller, "staffId" | "roleCode" | "attributes" | "isSuperuser">;
+type Who = Pick<NeotmsCaller, "staffId" | "roleCode" | "attributes" | "isSuperuser"> & Partial<Pick<NeotmsCaller, "permissions">>;
 const isFinance = (who: Who): boolean => mayProcessBilling(who);
 /** 볼 수 있는 사람: 올린 사람, 줄의 PO 담당 PM·확인요청 받은 사람, 경영지원부(제출된 것). */
 export function mayView(who: Who, row: Pick<InvoiceSubmissionRow, "submittedBy" | "state" | "lines">): boolean {
@@ -409,7 +409,7 @@ export async function listInvoiceSubmissions(caller: NeotmsCaller, request: Requ
     .split(",")
     .map((s) => s.trim())
     .filter((s) => (SUBMISSION_STATES as readonly string[]).includes(s));
-  if (box === "finance" && !isFinance(caller)) return { status: 403, body: "제출된 인보이스는 경영지원부와 시스템관리자만 볼 수 있습니다." };
+  if (box === "finance" && !isFinance(caller)) return { status: 403, body: "제출된 인보이스는 '제출된 인보이스 처리' 권한이 있는 사람과 시스템관리자만 볼 수 있습니다." };
   const where =
     box === "finance"
       ? `AND s.state = ANY(:fin::text[]) AND (cardinality(:states::text[]) = 0 OR s.state = ANY(:states::text[]))`
@@ -674,7 +674,7 @@ export async function actOnInvoiceSubmission(
         case "hold":
         case "return":
         case "reopen": {
-          if (!isFinance(caller)) return { error: "지급 처리는 경영지원부와 시스템관리자만 할 수 있습니다.", status: 403 };
+          if (!isFinance(caller)) return { error: "지급 처리는 '제출된 인보이스 처리' 권한이 있는 사람과 시스템관리자만 할 수 있습니다.", status: 403 };
           if (input.action === "reopen") {
             if (draft || row.state === "제출") return { error: "되돌릴 처리가 없습니다." };
             await run(exec(`UPDATE invoice_submission SET state = '제출', paid_day = NULL, paid_amount = NULL, decided_by = NULL, decided_at = NULL, updated_at = now() WHERE id = :id`, [idp]));

@@ -14,7 +14,14 @@
 import * as v from "valibot";
 import { param, pgExecute, pgQuery, pgTransaction, readBool, readId, readMoney, readText, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import { NEOTMS_PERMISSION_BILLING_REQUEST_READ, NEOTMS_PERMISSION_SETTLEMENT_READ, NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT, NEOTMS_USER_ATTRIBUTE_SUPERUSER } from "../../auth/NeotmsAuthorities.js";
+import {
+  NEOTMS_PERMISSION_BILLING_REQUEST_READ,
+  NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS,
+  NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST,
+  NEOTMS_PERMISSION_SETTLEMENT_READ,
+  NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT,
+  NEOTMS_USER_ATTRIBUTE_SUPERUSER,
+} from "../../auth/NeotmsAuthorities.js";
 import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
@@ -27,16 +34,14 @@ import { NeotmsEnv } from "../../env/NeotmsEnv.js";
 export const REQUEST_METHODS = ["세금계산서", "나라빌", "현금영수증", "카드결제"] as const;
 export const REQUEST_STATES = ["요청", "발행", "입금", "반려"] as const;
 const SYSADMIN_ROLE = "NEOTMS_SYSADMIN";
-const SALES_ROLE = "SALES_MGR";
-const L10N_ROLE = "L10N";
 
-type Who = Pick<NeotmsCaller, "roleCode" | "attributes" | "isSuperuser">;
+type Who = Pick<NeotmsCaller, "roleCode" | "attributes" | "isSuperuser"> & Partial<Pick<NeotmsCaller, "permissions">>;
 export const isAdmin = (who: Who): boolean =>
   who.roleCode === SYSADMIN_ROLE || who.isSuperuser || who.attributes.has(NEOTMS_USER_ATTRIBUTE_SUPERUSER);
-/** [청구 요청] 버튼 — 영업담당 역할의 모든 사람·L10N 역할(2026-12-17)·시스템관리자 (팀장님 2026-12-04). */
-export const mayRequestBilling = (who: Who): boolean => isAdmin(who) || who.roleCode === SALES_ROLE || who.roleCode === L10N_ROLE;
-/** 결제 > 청구요청 — 경영지원부와 시스템관리자. */
-export const mayProcessBilling = (who: Who): boolean => isAdmin(who) || who.attributes.has(NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT);
+/** [청구 요청] 버튼 — 업무 > 프로젝트 세부 권한 '청구 요청'과 시스템관리자 (팀장님 2026-12-17, db/050 — 예전: 영업담당·L10N 역할). */
+export const mayRequestBilling = (who: Who): boolean => isAdmin(who) || (who.permissions?.has(NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST) ?? false);
+/** 인보이스 확인·제출의 지급 처리 — 세부 권한 '제출된 인보이스 처리'와 시스템관리자 (팀장님 2026-12-17, db/050 — 예전: 경영지원부 속성). */
+export const mayProcessBilling = (who: Who): boolean => isAdmin(who) || (who.permissions?.has(NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS) ?? false);
 /**
  * 결제 > 청구 요청 화면·처리, 결제 > 정산 확인 화면·일괄 등록 — 역할 권한으로 (팀장님 2026-12-10, db/039).
  * 예전에는 경영지원부 속성(mayProcessBilling)이었다. db/039 가 그 사람들의 역할에 권한을 미리 넣었다.
@@ -45,7 +50,8 @@ export const mayProcessBilling = (who: Who): boolean => isAdmin(who) || who.attr
 export const mayHandleBillingRequests = (who: NeotmsCaller): boolean => isAdmin(who) || who.permissions.has(NEOTMS_PERMISSION_BILLING_REQUEST_READ);
 export const mayHandleSettlements = (who: NeotmsCaller): boolean => isAdmin(who) || who.permissions.has(NEOTMS_PERMISSION_SETTLEMENT_READ);
 
-const FORBIDDEN_REQUEST: ResponseData<string> = { status: 403, body: "청구 요청은 영업담당·L10N 과 시스템관리자만 할 수 있습니다." };
+const FORBIDDEN_REQUEST: ResponseData<string> = { status: 403, body: "청구 요청 권한이 없습니다. 시스템관리자에게 역할 관리에서 업무 > 프로젝트 > 청구 요청 권한을 받아 주세요." };
+
 const FORBIDDEN_PROCESS: ResponseData<string> = { status: 403, body: "청구 요청 권한이 없습니다. 시스템관리자에게 역할 관리에서 권한을 받아 주세요." };
 
 const MailList = (max: number) =>

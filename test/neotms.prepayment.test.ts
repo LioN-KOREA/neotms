@@ -101,14 +101,15 @@ describe("xlsx writer (2026-11-30)", () => {
 });
 
 describe("prepayment permissions (2026-11-30)", () => {
-  test("writers: 영업·경영지원부·MICE·IMC·관리자(속성·역할)", () => {
-    for (const a of ["SALES_MANAGER", "HR_MANAGEMENT", "MICE", "IMC", "SUPERUSER"]) {
-      expect(serverMayWrite({ attributes: new Set([`NEOTMS_USER_ATTRIBUTE_${a}`]), roleCode: null, isSuperuser: false })).toBe(true);
-    }
-    expect(serverMayWrite({ attributes: new Set(), roleCode: "NEOTMS_SYSADMIN", isSuperuser: false })).toBe(true);
-    expect(serverMayWrite({ attributes: new Set(["NEOTMS_USER_ATTRIBUTE_PM"]), roleCode: null, isSuperuser: false })).toBe(false);
+  test("writers: 선결제 세부 권한 '등록·수정·삭제'(db/050) 또는 관리자(속성·역할)", () => {
+    const perm = "NEOTMS_PERMISSION_PREPAYMENT_WRITE";
+    expect(serverMayWrite({ permissions: new Set([perm]), roleCode: null, isSuperuser: false })).toBe(true);
+    expect(serverMayWrite({ permissions: new Set(), roleCode: "NEOTMS_SYSADMIN", isSuperuser: false })).toBe(true);
+    expect(serverMayWrite({ permissions: new Set(), roleCode: null, isSuperuser: true })).toBe(true);
+    // 예전에는 영업·경영지원부·MICE·IMC 속성이면 됐다 — 이제 속성만으로는 안 된다.
+    expect(serverMayWrite({ permissions: new Set(["NEOTMS_PERMISSION_PREPAYMENT_READ"]), roleCode: "SALES_MGR", isSuperuser: false })).toBe(false);
     const p = read("frontend/src/shared/permissions.ts");
-    for (const a of ["SALES_MANAGER", "HR_MANAGEMENT", "MICE", "IMC", "SUPERUSER"]) expect(p).toContain(`NEOTMS_USER_ATTRIBUTE_${a},`);
+    expect(p).toContain("NEOTMS_PERMISSION_PREPAYMENT_WRITE");
     expect(p).toContain("profile?.roleCode === SYSADMIN_ROLE_CODE ||");
   });
   test("menu is gated on the role permission PREPAYMENT_READ (2026-12-10, db/039 — was: hidden from PM users)", () => {

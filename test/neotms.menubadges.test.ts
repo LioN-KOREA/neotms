@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { badgeForGroup, badgeForPath, badgeText, badgeTitle, type MenuBadgeCounts } from "../frontend/src/shared/menuBadges";
-import { FINANCE_ROLE_NAMES, isFinanceRole } from "../lambdas/neotms/nodejs/neotms/profile/NeotmsBadges";
+
 
 const counts: MenuBadgeCounts = {
   handover: 2,
@@ -49,12 +49,11 @@ describe("menu badges", () => {
     );
   });
 
-  it("treats the role '경지부' (and '경영지원부') as 경영지원부", () => {
-    expect(FINANCE_ROLE_NAMES).toContain("경지부");
-    expect(isFinanceRole("경지부")).toBe(true);
-    expect(isFinanceRole("경영지원부")).toBe(true);
-    expect(isFinanceRole("영업담당자")).toBe(false);
-    expect(isFinanceRole(null)).toBe(false);
+  it("shows the payment badges by permission, not by role name (db/050)", () => {
+    const src = readFileSync(path.join(__dirname, "../lambdas/neotms/nodejs/neotms/profile/NeotmsBadges.ts"), "utf8");
+    expect(src).toContain("caller.permissions.has(NEOTMS_PERMISSION_BILLING_REQUEST_READ)");
+    expect(src).toContain("caller.permissions.has(NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS)");
+    expect(src).not.toContain("roleName");
   });
 
   it("registers GET /me/badges for any staff", () => {

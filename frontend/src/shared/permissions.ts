@@ -15,6 +15,7 @@ import {
   NEOTMS_PERMISSION_PAYMENT_PO_READ,
   NEOTMS_PERMISSION_PO_READ,
   NEOTMS_PERMISSION_PREPAYMENT_READ,
+  NEOTMS_PERMISSION_PREPAYMENT_WRITE,
   NEOTMS_PERMISSION_PROJECT_READ,
   NEOTMS_PERMISSION_REPORT_READ,
   NEOTMS_PERMISSION_ROLE_ADMIN,
@@ -28,7 +29,6 @@ import {
   NEOTMS_USER_ATTRIBUTE_IMC,
   NEOTMS_USER_ATTRIBUTE_MICE,
   NEOTMS_USER_ATTRIBUTE_PM,
-  NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
   NEOTMS_USER_ATTRIBUTE_SUPERUSER,
 } from '@/apis/neotms.authorities'
 import { NeotmsMenuId, type NeotmsMenuIdValue } from '@/shared/config'
@@ -587,18 +587,9 @@ export function isMiceUser(profile: ProfileView | undefined): boolean {
   return hasAttribute(profile, NEOTMS_USER_ATTRIBUTE_MICE)
 }
 
-/** 선결제 생성·수정·삭제 —영업·경영지원부·MICE·IMC·관리자(속성 또는 역할). 서버 mayWritePrepayment 와 같은 기준. */
+/** 선결제 생성·수정·삭제 — 선결제 세부 권한 '등록·수정·삭제' (팀장님 2026-12-17, db/050. 예전: 영업·경영지원부·MICE·IMC·관리자 속성). 서버 mayWritePrepayment 와 같은 기준. */
 export function mayWritePrepayment(profile: ProfileView | undefined): boolean {
-  return (
-    profile?.roleCode === SYSADMIN_ROLE_CODE ||
-    [
-      NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
-      NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT,
-      NEOTMS_USER_ATTRIBUTE_MICE,
-      NEOTMS_USER_ATTRIBUTE_IMC,
-      NEOTMS_USER_ATTRIBUTE_SUPERUSER,
-    ].some((a) => hasAttribute(profile, a))
-  )
+  return profile?.roleCode === SYSADMIN_ROLE_CODE || (profile?.permissions.includes(NEOTMS_PERMISSION_PREPAYMENT_WRITE) ?? false)
 }
 
 /** 레일에 그릴 묶음과 그 안의 메뉴. */

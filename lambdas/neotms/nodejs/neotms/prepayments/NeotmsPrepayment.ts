@@ -22,13 +22,7 @@ import {
   type SqlRow,
 } from "../../utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import {
-  NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT,
-  NEOTMS_USER_ATTRIBUTE_IMC,
-  NEOTMS_USER_ATTRIBUTE_MICE,
-  NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
-  NEOTMS_USER_ATTRIBUTE_SUPERUSER,
-} from "../../auth/NeotmsAuthorities.js";
+import { NEOTMS_PERMISSION_PREPAYMENT_WRITE } from "../../auth/NeotmsAuthorities.js";
 import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
 import { codeExpression, type CodeMint } from "../NeotmsCodes.js";
 import { badRequest, created, notFound, ok, runDb } from "../NeotmsResult.js";
@@ -37,26 +31,15 @@ import { DateSchema, IdSchema, MoneySchema } from "../neotms.schemas.js";
 
 export const PREPAY_CODE: CodeMint = { prefix: "PRE_", sequence: "seq_prepay_code", width: 6 };
 
-/** 생성·수정·삭제할 수 있는 소속 (팀장님 2026-11-30). */
-const PREPAY_WRITER_ATTRIBUTES = [
-  NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
-  NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT,
-  NEOTMS_USER_ATTRIBUTE_MICE,
-  NEOTMS_USER_ATTRIBUTE_IMC,
-  NEOTMS_USER_ATTRIBUTE_SUPERUSER,
-] as const;
 export const SYSADMIN_ROLE_CODE = "NEOTMS_SYSADMIN";
 
-export const mayWritePrepayment = (
-  caller: Pick<NeotmsCaller, "attributes" | "roleCode" | "isSuperuser">,
-): boolean =>
-  caller.isSuperuser ||
-  caller.roleCode === SYSADMIN_ROLE_CODE ||
-  PREPAY_WRITER_ATTRIBUTES.some((a) => caller.attributes.has(a));
+/** 생성·수정·삭제 — 선결제 세부 권한 '등록·수정·삭제'와 관리자 (팀장님 2026-12-17, db/050 — 예전: 영업·경영지원부·MICE·IMC·관리자 속성). */
+export const mayWritePrepayment = (caller: Pick<NeotmsCaller, "permissions" | "roleCode" | "isSuperuser">): boolean =>
+  caller.isSuperuser || caller.roleCode === SYSADMIN_ROLE_CODE || caller.permissions.has(NEOTMS_PERMISSION_PREPAYMENT_WRITE);
 
 const FORBIDDEN: ResponseData<string> = {
   status: 403,
-  body: "선결제 생성·수정·삭제는 영업·경영지원부·MICE·IMC·관리자만 할 수 있습니다.",
+  body: "선결제 생성·수정·삭제 권한이 없습니다. 시스템관리자에게 역할 관리에서 선결제 > 등록·수정·삭제 권한을 받아 주세요.",
 };
 
 const nullableText = (max: number) =>

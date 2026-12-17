@@ -11,14 +11,16 @@
 //               salesUnbilled   my 납품 projects not fully billed (no billing request, or only part)
 //   경영지원부  billingRequests billing requests still 요청 (not 발행·입금·반려)
 //               invoices        vendor invoices 제출 and not yet decided (지급·보류·취소)
-//               Only for the 경영지원부 role - its name in the role table is '경지부'
-//               (팀장님 2026-12-10); '경영지원부' is accepted too, in case it is renamed.
+//               Not tied to a role name any more (팀장님 2026-12-17, db/050): billingRequests shows for
+//               whoever holds 결제 > 청구 요청, invoices for whoever holds 인보이스 확인·제출 > 제출된 인보이스 처리.
+//               Everyone with all permissions (시스템관리자) therefore sees both.
 //
 // Private by identity like the other /me resources: every count takes the caller's own staffId.
 // Under 계정 전환 the caller IS the person being viewed as, which is what the badges should show.
 
 import { param, pgQuery, readInt, type SqlOps } from "../../utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
+import { NEOTMS_PERMISSION_BILLING_REQUEST_READ, NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS } from "../../auth/NeotmsAuthorities.js";
 import type { ResponseData } from "../../reqres/RequestResponse.js";
 import { ok, runDb } from "../NeotmsResult.js";
 import { mayReadErrorReports, OpenErrorReportCountOps } from "../errorreport/NeotmsErrorReport.js";
@@ -38,12 +40,6 @@ export type NeotmsBadges = {
   errorReports: number | null;
 };
 
-/** Role names that count as 경영지원부. The live role is called '경지부'. */
-export const FINANCE_ROLE_NAMES: readonly string[] = ["경지부", "경영지원부"];
-
-export function isFinanceRole(roleName: string | null | undefined): boolean {
-  return !!roleName && FINANCE_ROLE_NAMES.includes(roleName.trim());
-}
 
 const IS_IMC_PROJECT = `p.prj_field IN (SELECT c.code FROM sys_code c WHERE c.code_parent = 'PRJCAT' AND c.code_name = 'IMC')`;
 
@@ -108,14 +104,16 @@ const FinanceOps: SqlOps<{ billingRequests: number; invoices: number }> = {
 export async function getBadges(caller: NeotmsCaller): Promise<ResponseData<NeotmsBadges | string>> {
   return runDb("read menu badges", async () => {
     const mine = (await pgQuery(PersonalOps(caller.staffId))).data;
-    const finance = isFinanceRole(caller.roleName) ? (await pgQuery(FinanceOps)).data : null;
+    const seesBillingRequests = caller.permissions.has(NEOTMS_PERMISSION_BILLING_REQUEST_READ);
+    const seesInvoices = caller.permissions.has(NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS);
+    const finance = seesBillingRequests || seesInvoices ? (await pgQuery(FinanceOps)).data : null;
     // 카카오 공용시트에서 온 대기 인계도 '인계' 배지에 (팀장님 2026-12-16).
     const kakao = canUsePmSheet(caller) ? ((await pgQuery(KakaoPendingCountOps(caller.staffId))).data ?? 0) : 0;
     return ok({
       ...mine,
       handover: mine.handover + kakao,
-      billingRequests: finance ? finance.billingRequests : null,
-      invoices: finance ? finance.invoices : null,
+      billingRequests: finance && seesBillingRequests ? finance.billingRequests : null,
+      invoices: finance && seesInvoices ? finance.invoices : null,
       errorReports: mayReadErrorReports(caller) ? (await pgQuery(OpenErrorReportCountOps)).data : null,
     });
   });

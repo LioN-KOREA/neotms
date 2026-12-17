@@ -18,12 +18,23 @@ import { sheetMoneyPatch } from "../frontend/src/features/jobs/sheetMoney";
 import { isSheetAdmin, SHEET_KINDS, sheetKindAt, sheetKindsFor } from "../frontend/src/shared/sheetKinds";
 
 const SUPER = "NEOTMS_USER_ATTRIBUTE_SUPERUSER";
+// db/050 이 역할에 처음 넣어 주는 시트 권한 — 예전 "PM 역할 → PM 시트" 규칙을 그대로 재현한다.
+const SHEET_GRANTS: Record<string, string[]> = {
+  PRJ_MGR: ["NEOTMS_PERMISSION_WORKSPACE_PM_SHEET"],
+  SALES_MGR: ["NEOTMS_PERMISSION_WORKSPACE_SALES_SHEET"],
+};
 const who = (roleCode: string | null, attrs: string[] = [], isSuperuser = false) => ({
   roleCode,
   attributes: new Set(attrs),
   isSuperuser,
+  permissions: new Set(SHEET_GRANTS[roleCode ?? ""] ?? []),
 });
-const profile = (roleCode: string | null, attrs: string[] = []) => ({ roleCode, attributes: attrs, bootstrapAdmin: false });
+const profile = (roleCode: string | null, attrs: string[] = []) => ({
+  roleCode,
+  attributes: attrs,
+  bootstrapAdmin: false,
+  permissions: SHEET_GRANTS[roleCode ?? ""] ?? [],
+});
 
 describe("server: who may use the PM sheet", () => {
   test("PM role and administrators (role or attribute) only", () => {

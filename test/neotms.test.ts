@@ -1030,6 +1030,14 @@ const DB039_ADDED = [
   "NEOTMS_PERMISSION_PAYMENT_PO_APPROVE",
   // db/049 (팀장님 2026-12-17) — 업무 > 프로젝트 청구.
   "NEOTMS_PERMISSION_PROJECT_BILLING_READ",
+  // db/050 (팀장님 2026-12-17) — 코드에 박혀 있던 규칙 7개를 세부 권한으로.
+  "NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST",
+  "NEOTMS_PERMISSION_PROJECT_BILLING_SECTION",
+  "NEOTMS_PERMISSION_WORKSPACE_PM_SHEET",
+  "NEOTMS_PERMISSION_WORKSPACE_SALES_SHEET",
+  "NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS",
+  "NEOTMS_PERMISSION_SETTLEMENT_DELETE",
+  "NEOTMS_PERMISSION_PREPAYMENT_WRITE",
 ];
 const PERMISSIONS_BEFORE_039 = () => [...NEOTMS_PERMISSIONS].filter((p) => !DB039_ADDED.includes(p)).sort();
 
@@ -1493,8 +1501,8 @@ describe("the empty-database bootstrap", () => {
     const check = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlAll());
     expect(check).not.toBeNull();
     expect([...check![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual(PERMISSIONS_BEFORE_039());
-    // 그 뒤에 더한 이름까지 — 마지막으로 CHECK 를 다시 만든 db/049 이 지금의 전체 목록이다.
-    const latest = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("049_l10n_role_project_billing.sql"));
+    // 그 뒤에 더한 이름까지 — 마지막으로 CHECK 를 다시 만든 db/050 이 지금의 전체 목록이다.
+    const latest = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("050_detail_permissions.sql"));
     expect([...latest![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual([...NEOTMS_PERMISSIONS].sort());
   });
 

@@ -162,15 +162,15 @@ describe("judgeBulk (VAT incl., 2026-12-15)", () => {
     expect(parseEntryKey("l7")).toEqual({ table: "ledger", id: "7" });
     expect(parseEntryKey("x7")).toBeNull();
   });
-  test("delete: 경영지원부 role only", () => {
-    const who = (roleName: string | null, roleCode: string | null = null, isSuperuser = false) =>
-      ({ roleName, roleCode, isSuperuser, attributes: new Set<string>() }) as never;
-    expect(mayDeleteSettlements(who("경지부"))).toBe(true);
-    expect(mayDeleteSettlements(who("경영지원부"))).toBe(true);
+  test("delete: 세부 권한 '삭제'(db/050)와 시스템관리자", () => {
+    const who = (roleCode: string | null, perms: string[] = [], isSuperuser = false) =>
+      ({ roleCode, isSuperuser, attributes: new Set<string>(), permissions: new Set(perms) }) as never;
+    expect(mayDeleteSettlements(who("ROLE_X", ["NEOTMS_PERMISSION_SETTLEMENT_DELETE"]))).toBe(true);
     // 시스템관리자도 지운다 (팀장님 2026-12-15)
-    expect(mayDeleteSettlements(who("시스템관리자", "NEOTMS_SYSADMIN"))).toBe(true);
-    expect(mayDeleteSettlements(who(null, null, true))).toBe(true);
-    expect(mayDeleteSettlements(who("영업담당", "SALES_MGR"))).toBe(false);
+    expect(mayDeleteSettlements(who("NEOTMS_SYSADMIN"))).toBe(true);
+    expect(mayDeleteSettlements(who(null, [], true))).toBe(true);
+    // 역할 이름이 경지부여도 권한이 없으면 못 지운다.
+    expect(mayDeleteSettlements(who("SALES_MGR", ["NEOTMS_PERMISSION_SETTLEMENT_READ"]))).toBe(false);
     expect(mayDeleteSettlements(who(null))).toBe(false);
   });
   test("entry: supply-only line shown VAT incl. by the project ratio, whole line = due", () => {
@@ -346,8 +346,8 @@ describe("해외 업체 외화 정산 (db/045, 2026-12-15)", () => {
     expect(judgeBulk([{ customerName: "Acme", amount: "5" }], [], [{ id: "9", name: "Acme" }], noRate)[0]!.status).toBe("noRate");
   });
   it("이월금 고치기 권한·줄 모양", () => {
-    const admin = { roleName: "시스템관리자", roleCode: null, attributes: new Set(), isSuperuser: true } as never;
-    const pm = { roleName: "PM", roleCode: null, attributes: new Set(), isSuperuser: false } as never;
+    const admin = { roleName: "시스템관리자", roleCode: null, attributes: new Set(), permissions: new Set(), isSuperuser: true } as never;
+    const pm = { roleName: "PM", roleCode: null, attributes: new Set(), permissions: new Set(), isSuperuser: false } as never;
     expect(mayEditCarry(pm, "me", "me")).toBe(true);
     expect(mayEditCarry(pm, "other", "me")).toBe(false);
     expect(mayEditCarry(admin, "other", "me")).toBe(true);
