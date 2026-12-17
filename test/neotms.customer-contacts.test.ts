@@ -171,7 +171,7 @@ describe("담당자 입력창 시트 (팀장님 2026-12-10)", () => {
     // 열 글자·행 번호 가운데·회색, 필수 * 는 빨강 (팀장님 2026-12-10).
     expect(sheet).toContain("const LETTER_BG = '#F1F3F4'");
     expect(sheet).toContain("const ROWNO_BG = '#F8F9FA'");
-    expect(sheet).toContain("head(c.label, { required: c.required })");
+    expect(sheet).toContain("head(c.label, { required: c.required,");
     expect(read("features/pmsheet/sheetCells.tsx")).toContain("cell.required ? <span style={{ color: '#d93025' }}> *</span> : null");
     expect(read("features/customers/CustomersView.tsx")).not.toContain("setSelectedId(row.id)");
   });

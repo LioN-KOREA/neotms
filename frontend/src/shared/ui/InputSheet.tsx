@@ -35,6 +35,8 @@ export interface InputSheetColumn {
   normalize?: (text: string) => string
   /** 보기 전용 열 — 고치기·붙여넣기·지우기에서 빠진다. */
   readOnly?: boolean
+  /** 드롭다운 목록 (팀장님 2026-12-17) — 칸을 누르면 목록에서 고른다. 붙여넣기는 목록 밖 글자도 들어가고, 그건 호출한 쪽이 걸러낸다. */
+  choices?: readonly string[]
   align?: 'left' | 'center' | 'right'
   /** 날짜 열 — 값은 `YYYY-MM-DD`, 칸에는 `2026-12-10(목)`. 어떤 날짜 모양으로 쳐도 알아보고(normalizeDay),
    *  칸 양옆 ‹ › 로 하루씩, 오른쪽 달력 단추(석 달 팝오버). 못 알아본 값은 그대로 두고 빨갛게. */
@@ -80,6 +82,8 @@ export function InputSheet<R extends InputSheetRow>(props: {
   rowMenu?: boolean
   height?: number
   emptyText?: string
+  /** true = 열 이름(머리글)을 가운데 맞춤 (팀장님 2026-12-17, 번역 PO 일괄등록). */
+  centerHeader?: boolean
 }) {
   const { columns, rows, onChange, makeRow, disabled = false } = props
   const grow = props.grow !== false
@@ -158,7 +162,10 @@ export function InputSheet<R extends InputSheetRow>(props: {
     {
       rowId: NAME_ROW,
       height: 26,
-      cells: [head('', { style: { background: ROWNO_BG } }), ...columns.map((c) => head(c.label, { required: c.required }))],
+      cells: [
+        head('', { style: { background: ROWNO_BG } }),
+        ...columns.map((c) => head(c.label, { required: c.required, ...(props.centerHeader ? { inner: { ...CENTER } } : {}) })),
+      ],
     },
     ...rows.map((row, r) => {
       const problem = props.bad?.get(r)
@@ -175,6 +182,7 @@ export function InputSheet<R extends InputSheetRow>(props: {
               text: v,
               nonEditable: locked,
               tooltip: problem,
+              ...(col.choices && !locked ? { choices: [...col.choices] } : {}),
               style: problem ? { background: '#fdecea' } : col.readOnly ? { background: '#f8f9fa' } : undefined,
               inner: col.align ? { justifyContent: col.align === 'right' ? 'flex-end' : col.align === 'center' ? 'center' : 'flex-start', textAlign: col.align } : undefined,
             }

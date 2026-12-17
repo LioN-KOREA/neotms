@@ -88,17 +88,18 @@ export function PoBulkModal({
   const [error, setError] = useState<unknown>(null)
 
   const completer = (opts: readonly BulkOption[]) => (t: string) => completeText(t, opts)
+  const labels = (opts: readonly BulkOption[]) => opts.map((o) => o.label)
   const columns: InputSheetColumn[] = [
-    { key: 'job', label: '작업', width: 190, required: true, normalize: completer(lookups.jobs) },
+    { key: 'job', label: '작업', width: 210, required: true, choices: labels(lookups.jobs), normalize: completer(lookups.jobs) },
     { key: 'translator', label: '번역가', width: 130, required: true, normalize: completer(lookups.translators) },
-    { key: 'work', label: '작업 종류', width: 90, normalize: completer(lookups.works) },
-    { key: 'type', label: '업무 구분', width: 120, normalize: completer(lookups.types) },
+    { key: 'work', label: '작업 종류', width: 110, choices: labels(lookups.works), normalize: completer(lookups.works) },
+    { key: 'type', label: '업무 구분', width: 140, choices: labels(lookups.types), normalize: completer(lookups.types) },
     { key: 'slang', label: '출발어', width: 90, normalize: completer(lookups.langs) },
     { key: 'elang', label: '도착어', width: 90, normalize: completer(lookups.langs) },
     { key: 'volume', label: '물량', width: 80, align: 'right' },
     { key: 'unit', label: '기준', width: 70, normalize: completer(lookups.units) },
     { key: 'price', label: '단가', width: 80, align: 'right' },
-    { key: 'coin', label: '통화', width: 90, normalize: completer(lookups.coins) },
+    { key: 'coin', label: '통화', width: 100, choices: labels(lookups.coins), normalize: completer(lookups.coins) },
     { key: 'sum', label: '합계', width: 100, readOnly: true, align: 'right' },
   ]
 
@@ -164,7 +165,7 @@ export function PoBulkModal({
       title="PO 등록 (일괄)"
       onClose={onClose}
       isDirty={dirty && !busy}
-      width={1100}
+      width={1360}
       footer={
         <>
           <button type="button" className={ui.btn} onClick={onClose} disabled={busy}>
@@ -211,6 +212,7 @@ export function PoBulkModal({
         bad={bad}
         disabled={busy}
         height={340}
+        centerHeader
       />
     </Modal>
   )
