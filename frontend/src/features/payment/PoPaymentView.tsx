@@ -44,7 +44,6 @@ import { SettlementModal } from './SettlementModal'
 import { BulkSettleModal } from './BulkSettleModal'
 import { InvoiceFormModal } from './InvoiceFormModal'
 import { describeSkipped, splitForInvoice, type InvoiceGroup } from './poInvoiceGroups'
-import { ExpenseDocumentModal } from '@/features/purchaseorders/ExpenseDocumentModal'
 import { askConfirmText, showAlert } from '@/shared/ui/dialogs'
 
 /**
@@ -141,11 +140,6 @@ export function PoPaymentView() {
   } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [bulkError, setBulkError] = useState<unknown>(null)
-  /*
-   * 품의 올리기(2026-12-10). 고른 PO 들로 지출결의서 하나를 만든다 — 한 건이든 여러 건이든
-   * 문서 하나에 행으로 들어간다.
-   */
-  const [expenseDoc, setExpenseDoc] = useState<readonly PurchaseOrderRow[] | null>(null)
 
   /*
    * 인보이스 발행 (팀장님 2026-12-16). 고른 PO 를 번역가별로 나눠 **차례로** 발행창을 연다.
@@ -646,11 +640,15 @@ export function PoPaymentView() {
                 {downloading ? '만드는 중…' : `다운로드${countSuffix}`}
               </button>
             </div>
-            {mayWrite || maySettle || mayIssueInvoice ? (
-              <span className={`${ui.label} ${ui.payBulkLabel}`}>일괄 상태 변경</span>
-            ) : null}
-            {mayWrite || maySettle || mayIssueInvoice ? (
-              /* 일괄 상태 변경 (팀장님 2026-12-17) — 왼쪽 칸(조회 폭): 승인·미승인 / 정산·미정산, 오른쪽 칸(다운로드 폭): 품의 올리기 / 인보이스 발행 */
+            {/* 일괄 상태 변경 (팀장님 2026-12-17) — [인보이스 발행] 왼쪽, 승인·미승인은 조회 버튼 폭, 정산·미정산은 다운로드 버튼 폭 */}
+            {mayIssueInvoice ? (
+              <button type="button" className={`${ui.btn} ${ui.btnSm} ${ui.payBulkLeft}`} disabled={busy} onClick={() => void onBulkInvoice()} title="고른 PO 로 번역가별 인보이스를 발행합니다">
+                인보이스 발행{countSuffix}
+              </button>
+            ) : (
+              <span />
+            )}
+            {mayWrite || maySettle ? (
               <div className={ui.payActionsBulk}>
                 <div className={ui.payBulkCol}>
                   {mayWrite ? (
@@ -663,6 +661,8 @@ export function PoPaymentView() {
                       </button>
                     </>
                   ) : null}
+                </div>
+                <div className={ui.payBulkCol}>
                   {maySettle ? (
                     <>
                       <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkSettle()} title="선택한 PO 를 정산완료로 (지급일을 고릅니다)">
@@ -672,18 +672,6 @@ export function PoPaymentView() {
                         미정산{countSuffix}
                       </button>
                     </>
-                  ) : null}
-                </div>
-                <div className={`${ui.payBulkCol} ${ui.payBulkColOne}`}>
-                  {mayWrite ? (
-                    <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => setExpenseDoc(sel.selected)} title="선택한 PO 로 지출결의서 품의를 올립니다">
-                      품의 올리기{countSuffix}
-                    </button>
-                  ) : null}
-                  {mayIssueInvoice ? (
-                    <button type="button" className={`${ui.btn} ${ui.btnSm}`} disabled={busy} onClick={() => void onBulkInvoice()} title="고른 PO 로 번역가별 인보이스를 발행합니다">
-                      인보이스 발행{countSuffix}
-                    </button>
                   ) : null}
                 </div>
               </div>
@@ -772,13 +760,6 @@ export function PoPaymentView() {
       </div>
 
       {settling ? <SettlementModal purchaseOrder={settling} onClose={() => setSettling(null)} onSaved={setNotice} /> : null}
-      {expenseDoc ? (
-        <ExpenseDocumentModal
-          pos={expenseDoc}
-          onClose={() => setExpenseDoc(null)}
-          onDone={(message) => setNotice(message)}
-        />
-      ) : null}
 
       {bulkSettle ? (
         <BulkSettleModal
