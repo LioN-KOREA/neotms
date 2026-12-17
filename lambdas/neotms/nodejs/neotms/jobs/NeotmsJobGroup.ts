@@ -81,7 +81,7 @@ const PeekGroupOps = (staffId: string | null, projectId: string): SqlOps<string>
 
 /** 코드의 번호 — 'J6012' → 6012. 모양이 틀리면 아주 큰 수(맨 뒤로). */
 export function groupNumber(code: string | null): number {
-  const m = /^[A-Z](\d+)$/.exec(code ?? "");
+  const m = /^[A-Z](\d{4,})[a-z0-9]{2}$/.exec(code ?? "") ?? /^[A-Z](\d+)$/.exec(code ?? "");
   return m ? Number(m[1]) : Number.MAX_SAFE_INTEGER;
 }
 

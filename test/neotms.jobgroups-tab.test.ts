@@ -117,3 +117,17 @@ describe("group tab keeps the header buttons in place (2026-12-01)", () => {
     expect(g.indexOf("줄을 누르면 그룹의 작업이 펼쳐집니다")).toBeLessThan(g.indexOf("            인계\n"));
   });
 });
+
+describe("작업 그룹 코드 검증 (db/028 뒤 두 자리)", () => {
+  // 도착어 여러 개 저장 시 둘째 작업이 'jobGroup invalid' 로 실패하던 버그 (2026-12-17).
+  it("새 모양(J6036w9)·옛 모양(J6036)을 받고 엉뚱한 모양은 거절한다", async () => {
+    const { JobUpdateSchema } = await import("../lambdas/neotms/nodejs/neotms/neotms.schemas.js");
+    const v = await import("valibot");
+    const ok = (g: string) => v.safeParse(JobUpdateSchema, { jobGroup: g }).success;
+    expect(ok("J6036w9")).toBe(true);
+    expect(ok("J6036")).toBe(true);
+    expect(ok("X601708")).toBe(true);
+    expect(ok("j6036")).toBe(false);
+    expect(ok("J60")).toBe(false);
+  });
+});
