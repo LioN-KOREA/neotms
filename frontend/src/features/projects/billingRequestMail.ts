@@ -59,8 +59,10 @@ export function methodVerb(method: string): { phrase: string; amountWord: string
 /** 창의 날짜 칸 이름 — 카드결제는 결제요청일, 나머지는 발행요청일 (팀장님 2026-12-07). */
 export const dueDayLabel = (method: string) => (method === '카드결제' ? '결제요청일' : '발행요청일')
 
-/** 제목 — '[세금계산서 발행 요청] PRJ_000031 라이온 — 1,000,000원(공급가액)' (팀장님 2026-12-07). */
+/** 제목 — 세금계산서: '세금계산서 발행 - 라이온' (2026-12-17), 그 밖: '[나라빌 청구 요청] PRJ_000031 라이온 — 1,000,000원(공급가액)' (2026-12-07). */
 export function billingMailSubject(f: Pick<BillingMailFacts, 'method' | 'prjCode' | 'customer' | 'amount'>): string {
+  // 세금계산서는 '세금계산서 발행 - 업체명' (팀장님 2026-12-17). 나라빌·카드결제·현금영수증은 아래 기존 모양.
+  if (f.method === '세금계산서') return `세금계산서 발행 - ${f.customer}`.replace(/\s+/g, ' ').trim()
   return `[${methodVerb(f.method).title}] ${f.prjCode} ${f.customer} — ${won(f.amount)}(공급가액)`.replace(/\s+/g, ' ').trim()
 }
 
