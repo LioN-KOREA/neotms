@@ -49,8 +49,26 @@ export interface InvoiceSplit {
   groups: InvoiceGroup[]
   /** 뺀 것들. 건수만 — 어느 PO 가 왜 빠졌는지는 표의 상태 칩이 이미 말한다. */
   skipped: {
-    /** 번역가가 지정되지 않은 PO. 청구할 상대가 없다. */
+    /** 번역가가 지정되지 않은 PO. 이름도 없다 — 청구할 상대가 없다. */
     noTranslator: number
+    /**
+     * **이름은 있는데 번역가 정보에 연결되지 않은** PO (2026-12-16).
+     *
+     * 표에는 번역가 이름이 멀쩡히 보이므로 "번역가가 없다" 는 안내는 거짓말처럼 읽힌다. 실제로는
+     * `po_tran_name` 만 있고 `translator_id` 가 비어 있는 상태다.
+     *
+     * 이 조합은 이 앱이 만들 수 없다 — `po_tran_name` 은 저장할 때마다 `translator_id` 로
+     * 조회해서 채우는 파생 컬럼이라(`PO_DERIVED`), 이름이 있으면 id 도 있다. 그러니 이런 행은
+     * **LKTMS 에서 옮겨 올 때 이름만 들어오고 번역가 레코드와 맞춰지지 않은** 것이다.
+     * `001_schemas.sql` 의 "ETL NOTE: references to deleted translators must be reconciled before
+     * translator_id will validate" 가 가리키는 바로 그 경우다.
+     *
+     * 인보이스는 `translator_id` 로 PO 를 붙이므로(`PoInvoiceAssignOps` 의
+     * `AND po.translator_id = :translator_id`) 이 PO 는 **어느 화면에서도** 청구되지 않는다.
+     * 고치는 길은 '번역가 교체' 로 실제 번역가를 다시 지정하는 것이고, 그러면 id 가 채워지고
+     * 이름도 다시 파생된다. 그래서 안내문이 그렇게 말한다.
+     */
+    unlinkedTranslator: number
     /** 아직 납품되지 않았거나 취소된 PO. */
     notInvoiceable: number
     /** 이미 다른 인보이스에 올라간 PO — 두 번 청구될 뻔한 것들이다. */
@@ -73,13 +91,15 @@ export function splitForInvoice(
     assumeInvoiceable?: boolean
   } = {},
 ): InvoiceSplit {
-  const skipped = { noTranslator: 0, notInvoiceable: 0, alreadyInvoiced: 0 }
+  const skipped = { noTranslator: 0, unlinkedTranslator: 0, notInvoiceable: 0, alreadyInvoiced: 0 }
   const byTranslator = new Map<string, InvoiceGroup>()
 
   for (const row of rows) {
     const translatorId = (row.translatorId ?? '').trim()
     if (!translatorId) {
-      skipped.noTranslator += 1
+      /* 이름이 보이는데 연결이 없는 경우를 따로 센다 — 위 `unlinkedTranslator` 주석. */
+      if (row.poTranName?.trim()) skipped.unlinkedTranslator += 1
+      else skipped.noTranslator += 1
       continue
     }
     if (row.invoiceTranslatorId) {
@@ -128,6 +148,9 @@ export function splitForInvoice(
 export function describeSkipped(skipped: InvoiceSplit['skipped']): string {
   const parts = [
     skipped.noTranslator > 0 ? `번역가가 없는 ${String(skipped.noTranslator)}건` : '',
+    skipped.unlinkedTranslator > 0
+      ? `번역가가 연결되지 않은 ${String(skipped.unlinkedTranslator)}건(이름만 있습니다 — 해당 PO 에서 '번역가 교체' 로 번역가를 다시 지정해 주세요)`
+      : '',
     skipped.notInvoiceable > 0 ? `아직 청구할 수 없는 ${String(skipped.notInvoiceable)}건` : '',
     skipped.alreadyInvoiced > 0 ? `이미 인보이스에 올라간 ${String(skipped.alreadyInvoiced)}건` : '',
   ].filter(Boolean)

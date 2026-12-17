@@ -85,14 +85,47 @@ describe("인보이스 발행 — splitting a selection", () => {
   test("a PO with no translator, or not yet delivered, is left out", () => {
     const { groups, skipped } = splitForInvoice([
       po({ id: "a" }),
-      po({ id: "b", translatorId: null }),
+      /* 이름도 비운다 — 이름만 남은 행은 아래 'unlinked' 테스트가 따로 본다. */
+      po({ id: "b", translatorId: null, poTranName: null }),
       po({ id: "c", poState: "진행" }),
       po({ id: "d", poState: "취소" }),
     ]);
-    expect(skipped).toEqual({ noTranslator: 1, notInvoiceable: 2, alreadyInvoiced: 0 });
+    expect(skipped).toEqual({
+      noTranslator: 1,
+      unlinkedTranslator: 0,
+      notInvoiceable: 2,
+      alreadyInvoiced: 0,
+    });
     expect(groups).toHaveLength(1);
     expect(describeSkipped(skipped)).toContain("번역가가 없는 1건");
+    expect(describeSkipped(skipped)).not.toContain("연결되지 않은");
     expect(describeSkipped(skipped)).toContain("아직 청구할 수 없는 2건");
+  });
+
+  test("a PO showing a translator NAME but no id is reported as unlinked, not as 'no translator'", () => {
+    /*
+     * 팀장님 2026-12-16, from the live console: four POs with a translator plainly visible in the
+     * table were refused with "번역가가 없는 4건", which reads as a lie.
+     *
+     * Both rows below are skipped for the same technical reason - no `translatorId`, so there is
+     * nothing for `PoInvoiceAssignOps`' `AND po.translator_id = :translator_id` to match - but they
+     * are DIFFERENT problems to the person reading the message. An empty PO needs a translator
+     * chosen. A named one is a row the app could not have written: `po_tran_name` is derived from
+     * `translator_id` on every save, so a name without an id came in from the LKTMS load and never
+     * got reconciled. It needs re-linking, and until then it cannot be invoiced from ANY screen.
+     */
+    const { skipped } = splitForInvoice([
+      po({ id: "a", translatorId: null, poTranName: "김번역" }),
+      po({ id: "b", translatorId: null, poTranName: null }),
+    ]);
+    expect(skipped.unlinkedTranslator).toBe(1);
+    expect(skipped.noTranslator).toBe(1);
+
+    const said = describeSkipped(skipped);
+    expect(said).toContain("번역가가 연결되지 않은 1건");
+    /* And it says what to do about it, because the table shows a name and the refusal does not. */
+    expect(said).toContain("번역가 교체");
+    expect(said).toContain("번역가가 없는 1건");
   });
 
   test("완료 counts as invoiceable — a settled PO can still be invoiced", () => {
