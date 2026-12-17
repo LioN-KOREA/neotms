@@ -199,7 +199,7 @@ describe("청구 요청 메일 양식 (팀장님 2026-12-07)", () => {
     expect(sig).toContain("김 재 윤");
     expect(sig).toContain("팀장");
     expect(sig).not.toContain("{{");
-    expect(billingMailSubject(base)).toBe("[세금계산서 발행 요청] PRJ_000031 라이온 — 1,000,000원(공급가액)");
+    expect(billingMailSubject(base)).toBe("세금계산서 발행 - 라이온");
   });
 
   test("창: 기본 세금계산서·'선택'·미리보기 버튼, 서버는 화면 메일을 그대로", () => {
