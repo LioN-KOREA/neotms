@@ -23,6 +23,7 @@ import { CalendarGlyph, CalendarPopup } from '@/shared/ui/DateField'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import type { PickerOption } from '@/shared/ui/RecordPicker'
+import { DomFormulaBar } from '@/shared/ui/DomFormulaBar'
 import ui from '@/shared/ui/ui.module.css'
 import { formatMoney } from '@/shared/utils/money'
 import { todayKst } from '@/shared/utils/format'
@@ -373,6 +374,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
    * 지출일자 달력 (팀장님 2026-12-08) — 다른 날짜 칸과 같은 아이콘·같은 석 달 달력(CalendarPopup).
    * 가운데 달이 누른 아이콘 바로 위나 아래에 오게 뜬다.
    */
+  const fxBox = useRef<HTMLDivElement | null>(null)
   const calAnchor = useRef<HTMLElement | null>(null)
   const [calRow, setCalRow] = useState<number | null>(null)
 
@@ -573,11 +575,9 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
           </div>
         </div>
 
-        <div className={ui.fieldWide}>
+        <div className={ui.fieldWide} ref={fxBox}>
+          <DomFormulaBar boxRef={fxBox} />
           <div className={css.formulaBar}>
-            <b>
-              {COLS[active.c]} {active.r + 1}
-            </b>
             <span>엑셀·구글 시트에서 여러 줄을 복사해 붙여넣을 수 있습니다. 한 줄이 PO 한 건으로 등록됩니다. (지출일자 예: 1207, 12/07, 2026-12-07(월)) 칸 오른쪽 아래 네모를 끌면 같은 값 복사 · 행 번호 우클릭으로 행 추가·삭제</span>
             {/* 줄 추가 단추는 위 오른쪽 — 세부작업 표와 같다 */}
             {(

@@ -686,6 +686,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   }
 
   /** 업무 구분 토글 (팀장님 2026-12-14) — 구분을 바꾸고, 그 구분의 기본 작업 종류·진행 상태로 맞춘다. */
+  const [stateTouched, setStateTouched] = useState(false)
   const changeJobType = (value: string) => {
     if (value === form.jobType) return
     setKindSeeded('touched')
@@ -694,7 +695,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
     setForm((prev) => ({
       ...prev,
       workCode: ling ? (prev.workCode === '기타' ? '번역' : prev.workCode) : '기타',
-      jobState: !ling && prev.jobState === JOB_STATE_WAITING && !job ? JOB_STATE_IN_PROGRESS : prev.jobState,
+      // 진행 상태를 손으로 바꾸지 않았다면 구분의 기본값을 따라간다 (QA-03): 번역 = 대기, IMC·MICE = 진행.
+      jobState: job || stateTouched ? prev.jobState : ling ? JOB_STATE_WAITING : JOB_STATE_IN_PROGRESS,
     }))
   }
 
@@ -1415,7 +1417,10 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
               id="job-state"
               className={ui.select}
               value={form.jobState}
-              onChange={(e) => set('jobState', e.target.value)}
+              onChange={(e) => {
+                setStateTouched(true)
+                set('jobState', e.target.value)
+              }}
             >
               {unsetState ? <option value="">{unsetState}</option> : null}
               {codeOptions(JOB_STATES, form.jobState).map((o) => (

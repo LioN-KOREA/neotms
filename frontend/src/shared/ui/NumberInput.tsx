@@ -125,6 +125,8 @@ export function NumberInput({
       onBlur={(e) => {
         keepSelect.current = false
         commitFormula()
+        // 칸을 떠나면 친 그대로(끝의 0·점)가 아니라 정리된 모양으로 — 12345.00 → 12,345 (QA-09, 2026-12-17).
+        setTyped(null)
         rest.onBlur?.(e)
       }}
       onChange={(e) => {

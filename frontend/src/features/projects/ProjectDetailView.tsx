@@ -806,7 +806,7 @@ export function ProjectDetailView() {
                 {/* IMC·MICE 담당PM (팀장님 2026-12-09) — 총괄PM 포함 */}
                 {(project.prjPmExtraNames ?? []).length > 0 ? (
                   <span className={ui.hint} style={{ display: 'block' }}>
-                    담당PM {[project.prjPmName, ...(project.prjPmExtraNames ?? [])].filter(Boolean).join(', ')}
+                    담당PM {[...new Set([project.prjPmName, ...(project.prjPmExtraNames ?? [])].filter(Boolean))].join(', ')}
                   </span>
                 ) : null}
               </span>

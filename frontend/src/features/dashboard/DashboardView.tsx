@@ -275,7 +275,11 @@ export function DashboardView({ role }: DashboardViewProps) {
               />
               {pending.map((row) => (
                 <tr key={row.id}>
-                  <td className={ui.cellMono}>{row.prjCode}</td>
+                  <td className={ui.cellMono}>
+                    <Link className={ui.btnLink} to={`/projects/${row.id}`}>
+                      {row.prjCode}
+                    </Link>
+                  </td>
                   <td>
                     <Link className={ui.btnLink} to={`/projects/${row.id}`}>
                       {row.prjName || '(이름 없음)'}
@@ -454,7 +458,11 @@ export function DashboardView({ role }: DashboardViewProps) {
               />
               {rows.map((row) => (
                 <tr key={row.id}>
-                  <td className={ui.cellMono}>{row.prjCode}</td>
+                  <td className={ui.cellMono}>
+                    <Link className={ui.btnLink} to={`/projects/${row.id}`}>
+                      {row.prjCode}
+                    </Link>
+                  </td>
                   <td>
                     <Link className={ui.btnLink} to={`/projects/${row.id}`}>
                       {row.prjName || '(이름 없음)'}

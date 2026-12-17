@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import type { JobRow } from '@/apis/neotms.types'
+import { CODE_DOMAIN } from '@/apis/neotms.codes'
+import { useCodeNames } from '@/apis/queries/neotms.query'
 import { useDeleteQuote, useQuotes } from '@/apis/quote.api'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { ErrorNotice } from '@/shared/ui/Feedback'
@@ -25,6 +27,9 @@ export function QuotePickModal(props: {
   onNotice: (message: string) => void
 }) {
   const quotes = useQuotes(props.projectId)
+  // 업무 분류는 내부 코드(mice_event)가 아니라 이름으로 (QA-10, 2026-12-17).
+  const categoryName = useCodeNames(CODE_DOMAIN.JOBCAT)
+  const langOf = (j: JobRow): string => langText(j, categoryName)
   const remove = useDeleteQuote()
   const groups = groupJobs(props.jobs)
   const [tab, setTab] = useState<'jobs' | 'groups'>('jobs')
@@ -216,7 +221,8 @@ export function QuotePickModal(props: {
 }
 
 /** 언어 — 출발어 → 도착어, 비언어 작업은 업무 분류. */
-const langOf = (j: JobRow): string => (j.jobSlang || j.jobElang ? `${j.jobSlang ?? '?'} → ${j.jobElang ?? '?'}` : (j.jobCategory ?? '-'))
+const langText = (j: JobRow, categoryName: (code: string | null | undefined) => string): string =>
+  j.jobSlang || j.jobElang ? `${j.jobSlang ?? '?'} → ${j.jobElang ?? '?'}` : j.jobCategory ? categoryName(j.jobCategory) || j.jobCategory : '-'
 /** 물량 — 세 자리 쉼표, 소수는 0 이 아닐 때만 + 단위. */
 const volumeOf = (j: JobRow): string => (j.jobVolume ? `${tidyNumber(j.jobVolume)} ${j.unitCode ?? ''}`.trim() : '-')
 /** 시작일 → 마감일 — `12. 01(월) → 12. 05(금)`, 없는 쪽은 '-'. */

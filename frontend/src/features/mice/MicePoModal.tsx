@@ -20,6 +20,7 @@ import { CalendarGlyph, CalendarPopup } from '@/shared/ui/DateField'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import type { PickerOption } from '@/shared/ui/RecordPicker'
+import { DomFormulaBar } from '@/shared/ui/DomFormulaBar'
 import ui from '@/shared/ui/ui.module.css'
 import { formatMoney } from '@/shared/utils/money'
 import { todayKst } from '@/shared/utils/format'
@@ -260,6 +261,7 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
   })
 
   /* 지출일자 달력 — 다른 날짜 칸과 같은 석 달 달력. */
+  const fxBox = useRef<HTMLDivElement | null>(null)
   const calAnchor = useRef<HTMLElement | null>(null)
   const [calRow, setCalRow] = useState<number | null>(null)
 
@@ -475,11 +477,9 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
           </div>
         </div>
 
-        <div className={ui.fieldWide}>
+        <div className={ui.fieldWide} ref={fxBox}>
+          <DomFormulaBar boxRef={fxBox} />
           <div className={css.formulaBar}>
-            <b>
-              {COLS[active.c]} {active.r + 1}
-            </b>
             <span>
               한 줄이 PO 한 건으로 등록됩니다. 대분류·소분류는 작업의 세부작업에서 고르거나 직접 입력 · 지출일자는 어떤 모양이든(1210, 12/10, 2026-12-10) · 결제방식은 꼭 고르기 · 엑셀에서 여러 칸 붙여넣기 ·
               행 번호 우클릭으로 행 추가·삭제
