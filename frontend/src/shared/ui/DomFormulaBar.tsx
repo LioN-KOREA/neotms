@@ -37,11 +37,14 @@ export function DomFormulaBar(props: { boxRef: RefObject<HTMLElement | null> }) 
     root.addEventListener('input', onChange)
     root.addEventListener('change', onChange)
     root.addEventListener('focusout', onChange)
+    // 실행취소·다시 실행(Ctrl+Z/Y)은 input 이벤트 없이 값을 바꾸므로 키를 누른 뒤에도 다시 읽는다.
+    root.addEventListener('keyup', onChange)
     return () => {
       root.removeEventListener('focusin', onFocus)
       root.removeEventListener('input', onChange)
       root.removeEventListener('change', onChange)
       root.removeEventListener('focusout', onChange)
+    root.removeEventListener('keyup', onChange)
     }
   }, [props.boxRef])
 
