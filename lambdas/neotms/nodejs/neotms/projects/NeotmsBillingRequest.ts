@@ -12,14 +12,15 @@
 //   * 금액은 공급가(원화). 청구할 수 있는 금액 = 매출액 − 선결제 소진액 − 이미 한 요청(반려 제외).
 
 import * as v from "valibot";
-import { param, pgExecute, pgQuery, pgTransaction, readId, readMoney, readText, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
+import { param, pgExecute, pgQuery, pgTransaction, readBool, readId, readMoney, readText, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { NEOTMS_PERMISSION_BILLING_REQUEST_READ, NEOTMS_PERMISSION_SETTLEMENT_READ, NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT, NEOTMS_USER_ATTRIBUTE_SUPERUSER } from "../../auth/NeotmsAuthorities.js";
 import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
 import { DateSchema, MoneySchema } from "../neotms.schemas.js";
-import { hiworksLogin, hiworksSendEmail } from "../handover/HiworksClient.js";
+import { hiworksLogin, hiworksSendEmail, type HiworksAttachmentSource } from "../handover/HiworksClient.js";
+import { openS3ObjectStream } from "../../utils/NeotmsS3Objects.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import { NeotmsEnv } from "../../env/NeotmsEnv.js";
 
@@ -27,12 +28,13 @@ export const REQUEST_METHODS = ["세금계산서", "나라빌", "현금영수증
 export const REQUEST_STATES = ["요청", "발행", "입금", "반려"] as const;
 const SYSADMIN_ROLE = "NEOTMS_SYSADMIN";
 const SALES_ROLE = "SALES_MGR";
+const L10N_ROLE = "L10N";
 
 type Who = Pick<NeotmsCaller, "roleCode" | "attributes" | "isSuperuser">;
 export const isAdmin = (who: Who): boolean =>
   who.roleCode === SYSADMIN_ROLE || who.isSuperuser || who.attributes.has(NEOTMS_USER_ATTRIBUTE_SUPERUSER);
-/** [청구] 버튼 — 영업담당 역할의 모든 사람과 시스템관리자 (팀장님 2026-12-04). */
-export const mayRequestBilling = (who: Who): boolean => isAdmin(who) || who.roleCode === SALES_ROLE;
+/** [청구 요청] 버튼 — 영업담당 역할의 모든 사람·L10N 역할(2026-12-17)·시스템관리자 (팀장님 2026-12-04). */
+export const mayRequestBilling = (who: Who): boolean => isAdmin(who) || who.roleCode === SALES_ROLE || who.roleCode === L10N_ROLE;
 /** 결제 > 청구요청 — 경영지원부와 시스템관리자. */
 export const mayProcessBilling = (who: Who): boolean => isAdmin(who) || who.attributes.has(NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT);
 /**
@@ -43,7 +45,7 @@ export const mayProcessBilling = (who: Who): boolean => isAdmin(who) || who.attr
 export const mayHandleBillingRequests = (who: NeotmsCaller): boolean => isAdmin(who) || who.permissions.has(NEOTMS_PERMISSION_BILLING_REQUEST_READ);
 export const mayHandleSettlements = (who: NeotmsCaller): boolean => isAdmin(who) || who.permissions.has(NEOTMS_PERMISSION_SETTLEMENT_READ);
 
-const FORBIDDEN_REQUEST: ResponseData<string> = { status: 403, body: "청구 요청은 영업담당과 시스템관리자만 할 수 있습니다." };
+const FORBIDDEN_REQUEST: ResponseData<string> = { status: 403, body: "청구 요청은 영업담당·L10N 과 시스템관리자만 할 수 있습니다." };
 const FORBIDDEN_PROCESS: ResponseData<string> = { status: 403, body: "청구 요청 권한이 없습니다. 시스템관리자에게 역할 관리에서 권한을 받아 주세요." };
 
 const MailList = (max: number) =>
@@ -66,6 +68,10 @@ export const BillingRequestCreateSchema = v.object({
   recipients: v.optional(MailList(20), []),
   cc: v.optional(MailList(30), []),
   bcc: v.optional(MailList(30), []),
+  /** 영세율 청구 (팀장님 2026-12-17, db/049) — 금액은 공급가로 저장하고 세액을 붙이지 않는다. */
+  vatZero: v.optional(v.boolean()),
+  /** 메일 첨부 (팀장님 2026-12-17) — billing/<프로젝트 id>/ 아래 S3 키만 받는다 (프로젝트 청구 업로드와 같은 길). */
+  files: v.optional(v.pipe(v.array(v.object({ key: v.pipe(v.string(), v.startsWith("billing/"), v.maxLength(600)), name: v.pipe(v.string(), v.maxLength(300)) })), v.maxLength(10)), []),
 });
 export type BillingRequestCreate = v.InferOutput<typeof BillingRequestCreateSchema>;
 
@@ -85,6 +91,8 @@ export type BillingRequestRow = {
   method: string;
   amount: string;
   vat: string;
+  /** 영세율 요청 — true 면 vat 는 0 (db/049). */
+  vatZero: boolean;
   dueDay: string | null;
   memo: string | null;
   requestedName: string | null;
@@ -116,7 +124,7 @@ export type BillingRequestRow = {
 /* 부가세 = 청구액 × (그 프로젝트 작업 세액 합 / 공급가 합). 작업이 없으면 10%. 원 단위 반올림. */
 const ROW_SQL = `
   SELECT r.id, r.state, r.method, r.amount,
-         ROUND(r.amount * COALESCE(neotms_project_sales_vat(p.id) / NULLIF(neotms_project_sales_total(p.id), 0), 0.1)) AS vat,
+         CASE WHEN r.vat_zero THEN 0 ELSE ROUND(r.amount * COALESCE(neotms_project_sales_vat(p.id) / NULLIF(neotms_project_sales_total(p.id), 0), 0.1)) END AS vat, r.vat_zero,
          to_char(r.due_day, 'YYYY-MM-DD') AS due_day, r.memo, r.requested_name,
          to_char(r.requested_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') AS requested_at,
          to_char(r.issued_day, 'YYYY-MM-DD') AS issued_day, r.issue_no, r.issued_by,
@@ -139,6 +147,7 @@ const toRow = (r: SqlRow): BillingRequestRow => ({
   method: readText(r, "method") ?? "",
   amount: readMoney(r, "amount") ?? "0",
   vat: readMoney(r, "vat") ?? "0",
+  vatZero: readBool(r, "vat_zero") === true,
   dueDay: readText(r, "due_day"),
   memo: readText(r, "memo"),
   requestedName: readText(r, "requested_name"),
@@ -233,8 +242,8 @@ const ProjectLockOps = (projectId: string): SqlOps<{ due: number; requested: num
 
 const RequestInsertOps = (projectId: string, input: BillingRequestCreate, caller: NeotmsCaller): SqlOps<string | null> => ({
   sql: `
-    INSERT INTO billing_request (project_id, method, amount, due_day, memo, requested_by, requested_name)
-    VALUES (:project_id, :method, :amount, :due_day, :memo, :staff_id, :name)
+    INSERT INTO billing_request (project_id, method, amount, due_day, memo, requested_by, requested_name, vat_zero)
+    VALUES (:project_id, :method, :amount, :due_day, :memo, :staff_id, :name, :vat_zero)
     RETURNING id`,
   parameters: [
     param("project_id", projectId, "id"),
@@ -244,6 +253,7 @@ const RequestInsertOps = (projectId: string, input: BillingRequestCreate, caller
     param("memo", input.memo || null),
     param("staff_id", caller.staffId, "id"),
     param("name", caller.name || caller.mgrId),
+    param("vat_zero", input.vatZero === true, "bool"),
   ],
   mapper: (rows) => (rows[0] ? readId(rows[0], "id") : null),
 });
@@ -308,7 +318,39 @@ export function composeBillingRequestMail(r: BillingRequestRow, requester: strin
 
 /* -------------------------------------------------------------------------- */
 
-export type BillingRequestCreated = { request: BillingRequestRow; mail: { sent: boolean; recipients: string[]; error?: string } | null };
+/**
+ * 청구 요청 메일 첨부 (팀장님 2026-12-17) — S3 에 이미 올라간 파일을 하이웍스 메일에 붙인다.
+ * 키는 `billing/<프로젝트 id>/` 아래만, 없는 파일은 건너뛴다. 순수 필터는 `ownMailFiles` (시험용).
+ */
+export function ownMailFiles(projectId: string, files: readonly { key: string; name: string }[]): { key: string; name: string }[] {
+  const prefix = `billing/${projectId}/`;
+  return files.filter((f) => f.key.startsWith(prefix) && !f.key.includes(".."));
+}
+
+async function mailAttachments(projectId: string, files: readonly { key: string; name: string }[]): Promise<HiworksAttachmentSource[]> {
+  const bucket = NeotmsEnv.NEOTMS_ATTACHMENT_BUCKET_NAME;
+  const out: HiworksAttachmentSource[] = [];
+  if (!bucket) return out;
+  for (const f of ownMailFiles(projectId, files)) {
+    const head = await openS3ObjectStream(bucket, f.key);
+    if (!head) continue;
+    // 크기를 알려고 연 몸통은 닫고, 실제 첨부 때 다시 연다 (HiworksAttachmentSource.open 은 늦게 연다).
+    head.body.destroy();
+    out.push({
+      fileName: f.name,
+      contentType: head.contentType,
+      size: head.size,
+      open: async () => {
+        const again = await openS3ObjectStream(bucket, f.key);
+        if (!again) throw new Error("billing mail attachment vanished");
+        return again.body;
+      },
+    });
+  }
+  return out;
+}
+
+export type BillingRequestCreated ={ request: BillingRequestRow; mail: { sent: boolean; recipients: string[]; error?: string } | null };
 
 export async function createBillingRequest(
   caller: NeotmsCaller,
@@ -358,8 +400,10 @@ export async function createBillingRequest(
           } else {
             const fallback = composeBillingRequestMail(request, caller.name || caller.mgrId, NeotmsEnv.NEOTMS_PUBLIC_BASE_URL.replace(/\/+$/, ""));
             const m = input.mailHtml?.trim() ? { subject: input.mailSubject || fallback.subject, html: input.mailHtml } : fallback;
+            // 첨부 — 이 프로젝트 폴더(billing/<id>/) 의 파일만 (다른 프로젝트 키를 끼워 넣지 못하게).
+            const files = await mailAttachments(projectId, input.files ?? []);
             // hiworksSendEmail 인자 순서는 (받는 사람, 숨은 참조, 참조).
-            const sent = await hiworksSendEmail(signedIn.result, recipients, input.bcc ?? [], input.cc ?? [], m.subject, m.html);
+            const sent = await hiworksSendEmail(signedIn.result, recipients, input.bcc ?? [], input.cc ?? [], m.subject, m.html, files);
             mail = sent.status === 200 ? { sent: true, recipients } : { sent: false, recipients, error: `하이웍스가 발송을 거절했습니다 (HTTP ${String(sent.status)}).` };
           }
         }

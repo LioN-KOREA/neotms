@@ -25,3 +25,6 @@ export function defaultCorpPrefix(imcOrMice: boolean): ProjectCorpPrefix {
 export function corpNameOf(prefix: string | null | undefined): string | null {
   return PROJECT_CORPS.find((c) => c.prefix === prefix)?.name ?? null
 }
+
+/** L10N 역할 새 프로젝트의 기본 법인 — LioNKOREA (팀장님 2026-12-17). */
+export const L10N_CORP_PREFIX: ProjectCorpPrefix = 'LPJ'

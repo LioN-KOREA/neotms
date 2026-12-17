@@ -52,7 +52,7 @@ import { finalizeMiceRows } from '@/features/mice/miceCalc'
 import { periodsFromJob, periodSpan, periodsToSave, type PeriodLine } from '@/features/mice/jobPeriods'
 import { isImcUser, isMiceUser } from '@/shared/permissions'
 import { isMiceRole, MICE_ROLE_NAME } from '@/features/projects/miceForm'
-import { useMyPmPrefs, useSaveImcVat } from '@/apis/pmsheet.api'
+import { useMyPmPrefs, useSaveImcVat, useSaveViewTimes } from '@/apis/pmsheet.api'
 import { PrepayField } from '@/features/prepayments/PrepayPicker'
 import { prepayShortNotice, type PrepayPick } from '@/features/prepayments/prepayMath'
 import { askConfirmText } from '@/shared/ui/dialogs'
@@ -588,6 +588,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
     }))
   }
   const myPrefs = useMyPmPrefs()
+  const saveJobTimes = useSaveViewTimes('jobTimes')
   const saveImcVat = useSaveImcVat()
   const imcVatPref = myPrefs.data?.view?.imcVat
   const [vatSeeded, setVatSeeded] = useState(!!job || !!groupList)
@@ -1521,6 +1522,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
               value: form.jobSdayTime,
               onChange: (v) => set('jobSdayTime', v),
               ariaLabel: '시작 시각',
+              presets: myPrefs.data?.view?.jobTimes,
+              onPresetsChange: (next) => saveJobTimes.mutate(next),
             }}
           />
 
@@ -1534,6 +1537,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
               value: form.jobEdayTime,
               onChange: (v) => set('jobEdayTime', v),
               ariaLabel: imcForm ? '완료 시각' : '납기 시각',
+              presets: myPrefs.data?.view?.jobTimes,
+              onPresetsChange: (next) => saveJobTimes.mutate(next),
             }}
           />
         </div>

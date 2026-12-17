@@ -23,6 +23,7 @@ import {
   NEOTMS_PERMISSION_REPORT_READ,
   NEOTMS_PERMISSION_ROLE_ADMIN,
   NEOTMS_PERMISSION_ERROR_REPORT_READ,
+  NEOTMS_PERMISSION_PROJECT_BILLING_READ,
   NEOTMS_PERMISSION_SETTLEMENT_READ,
   NEOTMS_PERMISSION_STAFF_READ,
   NEOTMS_PERMISSION_TRANSLATOR_READ,
@@ -47,6 +48,7 @@ import { PoPaymentView } from '@/features/payment/PoPaymentView'
 import { ProjectDetailView } from '@/features/projects/ProjectDetailView'
 import { ProjectsView } from '@/features/projects/ProjectsView'
 import { InvoiceSubmissionsView } from '@/features/invoices/InvoiceSubmissionsView'
+import { ProjectBillingView } from '@/features/projects/ProjectBillingView'
 import { PurchaseOrdersView } from '@/features/purchaseorders/PurchaseOrdersView'
 import { ReportsView } from '@/features/reports/ReportsView'
 import { RolesView } from '@/features/roles/RolesView'
@@ -200,6 +202,15 @@ export const neotmsRouter = createBrowserRouter([
         element: (
           <RequireMenu permission={NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ}>
             <InvoiceSubmissionsView />
+          </RequireMenu>
+        ),
+      },
+      {
+        /* 프로젝트 청구 (팀장님 2026-12-17, db/049). */
+        path: 'project-billing',
+        element: (
+          <RequireMenu permission={NEOTMS_PERMISSION_PROJECT_BILLING_READ}>
+            <ProjectBillingView />
           </RequireMenu>
         ),
       },

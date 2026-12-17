@@ -104,7 +104,7 @@ export function pdfFileName(...parts: readonly (string | null | undefined)[]): s
  * 스타일을 읽어 그리므로, `display: none` 인 요소는 폭 0 으로 잡혀 백지 한 장이 나온다 — 그래서
  * `PrintDocModal` 은 탭처럼 숨기지 않고 **서식을 교체**한다.
  */
-export async function savePdfFromElement(el: HTMLElement, fileName: string): Promise<void> {
+async function buildPdf(el: HTMLElement): Promise<jsPDF> {
   const canvas = await html2canvas(el, {
     scale: CANVAS_SCALE,
     /*
@@ -161,5 +161,17 @@ export async function savePdfFromElement(el: HTMLElement, fileName: string): Pro
     top += sliceHeight
   }
 
+  return pdf
+}
+
+/** `el` 을 A4 PDF 로 떠서 내려받는다. 호출 조건은 `buildPdf` 와 같다 — 화면에 붙어 보이는 상태. */
+export async function savePdfFromElement(el: HTMLElement, fileName: string): Promise<void> {
+  const pdf = await buildPdf(el)
   pdf.save(fileName)
+}
+
+/** 같은 서식을 파일로 내려받지 않고 Blob 으로 돌려준다 — 여러 PO 를 zip 으로 묶을 때 쓴다 (팀장님 2026-12-17). */
+export async function pdfBlobFromElement(el: HTMLElement): Promise<Blob> {
+  const pdf = await buildPdf(el)
+  return pdf.output('blob')
 }

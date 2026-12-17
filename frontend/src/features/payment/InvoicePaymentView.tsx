@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { useInvoices, useProfile } from '@/apis/queries/neotms.query'
 import { useDeleteInvoice } from '@/apis/queries/neotms.mutation'
 import { codeOptions, COIN_CODES, INVOICE_STATES, MONEY_STATES } from '@/apis/neotms.codes'
@@ -15,14 +15,14 @@ import { Amount } from '@/shared/ui/Amount'
 import { ErrorNotice, LoadMore, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { Icon } from '@/shared/ui/Icon'
 import { StatusChip } from '@/shared/ui/StatusChip'
-import { dateKstOffsetDays, formatDate } from '@/shared/utils/format'
+import { addDays, dateKstOffsetDays, dayOfThisMonthKst, formatDate, todayKst } from '@/shared/utils/format'
 import { decimalSum } from '@/shared/utils/money'
 import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
 import ui from '@/shared/ui/ui.module.css'
 import { InvoiceFormModal } from './InvoiceFormModal'
 import { InvoicePrintModal } from './print/InvoicePrintModal'
-import { DateTextInput } from '@/shared/ui/DateField'
+import { DateField } from '@/shared/ui/DateField'
 import { askConfirmText } from '@/shared/ui/dialogs'
 import { mayProcessBilling } from '@/shared/billingAccess'
 import { SubmittedInvoicesCard } from './SubmittedInvoicesCard'
@@ -58,7 +58,7 @@ import { SubmittedInvoicesCard } from './SubmittedInvoicesCard'
  * `PoPaymentView` 의 머리글에 한 번만 적어 두었다.
  */
 
-const FILTER_KEYS = ['q', 'state', 'money', 'coin', 'basis', 'from', 'to'] as const
+const FILTER_KEYS = ['q', 'field', 'state', 'money', 'coin', 'basis', 'from', 'to'] as const
 
 /** '전체' 를 나타내는 주소 값. `PoPaymentView` 의 `FILTER_ALL` 과 같은 이유로 빈 값이 아니다. */
 const FILTER_ALL = 'all'
@@ -84,6 +84,7 @@ const DEFAULT_TO = dateKstOffsetDays(30)
  */
 const DEFAULTS = {
   q: '',
+  field: '',
   state: '',
   money: '',
   coin: '',
@@ -110,6 +111,7 @@ export function InvoicePaymentView() {
     ? DEFAULTS
     : {
         q: filters.q,
+        field: filters.field,
         state: filters.state,
         money: filters.money,
         coin: filters.coin,
@@ -133,6 +135,7 @@ export function InvoicePaymentView() {
   const invoicesQuery = useInvoices({
     limit: LIST_PAGE_SIZE,
     q: chosen.q || undefined,
+    searchField: chosen.q && (chosen.field === 'code' || chosen.field === 'translator') ? chosen.field : undefined,
     invState: chosen.state || undefined,
     moneyState: chosen.money || undefined,
     coinCode: chosen.coin || undefined,
@@ -165,6 +168,43 @@ export function InvoicePaymentView() {
     recent.record(draft.q)
     setFilters(draft)
   }
+
+  /* 날짜 단추 (팀장님 2026-12-17, PO 목록과 같은 입력부) — 부터: 오늘·+1·1일·16일 / 까지: 오늘·+1·15일·말일. n일은 누른 칸의 달 기준. */
+  const plusOne = (v: string) => addDays(v || todayKst(), 1)
+  const half = (first: boolean, base: string) => {
+    const b = /^\d{4}-\d{2}-\d{2}$/.test(base) ? base : todayKst()
+    return { from: dayOfThisMonthKst(first ? 1 : 16, b), to: dayOfThisMonthKst(first ? 15 : 'last', b) }
+  }
+  const [flash, setFlash] = useState<{ first: boolean } | null>(null)
+  useEffect(() => {
+    if (!flash) return
+    const t = window.setTimeout(() => setFlash(null), 800)
+    return () => window.clearTimeout(t)
+  }, [flash])
+  const pairTo = (first: boolean) => (v: string) => {
+    setFlash({ first })
+    const h = half(first, v)
+    setDraft((p) => ({ ...p, to: h.to }))
+    return h.from
+  }
+  const pairFrom = (first: boolean) => (v: string) => {
+    setFlash({ first })
+    const h = half(first, v)
+    setDraft((p) => ({ ...p, from: h.from }))
+    return h.to
+  }
+  const fromQuick = [
+    { label: '오늘', pick: () => todayKst() },
+    { label: '+1', pick: plusOne },
+    { label: '1일', pick: pairTo(true) },
+    { label: '16일', pick: pairTo(false) },
+  ]
+  const toQuick = [
+    { label: '오늘', pick: () => todayKst() },
+    { label: '+1', pick: plusOne },
+    { label: '15일', pick: pairFrom(true) },
+    { label: '말일', pick: pairFrom(false) },
+  ]
 
   /** '기본 조건으로' — `PoPaymentView` 의 `onReset` 과 같은 뜻이다. */
   const onReset = () => {
@@ -217,41 +257,88 @@ export function InvoicePaymentView() {
 
       <div className={ui.card}>
         <div className={ui.cardHeader}>
-          <span>{rows.length}건 표시</span>
+          <span>내부 생성 인보이스 검토 ({rows.length}건)</span>
           <span className={ui.spacer} />
           <span className={ui.hint}>
             표시된 {cost.counted}건 PO 원가 합계 <Amount value={cost.total} kind="cost" />
           </span>
         </div>
 
-        <form className={ui.filterBar} onSubmit={onSearch}>
+        <form className={`${ui.filterBar} ${ui.poSearchBar}`} onSubmit={onSearch}>
+          {/* 기간 기준 토글 — 맨 왼쪽, 밑에 [기본 조건으로] (팀장님 2026-12-17) */}
           <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="inv-q">
-              검색어
-            </label>
-            <input
-              id="inv-q"
-              className={`${ui.input} ${ui.searchInput}`}
-              type="search"
-              placeholder="인보이스 코드 · 번역가"
-              value={draft.q}
-              onChange={(e) => setDraft((p) => ({ ...p, q: e.target.value }))}
-              list="inv-q-recent"
-              autoComplete="off"
-            />
-            <RecentSearchHints id="inv-q-recent" recent={recent} />
+            <span className={ui.label}>기간 기준</span>
+            <span className={ui.kindStack}>
+              <span className={ui.jobTabs} role="group" aria-label="기간 기준">
+                {PERIOD_BASES.map((b) => (
+                  <button
+                    key={b.value}
+                    type="button"
+                    className={`${ui.jobTab} ${draft.basis === b.value ? ui.jobTabOn : ''}`}
+                    aria-pressed={draft.basis === b.value}
+                    onClick={() => setDraft((p) => ({ ...p, basis: b.value }))}
+                  >
+                    {b.label}
+                  </button>
+                ))}
+              </span>
+              <button type="button" className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm} ${ui.kindReset}`} onClick={onReset} title={activeCount > 0 ? `걸린 조건 ${String(activeCount)}개를 모두 풉니다` : '검색 조건을 처음 상태로'}>
+                검색 조건 초기화
+              </button>
+            </span>
           </div>
 
+          {/* '전체 기간' 이면 날짜 칸을 그리지 않는다 — 날짜 칸은 PO 목록과 같은 입력부(달력 아이콘 + 오늘·+1·1일·16일 / 오늘·+1·15일·말일). */}
+          {draft.basis === FILTER_ALL ? null : (
+            <div className={ui.poDateRange}>
+              <DateField id="inv-f-from" label={`${draft.basis === 'paid' ? '지급일' : '발행일'} 범위`} value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} quick={fromQuick} flash={flash ? (flash.first ? '1일' : '16일') : null} />
+              <DateField id="inv-f-to" label="까지" quietLabel value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} quick={toQuick} flash={flash ? (flash.first ? '15일' : '말일') : null} />
+            </div>
+          )}
+
+          {/* 검색어 — 위에 [인보이스 코드|번역가] 토글(다시 누르면 전체), 그 밑에 검색창 */}
+          <div className={ui.filterField}>
+            <span className={ui.label}>검색어</span>
+            <div className={ui.searchStack}>
+              <span className={ui.jobTabs} role="group" aria-label="검색 열 (다시 누르면 전체)">
+                {(
+                  [
+                    ['code', '인보이스 코드'],
+                    ['translator', '번역가'],
+                  ] as const
+                ).map(([value, name]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`${ui.jobTab} ${draft.field === value ? ui.jobTabOn : ''}`}
+                    aria-pressed={draft.field === value}
+                    onClick={() => setDraft((p) => ({ ...p, field: p.field === value ? '' : value }))}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </span>
+              <input
+                id="inv-q"
+                aria-label="검색어"
+                className={`${ui.input} ${ui.searchInput}`}
+                type="search"
+                placeholder={draft.field === 'code' ? '인보이스 코드' : draft.field === 'translator' ? '번역가' : '인보이스 코드 · 번역가'}
+                value={draft.q}
+                onChange={(e) => setDraft((p) => ({ ...p, q: e.target.value }))}
+                list="inv-q-recent"
+                autoComplete="off"
+              />
+              <RecentSearchHints id="inv-q-recent" recent={recent} />
+            </div>
+          </div>
+
+          {/* 발행 상태·지급·통화 — 검색어 오른쪽 */}
           <div className={ui.filterField}>
             <label className={ui.label} htmlFor="inv-f-state">
               발행 상태
             </label>
-            <select
-              id="inv-f-state"
-              className={ui.select}
-              value={draft.state}
-              onChange={(e) => setDraft((p) => ({ ...p, state: e.target.value }))}
-            >
+            <select id="inv-f-state" className={ui.select} value={draft.state} onChange={(e) => setDraft((p) => ({ ...p, state: e.target.value }))}>
               <option value="">전체</option>
               {codeOptions(INVOICE_STATES, draft.state).map((o) => (
                 <option key={o.value} value={o.value}>
@@ -265,12 +352,7 @@ export function InvoicePaymentView() {
             <label className={ui.label} htmlFor="inv-f-money">
               지급
             </label>
-            <select
-              id="inv-f-money"
-              className={ui.select}
-              value={draft.money}
-              onChange={(e) => setDraft((p) => ({ ...p, money: e.target.value }))}
-            >
+            <select id="inv-f-money" className={ui.select} value={draft.money} onChange={(e) => setDraft((p) => ({ ...p, money: e.target.value }))}>
               <option value="">전체</option>
               {codeOptions(MONEY_STATES, draft.money).map((o) => (
                 <option key={o.value} value={o.value}>
@@ -284,12 +366,7 @@ export function InvoicePaymentView() {
             <label className={ui.label} htmlFor="inv-f-coin">
               통화
             </label>
-            <select
-              id="inv-f-coin"
-              className={ui.select}
-              value={draft.coin}
-              onChange={(e) => setDraft((p) => ({ ...p, coin: e.target.value }))}
-            >
+            <select id="inv-f-coin" className={ui.select} value={draft.coin} onChange={(e) => setDraft((p) => ({ ...p, coin: e.target.value }))}>
               <option value="">전체</option>
               {codeOptions(COIN_CODES, draft.coin).map((o) => (
                 <option key={o.value} value={o.value}>
@@ -299,48 +376,11 @@ export function InvoicePaymentView() {
             </select>
           </div>
 
-          <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="inv-f-basis">
-              기간 기준
-            </label>
-            <select
-              id="inv-f-basis"
-              className={ui.select}
-              value={draft.basis}
-              onChange={(e) => setDraft((p) => ({ ...p, basis: e.target.value }))}
-            >
-              {PERIOD_BASES.map((b) => (
-                <option key={b.value} value={b.value}>
-                  {b.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/* '전체 기간' 이면 날짜 칸을 그리지 않는다 — `PoPaymentView` 의 같은 자리 주석 참고. */}
-          {draft.basis === FILTER_ALL ? null : (
-            <div className={ui.filterField}>
-              <label className={ui.label} htmlFor="inv-f-from">
-                {draft.basis === 'paid' ? '지급일' : '발행일'} 범위
-              </label>
-              <div className={ui.inputRow}>
-                <DateTextInput id="inv-f-from" value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} />
-                <DateTextInput ariaLabel={`${draft.basis === 'paid' ? '지급일' : '발행일'} 종료`} value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} />
-              </div>
-            </div>
-          )}
-
           <div className={ui.spacer} />
 
           <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
             조회
           </button>
-          {activeCount > 0 ? (
-            <button type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={onReset}>
-              기본 조건으로 ({activeCount})
-            </button>
-          ) : null}
-
           {rangeReversed ? (
             <p className={`${ui.filterNote} ${ui.hintWarn}`}>
               기간 시작이 종료보다 뒤입니다. 이대로 조회하면 결과가 항상 비어 있습니다.

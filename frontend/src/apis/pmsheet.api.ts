@@ -143,6 +143,10 @@ export interface PmViewPref {
   merges?: Record<string, string>
   /** PO 창 시간 단추 두 개 'HH:MM' (나만 적용, 팀장님 2026-12-16). */
   poTimes?: string[]
+  /** 작업 등록 창 시간 단추 두 개 'HH:MM' (나만 적용, 화면마다 따로 — 팀장님 2026-12-17). */
+  jobTimes?: string[]
+  /** 프로젝트 등록 창 시간 단추 두 개 'HH:MM' (나만 적용, 화면마다 따로 — 팀장님 2026-12-17). */
+  prjTimes?: string[]
   /** 품의 기안·지출결의서 창의 자주 쓰는 결재선 (나만 적용, 팀장님 2026-12-14). */
   approvalFav?: ApprovalFavorite[]
   /** 별도 관리 프로젝트 라벨 (팀장님 2026-11-30). 묶음의 시작·끝 자리는 행(작업 id·빈 줄 표시)이 정한다. */
@@ -505,6 +509,21 @@ export function useSavePoTimes() {
     },
     onMutate: (poTimes) => {
       qc.setQueryData<PmPrefs>(myPrefsKey, (old) => ({ ...(old ?? {}), view: { ...(old?.view ?? {}), poTimes } }))
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: pmKeys.all }),
+  })
+}
+
+/** 작업·프로젝트 창 시간 단추 저장 — PO 창과 같은 방식, 화면마다 다른 열쇠(팀장님 2026-12-17). */
+export function useSaveViewTimes(key: 'jobTimes' | 'prjTimes') {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: async (times: string[]) => {
+      const fresh = await fetchMyPmPrefs()
+      await writePmPref(undefined, 'view', { ...(fresh.view ?? {}), [key]: times })
+    },
+    onMutate: (times) => {
+      qc.setQueryData<PmPrefs>(myPrefsKey, (old) => ({ ...(old ?? {}), view: { ...(old?.view ?? {}), [key]: times } }))
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: pmKeys.all }),
   })

@@ -19,7 +19,7 @@ import type { PickerOption } from '@/shared/ui/RecordPicker'
 import { formatDate, todayKst, toDateInputValue } from '@/shared/utils/format'
 import { decimalSum, formatMoney, krwToShow, toDecimalInput } from '@/shared/utils/money'
 import ui from '@/shared/ui/ui.module.css'
-import { DateTextInput } from '@/shared/ui/DateField'
+import { DateField } from '@/shared/ui/DateField'
 import { NumberInput } from '@/shared/ui/NumberInput'
 
 /**
@@ -317,43 +317,80 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
           )}
         </div>
 
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="inv-day">
-            발행일
-          </label>
-          <DateTextInput id="inv-day" value={form.invDay} onChange={(v) => set('invDay', v)} />
+        {/*
+         * 1행 — 발행일·지급 예정일·실지급일 (팀장님 2026-12-17). 날짜 칸은 공용 DateField: 달력 아이콘 + 밑에 오늘 +2 +4 +7.
+         * 2행 — 통화·지급 구분. 3행 — 지급액·지급 세액·Sub Total·Tax. 발행 상태·지급은 그 아래 한 줄.
+         */}
+        <div className={ui.fieldWide} style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '10px 14px', alignItems: 'start' }}>
+          <DateField id="inv-day" label="발행일" value={form.invDay} onChange={(v) => set('invDay', v)} disabled={pending} />
+          <DateField id="inv-mo-pday" label="지급 예정일" value={form.invMoPday} onChange={(v) => set('invMoPday', v)} disabled={pending}>
+            <span className={ui.hint}>인보이스의 PAYMENT DATE 줄에 인쇄됩니다.</span>
+          </DateField>
+          <DateField id="inv-mo-day" label="실지급일" value={form.invMoDay} onChange={(v) => set('invMoDay', v)} disabled={pending} />
         </div>
 
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="inv-coin">
-            통화
-          </label>
-          <select
-            id="inv-coin"
-            className={ui.select}
-            value={form.coinCode}
-            onChange={(e) => set('coinCode', e.target.value)}
-          >
-            <option value="">선택 없음</option>
-            {codeOptions(COIN_CODES, form.coinCode).map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-          <span className={ui.hint}>번역가가 청구한 통화입니다.</span>
+        <div className={ui.fieldWide} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px 14px', alignItems: 'start' }}>
+          <div className={ui.field}>
+            <label className={ui.label} htmlFor="inv-coin">
+              통화
+            </label>
+            <select id="inv-coin" className={ui.select} value={form.coinCode} onChange={(e) => set('coinCode', e.target.value)}>
+              <option value="">선택 없음</option>
+              {codeOptions(COIN_CODES, form.coinCode).map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+            <span className={ui.hint}>번역가가 청구한 통화입니다.</span>
+          </div>
+          <div className={ui.field}>
+            <label className={ui.label} htmlFor="inv-mo-gubun">
+              지급 구분
+            </label>
+            <input id="inv-mo-gubun" className={ui.input} value={form.invMoGubun} onChange={(e) => set('invMoGubun', e.target.value)} />
+          </div>
+        </div>
+
+        <div className={ui.fieldWide} style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '10px 14px', alignItems: 'start' }}>
+          <div className={ui.field}>
+            <label className={ui.label} htmlFor="inv-mo-sum">
+              지급액 ({coin})
+            </label>
+            <NumberInput id="inv-mo-sum" value={form.invMoSum} onValueChange={(v) => set('invMoSum', v)} />
+          </div>
+          <div className={ui.field}>
+            <label className={ui.label} htmlFor="inv-mo-tax">
+              지급 세액 ({coin})
+            </label>
+            <NumberInput id="inv-mo-tax" value={form.invMoTax} onValueChange={(v) => set('invMoTax', v)} />
+          </div>
+          <div className={ui.field}>
+            <label className={ui.label} htmlFor="inv-sum">
+              Sub Total ({coin})
+            </label>
+            <NumberInput id="inv-sum" value={form.invSum} onValueChange={(v) => set('invSum', v)} />
+            <span className={ui.hint}>청구한 금액 그대로. 다시 계산하지 않습니다.</span>
+          </div>
+          {/*
+           * 세액은 금액이지 세율이 아니다 — `invoice_translator.inv_tax` 의 DDL 주석. 그래서 Sub
+           * Total 에서 자동으로 만들지 않는다. 적용되는 세율이 번역가의 거주지와 계약 형태에 따라
+           * 다르고, 그 판단은 이 화면에 없는 정보다.
+           */}
+          <div className={ui.field}>
+            <label className={ui.label} htmlFor="inv-tax">
+              Tax ({coin})
+            </label>
+            <NumberInput id="inv-tax" value={form.invTax} onValueChange={(v) => set('invTax', v)} />
+            <span className={ui.hint}>세율이 아니라 금액입니다.</span>
+          </div>
         </div>
 
         <div className={ui.field}>
           <label className={ui.label} htmlFor="inv-state">
             발행 상태
           </label>
-          <select
-            id="inv-state"
-            className={ui.select}
-            value={form.invState}
-            onChange={(e) => set('invState', e.target.value)}
-          >
+          <select id="inv-state" className={ui.select} value={form.invState} onChange={(e) => set('invState', e.target.value)}>
             <option value="">선택 없음</option>
             {codeOptions(INVOICE_STATES, form.invState).map((o) => (
               <option key={o.value} value={o.value}>
@@ -364,54 +401,10 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
         </div>
 
         <div className={ui.field}>
-          <label className={ui.label} htmlFor="inv-mo-pday">
-            지급 예정일
-          </label>
-          <DateTextInput id="inv-mo-pday" value={form.invMoPday} onChange={(v) => set('invMoPday', v)} />
-          <span className={ui.hint}>인보이스의 PAYMENT DATE 줄에 인쇄됩니다.</span>
-        </div>
-
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="inv-sum">
-            Sub Total ({coin})
-          </label>
-          <NumberInput
-            id="inv-sum"
-            value={form.invSum}
-            onValueChange={(v) => set('invSum', v)}
-          />
-          <span className={ui.hint}>
-            번역가가 청구한 금액을 그대로 적습니다. 다시 계산하지 않습니다.
-          </span>
-        </div>
-
-        {/*
-         * 세액은 금액이지 세율이 아니다 — `invoice_translator.inv_tax` 의 DDL 주석. 그래서 Sub
-         * Total 에서 자동으로 만들지 않는다. 적용되는 세율이 번역가의 거주지와 계약 형태에 따라
-         * 다르고, 그 판단은 이 화면에 없는 정보다.
-         */}
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="inv-tax">
-            Tax ({coin})
-          </label>
-          <NumberInput
-            id="inv-tax"
-            value={form.invTax}
-            onValueChange={(v) => set('invTax', v)}
-          />
-          <span className={ui.hint}>세율이 아니라 금액입니다.</span>
-        </div>
-
-        <div className={ui.field}>
           <label className={ui.label} htmlFor="inv-mo-state">
             지급
           </label>
-          <select
-            id="inv-mo-state"
-            className={ui.select}
-            value={form.invMoState}
-            onChange={(e) => set('invMoState', e.target.value)}
-          >
+          <select id="inv-mo-state" className={ui.select} value={form.invMoState} onChange={(e) => set('invMoState', e.target.value)}>
             <option value="">선택 없음</option>
             {codeOptions(MONEY_STATES, form.invMoState).map((o) => (
               <option key={o.value} value={o.value}>
@@ -424,50 +417,7 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
            * 한 인보이스에 묶인 PO들이 서로 다른 시점에 정산될 수 있으므로(그래서 두 칸이다),
            * PO 쪽은 목록의 '정산' 에서 따로 적는다.
            */}
-          <span className={ui.hint}>
-            인보이스 전체의 지급 상태입니다. PO별 정산은 승인·정산 탭에서 적습니다.
-          </span>
-        </div>
-
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="inv-mo-day">
-            실지급일
-          </label>
-          <DateTextInput id="inv-mo-day" value={form.invMoDay} onChange={(v) => set('invMoDay', v)} />
-        </div>
-
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="inv-mo-sum">
-            지급액 ({coin})
-          </label>
-          <NumberInput
-            id="inv-mo-sum"
-            value={form.invMoSum}
-            onValueChange={(v) => set('invMoSum', v)}
-          />
-        </div>
-
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="inv-mo-tax">
-            지급 세액 ({coin})
-          </label>
-          <NumberInput
-            id="inv-mo-tax"
-            value={form.invMoTax}
-            onValueChange={(v) => set('invMoTax', v)}
-          />
-        </div>
-
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="inv-mo-gubun">
-            지급 구분
-          </label>
-          <input
-            id="inv-mo-gubun"
-            className={ui.input}
-            value={form.invMoGubun}
-            onChange={(e) => set('invMoGubun', e.target.value)}
-          />
+          <span className={ui.hint}>인보이스 전체의 지급 상태입니다. PO별 정산은 승인·정산 탭에서 적습니다.</span>
         </div>
       </div>
 

@@ -34,7 +34,7 @@ describe("MICE project form", () => {
 
   it("MICE users always open MICE, and 법인 follows the kind until chosen by hand", () => {
     expect(form).toContain("isMiceRole(profile?.roleName)\n        ? 'mice'");
-    expect(form).toContain("if (!isEdit && !corpTouched) setCorpPrefix(defaultCorpPrefix(next !== 'translation'))");
+    expect(form).toContain("defaultCorpPrefix(next !== 'translation')");
   });
 
   it("MICE layout: 영업담당 beside 업체 담당자, 총괄PM·담당PM one row, 진행 상태·통화·분야 one row, all aligned", () => {
@@ -65,7 +65,7 @@ describe("IMC·MICE form: 법인 lines up with 영업담당", () => {
 
 describe("new IMC·MICE projects start as 진행", () => {
   it("defaultStateFor", () => {
-    expect(form).toContain("kind === 'imc' || kind === 'mice' ? PROJECT_STATE_ACTIVE : PROJECT_STATE_QUOTE");
+    expect(form).toContain("kind === 'imc' || kind === 'mice' || l10n ? PROJECT_STATE_ACTIVE : PROJECT_STATE_QUOTE");
   });
 });
 

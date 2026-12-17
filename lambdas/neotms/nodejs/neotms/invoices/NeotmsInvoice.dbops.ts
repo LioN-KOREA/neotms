@@ -266,6 +266,8 @@ export type InvoiceFilters = Partial<Record<keyof typeof INVOICE_FILTERS, string
   /** `inv_mo_day` range - when we actually paid. The range the accounts reconcile by. */
   paidFrom?: string;
   paidTo?: string;
+  /** Narrow the search to one column: "code" (inv_tran_code) or "translator" (tran_name). Anything else = all columns. */
+  searchField?: string;
 };
 
 /* -------------------------------------------------------------------------- */
@@ -319,7 +321,10 @@ export const InvoiceListOps: (
 ) => SqlOps<SqlRow[]> = (caller, query, filters) => {
   const where = mergeClauses(
     cursorClause(query, "it.id"),
-    searchClause(INVOICE_SEARCH_COLUMNS, query.search),
+    searchClause(
+      filters.searchField === "code" ? ["it.inv_tran_code"] : filters.searchField === "translator" ? ["it.tran_name"] : INVOICE_SEARCH_COLUMNS,
+      query.search,
+    ),
     filterClause(INVOICE_FILTERS, filters),
     rangeClause("issued", "it.inv_day", filters.issuedFrom, filters.issuedTo),
     rangeClause("paid", "it.inv_mo_day", filters.paidFrom, filters.paidTo),

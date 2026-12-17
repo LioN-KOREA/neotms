@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useProfile, usePurchaseOrders } from '@/apis/queries/neotms.query'
-import { useApprovePurchaseOrder, useDeletePurchaseOrder } from '@/apis/queries/neotms.mutation'
+import { useApprovePurchaseOrder, useCreatePurchaseOrder, useDeletePurchaseOrder } from '@/apis/queries/neotms.mutation'
+import { duplicatePurchaseOrderInput } from './poDuplicate'
+import { downloadPurchaseOrders } from '@/features/payment/print/downloadPos'
 import { useRowSelection } from '@/shared/hooks/useRowSelection'
 import { describeBulk, runSequential } from '@/shared/utils/bulk'
 import { ALL_ALREADY_APPROVED, approvalPrompt, unapprovedOf } from '@/features/payment/poBulkApprove'
@@ -144,6 +146,30 @@ export function PurchaseOrdersView() {
   })
   const deletePo = useDeletePurchaseOrder()
   const approve = useApprovePurchaseOrder()
+  const createPo = useCreatePurchaseOrder()
+  const [downloading, setDownloading] = useState(false)
+  /** [다운로드] — 고른 PO 를 PDF 로(여러 건은 zip) 받는다 (팀장님 2026-12-17). */
+  const onDownload = async () => {
+    if (sel.selected.length === 0) {
+      await showAlert({ title: '다운로드', message: '다운로드할 PO 를 먼저 선택해 주세요.', detail: '목록 왼쪽의 선택 칸에서 하나 또는 여러 개를 고를 수 있습니다.' })
+      return
+    }
+    setDownloading(true)
+    try {
+      const name = await downloadPurchaseOrders(sel.selected)
+      setNotice(`PO ${String(sel.selected.length)}건을 내려받았습니다 — ${name}`)
+    } catch (e) {
+      setBulkError(e)
+    } finally {
+      setDownloading(false)
+    }
+  }
+  /** [복사] — 같은 내용에 PO 코드만 새로 만든 PO 한 건 (팀장님 2026-12-17). 승인·세금계산서·지급 기록은 복사되지 않는다. */
+  const onCopy = async (row: PurchaseOrderRow) => {
+    if (!(await askConfirmText(`PO [${row.poCode}] 를 복사할까요?\n새 PO 코드로 같은 내용의 PO 가 하나 더 생깁니다. 승인·지급 기록은 복사되지 않고, 새 PO 는 미승인으로 시작합니다.`, { title: 'PO 복사', confirmLabel: '복사' }))) return
+    const made = await createPo.mutateAsync(duplicatePurchaseOrderInput(row))
+    setNotice(`PO [${row.poCode}] 를 복사했습니다 — 새 PO ${made.poCode}`)
+  }
 
   const rows = useMemo(() => posQuery.data?.pages.flatMap((p) => p.items) ?? [], [posQuery.data])
   /** 선택 열 (팀장님 2026-12-02) — 하나 또는 여럿. 승인/미승인 단추가 이것을 쓴다. */
@@ -470,6 +496,10 @@ export function PurchaseOrdersView() {
             <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
               조회
             </button>
+            <button type="button" className={ui.btn} disabled={downloading} onClick={() => void onDownload()} title="선택한 PO 를 PDF 로 받습니다 (여러 건은 zip 하나로)">
+              {downloading ? '만드는 중…' : '다운로드'}
+              {!downloading && sel.selected.length > 0 ? ` (${String(sel.selected.length)})` : ''}
+            </button>
             {mayApprove ? (
               <>
                 <button type="button" className={ui.btn} disabled={approve.isPending} onClick={() => void onBulkApproval(true)} title="선택한 PO 를 모두 승인합니다">
@@ -633,6 +663,17 @@ export function PurchaseOrdersView() {
                       >
                         품의
                       </button>
+                      {mayCreate ? (
+                        <button
+                          type="button"
+                          className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+                          onClick={() => void onCopy(row)}
+                          disabled={createPo.isPending}
+                          title="같은 내용의 PO 를 새 PO 코드로 하나 더 만듭니다"
+                        >
+                          복사
+                        </button>
+                      ) : null}
                       {mayUpdate ? (
                         <button
                           type="button"

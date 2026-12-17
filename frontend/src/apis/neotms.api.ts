@@ -874,6 +874,8 @@ export interface InvoiceListQuery extends ListQuery {
   /** 실제 지급일(`invMoDay`) 범위. 발행일과 **독립**이다 — `ProjectListQuery` 의 두 쌍과 같다. */
   paidFrom?: string | null
   paidTo?: string | null
+  /** 검색어를 한 열로만 — code=인보이스 코드, translator=번역가 (팀장님 2026-12-17). */
+  searchField?: 'code' | 'translator' | null
 }
 
 export const fetchInvoices = (query: InvoiceListQuery, signal?: AbortSignal) =>

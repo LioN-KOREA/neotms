@@ -62,6 +62,8 @@ export interface BillingRequest {
   method: string
   amount: string
   vat: string
+  /** 영세율 요청 (db/049) — 세액 0. */
+  vatZero?: boolean
   dueDay: string | null
   memo: string | null
   requestedName: string | null
@@ -162,6 +164,10 @@ export interface BillingRequestInput {
   recipients?: string[]
   cc?: string[]
   bcc?: string[]
+  /** 영세율 청구 (팀장님 2026-12-17, db/049) — 금액은 공급가, 세액 없음. */
+  vatZero?: boolean
+  /** 메일 첨부 (팀장님 2026-12-17) — uploadBillingFile 이 돌려준 키·이름. */
+  files?: { key: string; name: string }[]
 }
 export interface BillingRequestCreated {
   request: BillingRequest

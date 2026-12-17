@@ -74,6 +74,8 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
     active: translator?.active ?? true,
   })
   const [dirty, setDirty] = useState(false)
+  /** 지급 방법 고르기 — 계좌이체·Paypal 이 아닌 글이 이미 있으면 '직접입력' (팀장님 2026-12-17). */
+  const [giveMode, setGiveMode] = useState<string>(() => giveModeOf(translator?.tranGive ?? ''))
 
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
     setDirty(true)
@@ -82,7 +84,7 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
 
   const onSubmit = async () => {
     const name = form.tranName.trim()
-    if (name.length === 0) return
+    if (name.length === 0 || form.tranIctax.trim().length === 0) return
 
     const input: TranslatorInput = {
       tranName: name,
@@ -131,7 +133,8 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
             type="button"
             className={`${ui.btn} ${ui.btnPrimary}`}
             onClick={() => void onSubmit()}
-            disabled={pending || form.tranName.trim().length === 0}
+            disabled={pending || form.tranName.trim().length === 0 || form.tranIctax.trim().length === 0}
+            title={form.tranIctax.trim().length === 0 ? '원천징수를 입력해야 저장할 수 있습니다' : undefined}
           >
             {pending ? '저장 중…' : '저장'}
           </button>
@@ -306,13 +309,39 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
           <label className={ui.label} htmlFor="tran-give">
             지급 방법
           </label>
-          <input
+          {/* 계좌이체·Paypal·직접입력 (팀장님 2026-12-17) — 계좌이체를 고르면 원천징수 3.3 이 자동으로 들어간다. */}
+          <select
             id="tran-give"
-            className={ui.input}
-            value={form.tranGive}
-            onChange={(e) => set('tranGive', e.target.value)}
-            placeholder="계좌이체 / PayPal 등"
-          />
+            className={ui.select}
+            value={giveMode}
+            onChange={(e) => {
+              const mode = e.target.value
+              setGiveMode(mode)
+              if (mode === '') set('tranGive', '')
+              else if (mode === GIVE_CUSTOM) set('tranGive', GIVE_CHOICES.some((c) => c === form.tranGive) ? '' : form.tranGive)
+              else set('tranGive', mode)
+              if (mode === '계좌이체') set('tranIctax', BANK_TRANSFER_ICTAX)
+            }}
+          >
+            <option value="">선택</option>
+            {GIVE_CHOICES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+            <option value={GIVE_CUSTOM}>{GIVE_CUSTOM}</option>
+          </select>
+          {giveMode === GIVE_CUSTOM ? (
+            <input
+              id="tran-give-custom"
+              className={ui.input}
+              style={{ marginTop: 4 }}
+              aria-label="지급 방법 직접입력"
+              value={form.tranGive}
+              onChange={(e) => set('tranGive', e.target.value)}
+              placeholder="지급 방법을 직접 적어 주세요"
+            />
+          ) : null}
         </div>
 
         {/*
@@ -323,7 +352,7 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
          * 바꾸는 쪽이 지금 추측하는 쪽보다 싸다.
          */}
         <div className={ui.field}>
-          <label className={ui.label} htmlFor="tran-ictax">
+          <label className={`${ui.label} ${ui.required}`} htmlFor="tran-ictax">
             원천징수
           </label>
           <input
@@ -332,6 +361,7 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
             value={form.tranIctax}
             onChange={(e) => set('tranIctax', e.target.value)}
             placeholder="3.3"
+            required
           />
         </div>
 
@@ -430,4 +460,18 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
       </div>
     </Modal>
   )
+}
+
+/** 지급 방법 드롭다운 항목 (팀장님 2026-12-17) — 값은 그대로 translator.tran_give 에 글자로 저장한다. */
+const GIVE_CHOICES = ['계좌이체', 'Paypal'] as const
+const GIVE_CUSTOM = '직접입력'
+/** 계좌이체를 고르면 자동으로 들어가는 원천징수 (3.3%). */
+const BANK_TRANSFER_ICTAX = '3.3'
+
+/** 저장된 글 → 드롭다운 상태: 빈 값 '', 계좌이체/Paypal(대소문자 무시), 그 밖은 '직접입력'. */
+function giveModeOf(value: string): string {
+  const v = value.trim()
+  if (!v) return ''
+  const hit = GIVE_CHOICES.find((c) => c.toLowerCase() === v.toLowerCase())
+  return hit ?? GIVE_CUSTOM
 }

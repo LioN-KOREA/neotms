@@ -11,7 +11,10 @@ import {
 } from '@/apis/neotms.authorities'
 import { isSheetAdmin } from './sheetKinds'
 
-export const mayRequestBilling = (p: ProfileView | undefined): boolean => isSheetAdmin(p) || p?.roleCode === 'SALES_MGR'
+/** L10N 역할 코드 — db/049. 청구 요청·프로젝트 청구·청구 요청 메일 양식이 이 역할 기준이다 (팀장님 2026-12-17). */
+export const L10N_ROLE_CODE = 'L10N'
+export const isL10nUser = (p: ProfileView | undefined): boolean => p?.roleCode === L10N_ROLE_CODE
+export const mayRequestBilling = (p: ProfileView | undefined): boolean => isSheetAdmin(p) || p?.roleCode === 'SALES_MGR' || isL10nUser(p)
 export const mayProcessBilling = (p: ProfileView | undefined): boolean =>
   isSheetAdmin(p) || (p?.attributes.includes(NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT) ?? false)
 

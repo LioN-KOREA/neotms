@@ -1028,6 +1028,8 @@ const DB039_ADDED = [
   "NEOTMS_PERMISSION_ERROR_REPORT_READ",
   // db/048 (팀장님 2026-12-16) — 결제 화면의 PO 승인.
   "NEOTMS_PERMISSION_PAYMENT_PO_APPROVE",
+  // db/049 (팀장님 2026-12-17) — 업무 > 프로젝트 청구.
+  "NEOTMS_PERMISSION_PROJECT_BILLING_READ",
 ];
 const PERMISSIONS_BEFORE_039 = () => [...NEOTMS_PERMISSIONS].filter((p) => !DB039_ADDED.includes(p)).sort();
 
@@ -1491,8 +1493,8 @@ describe("the empty-database bootstrap", () => {
     const check = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlAll());
     expect(check).not.toBeNull();
     expect([...check![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual(PERMISSIONS_BEFORE_039());
-    // 그 뒤에 더한 이름까지 — 마지막으로 CHECK 를 다시 만든 db/048 이 지금의 전체 목록이다.
-    const latest = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("048_payment_po_approve.sql"));
+    // 그 뒤에 더한 이름까지 — 마지막으로 CHECK 를 다시 만든 db/049 이 지금의 전체 목록이다.
+    const latest = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("049_l10n_role_project_billing.sql"));
     expect([...latest![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual([...NEOTMS_PERMISSIONS].sort());
   });
 
@@ -5778,7 +5780,7 @@ describe("date defaults, bulk operations and in-place editing", () => {
     // one of them ends up without a confirmation. Five now, not four: bulk approval was added, and
     // it was written as its own loop first - this assertion is what sent it back through `runBulk`.
     expect(view.match(/runSequential\(/g)).toHaveLength(1);
-    expect(view.match(/runBulk\(/g)).toHaveLength(6);
+    expect(view.match(/runBulk\(/g)).toHaveLength(7);
   });
 
   test("a copy keeps the work and the price but not what happened to the original", () => {

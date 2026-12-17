@@ -265,6 +265,7 @@ export const UNIT_CODES: readonly CodeOption[] = [
 export const WORK_CODES: readonly CodeOption[] = [
   opt('번역', '번역'),
   opt('감수', '감수'),
+  opt('PE', 'PE'),
   opt('편집', '편집'),
   opt('DTP', 'DTP'),
   opt('감리', '감리'),

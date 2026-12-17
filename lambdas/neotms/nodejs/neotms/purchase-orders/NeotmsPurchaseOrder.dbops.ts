@@ -64,6 +64,7 @@ import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { PO_CODE, codeExpression } from "../NeotmsCodes.js";
 import { isLinguistic, poDetailTable, type PoDetailTable } from "../NeotmsJobTypes.js";
 import { PO_KRW, PO_KRW_JOIN } from "../NeotmsMoney.js";
+import { PO_STATE_ACTIVE, PO_STATE_UNAPPROVED } from "../NeotmsPoStates.js";
 import {
   cursorClause,
   fieldSearchClauseFor,
@@ -944,6 +945,13 @@ export const PoApprovalOps: (
          SET po_approved    = :approved,
              po_approved_at = CASE WHEN :approved THEN now() ELSE po.po_approved_at END,
              po_approved_by = CASE WHEN :approved THEN :actor ELSE po.po_approved_by END,
+             po_state       = CASE
+                                WHEN :approved AND po.po_state = :st_unapproved THEN :st_active
+                                WHEN NOT :approved AND po.po_state = :st_active THEN :st_unapproved
+                                ELSE po.po_state END,
+             po_state_dt    = CASE
+                                WHEN (:approved AND po.po_state = :st_unapproved) OR (NOT :approved AND po.po_state = :st_active) THEN now()
+                                ELSE po.po_state_dt END,
              updated_at     = now(),
              created_by     = :actor
         FROM job j, project p
@@ -959,6 +967,8 @@ export const PoApprovalOps: (
     parameters: [
       param("id", id, "id"),
       param("approved", approved, "bool"),
+      param("st_unapproved", PO_STATE_UNAPPROVED, "text"),
+      param("st_active", PO_STATE_ACTIVE, "text"),
       param("actor", ctx.actor, "text"),
       ...scope.parameters,
     ],

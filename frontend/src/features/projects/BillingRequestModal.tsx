@@ -9,9 +9,11 @@
  *   * 메일은 billingRequestMail.ts 양식으로 화면에서 만든다 — [메일 미리보기] 에서 제목·본문을 고칠 수 있다 (팀장님 2026-12-07).
  *   * 요청하면 경영지원부에 앱 알림, 그리고 (고르면) 본인 하이웍스 계정으로 메일.
  */
+import { todayKst } from '@/shared/utils/format'
 import { useState } from 'react'
-import { REQUEST_METHODS, useCreateBillingRequest, useProjectBilling } from '@/apis/billing.api'
-import { useHiworksCredential, useMailSignature, useProject } from '@/apis/queries/neotms.query'
+import { REQUEST_METHODS, uploadBillingFile, useCreateBillingRequest, useProjectBilling } from '@/apis/billing.api'
+import { useCustomer, useHiworksCredential, useMailSignature, useProfile, useProject } from '@/apis/queries/neotms.query'
+import { isL10nUser } from '@/shared/billingAccess'
 import koTemplate from '@/features/purchaseorders/mail/requestMail.ko.html?raw'
 import { DateField } from '@/shared/ui/DateField'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
@@ -23,7 +25,7 @@ import { CcFavorites } from '@/features/projects/CcFavorites'
 import { EmailChips, type EmailChip } from '@/shared/ui/EmailChips'
 import { parseEmailChip } from '@/shared/ui/emailChipParse'
 import ui from '@/shared/ui/ui.module.css'
-import { billingMailBody, billingMailSubject, dueDayLabel, signatureHtml } from './billingRequestMail'
+import { billingMailBody, billingMailSubject, dueDayLabel, l10nMailBody, l10nMailSubject, signatureHtml, type BillingBasis } from './billingRequestMail'
 import { requestDefaults, supplyOfTotal, vatOfRequest } from './billingRequestMath'
 
 /** 받는 사람 기본값 (팀장님 2026-12-07). */
@@ -50,7 +52,12 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
   const [method, setMethod] = useState('세금계산서')
   const [amount, setAmount] = useState<string | null>(null)
   /** 청구액 입력 기준 — 공급가(기본) ⇄ 부·포 (팀장님 2026-12-10). 저장·메일은 언제나 공급가. */
-  const [inclInput, setInclInput] = useState(false)
+  const [basis, setBasis] = useState<BillingBasis>('supply')
+  const inclInput = basis === 'incl'
+  const zeroRated = basis === 'zero'
+  /** 메일 첨부 (팀장님 2026-12-17) — 올린 파일 목록. */
+  const [files, setFiles] = useState<{ key: string; name: string }[]>([])
+  const [uploading, setUploading] = useState(false)
   /** 부·포로 치는 중인 글자 — 공급가로 바꿨다 되돌릴 때 반올림으로 숫자가 튀지 않게 그대로 보여 준다. */
   const [inclTyped, setInclTyped] = useState<string | null>(null)
   const [dueDay, setDueDay] = useState('')
@@ -73,16 +80,37 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
   const d = data ? requestDefaults(data) : null
   const shown = amount ?? (d ? String(d.left) : '')
   const amt = Number(shown.replace(/,/g, '')) || 0
-  const vat = data ? vatOfRequest(amt, data) : 0
+  const vat = data && !zeroRated ? vatOfRequest(amt, data) : 0
   const hasStored = (credential.data?.registered ?? false) && (credential.data?.vaultConfigured ?? false)
   const useStored = hasStored && !manual
   const pending = create.isPending
 
   /* 양식대로 만든 메일 — 창의 값이 바뀌면 따라 바뀐다. */
   const sender = signature.data ?? null
+  const profile = useProfile().data
+  const customerDetail = useCustomer(project.data?.customerId ?? null).data
   const composed = (() => {
     if (!data) return null
+    // L10N 역할의 세금계산서 요청은 정해 준 양식으로 (팀장님 2026-12-17) — 고객사 담당자는 프로젝트에 이어 둔 사람.
+    if (isL10nUser(profile) && method === '세금계산서') {
+      const contact = customerDetail?.contacts?.find((c) => c.id && c.id === project.data?.customerContactId)
+      const customer = project.data?.cusCodeName ?? ''
+      const mail = {
+        customer,
+        dueDay: dueDay || null,
+        today: todayKst(),
+        basis,
+        amount: amt,
+        amountVat: vat,
+        contactName: contact?.name ?? project.data?.cusMgrName ?? null,
+        contactEmail: contact?.email ?? null,
+        team: profile?.team ?? null,
+        name: sender?.name ?? profile?.name ?? null,
+      }
+      return { subject: l10nMailSubject(mail), html: l10nMailBody(mail) }
+    }
     const facts = {
+      vatZero: zeroRated,
       method: method || '세금계산서',
       prjCode: project.data?.prjCode ?? prjCode ?? '',
       customer: project.data?.cusCodeName ?? '',
@@ -102,7 +130,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
   const mailReady = !sendMail || (!!mail && !signature.isLoading && to.length > 0 && !badChips)
 
   const canSend =
-    !!d && !!method && amt > 0 && amt <= d.left + 0.001 && !pending && mailReady && (!sendMail || useStored || (hiworksId.trim().length > 0 && hiworksPassword.length > 0))
+    !!d && !!method && amt > 0 && amt <= d.left + 0.001 && !pending && !uploading && mailReady && (!sendMail || useStored || (hiworksId.trim().length > 0 && hiworksPassword.length > 0))
 
   /** `override` — 미리보기의 [적용·청구요청] 이 고친 메일을 바로 넘긴다 (상태가 바뀌기 전에 보내므로). */
   const submit = async (override?: { subject: string; html: string }) => {
@@ -118,6 +146,8 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
           dueDay: dueDay || null,
           memo: memo.trim() || null,
           sendMail,
+          vatZero: zeroRated || undefined,
+          files: sendMail && files.length > 0 ? files : undefined,
           hiworksId: sendMail && !useStored ? hiworksId.trim() : undefined,
           hiworksPassword: sendMail && !useStored ? hiworksPassword : undefined,
           mailSubject: sendMail && out ? out.subject : undefined,
@@ -140,7 +170,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
       title={`청구 요청${prjCode ? ` — ${prjCode}` : ''}`}
       onClose={onClose}
       width={600}
-      isDirty={method !== '세금계산서' || amount !== null || !!memo || !!dueDay || mailEdit !== null || cc.length > 0 || bcc.length > 0 || to.map((c) => c.email).join() !== DEFAULT_TO}
+      isDirty={method !== '세금계산서' || basis !== 'supply' || files.length > 0 || amount !== null || !!memo || !!dueDay || mailEdit !== null || cc.length > 0 || bcc.length > 0 || to.map((c) => c.email).join() !== DEFAULT_TO}
       footer={
         <>
           {/* 메일을 보내면 반드시 미리보기를 거친다 (팀장님 2026-12-10) — 메일을 끄면 바로 청구 요청. */}
@@ -191,7 +221,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
             </div>
             <div className={ui.field}>
               <label className={`${ui.label} ${ui.required}`} htmlFor="brq-amount">
-                청구액 ({inclInput ? '부가세 포함' : '공급가'})
+                청구액 ({zeroRated ? '영세율' : inclInput ? '부가세 포함' : '공급가'})
               </label>
               <div style={{ display: 'flex', gap: 4, alignItems: 'stretch' }}>
                 <NumberInput
@@ -217,21 +247,27 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
                   disabled={pending}
                   title={`최대 ${won(inclInput ? d.left + (data ? vatOfRequest(d.left, data) : 0) : d.left)}`}
                 />
-                {/* 공급가 ⇄ 부·포 — 다른 창(작업 창·IMC)과 같은 단추, 기본은 공급가 (팀장님 2026-12-10) */}
+                {/* 공급가 → 부·포 → 영세율 → 공급가 — 다른 창(작업 창·IMC)과 같은 단추, 기본은 공급가 (팀장님 2026-12-10·2026-12-17) */}
                 <button
                   type="button"
                   className={`${ui.vatBasisBtn} ${inclInput ? ui.vatIncl : ui.vatSupply}`}
-                  aria-pressed={inclInput}
-                  aria-label={`청구액 입력 기준: ${inclInput ? '부가세 포함' : '공급가'} (눌러서 바꾸기)`}
-                  title={`지금: ${inclInput ? '부가세 포함 금액으로 입력 — 공급가로 바꿔 요청합니다' : '공급가로 입력'} · 누르면 ${inclInput ? '공급가' : '부가세 포함'}로 바뀝니다`}
+                  aria-pressed={basis !== 'supply'}
+                  aria-label={`청구액 입력 기준: ${zeroRated ? '영세율' : inclInput ? '부가세 포함' : '공급가'} (눌러서 바꾸기)`}
+                  title={
+                    zeroRated
+                      ? '지금: 영세율 — 공급가액 기준으로 세액을 붙이지 않습니다 · 누르면 공급가로 바뀝니다'
+                      : inclInput
+                        ? '지금: 부가세 포함 금액으로 입력 — 공급가로 바꿔 요청합니다 · 누르면 영세율로 바뀝니다'
+                        : '지금: 공급가로 입력 · 누르면 부가세 포함으로 바뀝니다'
+                  }
                   disabled={pending}
                   onClick={() => {
-                    setInclInput((x) => !x)
+                    setBasis((b) => (b === 'supply' ? 'incl' : b === 'incl' ? 'zero' : 'supply'))
                     setInclTyped(null)
                   }}
                 >
                   <span className={ui.vatBasisIcon}>⇄</span>
-                  {inclInput ? '부·포' : '공급가'}
+                  {zeroRated ? '영세율' : inclInput ? '부·포' : '공급가'}
                 </button>
               </div>
               {/* +천만 +백만 +십만 +만 — 지금 금액에 더한다, 남은 금액을 넘으면 남은 금액까지 (팀장님 2026-12-07) */}
@@ -260,7 +296,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
                 ))}
               </div>
               <span className={ui.hint}>
-                {inclInput ? `공급가 ${won(amt)} · 부가세 ${won(vat)}` : `부가세 ${won(vat)} · 합계 ${won(amt + vat)}`}
+                {zeroRated ? `영세율 · 세액 없음 · 합계 ${won(amt)}` : inclInput ? `공급가 ${won(amt)} · 부가세 ${won(vat)}` : `부가세 ${won(vat)} · 합계 ${won(amt + vat)}`}
               </span>
             </div>
             <DateField id="brq-day" label={dueDayLabel(method)} value={dueDay} onChange={setDueDay} disabled={pending} />
@@ -317,6 +353,42 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
               </div>
               ) : null}
               {to.length === 0 ? <span className={ui.hint}>받는 사람을 한 명 이상 넣어 주세요.</span> : null}
+              {/* 메일 첨부 (팀장님 2026-12-17) — 올린 파일이 하이웍스 메일에 그대로 붙는다. */}
+              <div className={ui.field}>
+                <label className={ui.label} htmlFor="brq-files">
+                  첨부 파일
+                </label>
+                <input
+                  id="brq-files"
+                  type="file"
+                  multiple
+                  disabled={pending || uploading}
+                  onChange={(e) => {
+                    const picked = Array.from(e.target.files ?? [])
+                    e.target.value = ''
+                    if (picked.length === 0) return
+                    setUploading(true)
+                    setError(null)
+                    void Promise.all(picked.map((f) => uploadBillingFile(projectId, f)))
+                      .then((done) => setFiles((prev) => [...prev, ...done.map((f) => ({ key: f.key, name: f.name }))].slice(0, 10)))
+                      .catch((err: unknown) => setError(err instanceof Error ? err.message : String(err)))
+                      .finally(() => setUploading(false))
+                  }}
+                />
+                {uploading ? <span className={ui.hint}>올리는 중…</span> : null}
+                {files.length > 0 ? (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginTop: 4 }}>
+                    {files.map((f) => (
+                      <span key={f.key} className={ui.hint} style={{ border: '1px solid #c6cbd2', borderRadius: 12, padding: '1px 8px' }}>
+                        {f.name}{' '}
+                        <button type="button" className={ui.btnLink} aria-label={`${f.name} 빼기`} disabled={pending} onClick={() => setFiles((prev) => prev.filter((x) => x.key !== f.key))}>
+                          ✕
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
             </>
           ) : null}
           {sendMail && (mailEdit || signature.isLoading) ? (
@@ -386,6 +458,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
           to={to.map((c) => c.email)}
           cc={cc.map((c) => c.email)}
           bcc={bcc.map((c) => c.email)}
+          attachments={files.map((f) => f.name)}
           note="발송과 함께 경영지원부에 청구 요청이 등록됩니다."
           sendLabel="청구 요청·발송"
           canSend={canSend}

@@ -1,0 +1,41 @@
+// 번역 PO 일괄등록 시트 (팀장님 2026-12-17)
+import { BULK_COL, bulkSum, completeText, matchOption, readBulkPo, type BulkLookups } from "../frontend/src/features/purchaseorders/poBulkModel";
+
+const o = (label: string, value: string, alt: string[] = []) => ({ label, value, alt });
+const lk: BulkLookups = {
+  jobs: [o("홍보물 번역 (JOB-1)", "job1", ["JOB-1"])],
+  translators: [o("김번역", "t1", ["TRN-1"]), o("김감수", "t2", ["TRN-2"]), o("이중복", "t3"), o("이중복", "t4")],
+  works: [o("번역", "번역"), o("감수", "감수"), o("PE", "PE")],
+  types: [o("언어 및 통번역", "LINGUISTICS"), o("IMC", "IMC")],
+  langs: [o("한국어", "ko"), o("영어", "en")],
+  units: [o("단어", "단어"), o("시간", "시간")],
+  coins: [o("KRW 원", "KRW"), o("USD 달러", "USD")],
+};
+const row = (p: Record<number, string>) => ({ cells: Array.from({ length: 11 }, (_, i) => p[i] ?? "") });
+
+describe("PO bulk sheet", () => {
+  it("completes a unique prefix, keeps ambiguous text", () => {
+    expect(completeText("김번", lk.translators)).toBe("김번역");
+    expect(completeText("김", lk.translators)).toBe("김");
+    expect(matchOption("trn-2", lk.translators)?.value).toBe("t2");
+  });
+  it("sum = volume x price", () => {
+    expect(bulkSum("1,000", "12.5")).toBe("12500");
+    expect(bulkSum("", "12")).toBe("");
+  });
+  it("reads a row with defaults", () => {
+    const { lines, bad } = readBulkPo([row({ [BULK_COL.job]: "JOB-1", [BULK_COL.translator]: "김번역", [BULK_COL.volume]: "100", [BULK_COL.price]: "10" })], lk);
+    expect(bad.size).toBe(0);
+    expect(lines[0]).toMatchObject({ jobId: "job1", translatorId: "t1", workCode: "번역", unitCode: "단어", coin: "KRW", sum: "1000" });
+  });
+  it("rejects an empty translator, ambiguous names and bad numbers; skips blank rows", () => {
+    const base = { [BULK_COL.job]: "JOB-1" };
+    const { lines, bad } = readBulkPo(
+      [row(base), row({ ...base, [BULK_COL.translator]: "이중복" }), row({ ...base, [BULK_COL.translator]: "김번역", [BULK_COL.volume]: "abc" }), row({})],
+      lk,
+    );
+    expect(lines).toHaveLength(0);
+    expect([...bad.keys()]).toEqual([0, 1, 2]);
+    expect(bad.get(0)).toMatch(/번역가가 비어/);
+  });
+});

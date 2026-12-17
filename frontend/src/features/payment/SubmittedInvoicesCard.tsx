@@ -1,5 +1,5 @@
 /**
- * 결제 > 번역가 인보이스 › '제출된 인보이스' (팀장님 2026-12-07, db/029) — 경영지원부·시스템관리자.
+ * 결제 > 번역가 인보이스 › '외부 인보이스 검토' (팀장님 2026-12-07, db/029) — 경영지원부·시스템관리자.
  *
  *   PM 이 업무 > 인보이스 확인·제출에서 제출한 벤더 인보이스. 열:
  *   제출일 / 벤더 / 제출자 / PO / 인보이스 금액 / 원본 / 상태 / 지급 / 관리
@@ -64,14 +64,9 @@ export function SubmittedInvoicesCard({ me }: { me: string | undefined }) {
   return (
     <div className={ui.card}>
       <div className={ui.cardHeader} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <span>제출된 인보이스 {rows.length}건</span>
-        <span className={ui.jobTabs} role="group" aria-label="상태 (여러 개 선택)">
-          {SUBMISSION_STATES_UI.filter((s) => s !== '작성중').map((s) => (
-            <button key={s} type="button" className={`${ui.jobTab} ${states.includes(s) ? ui.jobTabOn : ''}`} aria-pressed={states.includes(s)} onClick={() => toggle(s)}>
-              {s}
-            </button>
-          ))}
-        </span>
+        <span>외부 인보이스 검토 ({rows.length}건)</span>
+        <span className={ui.hint}>PM 이 업무 &gt; 인보이스 확인·제출에서 보낸 것</span>
+        <span className={ui.spacer} />
         <button
           type="button"
           className={`${ui.btn} ${ui.btnSm} ${ui.btnPrimary}`}
@@ -81,8 +76,18 @@ export function SubmittedInvoicesCard({ me }: { me: string | undefined }) {
         >
           지급 처리{pickedRows.length > 0 ? ` (${String(pickedRows.length)})` : ''}
         </button>
-        <span className={ui.spacer} />
-        <span className={ui.hint}>PM 이 업무 &gt; 인보이스 확인·제출에서 보낸 것</span>
+      </div>
+      <div className={ui.filterBar}>
+        <div className={ui.filterField}>
+          <span className={ui.label}>상태</span>
+          <span className={ui.jobTabs} role="group" aria-label="상태 (여러 개 선택)">
+            {SUBMISSION_STATES_UI.filter((s) => s !== '작성중').map((s) => (
+              <button key={s} type="button" className={`${ui.jobTab} ${states.includes(s) ? ui.jobTabOn : ''}`} aria-pressed={states.includes(s)} onClick={() => toggle(s)}>
+                {s}
+              </button>
+            ))}
+          </span>
+        </div>
       </div>
       {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
       {error && !deciding ? <ErrorNotice error={error} /> : null}

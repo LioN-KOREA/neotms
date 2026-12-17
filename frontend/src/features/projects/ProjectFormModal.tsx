@@ -16,7 +16,9 @@ import { ASSIGNABLE_ATTRIBUTES, type ProjectInput, type ProjectRow } from '@/api
 import { useAssignableStaff, useCodes, useCustomer, useProfile } from '@/apis/queries/neotms.query'
 import { NEOTMS_PERMISSION_CUSTOMER_UPDATE } from '@/apis/neotms.authorities'
 import { isImcUser, isMiceUser, may } from '@/shared/permissions'
+import { isL10nUser } from '@/shared/billingAccess'
 import {
+  fieldCodeByName,
   kindFieldCode,
   kindOfField,
   nextProjectKind,
@@ -37,9 +39,10 @@ import ui from '@/shared/ui/ui.module.css'
 import { CustomerPicker } from '@/features/customers/CustomerPicker'
 import { StaffPicker } from '@/features/staff/StaffPicker'
 import { useProjectBilling } from '@/apis/billing.api'
+import { useMyPmPrefs, useSaveViewTimes } from '@/apis/pmsheet.api'
 import { mayHandleBillingRequests } from '@/shared/billingAccess'
 import { ProjectBillingTab } from './ProjectBillingTab'
-import { defaultCorpPrefix, PROJECT_CORPS } from './corps'
+import { defaultCorpPrefix, L10N_CORP_PREFIX, PROJECT_CORPS } from './corps'
 import { askCloseUnconfirmed } from './billingClose'
 import { emptyDraft, hasUnconfirmed } from './billingDraft'
 import { billStateText, settleStateText } from './billingRequestMath'
@@ -115,7 +118,7 @@ export interface ProjectDefaults {
 const SHOW_MONEY_STATE = false
 
 /** 새 프로젝트의 진행 상태 기본값 — IMC·MICE 는 보통 확정된 건을 등록하므로 '진행' (팀장님 2026-12-10), 번역은 '견적'. */
-const defaultStateFor = (kind: ProjectKind) => (kind === 'imc' || kind === 'mice' ? PROJECT_STATE_ACTIVE : PROJECT_STATE_QUOTE)
+const defaultStateFor = (kind: ProjectKind, l10n = false) => (kind === 'imc' || kind === 'mice' || l10n ? PROJECT_STATE_ACTIVE : PROJECT_STATE_QUOTE)
 
 export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'general', defaults, onCreated }: Props) {
   const isEdit = !!project
@@ -168,6 +171,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
    * default, which is the honest answer at that moment rather than a guess that may need undoing.
    */
   const { data: profile } = useProfile()
+  /** L10N 역할 — 새 프로젝트 기본값: 법인 LioNKOREA·분야 L10N·진행 상태 '진행' (팀장님 2026-12-17). */
+  const l10n = isL10nUser(profile)
   const [pm, setPm] = useState<PickerOption | null>(
     project?.prjPmId
       ? { id: project.prjPmId, title: project.prjPmName ?? project.prjPmId }
@@ -182,6 +187,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
    * MICE 전용 칸은 아직 없어 IMC 창과 같다. 작업·PO 창은 지금처럼 사람(속성) 기준.
    */
   const codeItems = useCodes().data?.items
+  /** 그 모양의 기본 분야 — L10N 역할의 번역 모양은 분야 'L10N' (팀장님 2026-12-17). */
+  const fieldFor = (k: ProjectKind) => (l10n && k === 'translation' ? (fieldCodeByName(codeItems, 'L10N') ?? kindFieldCode(k, codeItems)) : kindFieldCode(k, codeItems))
   const [kindChoice, setKindChoice] = useState<ProjectKind | null>(null)
   const kind: ProjectKind =
     kindChoice ??
@@ -206,7 +213,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
    * 프로젝트 코드 앞 글자가 법인에서 나온다(PRJ·LPJ·BPJ·WPJ·JPJ·TRJ). 수정 때 바꿔도 코드는 그대로.
    */
   const [corpPrefix, setCorpPrefix] = useState<string>(
-    () => project?.corpPrefix ?? (project ? '' : defaultCorpPrefix(isImcUser(profile) || isMiceUser(profile) || isMiceRole(profile?.roleName))),
+    () => project?.corpPrefix ?? (project ? '' : l10n ? L10N_CORP_PREFIX : defaultCorpPrefix(isImcUser(profile) || isMiceUser(profile) || isMiceRole(profile?.roleName))),
   )
   /** 법인을 손으로 고른 적이 있는지 — 없으면 [번역 ⇄] 으로 모양을 바꿀 때 기본 법인도 따라간다(MICE·IMC = (주)워드캣). */
   const [corpTouched, setCorpTouched] = useState(false)
@@ -244,7 +251,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
     cusMgrName: project?.cusMgrName ?? defaults?.cusMgrName ?? '',
     prjField: project?.prjField ?? '',
     prjField2: project?.prjField2 ?? '',
-    prjState: project?.prjState ?? defaultStateFor(kind),
+    prjState: project?.prjState ?? defaultStateFor(kind, l10n),
     prjMoneyState: project?.prjMoneyState ?? MONEY_STATE_UNPAID,
     /*
      * 신규는 시작일이 **지금**이다. 거의 모든 프로젝트가 등록하는 날 시작하므로, 비워 두고
@@ -266,7 +273,9 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
   const [dirty, setDirty] = useState(false)
 
   /** 분야 — 새 프로젝트는 비어 있으면 창 모양과 같은 이름의 분야(번역·IMC·MICE)로 (팀장님 2026-12-08). 바꿀 수 있다. */
-  const fieldValue = form.prjField || (!isEdit ? (kindFieldCode(kind, codeItems) ?? '') : '')
+  const fieldValue = form.prjField || (!isEdit ? (fieldFor(kind) ?? '') : '')
+  const myPrefs = useMyPmPrefs()
+  const savePrjTimes = useSaveViewTimes('prjTimes')
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
     setDirty(true)
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -275,16 +284,16 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
   const switchKind = () => {
     const next = nextProjectKind(kind)
     setKindChoice(next)
-    set('prjField', kindFieldCode(next, codeItems) ?? '')
+    set('prjField', fieldFor(next) ?? '')
     // 새 프로젝트: IMC·MICE 는 시작 시간 공란, 번역으로 돌아오면 비어 있을 때만 지금 시각 (팀장님 2026-12-08).
     if (!isEdit) {
       if (next !== 'translation') set('prjSdayTime', '')
       else if (!form.prjSdayTime) set('prjSdayTime', nowTimeKst())
       // 진행 상태 기본값도 모양을 따라간다(IMC=진행) — 손으로 바꾼 값이면 그대로 둔다.
-      if (form.prjState === defaultStateFor(kind)) set('prjState', defaultStateFor(next))
+      if (form.prjState === defaultStateFor(kind, l10n)) set('prjState', defaultStateFor(next, l10n))
     }
     // 법인 기본값도 모양을 따라간다 — 손으로 고른 법인은 그대로 (팀장님 2026-12-10).
-    if (!isEdit && !corpTouched) setCorpPrefix(defaultCorpPrefix(next !== 'translation'))
+    if (!isEdit && !corpTouched) setCorpPrefix(l10n && next === 'translation' ? L10N_CORP_PREFIX : defaultCorpPrefix(next !== 'translation'))
     // 총괄PM 은 어느 모양이든 한 명(팀장님 2026-12-09) — IMC 로 가면 담당PM 맨 앞에 넣는다. MICE 는 따로 고른다.
     if (next === 'imc') setPms((list) => withLead(list, lead, lead))
     else if (next === 'mice') setPms((list) => list.filter((o) => o.id !== lead?.id))
@@ -310,6 +319,16 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
    */
   const customerDetail = useCustomer(customer?.id ?? null)
   const contacts = customerDetail.data?.contacts ?? []
+  /**
+   * 새 프로젝트 — 고객사를 고르면 프로젝트 통화가 그 고객사의 통화(cusCoin)로 따라간다 (팀장님 2026-12-17).
+   * 고객사를 고를 때마다 한 번만 맞춘다 — 그 뒤 통화를 손으로 바꾸면 그 값이 남는다. 수정 창은 저장된 통화를 지킨다.
+   */
+  const [coinSyncedFor, setCoinSyncedFor] = useState<string | null>(null)
+  const cusCoin = customerDetail.data?.cusCoin?.trim() || null
+  if (!isEdit && customer && customerDetail.data?.id === customer.id && coinSyncedFor !== customer.id) {
+    setCoinSyncedFor(customer.id)
+    if (cusCoin && cusCoin !== form.coinCode) setForm((prev) => ({ ...prev, coinCode: cusCoin }))
+  }
   const addContact = useAddCustomerContact()
   const mayAddContact = may(profile, NEOTMS_PERMISSION_CUSTOMER_UPDATE)
   const mgrName = form.cusMgrName.trim()
@@ -962,6 +981,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
               value: form.prjSdayTime,
               onChange: (v) => set('prjSdayTime', v),
               ariaLabel: '시작 시각',
+              presets: myPrefs.data?.view?.prjTimes,
+              onPresetsChange: (next) => savePrjTimes.mutate(next),
               // IMC·MICE 는 시각을 보통 쓰지 않아 빈 칸을 '-' 로 (팀장님 2026-12-10).
               emptyText: multiPm ? '-' : undefined,
             }}
@@ -977,6 +998,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
               value: form.prjEdayTime,
               onChange: (v) => set('prjEdayTime', v),
               ariaLabel: '마감시각',
+              presets: myPrefs.data?.view?.prjTimes,
+              onPresetsChange: (next) => savePrjTimes.mutate(next),
               emptyText: multiPm ? '-' : undefined,
             }}
           >

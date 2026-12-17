@@ -13,6 +13,7 @@ import { isMiceRole } from '@/features/projects/miceForm'
 import { MicePoModal } from '@/features/mice/MicePoModal'
 import type { ProjectKind } from '@/features/imc/imc'
 import { ImcPoModal, PoKindToggle, type PoKind } from '@/features/imc/ImcPoModal'
+import { PoBulkModal, PoRegModeToggle } from './PoBulkModal'
 import {
   CODE_DOMAIN,
   codeOptions,
@@ -134,6 +135,8 @@ export function PurchaseOrderFormModal({
   const imcUser = isImcUser(meProfile)
   /** IMC PO 창에서 고른 프로젝트 — 번역 PO 로 바꾸면 작업 검색을 이 프로젝트로 한정하고 위에 보인다 (2026-12-08). */
   const [carryProjectId, setCarryProjectId] = useState<string | null>(null)
+  /** 등록 방법 (팀장님 2026-12-17) — 개별 = 이 창 그대로, 일괄 = 엑셀 표(PoBulkModal, 한 줄 = PO 한 건). 새로 등록할 때만. */
+  const [regMode, setRegMode] = useState<'single' | 'bulk'>('single')
   const scopeProjectId = jobScopeProjectId ?? carryProjectId
   /*
    * 모든 PO 등록 창에 번역/IMC/MICE 토글 (팀장님 2026-12-14). 기본값은 사용자 역할 — IMC 사람은 IMC PO, MICE 사람은
@@ -649,6 +652,25 @@ export function PurchaseOrderFormModal({
     )
   }
 
+  if (poKind === 'trans' && regMode === 'bulk' && !isEdit && !draft) {
+    return (
+      <PoBulkModal
+        fixedJob={fixedJob}
+        jobScopeProjectId={scopeProjectId ?? jobQuery.data?.projectId ?? null}
+        onKindChange={(k, pid) => {
+          if (pid) setCarryProjectId(pid)
+          setPoKind(k)
+        }}
+        onModeChange={(m, pid) => {
+          if (pid) setCarryProjectId(pid)
+          setRegMode(m)
+        }}
+        onClose={onClose}
+        onSaved={onSaved}
+      />
+    )
+  }
+
   if (poKind === 'imc') {
     return (
       <ImcPoModal
@@ -701,8 +723,9 @@ export function PurchaseOrderFormModal({
          * 등록하므로, 번역 PO 로 바꿔도 프로젝트가 사라지지 않게 IMC PO 창과 같은 자리에 보인다.
          */}
         {/* 모든 PO 등록 창에 토글 세 개 — 프로젝트란을 줄여 자리를 냄 (팀장님 2026-12-14) */}
-        <div className={ui.formRow} style={{ gridTemplateColumns: 'max-content minmax(0, 1fr)' }}>
+        <div className={ui.formRow} style={{ gridTemplateColumns: isEdit || draft ? 'max-content minmax(0, 1fr)' : 'max-content max-content minmax(0, 1fr)' }}>
           <PoKindToggle value="trans" onChange={setPoKind} disabled={pending || isEdit} />
+          {isEdit || draft ? null : <PoRegModeToggle value={regMode} onChange={setRegMode} disabled={pending} />}
           {shownProject ? (
             <div className={ui.field}>
               <span className={ui.label}>프로젝트</span>

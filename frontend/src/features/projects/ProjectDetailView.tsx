@@ -96,6 +96,7 @@ import { imcSheetKeys } from '@/apis/imcSheet.api'
 import { useQueryClient } from '@tanstack/react-query'
 import { sameTranslator } from '@/features/purchaseorders/requestMailTemplate'
 import { duplicatePurchaseOrderInput } from '@/features/purchaseorders/poDuplicate'
+import { downloadPurchaseOrders } from '@/features/payment/print/downloadPos'
 import { PurchaseOrderFormModal } from '@/features/purchaseorders/PurchaseOrderFormModal'
 import {
   mayChangeTranslator,
@@ -250,6 +251,7 @@ export function ProjectDetailView() {
    * 없는 상태가 된다.
    */
   const [bulkError, setBulkError] = useState<unknown>(null)
+  const [poDownloading, setPoDownloading] = useState(false)
   /** 인계 창 — 열려 있으면 미리 고른 작업 번호들(빈 배열이면 작업 선택 창부터). */
   const [handingOver, setHandingOver] = useState<string[] | null>(null)
   /** 견적서 (팀장님 2026-12-01): 고르기 창(미리 고른 작업) → 편집 창(저장된 것 또는 새것). */
@@ -619,7 +621,7 @@ export function ProjectDetailView() {
           {/* 청구 (팀장님 2026-12-04) — 영업담당 역할의 모든 사람과 시스템관리자. 경영지원부에 청구 요청. */}
           {mayRequestBilling(profile) ? (
             <button type="button" className={`${ui.btn} ${ui.btnBilling}`} onClick={() => setRequestingBilling(true)}>
-              청구
+              청구 요청
             </button>
           ) : null}
           {mayUpdateProject ? (
@@ -1371,6 +1373,33 @@ export function ProjectDetailView() {
               의뢰메일
             </button>
           ) : null}
+          {mayReadPo && pos.length > 0 ? (
+            <button
+              type="button"
+              className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+              title="고른 PO 를 PDF 로 받습니다 (여러 건은 zip 하나로)"
+              disabled={poBusy || poDownloading}
+              onClick={() =>
+                void (async () => {
+                  if (poSel.selected.length === 0) {
+                    setBulkError('다운로드할 PO 를 먼저 골라 주세요.')
+                    return
+                  }
+                  setPoDownloading(true)
+                  try {
+                    const name = await downloadPurchaseOrders(poSel.selected)
+                    setNotice(`PO ${String(poSel.selected.length)}건을 내려받았습니다 — ${name}`)
+                  } catch (e) {
+                    setBulkError(e)
+                  } finally {
+                    setPoDownloading(false)
+                  }
+                })()
+              }
+            >
+              {poDownloading ? '만드는 중…' : '다운로드'}
+            </button>
+          ) : null}
           {mayReadPo && project && ((approvalProject && approvalPos.length > 0) || pos.some(isLingPo)) ? (
             <button
               type="button"
@@ -1391,6 +1420,17 @@ export function ProjectDetailView() {
               disabled={poBusy}
             >
               품의 기안
+            </button>
+          ) : null}
+          {mayApprovePo && mayReadPo && pos.length > 0 ? (
+            <button
+              type="button"
+              className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+              title="고른 PO 를 승인합니다 (이미 승인된 PO 는 건너뜁니다)"
+              onClick={() => void onBulkApprovePos()}
+              disabled={poBusy || poSel.selected.length === 0}
+            >
+              승인
             </button>
           ) : null}
           {mayUpdatePo && project && kindOfField(project.prjField, codesAll) === 'mice' && pos.length > 0 ? (
@@ -1627,6 +1667,34 @@ export function ProjectDetailView() {
                                 onClick={() => setApprovalIds([po.id])}
                               >
                                 품의
+                              </button>
+                            ) : null}
+                            {mayApprovePo && !po.poApproved ? (
+                              <button
+                                type="button"
+                                className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+                                title="이 PO 를 승인합니다"
+                                disabled={poBusy}
+                                onClick={() => void runBulk([po], approvalPrompt([po], 1), '승인', poSel.clear, (row) => approvePo.mutateAsync({ id: row.id, input: { approved: true } }))}
+                              >
+                                승인
+                              </button>
+                            ) : null}
+                            {mayCreatePo ? (
+                              <button
+                                type="button"
+                                className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
+                                title="같은 내용의 PO 를 새 PO 코드로 하나 더 만듭니다 (승인·지급 기록은 복사되지 않습니다)"
+                                disabled={poBusy}
+                                onClick={() =>
+                                  void (async () => {
+                                    if (!(await askConfirmText(`PO [${po.poCode}] 를 복사할까요?\n새 PO 코드로 같은 내용의 PO 가 하나 더 생깁니다. 승인·지급 기록은 복사되지 않고, 새 PO 는 미승인으로 시작합니다.`, { title: 'PO 복사', confirmLabel: '복사' }))) return
+                                    const made = await createPo.mutateAsync(duplicatePurchaseOrderInput(po))
+                                    setNotice(`PO [${po.poCode}] 를 복사했습니다 — 새 PO ${made.poCode}`)
+                                  })()
+                                }
+                              >
+                                복사
                               </button>
                             ) : null}
                             {mayUpdatePo ? (

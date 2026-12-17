@@ -19,6 +19,7 @@ import {
   NEOTMS_PERMISSION_REPORT_READ,
   NEOTMS_PERMISSION_ROLE_ADMIN,
   NEOTMS_PERMISSION_ERROR_REPORT_READ,
+  NEOTMS_PERMISSION_PROJECT_BILLING_READ,
   NEOTMS_PERMISSION_SETTLEMENT_READ,
   NEOTMS_PERMISSION_STAFF_READ,
   NEOTMS_PERMISSION_TRANSLATOR_READ,
@@ -320,6 +321,15 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
     path: '/invoice-submissions',
     label: '인보이스 확인·제출',
     hint: '벤더 인보이스의 PO 확인과 제출',
+    group: 'work',
+  },
+  {
+    /* 프로젝트 청구 (팀장님 2026-12-17, db/049) — 프로젝트별 [청구 요청]·[청구] 를 한 화면에서. L10N·시스템관리자. */
+    menuId: NeotmsMenuId.PROJECT,
+    readPermission: NEOTMS_PERMISSION_PROJECT_BILLING_READ,
+    path: '/project-billing',
+    label: '프로젝트 청구',
+    hint: '프로젝트별 청구 요청·청구 일괄 처리',
     group: 'work',
   },
   {

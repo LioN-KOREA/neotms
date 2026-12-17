@@ -325,8 +325,8 @@ describe("청구액 공급가 ⇄ 부·포 (팀장님 2026-12-10)", () => {
   });
   test("창: 토글은 공급가가 기본, 저장은 공급가", () => {
     const m = readFileSync(path.join(__dirname, "..", "frontend/src/features/projects/BillingRequestModal.tsx"), "utf8");
-    expect(m).toContain("const [inclInput, setInclInput] = useState(false)");
-    expect(m).toContain("{inclInput ? '부·포' : '공급가'}");
+    expect(m).toContain("const [basis, setBasis] = useState<BillingBasis>('supply')");
+    expect(m).toContain("{zeroRated ? '영세율' : inclInput ? '부·포' : '공급가'}");
     expect(m).toContain("amount: String(amt),");
   });
 });

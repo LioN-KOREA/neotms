@@ -187,6 +187,8 @@ export const NEOTMS_PERMISSION_ROLE_ADMIN = "NEOTMS_PERMISSION_ROLE_ADMIN";
 export const NEOTMS_PERMISSION_MY_INFO_READ = "NEOTMS_PERMISSION_MY_INFO_READ";
 /** 운영관리 > 오류보고 메뉴 (팀장님 2026-12-15, db/047) — 보기·처리 체크. */
 export const NEOTMS_PERMISSION_ERROR_REPORT_READ = "NEOTMS_PERMISSION_ERROR_REPORT_READ";
+/** 업무 > 프로젝트 청구 메뉴 (팀장님 2026-12-17, db/049) — L10N·시스템관리자. */
+export const NEOTMS_PERMISSION_PROJECT_BILLING_READ = "NEOTMS_PERMISSION_PROJECT_BILLING_READ";
 
 /**
  * Every permission this build knows, in the order the administration screen lists them.
@@ -245,6 +247,7 @@ export const NEOTMS_PERMISSIONS = [
   NEOTMS_PERMISSION_ROLE_ADMIN,
   NEOTMS_PERMISSION_MY_INFO_READ,
   NEOTMS_PERMISSION_ERROR_REPORT_READ,
+  NEOTMS_PERMISSION_PROJECT_BILLING_READ,
 ] as const;
 
 export type NeotmsPermission = (typeof NEOTMS_PERMISSIONS)[number];

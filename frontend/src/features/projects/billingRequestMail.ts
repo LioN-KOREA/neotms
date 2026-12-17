@@ -36,6 +36,8 @@ export interface BillingMailFacts {
   amount: number
   /** 요청액의 부가세 — 요청액 줄의 부가세포함가 (팀장님 2026-12-07). */
   amountVat: number
+  /** 영세율 요청 (팀장님 2026-12-17) — 요청액 줄에 공급가액만 적는다. */
+  vatZero?: boolean
   dueDay: string | null
   memo: string | null
   sender: BillingMailSender
@@ -100,7 +102,7 @@ export function billingMailBody(f: BillingMailFacts, signature: string): string 
     blank,
     bullet('프로젝트 코드', f.prjCode),
     bullet('프로젝트 매출액', withVat(f.salesTotal, f.salesVat)),
-    bullet(v.amountWord, withVat(f.amount, f.amountVat)),
+    bullet(v.amountWord, f.vatZero ? `${won(f.amount)}(공급가액 · 영세율)` : withVat(f.amount, f.amountVat)),
   ]
   // 발행·결제 요청일은 요일까지 — '2026-12-14(월)' (팀장님 2026-12-10, 의뢰메일 납기와 같은 모양)
   if (f.dueDay) lines.push(bullet(v.dayWord, dayWithWeekday(f.dueDay)))
@@ -115,4 +117,78 @@ export function billingMailBody(f: BillingMailFacts, signature: string): string 
     blank,
   )
   return `<div style="font-family:&quot;맑은 고딕&quot;,sans-serif;font-size:14px;">${lines.join('')}${signature}</div>`
+}
+
+/* -------------------------------------------------------------------------- */
+/* L10N 역할 — 세금계산서 발행 요청 메일 (팀장님 2026-12-17)                      */
+/* -------------------------------------------------------------------------- */
+
+/** 청구액 입력 기준 — 공급가 → 부·포 → 영세율 (팀장님 2026-12-17). 저장은 늘 공급가, 영세율이면 세액을 붙이지 않는다. */
+export type BillingBasis = 'supply' | 'incl' | 'zero'
+
+export interface L10nMailFacts {
+  customer: string
+  /** 발행요청일 'YYYY-MM-DD' — 없으면 메일에서 그 문장을 뺀다. */
+  dueDay: string | null
+  /** 오늘 'YYYY-MM-DD' — 발행요청일이 없을 때 제목의 월. */
+  today: string
+  basis: BillingBasis
+  /** 요청액 (공급가). */
+  amount: number
+  /** 요청액의 부가세 (영세율이면 0). */
+  amountVat: number
+  contactName: string | null
+  contactEmail: string | null
+  /** 팀명·이름 — 보내는 사람. */
+  team: string | null
+  name: string | null
+}
+
+/** 'YYYY-MM-DD' → 월 숫자 (못 읽으면 null). */
+const monthOf = (day: string | null): number | null => {
+  const m = /^\d{4}-(\d{2})-\d{2}$/.exec(day ?? '')
+  return m ? Number(m[1]) : null
+}
+
+/** 'YYYY-MM-DD' → 'mm/dd'. */
+export const mmddOf = (day: string | null): string | null => {
+  const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(day ?? '')
+  return m ? `${m[1]}/${m[2]}` : null
+}
+
+/** 제목 — '[세금계산서 발행 요청] {고객사명} - {당월: 12월}'. 월은 발행요청일의 월, 없으면 오늘의 월. */
+export function l10nMailSubject(f: Pick<L10nMailFacts, 'customer' | 'dueDay' | 'today'>): string {
+  const month = monthOf(f.dueDay) ?? monthOf(f.today) ?? new Date().getMonth() + 1
+  return `[세금계산서 발행 요청] ${f.customer} - ${month}월`.replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * 본문 — 팀장님이 정한 양식 그대로.
+ *   2. VAT 포함 유무: 영세율이면 '미포함', 그 외 '포함' / 영세율·공급가액 입력이면 '공급가액', 부가세 포함 입력이면 '부가세 포함' 금액.
+ */
+export function l10nMailBody(f: L10nMailFacts): string {
+  const team = f.team?.trim() || ''
+  const name = f.name?.trim() || ''
+  const zero = f.basis === 'zero'
+  const shown = f.basis === 'incl' ? f.amount + f.amountVat : f.amount
+  const amountLabel = f.basis === 'incl' ? '부가세 포함' : '공급가액'
+  const contact = f.contactName?.trim() ? `${f.contactName.trim()}${f.contactEmail?.trim() ? ` <${f.contactEmail.trim()}>` : ''}` : '-'
+  const day = mmddOf(f.dueDay)
+  const lines = [
+    para(escHtml('안녕하세요,')),
+    para(escHtml(`${[team, name].filter(Boolean).join(' ')}입니다.`)),
+    blank,
+    para(escHtml('아래와 같이 세금계산서 발행 요청 드립니다.')),
+    ...(day ? [para(escHtml(`발행 요청 일자는 ${day} 입니다.`))] : []),
+    blank,
+    para(escHtml('발행된 세금계산서 PDF 파일 첨부하시어 global@lion-korea.com로 회신 부탁드립니다.')),
+    blank,
+    para(escHtml(`1. 업체명: ${f.customer}`)),
+    para(escHtml(`2. VAT 포함 유무: ${zero ? '미포함' : '포함'}, ${amountLabel} ${won(shown)}`)),
+    para(escHtml(`3. 담당자: ${contact}`)),
+    blank,
+    para('감사합니다.'),
+    para(escHtml(`${name} 드림`)),
+  ]
+  return `<div style="font-family:&quot;맑은 고딕&quot;,sans-serif;font-size:14px;">${lines.join('')}</div>`
 }

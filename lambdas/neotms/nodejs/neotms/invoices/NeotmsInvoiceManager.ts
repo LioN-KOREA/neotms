@@ -100,6 +100,7 @@ function readFilters(request: RequestData): InvoiceFilters {
     issuedTo: read("issuedTo"),
     paidFrom: read("paidFrom"),
     paidTo: read("paidTo"),
+    searchField: read("searchField"),
   };
 }
 
