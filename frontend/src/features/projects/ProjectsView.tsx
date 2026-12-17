@@ -3,12 +3,8 @@ import { Link } from 'react-router'
 import { useProfile, useProjects } from '@/apis/queries/neotms.query'
 import { useDeleteProject } from '@/apis/queries/neotms.mutation'
 import { codeOptions, PROJECT_MONEY_STATES, PROJECT_STATES, PROJECT_STATES_CLOSED } from '@/apis/neotms.codes'
-import {
-  PROJECT_ACCEPTANCE_ACCEPTED,
-  PROJECT_ACCEPTANCE_ASSIGNED,
-  PROJECT_ACCEPTANCE_REJECTED,
-  type ProjectRow,
-} from '@/apis/neotms.types'
+import type { ProjectRow } from '@/apis/neotms.types'
+import { PROJECT_CORPS } from './corps'
 import { LIST_PAGE_SIZE } from '@/shared/config'
 import { useUrlFilters } from '@/shared/hooks/useUrlFilters'
 import { may } from '@/shared/permissions'
@@ -72,7 +68,7 @@ import { askConfirmText } from '@/shared/ui/dialogs'
  *   [시작일|마감일] [날짜 ~ 날짜] [‹ 검색 분류(전체) ▾ ›] [찾을 말] [진행 상태·입금·수락] [검색] [초기화]
  * 기준 토글은 누르면 바로(주소의 `basis`), 나머지는 [검색] 으로. 기준 기본값은 예전처럼 시작일.
  */
-const FILTER_KEYS = ['field', 'term', 'state', 'moneyState', 'acceptance', 'basis', 'from', 'to'] as const
+const FILTER_KEYS = ['field', 'term', 'state', 'moneyState', 'corp', 'basis', 'from', 'to'] as const
 
 // 검색 분류 — '전체' 가 기본(모든 칸에서 찾기, 팀장님 2026-12-01).
 type SearchField = 'all' | 'prjCode' | 'prjName' | 'customer' | 'sales' | 'pm'
@@ -86,20 +82,6 @@ const SEARCH_FIELDS: { value: SearchField; label: string }[] = [
 ]
 const asField = (v: string): SearchField => SEARCH_FIELDS.find((f) => f.value === v)?.value ?? 'all'
 
-/**
- * The acceptance filter's three answers, plus "all".
- *
- * The values are the integers the column holds, as strings, because they travel in the URL and in a
- * `<select>`. They are written out rather than built from `PROJECT_ACCEPTANCE_*` so that the ORDER
- * is the one a reader wants - waiting first, because "what am I being asked to take on" is the
- * question this filter exists for.
- */
-const ACCEPTANCE_FILTERS = [
-  { value: '', label: '전체' },
-  { value: String(PROJECT_ACCEPTANCE_ASSIGNED), label: '수락 대기' },
-  { value: String(PROJECT_ACCEPTANCE_ACCEPTED), label: '수락' },
-  { value: String(PROJECT_ACCEPTANCE_REJECTED), label: '거절' },
-] as const
 
 /*
  * 기간 검색의 기준 기본값은 시작일 — 납기는 '지난 납기 붉게' 로 이미 눈에 띄고, "이 기간에 시작한 일" 은
@@ -116,7 +98,7 @@ export function ProjectsView() {
     term: filters.term,
     state: filters.state,
     moneyState: filters.moneyState,
-    acceptance: filters.acceptance,
+    corp: filters.corp,
     from: filters.from,
     to: filters.to,
   })
@@ -151,7 +133,7 @@ export function ProjectsView() {
     searchTerm: filters.term || undefined,
     state: filters.state || undefined,
     moneyState: filters.moneyState || undefined,
-    acceptanceStatus: filters.acceptance || undefined,
+    corpPrefix: filters.corp || undefined,
     startFrom: useDueBasis ? undefined : periodFrom,
     startTo: useDueBasis ? undefined : periodTo,
     dueFrom: useDueBasis ? periodFrom : undefined,
@@ -189,7 +171,7 @@ export function ProjectsView() {
   }
 
   const onReset = () => {
-    setDraft({ field: 'all', term: '', state: '', moneyState: '', acceptance: '', from: '', to: '' })
+    setDraft({ field: 'all', term: '', state: '', moneyState: '', corp: '', from: '', to: '' })
     resetFilters()
   }
 
@@ -321,18 +303,19 @@ export function ProjectsView() {
             끼면 '기준' 이 무엇의 기준인지 읽히지 않는다.
           */}
           <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="pf-acceptance">
-              수락
+            <label className={ui.label} htmlFor="pf-corp">
+              법인
             </label>
             <select
-              id="pf-acceptance"
+              id="pf-corp"
               className={ui.select}
-              value={draft.acceptance}
-              onChange={(e) => setDraft((p) => ({ ...p, acceptance: e.target.value }))}
+              value={draft.corp}
+              onChange={(e) => setDraft((p) => ({ ...p, corp: e.target.value }))}
             >
-              {ACCEPTANCE_FILTERS.map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
+              <option value="">전체</option>
+              {PROJECT_CORPS.map((c) => (
+                <option key={c.prefix} value={c.prefix}>
+                  {c.name}
                 </option>
               ))}
             </select>

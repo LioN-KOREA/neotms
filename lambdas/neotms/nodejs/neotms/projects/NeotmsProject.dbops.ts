@@ -42,6 +42,7 @@ import {
   fieldSearchClauseFor,
   filterClause,
   limitClause,
+  EMPTY_CLAUSE,
   mergeClauses,
   orderByClause,
   rangeClause,
@@ -305,6 +306,8 @@ const PROJECT_FILTERS = {
 } as const satisfies Record<string, FilterSpec>;
 
 export type ProjectFilters = Partial<Record<keyof typeof PROJECT_FILTERS, string>> & {
+  /** 법인 앞 글자(PRJ·LPJ…)로 거르기 (팀장님 2026-12-17). */
+  corpPrefix?: string;
   /** Inclusive deadline range. The filter every project screen is actually used with. */
   dueFrom?: string;
   dueTo?: string;
@@ -367,10 +370,23 @@ export const ProjectListOps: (
 ) => SqlOps<SqlRow[]> = (caller, query, filters) => {
   const where = mergeClauses(
     scopeClause(caller, PROJECT_SCOPE_COLUMNS),
+    // L10N 역할은 법인이 LioNKOREA(LPJ)인 프로젝트만 본다 (팀장님 2026-12-17).
+    caller.roleCode === "L10N"
+      ? {
+          fragment: "AND p.corp_id = (SELECT c.id FROM corp c WHERE c.prj_prefix = :l10n_corp_prefix LIMIT 1)",
+          parameters: [param("l10n_corp_prefix", "LPJ", "text")],
+        }
+      : EMPTY_CLAUSE,
     cursorClause(query, "p.id"),
     searchClause(PROJECT_SEARCH_COLUMNS, query.search),
     filterClause(PROJECT_FILTERS, filters),
     rangeClause("due", "p.prj_eday", filters.dueFrom, filters.dueTo),
+    filters.corpPrefix
+      ? {
+          fragment: "AND p.corp_id = (SELECT c.id FROM corp c WHERE c.prj_prefix = :f_corp_prefix LIMIT 1)",
+          parameters: [param("f_corp_prefix", filters.corpPrefix, "text")],
+        }
+      : EMPTY_CLAUSE,
     // The parameter names must differ from the deadline range's ("start_from" vs "due_from"), which
     // is why `rangeClause` takes a name at all. Reusing one name for both would have the second
     // binding overwrite the first in the parameter map, and the query would silently filter on one

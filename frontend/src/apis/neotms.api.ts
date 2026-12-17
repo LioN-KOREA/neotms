@@ -536,6 +536,8 @@ export interface ProjectListQuery extends ListQuery {
   moneyState?: string | null
   customerId?: string | null
   corpId?: string | null
+  /** 법인 앞 글자(PRJ·LPJ…)로 거르기 (팀장님 2026-12-17). */
+  corpPrefix?: string | null
   field?: string | null
   pmId?: string | null
   salesManagerId?: string | null

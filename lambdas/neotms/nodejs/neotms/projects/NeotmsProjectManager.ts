@@ -61,6 +61,7 @@ function readFilters(request: RequestData): ProjectFilters {
     moneyState: read("moneyState"),
     customerId: read("customerId"),
     corpId: read("corpId"),
+    corpPrefix: read("corpPrefix"),
     field: read("field"),
     pmId: read("pmId"),
     salesManagerId: read("salesManagerId"),
