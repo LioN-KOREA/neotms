@@ -95,6 +95,8 @@ export function SalesDailySheet({ staffId }: { staffId: string | null }) {
   const [flow, setFlow] = useState<Flow | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [warn, setWarn] = useState<string | null>(null)
+  /** 마지막으로 등록 창을 띄운 칸과 글 — 창을 닫을 때 칸이 한 번 더 확정돼도 같은 창을 다시 띄우지 않는다. */
+  const asked = useRef('')
   useEffect(() => {
     if (!warn) return
     const t = window.setTimeout(() => setWarn(null), 2000)
@@ -126,10 +128,17 @@ export function SalesDailySheet({ staffId }: { staffId: string | null }) {
   const typed = (e: { rowId: string; col: string; text: string; before: string }, values: Readonly<Record<string, string>>) => {
     const text = e.text.trim()
     if (!text || text === e.before.trim()) return
+    const mark = `${e.rowId}|${e.col}|${text}`
+    if (e.col === 'D' || e.col === 'E' || e.col === 'F' || e.col === 'G') {
+      if (asked.current === mark) return
+    }
     if (e.col === 'D') {
       const hit = data.customers.find((c) => c.name.trim() === text)
       if (hit) setExtraCids((l) => (l.includes(hit.id) ? l : [...l, hit.id]))
-      else setFlow({ kind: 'customer', rowId: e.rowId, name: text })
+      else {
+        asked.current = mark
+        setFlow({ kind: 'customer', rowId: e.rowId, name: text })
+      }
       return
     }
     if (e.col === 'E' || e.col === 'F' || e.col === 'G') {
@@ -141,6 +150,7 @@ export function SalesDailySheet({ staffId }: { staffId: string | null }) {
       const known = e.col === 'E' ? !!byName : e.col === 'F' ? list.some((c) => c.phone.trim() === text) : list.some((c) => c.email.trim() === text)
       // 연락처·메일은 이름이 목록의 담당자와 같으면 새 담당자가 아니다 (그 담당자의 다른 연락처일 수 있음).
       if (known || (e.col !== 'E' && byName)) return
+      asked.current = mark
       setFlow({ kind: 'contact', rowId: e.rowId, cid, initial: { name: cur('E'), phone: cur('F'), email: cur('G') } })
     }
   }
