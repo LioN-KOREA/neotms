@@ -2489,10 +2489,10 @@
 .payActionsBulk { display: flex; gap: 4px; align-items: center; }
 .payActionsBulk > .btn { flex: 1 1 0; justify-content: center; white-space: nowrap; }
 .payActionsSep { color: #c4c7cc; padding: 0 2px; user-select: none; }
-.payActions > .payActionsBulk { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: start; } /* 조회·다운로드와 같은 두 칸 폭 (팀장님 2026-12-17) */
-.payBulkCol { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
-.payBulkCol.payBulkColOne { grid-template-columns: 1fr; }
-.payBulkCol > .btn { justify-content: center; white-space: nowrap; min-width: 0; padding-left: 4px; padding-right: 4px; }
+/* 일괄 상태 변경 — 한 행: 승인·미승인·정산·미정산·품의 올리기·인보이스 발행 (팀장님 2026-12-17) */
+.payActions > .payActionsBulk { grid-column: 2; display: flex; flex-wrap: nowrap; gap: 4px; align-items: center; }
+.payBulkCol { display: contents; }
+.payActionsBulk > .payBulkCol > .btn { flex: 1 1 0; justify-content: center; white-space: nowrap; min-width: 0; padding-left: 6px; padding-right: 6px; }
 
 /* 보내는 계정 — 회색 비활성 입력칸 + 약간 띄운 [직접 입력] 버튼 (팀장님 2026-12-07, StoredAccount) */
 .storedAccount { display: flex; align-items: center; gap: 8px; }
