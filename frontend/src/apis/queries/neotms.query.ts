@@ -34,6 +34,7 @@ import {
   type TranslatorListQuery,
   fetchWorkspace,
   fetchTranslatorFiles,
+  fetchTranslatorRates,
 } from '../neotms.api'
 import { codeOptions, codesToOptions, type CodeDomainId, type CodeOption } from '../neotms.codes'
 import type {
@@ -419,6 +420,21 @@ export function useTranslatorFiles(id: string | undefined) {
   return useQuery({
     queryKey: neotmsKeys.translatorFiles(id ?? ''),
     queryFn: ({ signal }) => fetchTranslatorFiles(id!, signal),
+    enabled: !!id,
+    staleTime: DETAIL_STALE_MS,
+  })
+}
+
+/**
+ * 번역가의 단가표.
+ *
+ * 파일과 같은 이유로 따로 읽는다 — 목록 화면은 번역가를 수백 명 읽고, 그 때 단가표는 거의 쓰이지
+ * 않는다. `id` 가 없는 신규 등록 창에서는 묻지 않고, 그 창의 줄은 저장 전까지 폼이 들고 있는다.
+ */
+export function useTranslatorRates(id: string | undefined) {
+  return useQuery({
+    queryKey: neotmsKeys.translatorRates(id ?? ''),
+    queryFn: ({ signal }) => fetchTranslatorRates(id!, signal),
     enabled: !!id,
     staleTime: DETAIL_STALE_MS,
   })

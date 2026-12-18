@@ -38,7 +38,11 @@ import {
   type FieldSpec,
   type WriteContext,
 } from "../NeotmsWrite.js";
-import type { TranslatorCreate, TranslatorUpdate } from "../neotms.schemas.js";
+import type {
+  TranslatorCreate,
+  TranslatorRateInput,
+  TranslatorUpdate,
+} from "../neotms.schemas.js";
 
 /* -------------------------------------------------------------------------- */
 /* Shape                                                                      */
@@ -363,6 +367,176 @@ export const TranslatorCatWeightsUpsertOps: (
     ...weights.map((w, i) => param(`w${String(i)}`, String(w), "money")),
   ],
   mapper: (rows) => (rows[0] ? (readId(rows[0], "id") ?? null) : null),
+});
+
+/* -------------------------------------------------------------------------- */
+/* Rate card (translator_rate, legacy TRANTB_LANG)                            */
+/* -------------------------------------------------------------------------- */
+
+export type TranslatorRateRow = {
+  id: string;
+  tranLaSeq: string;
+  workCode: string | null;
+  slang: string | null;
+  elang: string | null;
+  unit: string | null;
+  coinCode: string | null;
+  /** A string, not a number. numeric(18,2) is money and must not travel through a float. */
+  cost: string | null;
+};
+
+export const toTranslatorRateRow = (row: SqlRow): TranslatorRateRow => ({
+  id: readId(row, "id") ?? "",
+  tranLaSeq: readText(row, "tran_la_seq") ?? "",
+  workCode: readText(row, "work_code"),
+  slang: readText(row, "tran_la_slang"),
+  elang: readText(row, "tran_la_elang"),
+  unit: readText(row, "tran_la_unit"),
+  coinCode: readText(row, "tran_la_coin"),
+  cost: readText(row, "tran_la_cost"),
+});
+
+/**
+ * One translator's live rate card.
+ *
+ * Retired lines are left out. They are kept as rows (see the sync below) so the journal and the
+ * history survive, but a form that showed them would offer somebody a rate that no longer applies.
+ */
+export const TranslatorRatesOps: (translatorId: string) => SqlOps<TranslatorRateRow[]> = (
+  translatorId,
+) => ({
+  sql: `
+    SELECT id, tran_la_seq, work_code, tran_la_slang, tran_la_elang,
+           tran_la_unit, tran_la_coin, tran_la_cost
+      FROM translator_rate
+     WHERE translator_id = :translator_id AND active
+     ORDER BY CASE WHEN tran_la_seq ~ '^[0-9]{1,15}$' THEN tran_la_seq::bigint END, id
+  `,
+  parameters: [param("translator_id", translatorId, "id")],
+  mapper: (rows) => rows.map(toTranslatorRateRow),
+});
+
+/**
+ * Replace a translator's rate card with the lines the form submitted.
+ *
+ * Modelled on `CustomerContactsSyncOps` - the same shape of problem (a parent plus a child list
+ * that the user adds to and removes from in one dialog) and so deliberately the same solution. One
+ * statement, so the whole card moves or none of it does, and every CTE below reads the SAME
+ * pre-statement snapshot, which is what makes the before-image and the sequence ceiling correct.
+ *
+ * **Removal retires the line, it does not delete it.** `active = false`, matching the customer
+ * contacts and the legacy STATE flag. A rate is the evidence for what a past PO paid; deleting the
+ * row would leave those POs explained by nothing. `tran_langs` on the translator row already
+ * filters on `active`, so a retired pair stops being advertised immediately.
+ *
+ * **The journal keeps before-images, not after-images.** `translator_rate_log` has no column
+ * saying what kind of change happened, so a log of new values could not be told apart from the live
+ * row. Writing the OLD values gives the table one clear meaning: everything in it is a rate that
+ * is no longer in force. An insert writes nothing - the row's own `created_at` is that record.
+ *
+ * Unchanged lines are not journalled. Opening a translator, fixing a phone number and saving must
+ * not append a copy of the whole rate card.
+ */
+export const TranslatorRatesSyncOps: (
+  translatorId: string,
+  rates: readonly TranslatorRateInput[],
+  ctx: WriteContext,
+) => SqlOps<number> = (translatorId, rates, ctx) => ({
+  sql: `
+    WITH input AS (
+      SELECT x.id, x.work_code, x.slang, x.elang, x.unit, x.coin,
+             /* Cost arrives as text and is cast here: JSON numbers are doubles, and this is money. */
+             nullif(x.cost, '')::numeric AS cost, x.ord
+        FROM jsonb_to_recordset(:rates) AS x(
+               id bigint, work_code text, slang text, elang text,
+               unit text, coin text, cost text, ord int)
+    ),
+    changing AS (
+      SELECT r.*
+        FROM translator_rate r
+        LEFT JOIN input i ON i.id = r.id
+       WHERE r.translator_id = :translator_id
+         AND r.active
+         AND (
+           i.id IS NULL
+           OR (i.work_code, i.slang, i.elang, i.unit, i.coin, i.cost)
+              IS DISTINCT FROM
+              (r.work_code, r.tran_la_slang, r.tran_la_elang, r.tran_la_unit,
+               r.tran_la_coin, r.tran_la_cost)
+         )
+    ),
+    journalled AS (
+      INSERT INTO translator_rate_log (
+        tran_la_seq, tran_code, work_code, tran_la_slang, tran_la_elang,
+        tran_la_unit, tran_la_coin, tran_la_cost, created_by, created_ip
+      )
+      SELECT c.tran_la_seq, t.tran_code, c.work_code, c.tran_la_slang, c.tran_la_elang,
+             c.tran_la_unit, c.tran_la_coin, c.tran_la_cost, :created_by, :created_ip::inet
+        FROM changing c
+        JOIN translator t ON t.id = c.translator_id
+      RETURNING id
+    ),
+    gone AS (
+      UPDATE translator_rate r
+         SET active = false, updated_at = now()
+       WHERE r.translator_id = :translator_id
+         AND r.active
+         AND r.id NOT IN (SELECT i.id FROM input i WHERE i.id IS NOT NULL)
+      RETURNING r.id
+    ),
+    edited AS (
+      UPDATE translator_rate r
+         SET work_code = i.work_code, tran_la_slang = i.slang, tran_la_elang = i.elang,
+             tran_la_unit = i.unit, tran_la_coin = i.coin, tran_la_cost = i.cost,
+             active = true, updated_at = now()
+        FROM input i
+       WHERE r.id = i.id
+         AND r.translator_id = :translator_id
+      RETURNING r.id
+    ),
+    base AS (
+      SELECT COALESCE(
+               max(CASE WHEN r.tran_la_seq ~ '^[0-9]{1,15}$' THEN r.tran_la_seq::bigint END), 0
+             ) AS top
+        FROM translator_rate r
+       WHERE r.translator_id = :translator_id
+    ),
+    added AS (
+      INSERT INTO translator_rate (
+        translator_id, tran_la_seq, work_code, tran_la_slang, tran_la_elang,
+        tran_la_unit, tran_la_coin, tran_la_cost, created_by, created_ip
+      )
+      SELECT :translator_id, (b.top + row_number() OVER (ORDER BY i.ord))::text,
+             i.work_code, i.slang, i.elang, i.unit, i.coin, i.cost,
+             :created_by, :created_ip::inet
+        FROM input i CROSS JOIN base b
+       WHERE i.id IS NULL
+      RETURNING id
+    )
+    SELECT (SELECT count(*) FROM gone)
+         + (SELECT count(*) FROM edited)
+         + (SELECT count(*) FROM added) AS touched
+  `,
+  parameters: [
+    param("translator_id", translatorId, "id"),
+    param(
+      "rates",
+      rates.map((r, ord) => ({
+        id: r.id ?? null,
+        work_code: r.workCode ?? null,
+        slang: r.slang ?? null,
+        elang: r.elang ?? null,
+        unit: r.unit ?? null,
+        coin: r.coinCode ?? null,
+        cost: r.cost ?? null,
+        ord,
+      })),
+      "json",
+    ),
+    param("created_by", ctx.actor, "text"),
+    param("created_ip", ctx.ip, "text"),
+  ],
+  mapper: (rows) => Number(rows[0]?.["touched"] ?? 0),
 });
 
 export const TranslatorCreateOps: (

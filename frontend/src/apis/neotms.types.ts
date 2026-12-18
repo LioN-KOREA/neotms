@@ -1403,6 +1403,33 @@ export type JobUpdate = Omit<JobInput, 'projectId'>
 /* -------------------------------------------------------------------------- */
 
 /** 번역가에게 붙여 둔 파일 한 개 (레거시 파일첨부, TRAN_FILE_1..5). */
+/** 단가표 한 줄 (레거시 TRANTB_LANG). */
+export interface TranslatorRateRow {
+  id: string
+  tranLaSeq: string
+  workCode: string | null
+  /** 출발어 */
+  slang: string | null
+  /** 도착어 */
+  elang: string | null
+  /** 기준 — 단어수·페이지수 등 */
+  unit: string | null
+  coinCode: string | null
+  /** 단가. 숫자가 아니라 **글자**다 — 돈은 float 을 거치지 않는다. */
+  cost: string | null
+}
+
+/** 저장할 때 보내는 단가표 한 줄. `id` 가 없으면 새 줄. */
+export interface TranslatorRateInput {
+  id?: string
+  workCode?: string | null
+  slang?: string | null
+  elang?: string | null
+  unit?: string | null
+  coinCode?: string | null
+  cost?: string | null
+}
+
 export interface TranslatorFileRow {
   id: string
   /** 표시 순서. 저장할 때 서버가 지금 있는 것 다음 번호로 매긴다. */

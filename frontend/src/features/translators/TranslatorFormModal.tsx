@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useCreateTranslator, useUpdateTranslator } from '@/apis/queries/neotms.mutation'
 import { CODE_DOMAIN, codeOptions, COIN_CODES } from '@/apis/neotms.codes'
 import type { TranslatorInput, TranslatorRow } from '@/apis/neotms.types'
@@ -9,6 +9,13 @@ import { toDateInputValue, todayKst } from '@/shared/utils/format'
 import ui from '@/shared/ui/ui.module.css'
 import { CAT_BANDS } from '../purchaseorders/catMath'
 import { TranslatorCatWeights, readWeight } from './TranslatorCatWeights'
+import {
+  TranslatorRates,
+  rateHasContent,
+  toRateDraft,
+  type RateDraft,
+} from './TranslatorRates'
+import { useTranslatorRates } from '@/apis/queries/neotms.query'
 import { TranslatorFiles } from './TranslatorFiles'
 import type { PendingFile } from './translatorFileUploads'
 import { DateTextInput } from '@/shared/ui/DateField'
@@ -66,6 +73,24 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
     CAT_BANDS.map((_, i) => String(translator?.catWeights?.[i] ?? 0)),
   )
   const catWeightsBad = catWeights.some((v) => readWeight(v) === null)
+
+  /*
+   * 단가표 (레거시 TRANTB_LANG, `translator_rate`).
+   *
+   * 저장된 번역가면 따로 읽어 온다 — 목록 화면이 번역가를 수백 명 읽는데 단가표는 거의 안 쓰므로
+   * 번역가 행에 실어 보내지 않는다. 신규 등록 창에서는 읽을 것이 없고, 넣은 줄은 저장 전까지
+   * 이 폼이 들고 있다가 번역가와 **한 트랜잭션**으로 같이 저장된다.
+   *
+   * `loaded` 로 한 번만 받는다. 매번 덮어쓰면 고치는 중에 쿼리가 다시 돌 때 입력이 날아간다.
+   */
+  const rateQuery = useTranslatorRates(translator?.id)
+  const [rates, setRates] = useState<RateDraft[]>([])
+  const ratesLoaded = useRef(false)
+  useEffect(() => {
+    if (ratesLoaded.current || !rateQuery.data) return
+    ratesLoaded.current = true
+    setRates(rateQuery.data.items.map(toRateDraft))
+  }, [rateQuery.data])
 
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([])
 
@@ -128,6 +153,25 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
       tranCatUse: form.tranCatUse,
       /* 빈 칸은 0 으로 읽는다. 기본이 0 이므로 안 보내는 것과 0 을 보내는 것의 결과가 같다. */
       catWeights: catWeights.map((v) => readWeight(v) ?? 0),
+      /*
+       * 단가표 **전체**를 보낸다. 서버가 이 목록에 맞춰 넣고·고치고·내린다.
+       *
+       * 아직 읽어 오지 못한 기존 번역가면 **보내지 않는다**. 빈 배열은 "전부 내려라" 라는 뜻이고,
+       * 단가표가 도착하기 전에 저장을 누른 사람이 단가표를 통째로 날리게 둘 수는 없다.
+       */
+      ...(translator?.id && !ratesLoaded.current
+        ? {}
+        : {
+            rates: rates.filter(rateHasContent).map((r) => ({
+              ...(r.id ? { id: r.id } : {}),
+              workCode: r.workCode || null,
+              slang: r.slang || null,
+              elang: r.elang || null,
+              unit: r.unit || null,
+              coinCode: r.coinCode || null,
+              cost: r.cost.trim() || null,
+            })),
+          }),
       tranCoin: form.tranCoin.trim() || null,
       tranGive: form.tranGive.trim() || null,
       tranIctax: form.tranIctax.trim() || null,
@@ -539,6 +583,14 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
         </div>
 
         <TranslatorCatWeights values={catWeights} onChange={setCatWeights} disabled={pending} />
+
+        <TranslatorRates
+          rows={rates}
+          onChange={setRates}
+          defaultCoin={form.tranCoin}
+          disabled={pending}
+          loading={rateQuery.isLoading}
+        />
 
         <TranslatorFiles
           translatorId={translator?.id}

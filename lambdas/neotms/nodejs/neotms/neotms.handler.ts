@@ -138,6 +138,7 @@ import {
 } from "./customers/NeotmsCustomerManager.js";
 import {
   createTranslator,
+  listTranslatorRates,
   deleteTranslator,
   getTranslator,
   listTranslators,
@@ -540,6 +541,17 @@ const handleUpdateTranslator: RRHandler = async (request) => {
 const handleListTranslatorFiles: RRHandler = async (request) => {
   const id = recordId(request);
   return id ? listTranslatorFiles(id) : NOT_A_RECORD_ID;
+};
+
+/**
+ * 단가표 읽기.
+ *
+ * 쓰기는 없다 — 단가표는 번역가 저장에 함께 실려 오고(`rates`), 한 트랜잭션에서 통째로 맞춰진다.
+ * 줄마다 따로 저장하는 길을 열면 반쯤 바뀐 단가표가 남을 수 있다.
+ */
+const handleListTranslatorRates: RRHandler = async (request) => {
+  const id = recordId(request);
+  return id ? listTranslatorRates(id) : NOT_A_RECORD_ID;
 };
 
 const handleCreateTranslatorFileUpload: RRHandler = async (request) => {
@@ -1809,6 +1821,8 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
    * is editing them - so these carry the TRANSLATOR permissions rather than a set of their own. A
    * CV and an NDA are exactly as sensitive as the record they hang off.
    */
+  /* 단가표는 번역가를 볼 수 있으면 볼 수 있다 — 번역가 화면이 그리는 값이다. */
+  { path: `${TRANSLATORS}/:id/rates`, method: "GET", handler: handleListTranslatorRates, permission: NEOTMS_PERMISSION_TRANSLATOR_READ },
   { path: `${TRANSLATORS}/:id/files`, method: "GET", handler: handleListTranslatorFiles, permission: NEOTMS_PERMISSION_TRANSLATOR_READ },
   { path: `${TRANSLATORS}/:id/files/:fileId`, method: "GET", handler: handleDownloadTranslatorFile, permission: NEOTMS_PERMISSION_TRANSLATOR_READ },
   { path: `${TRANSLATORS}/:id/files/:fileId`, method: "DELETE", handler: handleDeleteTranslatorFile, permission: NEOTMS_PERMISSION_TRANSLATOR_UPDATE },

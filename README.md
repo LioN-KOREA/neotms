@@ -2037,6 +2037,44 @@ form recomputes the CAT total when they land, or the weight row and the total sh
 (A = 절삭계산, B = 반올림계산) and what the live rows contain. The console shows the Korean label and
 writes the letter, so the column holds one vocabulary.
 
+#### 단가표 — language pairs and what each is paid
+
+Legacy `m4/tran/tranLangList.asp`, table `translator_rate` (TRANTB_LANG). **No DDL** — the table,
+its columns and `translator_rate_log` were all already there; only API and UI were missing. The
+columns are the legacy screen's six: 작업구분 · 출발어 · 도착어 · 기준 · 화폐단위 · 단가.
+
+Editing is in the translator dialog, for registration and for an existing translator alike.
+
+**One difference from legacy, on purpose.** Legacy POSTs each line on its own (`GUBUN=REGIST` /
+`MODIFY`). Here the lines are edited on screen and the **whole card** is submitted with 저장, in the
+same transaction as the translator — the `CustomerContactsSyncOps` pattern, for the same reason it
+was used there. Registration has no translator id until the insert returns, so per-line saving has
+nowhere to put a line; and one transaction means a refused line cannot leave a translator saved
+with the wrong rates.
+
+Three rules the code holds down, each the quiet kind of failure:
+
+* **Absent and empty are different.** Absent `rates` = leave the card alone, which is what makes a
+  PATCH of a phone number safe. `[]` = retire every line. The console additionally **refuses to
+  send a card it has not loaded**: the card is fetched separately, so 저장 pressed in that gap would
+  otherwise post `[]` and delete a rate card by being quick.
+* **Removal retires, never deletes** (`active = false`, like customer contacts and the legacy STATE
+  flag). A rate is the evidence for what a past PO paid; deleting it leaves settled POs explained
+  by nothing. `tran_langs` already filters on `active`, so a retired pair stops being advertised at
+  once.
+* **The cost is a string end to end.** `numeric(18,2)` routed through a JSON double comes back a
+  cent short, silently, on the number somebody is paid.
+
+The journal keeps **before-images**. `translator_rate_log` has no column saying what kind of change
+happened, so a log of new values could not be told from the live row; writing the old values gives
+it one meaning — everything in it is a rate no longer in force. An insert writes no log entry (the
+row's own `created_at` is that record), and an unchanged line writes none either, or saving a phone
+number would append a copy of the whole card.
+
+> **The journal cannot express a deletion distinctly.** A retired line and an edited line both
+> leave a before-image, and nothing says which. Telling them apart needs an action column on
+> `translator_rate_log`.
+
 #### 파일첨부 — files held against a translator
 
 Legacy `TRAN_FILE_1..TRAN_FILE_5`. `translator_file` already existed and already had the right

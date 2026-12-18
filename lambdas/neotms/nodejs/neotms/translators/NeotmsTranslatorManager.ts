@@ -10,6 +10,7 @@ import {
   paginate,
   pgExecute,
   pgQuery,
+  pgTransaction,
   type SqlRow,
 } from "../../utils/PostgresUtils.js";
 import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
@@ -22,6 +23,8 @@ import {
   TRANSLATOR_SORTS,
   TranslatorCatWeightsUpsertOps,
   TranslatorCreateOps,
+  TranslatorRatesOps,
+  TranslatorRatesSyncOps,
   TranslatorGetOps,
   TranslatorListOps,
   TranslatorLivePoCountOps,
@@ -29,6 +32,7 @@ import {
   TranslatorUpdateOps,
   toTranslatorRow,
   type TranslatorFacets,
+  type TranslatorRateRow,
   type TranslatorRow,
 } from "./NeotmsTranslator.dbops.js";
 
@@ -109,6 +113,18 @@ async function withCatWeights(
   return { ...row, catWeights: [...weights] };
 }
 
+/**
+ * One translator's rate card.
+ *
+ * Its own endpoint rather than a field on the translator, for the same reason the files are: the
+ * list screen reads hundreds of translators at a time and almost never wants their rate lines.
+ */
+export async function listTranslatorRates(
+  id: string,
+): Promise<ResponseData<TranslatorRateRow[] | string>> {
+  return runDb("list translator rates", async () => ok((await pgQuery(TranslatorRatesOps(id))).data));
+}
+
 export async function createTranslator(
   input: TranslatorCreate,
   ctx: WriteContext,
@@ -121,7 +137,16 @@ export async function createTranslator(
   if ("error" in files) return badRequest(files.error);
 
   return runDb("create translator", async () => {
-    const row = (await pgExecute(TranslatorCreateOps(input, ctx))).data;
+    /*
+     * 단가표까지 한 트랜잭션. 단가가 거절당했는데 번역가만 남는 일을 막는다 — 고객사+담당자가
+     * 같은 이유로 그렇게 돼 있다(NeotmsCustomerManager).
+     */
+    const row = await pgTransaction(async (client) => {
+      const made = (await pgExecute(TranslatorCreateOps(input, ctx), client)).data;
+      if (!made || !input.rates) return made;
+      await pgExecute(TranslatorRatesSyncOps(made.id, input.rates, ctx), client);
+      return (await pgQuery(TranslatorGetOps(made.id), client)).data;
+    });
     if (!row) return { status: 500, body: "The translator was not created" };
     await attachTranslatorFiles(row.id, files.files);
     return created(await withCatWeights(row, input.catWeights));
@@ -146,7 +171,12 @@ export async function updateTranslator(
      * list and keeps `updated_at = now()`, so the statement stays valid and the row is touched,
      * which is the right record of what happened.
      */
-    const row = (await pgExecute(TranslatorUpdateOps(id, input, ctx))).data;
+    const row = await pgTransaction(async (client) => {
+      const saved = (await pgExecute(TranslatorUpdateOps(id, input, ctx), client)).data;
+      if (!saved) return null;
+      if (input.rates) await pgExecute(TranslatorRatesSyncOps(id, input.rates, ctx), client);
+      return (await pgQuery(TranslatorGetOps(id), client)).data;
+    });
     if (!row) return notFound("translator");
     await attachTranslatorFiles(row.id, files.files);
     return ok(await withCatWeights(row, input.catWeights));

@@ -177,6 +177,29 @@ export const CustomerCreateSchema = v.object({
   contacts: v.optional(v.pipe(v.array(CustomerContactSchema), v.maxLength(200))),
 });
 
+/**
+ * One line of a translator's rate card (legacy TRANTB_LANG).
+ *
+ * Every field but the cost is a `sys_code` key, and all of them are optional because the legacy
+ * screen lets a line be saved half-filled - refusing those here would make rows that exist in the
+ * live system unsavable the moment anybody opens and re-saves the translator.
+ *
+ * The cost is a STRING. `numeric(18,2)` is money; routing it through a JSON double is how money
+ * loses its last digit.
+ */
+export const TranslatorRateSchema = v.object({
+  /** Absent = a new line. Present = the line to edit. */
+  id: v.optional(IdSchema),
+  workCode: v.optional(v.nullable(CodeSchema)),
+  slang: v.optional(v.nullable(CodeSchema)),
+  elang: v.optional(v.nullable(CodeSchema)),
+  unit: v.optional(v.nullable(CodeSchema)),
+  coinCode: v.optional(v.nullable(CodeSchema)),
+  cost: v.optional(v.nullable(MoneySchema)),
+});
+
+export type TranslatorRateInput = v.InferOutput<typeof TranslatorRateSchema>;
+
 /** Editing a customer. Every field optional; omitted means unchanged. */
 export const CustomerUpdateSchema = v.partial(CustomerCreateSchema);
 
@@ -233,6 +256,17 @@ export const TranslatorCreateSchema = v.object({
    * malformed client cannot ask the save to do unbounded work - `MAX_TRANSLATOR_FILES` is the same
    * number, and the manager checks it again against what the tokens actually resolve to.
    */
+  /**
+   * 단가표 (legacy TRANTB_LANG / `translator_rate`): language pairs and what each is paid.
+   *
+   * The WHOLE card, not a delta. A line with an `id` is an existing one, a line without is new, and
+   * an existing line the list does not mention is **retired** (active = false, never deleted - a
+   * past PO's price has to stay explainable).
+   *
+   * Absent means "leave the card alone". That is what makes it safe to PATCH a phone number: an
+   * empty array is "retire everything", and the two must not be confused.
+   */
+  rates: v.optional(v.array(TranslatorRateSchema)),
   /**
    * CAT 가중치 일곱 구간 (legacy TRAN_CAT_0..6, db/054), in `CAT_BANDS` order.
    *

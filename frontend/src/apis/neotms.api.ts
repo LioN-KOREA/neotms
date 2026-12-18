@@ -62,6 +62,7 @@ import type {
   StaffUpdateInput,
   TranslatorInput,
   TranslatorFileRow,
+  TranslatorRateRow,
   TranslatorFileUploadInput,
   TranslatorRow,
   WorkloadCounts,
@@ -239,6 +240,12 @@ export const createDocumentAttachmentUpload = (input: AttachmentUploadInput) =>
  */
 export const createTranslatorFileUpload = (input: TranslatorFileUploadInput) =>
   neotmsApi<AttachmentUpload>('/api/v0/attachments/translator-uploads', { method: 'POST', body: input })
+
+export const fetchTranslatorRates = (translatorId: string, signal?: AbortSignal) =>
+  neotmsApi<{ items: TranslatorRateRow[] }>(
+    `/api/v0/translators/${encodeURIComponent(translatorId)}/rates`,
+    { signal },
+  )
 
 export const fetchTranslatorFiles = (translatorId: string, signal?: AbortSignal) =>
   neotmsApi<{ items: TranslatorFileRow[] }>(
