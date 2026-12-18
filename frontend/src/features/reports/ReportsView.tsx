@@ -3,7 +3,7 @@ import { useReportSummary, useWorkload } from '@/apis/queries/neotms.query'
 import { fetchReportSummary } from '@/apis/neotms.api'
 import type { ReportGroupBy, ReportQuery } from '@/apis/neotms.types'
 import { PeriodButtons } from '@/features/payment/PeriodButtons'
-import { periodRange } from '@/features/payment/settlementView'
+import { periodRange, REPORT_PERIOD_UNITS } from '@/features/payment/settlementView'
 import { downloadXlsx } from '@/shared/utils/downloadXlsx'
 import { Amount } from '@/shared/ui/Amount'
 import { ErrorNotice, InfoNotice, TableState } from '@/shared/ui/Feedback'
@@ -12,16 +12,17 @@ import { formatDateTime, todayKst } from '@/shared/utils/format'
 import { cssPercent, decimalPercent, formatMoney, isNegative } from '@/shared/utils/money'
 import { barHeight, buildScale } from './reportScale'
 import ui from '@/shared/ui/ui.module.css'
-import { DateTextInput } from '@/shared/ui/DateField'
+import { DateField } from '@/shared/ui/DateField'
 import css from './ReportsView.module.css'
 
 /**
- * 구 TMS 리포트처럼 (팀장님 2026-12-17, 대표님 지시): 왼쪽에 보는 기준(기간별매출·법인별·고객별·번역가별·PM별·사업분야별),
- * 위에 일별·월별·년별 탭, 날짜 범위, 그래프와 표. 표 열 = 매출 · 청구 · 정산 · 지출 · 집행 · 수익 · 수익률.
+ * 구 TMS 리포트처럼 (팀장님 2026-12-17, 대표님 지시): 위 탭에 보는 기준(기간별매출·법인별·고객별·번역가별·PM별·사업분야별)
+ * — 일·월·년 묶음은 기간별매출에서만 '묶는 단위' (2026-12-18). 날짜 범위(달력 아이콘 DateField), 그래프와 표. 표 열 = 매출 · 청구 · 정산 · 지출 · 집행 · 수익 · 수익률.
  * 기간은 작업의 납품일 하나로 모두 묶는다 — 청구·정산은 프로젝트 금액을 작업 매출 몫으로 나눠 붙인 값
  * (서버 NeotmsReport.dbops.ts PFIN_CTE). 번역가별은 PO 단위라 지출·집행만 낸다.
  */
 type ReportView = 'period' | 'corp' | 'customer' | 'translator' | 'pm' | 'category'
+/** 기간별매출에서 묶는 단위 (팀장님 2026-12-18 — 위 탭은 보기 기준이 되고, 일·월·년은 여기로). */
 type ReportTab = 'day' | 'month' | 'year'
 const REPORT_VIEWS: readonly { key: ReportView; label: string }[] = [
   { key: 'period', label: '기간별매출' },
@@ -181,15 +182,10 @@ export function ReportsView() {
     })
   }
 
-  /** 일별·월별·년별 탭. 기간별매출은 묶는 단위가 바뀌고, 나머지는 기간이 오늘·이번 달·올해로 맞춰진다. */
+  /** 기간별매출의 묶는 단위(일·월·년). */
   const pickTab = (tab: ReportTab) => {
     setQuery(null)
-    setDraft((prev) => {
-      if (prev.view === 'period') return { ...prev, tab }
-      const range = periodRange(tab === 'day' ? 'month' : tab === 'month' ? 'month' : 'year', todayKst())
-      const today = todayKst()
-      return { ...prev, tab, ...(tab === 'day' ? { from: today, to: today } : range) }
-    })
+    setDraft((prev) => ({ ...prev, tab }))
   }
   const pickView = (view: ReportView) => {
     setQuery(null)
@@ -287,19 +283,11 @@ export function ReportsView() {
      * 항상 띄워 두면 빨간 막대가 없는 날에도 찾게 되고, 빼 두면 빨간 막대가 나온 날에 그 색이
      * 무슨 뜻인지 화면 어디에도 없다. 범례는 **지금 화면에 있는 색**을 설명하는 것이다.
      */
-    return { scale, columns, anyLoss: lines.some((line) => isNegative(line.margin)) }
+    return { scale, columns }
   }, [result])
 
   return (
     <div className={css.shell}>
-      <nav className={css.side} aria-label="리포트 종류">
-        <div className={css.sideHead}>리포트</div>
-        {REPORT_VIEWS.map((v) => (
-          <button key={v.key} type="button" className={`${css.sideItem} ${draft.view === v.key ? css.sideOn : ''}`} aria-current={draft.view === v.key} onClick={() => pickView(v.key)}>
-            {v.label}
-          </button>
-        ))}
-      </nav>
       <div className={`${ui.page} ${css.main}`}>
 
       {/* 마감 임박. 집계와 달리 자동으로 읽는다 — 위 주석 참고. */}
@@ -336,10 +324,10 @@ export function ReportsView() {
           <span>{groupLabel} 집계</span>
         </div>
 
-        <div className={css.tabs} role="tablist" aria-label="기간 단위">
-          {REPORT_TABS.map((tb) => (
-            <button key={tb.key} type="button" role="tab" aria-selected={draft.tab === tb.key} className={`${css.tab} ${draft.tab === tb.key ? css.tabOn : ''}`} onClick={() => pickTab(tb.key)}>
-              {tb.label}
+        <div className={css.tabs} role="tablist" aria-label="보기 기준">
+          {REPORT_VIEWS.map((v) => (
+            <button key={v.key} type="button" role="tab" aria-selected={draft.view === v.key} className={`${css.tab} ${draft.view === v.key ? css.tabOn : ''}`} onClick={() => pickView(v.key)}>
+              {v.label}
             </button>
           ))}
         </div>
@@ -350,11 +338,12 @@ export function ReportsView() {
               날짜 범위
             </label>
             <div className={css.range}>
-              <DateTextInput id="rf-from" value={draft.from} onChange={(v) => change('from', v)} />
+              <DateField id="rf-from" label="시작일" noLabel noButtons value={draft.from} onChange={(v) => change('from', v)} />
               <span aria-hidden="true">~</span>
-              <DateTextInput id="rf-to" value={draft.to} onChange={(v) => change('to', v)} />
+              <DateField id="rf-to" label="종료일" noLabel noButtons value={draft.to} onChange={(v) => change('to', v)} />
               <PeriodButtons
-                inline
+                wide
+                units={REPORT_PERIOD_UNITS}
                 from={draft.from}
                 to={draft.to}
                 today={todayKst()}
@@ -365,6 +354,19 @@ export function ReportsView() {
               />
             </div>
           </div>
+
+          {draft.view === 'period' ? (
+            <div className={ui.filterField}>
+              <span className={ui.label}>묶는 단위</span>
+              <span className={ui.jobTabs} role="group" aria-label="묶는 단위">
+                {REPORT_TABS.map((tb) => (
+                  <button key={tb.key} type="button" className={`${ui.jobTab} ${draft.tab === tb.key ? ui.jobTabOn : ''}`} aria-pressed={draft.tab === tb.key} onClick={() => pickTab(tb.key)}>
+                    {tb.label}
+                  </button>
+                ))}
+              </span>
+            </div>
+          ) : null}
 
           <div className={ui.filterField}>
             <label className={ui.label} htmlFor="rf-limit">
@@ -525,9 +527,7 @@ export function ReportsView() {
                                  */}
                                 <div
                                   className={`${ui.chartCol} ${
-                                    bar.down
-                                      ? `${ui.chartColDown} ${ui.chartColLoss}`
-                                      : bar.series.tone
+                                    bar.down ? `${ui.chartColDown} ${ui.chartColCost}` : bar.series.tone
                                   }`}
                                   style={
                                     bar.down
@@ -573,12 +573,6 @@ export function ReportsView() {
                     {series.label}
                   </span>
                 ))}
-                {chart.anyLoss ? (
-                  <span className={ui.chartLegendItem}>
-                    <span className={`${ui.chartSwatch} ${ui.chartColLoss}`} />
-                    손실 (원가 &gt; 매출)
-                  </span>
-                ) : null}
               </div>
             </figure>
           </div>

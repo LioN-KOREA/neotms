@@ -1,17 +1,5 @@
 /* 리포트 화면 — 구 TMS 처럼 왼쪽 보기 기준 + 위 일/월/년 탭 (팀장님 2026-12-17). */
-.shell { display: flex; align-items: flex-start; gap: 16px; }
-.side {
-  flex: none; width: 150px; display: flex; flex-direction: column; border: 1px solid #e3e6ea; border-radius: 8px;
-  background: #fff; overflow: hidden; position: sticky; top: 8px;
-}
-.sideHead { padding: 10px 14px; font-weight: 700; font-size: 13px; background: #f5f6f8; border-bottom: 1px solid #e3e6ea; }
-.sideItem {
-  text-align: left; padding: 10px 14px; border: 0; border-bottom: 1px solid #eef0f3; background: #fff; cursor: pointer;
-  font-size: 13px; color: #333;
-}
-.sideItem:last-child { border-bottom: 0; }
-.sideItem:hover { background: #f8f9fb; }
-.sideOn { background: #fdf2e0; color: #8a5300; font-weight: 700; box-shadow: inset 3px 0 0 #EC9820; }
+.shell { display: block; }
 .main { flex: 1; min-width: 0; }
 .tabs { display: flex; padding: 0 16px; border-bottom: 1px solid #e3e6ea; }
 .tab {

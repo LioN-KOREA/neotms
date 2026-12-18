@@ -33,18 +33,33 @@ export function matchQuick(from: string, to: string, today: string): QuickRange 
 }
 
 /** 기간 단추 ‹연› ‹반기› ‹분기› ‹월› (팀장님 2026-12-15) — 가운데 = 오늘이 든 기간, ‹ › = 지금 '부터' 날짜가 든 기간의 앞·뒤. */
-export type PeriodUnit = 'year' | 'half' | 'quarter' | 'month'
+export type PeriodUnit = 'year' | 'half' | 'quarter' | 'month' | 'day'
 export const PERIOD_UNITS: readonly { value: PeriodUnit; label: string; months: number }[] = [
   { value: 'year', label: '연', months: 12 },
   { value: 'half', label: '반기', months: 6 },
   { value: 'quarter', label: '분기', months: 3 },
   { value: 'month', label: '월', months: 1 },
 ]
+/** 리포트 날짜 단추 ‹연›‹월›‹일› (팀장님 2026-12-18) — 일 = 하루 단위. */
+export const REPORT_PERIOD_UNITS: readonly { value: PeriodUnit; label: string }[] = [
+  { value: 'year', label: '연' },
+  { value: 'month', label: '월' },
+  { value: 'day', label: '일' },
+]
 const monthsOf = (unit: PeriodUnit) => PERIOD_UNITS.find((u) => u.value === unit)?.months ?? 1
+/** 하루 단위 이동 — 가져오는 것 없이 UTC 로 센다. */
+const shiftDay = (day: string, n: number) => {
+  const d = new Date(Date.UTC(Number(day.slice(0, 4)), Number(day.slice(5, 7)) - 1, Number(day.slice(8, 10)) + n))
+  return `${String(d.getUTCFullYear())}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())}`
+}
 const isDay = (s: string) => /^\d{4}-\d{2}-\d{2}$/.test(s)
 
 /** `day` 가 든 기간을 `step` 만큼 앞(-)·뒤(+)로 옮긴 범위. */
 export function periodRange(unit: PeriodUnit, day: string, step = 0): { from: string; to: string } {
+  if (unit === 'day') {
+    const d = shiftDay(day, step)
+    return { from: d, to: d }
+  }
   const n = monthsOf(unit)
   const y = Number(day.slice(0, 4))
   const m = Number(day.slice(5, 7))
@@ -61,9 +76,9 @@ export function stepPeriod(unit: PeriodUnit, from: string, dir: -1 | 1, today: s
 }
 
 /** 지금 범위가 딱 한 기간과 같으면 그 단위 (단추를 눌린 모양으로). 큰 단위부터 본다. */
-export function matchPeriod(from: string, to: string): PeriodUnit | null {
+export function matchPeriod(from: string, to: string, units: readonly { value: PeriodUnit }[] = PERIOD_UNITS): PeriodUnit | null {
   if (!isDay(from) || !isDay(to)) return null
-  return PERIOD_UNITS.find((u) => {
+  return units.find((u) => {
     const r = periodRange(u.value, from)
     return r.from === from && r.to === to
   })?.value ?? null

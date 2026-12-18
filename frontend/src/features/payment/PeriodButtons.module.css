@@ -31,3 +31,9 @@
 .inline { flex: 1 1 auto; min-width: 0; margin-top: 0; gap: 3px; }
 .inline .pill { height: auto; min-width: 0; }
 .inline .arrow { width: 13px; flex-basis: 13px; }
+
+/* 리포트용 — 좌우로 넓게 (팀장님 2026-12-18) */
+.wide { flex: 0 0 auto; gap: 6px; }
+.wide .pill { flex: 0 0 auto; min-width: 104px; height: 30px; }
+.wide .arrow { width: 28px; flex-basis: 28px; font-size: 15px !important; }
+.wide .mid { padding: 0 14px; font-size: 12px; }

@@ -15,17 +15,21 @@ type Props = {
   onPick: (r: { from: string; to: string }) => void
   /** 한 줄에 끼워 넣는 좁은 모양 (자리가 모자라면 반기·분기를 뺀다). */
   inline?: boolean
+  /** 보여 줄 단위 (기본 연·반기·분기·월). 리포트는 연·월·일. */
+  units?: readonly { value: PeriodUnit; label: string }[]
+  /** 단추를 좌우로 넓게 (팀장님 2026-12-18 — 리포트). */
+  wide?: boolean
 }
 
 /** 단추 하나가 글자를 다 보이려면 필요한 최소 폭(px) — ‹ › 13px 둘 + 두 글자 + 여백. */
 const MIN_PILL = 50
 
-const PREV: Record<PeriodUnit, string> = { year: '전년', half: '이전 반기', quarter: '이전 분기', month: '이전 달' }
-const NEXT: Record<PeriodUnit, string> = { year: '다음 해', half: '다음 반기', quarter: '다음 분기', month: '다음 달' }
-const NOW: Record<PeriodUnit, string> = { year: '올해', half: '이번 반기', quarter: '이번 분기', month: '이번 달' }
+const PREV: Record<PeriodUnit, string> = { year: '전년', half: '이전 반기', quarter: '이전 분기', month: '이전 달', day: '전날' }
+const NEXT: Record<PeriodUnit, string> = { year: '다음 해', half: '다음 반기', quarter: '다음 분기', month: '다음 달', day: '다음 날' }
+const NOW: Record<PeriodUnit, string> = { year: '올해', half: '이번 반기', quarter: '이번 분기', month: '이번 달', day: '오늘' }
 
-export function PeriodButtons({ from, to, today, onPick, inline = false }: Props) {
-  const on = matchPeriod(from, to)
+export function PeriodButtons({ from, to, today, onPick, inline = false, units: unitList = PERIOD_UNITS, wide = false }: Props) {
+  const on = matchPeriod(from, to, unitList)
   const ref = useRef<HTMLSpanElement>(null)
   const [width, setWidth] = useState(Infinity)
   useEffect(() => {
@@ -36,14 +40,14 @@ export function PeriodButtons({ from, to, today, onPick, inline = false }: Props
     return () => ro.disconnect()
   }, [inline])
   const fits = (n: number) => width >= n * MIN_PILL + (n - 1) * 3
-  const units = PERIOD_UNITS.filter((u) => {
+  const units = unitList.filter((u) => {
     if (!inline) return true
     if (u.value === 'half') return fits(4)
     if (u.value === 'quarter') return fits(3)
     return true
   })
   return (
-    <span ref={ref} className={`${st.row} ${inline ? st.inline : ''}`}>
+    <span ref={ref} className={`${st.row} ${inline ? st.inline : ''} ${wide ? st.wide : ''}`}>
       {units.map((u) => (
         <span key={u.value} className={`${st.pill} ${on === u.value ? st.on : ''}`}>
           <button type="button" className={st.arrow} aria-label={PREV[u.value]} title={PREV[u.value]} onClick={() => onPick(stepPeriod(u.value, from, -1, today))}>
