@@ -21,3 +21,13 @@
 .colSettled { background: #14a3a8; }
 .colExecuted { background: #d9a93a; }
 .statHelp { display: block; margin-bottom: 6px; font-size: 11px; line-height: 1.45; color: #6b7280; }
+
+/* 날짜 칸 — 'yyyy-mm-dd(ddd)' 가 딱 차는 폭, 높이는 연·월·일 단추(30px)와 같게, 글자는 상하 가운데 (팀장님 2026-12-18) */
+.range > div { width: 176px; }
+.range input { height: 30px; line-height: 30px; padding-top: 0; padding-bottom: 0; box-sizing: border-box; }
+
+/* 날짜 범위 위, 연·월·일 단추 아래 — 단추 셋의 폭 합이 날짜 칸 둘의 폭 합과 같게 (팀장님 2026-12-18) */
+.rangeBox { display: flex; flex-direction: column; gap: 6px; width: fit-content; }
+.range { flex-wrap: nowrap; }
+.rangeBox > span { display: flex !important; width: 100%; margin-top: 0 !important; gap: 6px; }
+.rangeBox > span > span { flex: 1 1 0 !important; min-width: 0 !important; }

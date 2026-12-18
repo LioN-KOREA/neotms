@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties, type FormEvent } from 'react'
-import { useReportSummary, useWorkload } from '@/apis/queries/neotms.query'
+import { useReportSummary } from '@/apis/queries/neotms.query'
 import { fetchReportSummary } from '@/apis/neotms.api'
 import type { ReportGroupBy, ReportQuery } from '@/apis/neotms.types'
 import { PeriodButtons } from '@/features/payment/PeriodButtons'
@@ -171,8 +171,8 @@ export function ReportsView() {
   const [draft, setDraft] = useState({
     from: DEFAULT_RANGE.from,
     to: DEFAULT_RANGE.to,
-    view: 'category' as ReportView,
-    tab: 'year' as ReportTab,
+    view: 'period' as ReportView,
+    tab: 'month' as ReportTab,
     limit: '30',
   })
   const [chartKind, setChartKind] = useState<ChartKind>('rcm')
@@ -180,20 +180,18 @@ export function ReportsView() {
   const groupBy = groupByOf(draft.view, draft.tab)
 
   /** '조회' 를 눌러 확정된 조건. 이 값만 쿼리에 들어간다. */
-  const [query, setQuery] = useState<ReportQuery | null>(null)
+  const [query, setQuery] = useState<ReportQuery | null>(() => ({
+    from: draft.from,
+    to: draft.to,
+    groupBy: groupByOf(draft.view, draft.tab),
+    limit: draft.limit,
+  }))
 
   const summaryQuery = useReportSummary(
     query ?? { from: draft.from, to: draft.to, groupBy, limit: draft.limit },
     !!query,
   )
 
-  /**
-   * 마감 임박 현황은 자동으로 읽는다.
-   *
-   * 집계와 달리 이쪽은 건수 세 개를 세는 가벼운 쿼리이고, 이 화면을 여는 사람이 가장 먼저
-   * 보고 싶어 하는 값이다. 두 쿼리의 비용 차이가 '조회' 버튼의 유무를 정한다.
-   */
-  const workloadQuery = useWorkload()
 
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
@@ -208,12 +206,13 @@ export function ReportsView() {
 
   /** 기간별매출의 묶는 단위(일·월·년). */
   const pickTab = (tab: ReportTab) => {
-    setQuery(null)
     setDraft((prev) => ({ ...prev, tab }))
+    setQuery({ from: draft.from, to: draft.to, groupBy: groupByOf(draft.view, tab), limit: draft.limit })
   }
+  /** 탭을 누르면 지금 날짜 범위로 바로 조회한다 (팀장님 2026-12-18). 처음 열 때도 올해 기준으로 바로 나온다. */
   const pickView = (view: ReportView) => {
-    setQuery(null)
     setDraft((prev) => ({ ...prev, view }))
+    setQuery({ from: draft.from, to: draft.to, groupBy: groupByOf(view, draft.tab), limit: draft.limit })
   }
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<unknown>(null)
@@ -314,40 +313,8 @@ export function ReportsView() {
     <div className={css.shell}>
       <div className={`${ui.page} ${css.main}`}>
 
-      {/* 마감 임박. 집계와 달리 자동으로 읽는다 — 위 주석 참고. */}
-      <div className={ui.statGrid}>
-        <div className={ui.stat}>
-          <span className={ui.statLabel}>7일 내 마감되는 작업</span>
-          <span className={ui.statValue}>
-            {workloadQuery.data ? `${workloadQuery.data.jobsDue}건` : '…'}
-          </span>
-        </div>
-        <div className={ui.stat}>
-          <span className={ui.statLabel}>7일 내 마감되는 PO</span>
-          <span className={ui.statValue}>
-            {workloadQuery.data ? `${workloadQuery.data.posDue}건` : '…'}
-          </span>
-        </div>
-        <div className={ui.stat}>
-          {/*
-           * 발주가 없는 작업 = 원가가 아직 없는 작업.
-           *
-           * 그 작업의 마진은 매출과 같게 나오므로, 이 숫자가 클 때 모든 집계의 마진이 실제보다
-           * 좋아 보인다. 리포트 화면에서 이 사실을 먼저 보여 주는 이유다.
-           */}
-          <span className={ui.statLabel}>PO 없는 작업</span>
-          <span className={ui.statValue}>
-            {workloadQuery.data ? `${workloadQuery.data.jobsWithoutPo}건` : '…'}
-          </span>
-        </div>
-      </div>
-      <ErrorNotice error={workloadQuery.error} sticky />
 
       <div className={ui.card}>
-        <div className={ui.cardHeader}>
-          <span>{groupLabel} 집계</span>
-        </div>
-
         <div className={css.tabs} role="tablist" aria-label="보기 기준">
           {REPORT_VIEWS.map((v) => (
             <button key={v.key} type="button" role="tab" aria-selected={draft.view === v.key} className={`${css.tab} ${draft.view === v.key ? css.tabOn : ''}`} onClick={() => pickView(v.key)}>
@@ -361,10 +328,12 @@ export function ReportsView() {
             <label className={ui.label} htmlFor="rf-from">
               날짜 범위
             </label>
+            <div className={css.rangeBox}>
             <div className={css.range}>
               <DateField id="rf-from" label="시작일" noLabel noButtons value={draft.from} onChange={(v) => change('from', v)} />
               <span aria-hidden="true">~</span>
               <DateField id="rf-to" label="종료일" noLabel noButtons value={draft.to} onChange={(v) => change('to', v)} />
+            </div>
               <PeriodButtons
                 wide
                 units={REPORT_PERIOD_UNITS}
