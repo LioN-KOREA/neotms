@@ -663,7 +663,7 @@ export const ReportBreakdownOps: (
  * disagreeing with itself.
  */
 /**
- * 번역가별 (팀장님 2026-12-17) — PO 가 번역가에게 붙어 있어서 PO 단위로 센다. 매출·청구·정산은 번역가에게
+ * 번역가별 (팀장님 2026-12-17) — PO 가 번역가에게 붙어 있어서 PO 단위로 센다. 번역가가 연결되지 않은 PO 는 PO 에 적은 번역가 이름, 그것도 없으면 협력업체(MICE) 이름으로 묶는다. 매출·청구·정산은 번역가에게
  * 붙일 수 없으므로 0 이고(화면은 '-'), 지출(= PO 금액)과 집행만 낸다. 기간은 같은 작업 납품일.
  */
 const ReportTranslatorOps = (caller: NeotmsCaller, query: ReportQuery): SqlOps<ReportLine[]> => {
@@ -671,8 +671,8 @@ const ReportTranslatorOps = (caller: NeotmsCaller, query: ReportQuery): SqlOps<R
   const lineLimit = Math.min(query.limit ?? REPORT_LINE_CAP, REPORT_LINE_CAP);
   return {
     sql: `
-      SELECT COALESCE(po.translator_id, 0)::text AS dim_key,
-             COALESCE(NULLIF(tr.tran_name, ''), '(unassigned)') AS dim_label,
+      SELECT COALESCE(po.translator_id::text, COALESCE(NULLIF(po.po_tran_name, ''), NULLIF(po.po_vendor, ''), '0')) AS dim_key,
+             COALESCE(NULLIF(tr.tran_name, ''), NULLIF(po.po_tran_name, ''), NULLIF(po.po_vendor, ''), '(unassigned)') AS dim_label,
              0 AS revenue,
              COALESCE(sum(${PO_KRW}), 0) AS cost,
              0 AS margin,
@@ -686,7 +686,8 @@ const ReportTranslatorOps = (caller: NeotmsCaller, query: ReportQuery): SqlOps<R
         LEFT JOIN translator tr ON tr.id = po.translator_id
        WHERE po.deleted = false
       ${where.fragment}
-       GROUP BY COALESCE(po.translator_id, 0), COALESCE(NULLIF(tr.tran_name, ''), '(unassigned)')
+       GROUP BY COALESCE(po.translator_id::text, COALESCE(NULLIF(po.po_tran_name, ''), NULLIF(po.po_vendor, ''), '0')),
+                COALESCE(NULLIF(tr.tran_name, ''), NULLIF(po.po_tran_name, ''), NULLIF(po.po_vendor, ''), '(unassigned)')
        ORDER BY cost DESC, dim_label ASC
        LIMIT ${String(lineLimit)}
     `,
