@@ -161,6 +161,51 @@ describe("money and sequence", () => {
   });
 });
 
+describe("the response shape the console actually reads", () => {
+  /*
+   * This is the bug that shipped. `listTranslatorRates` returned the bare array while the console
+   * read `.items`, so `undefined.map` threw and took the whole translator dialog down - and it
+   * threw only in a browser, because a bare array is perfectly good JSON and every typecheck and
+   * test here passed. Client and server are separate TypeScript programs with no shared type for
+   * a response body, so nothing but a test can hold the two ends together.
+   */
+  const SERVER = "lambdas/neotms/nodejs/neotms";
+  const pairs = [
+    { fn: "listTranslatorRates", file: `${SERVER}/translators/NeotmsTranslatorManager.ts`, client: "fetchTranslatorRates" },
+    { fn: "listTranslatorFiles", file: `${SERVER}/translators/NeotmsTranslatorFiles.ts`, client: "fetchTranslatorFiles" },
+  ];
+
+  test.each(pairs)("$fn and $client agree on { items }", ({ fn, file, client }) => {
+    const server = read(...file.split("/"));
+    const decl = new RegExp(`export async function ${fn}\\([\\s\\S]*?\\n\\}`).exec(server)?.[0] ?? "";
+    expect(decl).toBeTruthy();
+
+    /* The declared return type is an object with items, not a bare array. */
+    expect(decl).toMatch(new RegExp(`ResponseData<\\{ items: \\w+\\[\\] \\} \\| string>`));
+    /* And the value actually returned is wrapped, with a fallback for a missing result. */
+    expect(decl).toMatch(/ok\(\{ items: \w+ \?\? \[\] \}\)/);
+
+    const api = read("frontend", "src", "apis", "neotms.api.ts");
+    const call = new RegExp(`export const ${client} =[\\s\\S]*?\\)\\n`).exec(api)?.[0] ?? "";
+    expect(call).toBeTruthy();
+    expect(call).toMatch(/neotmsApi<\{ items: \w+\[\] \}>/);
+  });
+
+  test("a load failure cannot leave the form thinking it loaded an empty card", () => {
+    /*
+     * Ordering, and it is not cosmetic. `ratesLoaded` is what stops 저장 from posting an empty
+     * card, and an empty card means "retire every line". Set it before building the rows and any
+     * throw in between arms exactly the state the guard exists to prevent.
+     */
+    const src = strip(form());
+    const effect = /if \(ratesLoaded\.current \|\| !rateQuery\.data\) return[\s\S]*?\}, \[rateQuery\.data\]\)/.exec(src)?.[0] ?? "";
+    expect(effect).toBeTruthy();
+    expect(effect.indexOf("const next =")).toBeLessThan(effect.indexOf("ratesLoaded.current = true"));
+    /* And a missing `items` degrades to an empty table rather than a crashed dialog. */
+    expect(effect).toContain("(rateQuery.data.items ?? [])");
+  });
+});
+
 describe("the console", () => {
   test("will not send a card it has not loaded yet", () => {
     /*

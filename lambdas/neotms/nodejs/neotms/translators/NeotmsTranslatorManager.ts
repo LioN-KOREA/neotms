@@ -121,8 +121,20 @@ async function withCatWeights(
  */
 export async function listTranslatorRates(
   id: string,
-): Promise<ResponseData<TranslatorRateRow[] | string>> {
-  return runDb("list translator rates", async () => ok((await pgQuery(TranslatorRatesOps(id))).data));
+): Promise<ResponseData<{ items: TranslatorRateRow[] } | string>> {
+  return runDb("list translator rates", async () => {
+    const rows = (await pgQuery(TranslatorRatesOps(id))).data;
+    /*
+     * `{ items }`, like every other list in this API - NOT the bare array.
+     *
+     * This shipped as a bare array once and the console, which reads `.items`, died on
+     * `undefined.map` and took the whole translator dialog down with it. The wrapper is what lets
+     * a list grow a `total` or a cursor later without breaking every caller, which is why the
+     * convention exists; the bare array also reads as valid JSON, so nothing fails until a browser
+     * tries to use it.
+     */
+    return ok({ items: rows ?? [] });
+  });
 }
 
 export async function createTranslator(

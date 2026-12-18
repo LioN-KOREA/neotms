@@ -88,8 +88,19 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
   const ratesLoaded = useRef(false)
   useEffect(() => {
     if (ratesLoaded.current || !rateQuery.data) return
+    /*
+     * 줄을 **먼저 만들고** 그 다음에 '읽었다' 고 적는다.
+     *
+     * 순서가 반대면, 줄을 만들다 터졌을 때 `ratesLoaded` 만 true 로 남는다. 그 상태로 저장하면
+     * 빈 단가표를 보내게 되고, 빈 배열은 "전부 내려라" 라는 뜻이다 — 화면 오류 하나가 단가표를
+     * 지우는 길이 된다.
+     *
+     * `items` 가 없으면 빈 목록으로 둔다. 서버가 `{ items }` 로 주기로 돼 있지만, 그 약속이
+     * 깨졌을 때 등록 창 전체가 흰 화면이 되는 것보다 단가표가 비어 보이는 쪽이 낫다.
+     */
+    const next = (rateQuery.data.items ?? []).map(toRateDraft)
     ratesLoaded.current = true
-    setRates(rateQuery.data.items.map(toRateDraft))
+    setRates(next)
   }, [rateQuery.data])
 
   const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([])
