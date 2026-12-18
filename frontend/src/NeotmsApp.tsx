@@ -265,8 +265,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         </div>
       </nav>
 
-      {/* 2차 메뉴 패널 — 열려 있는 묶음의 메뉴만. 꽉 찬 화면(업무 워크시트)에서는 없다. */}
-      {full ? null : (
+      {/* 2차 메뉴 패널 — 열려 있는 묶음의 메뉴만. 꽉 찬 화면(업무 워크시트)과 리포트(팀장님 2026-12-18)에서는 없다. */}
+      {full || activeGroup.id === 'insight' ? null : (
       <div className={styles.nav}>
         <div className={styles.navGroupLabel}>{activeGroup.label}</div>
 

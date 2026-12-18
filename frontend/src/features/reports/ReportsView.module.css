@@ -31,3 +31,20 @@
 .range { flex-wrap: nowrap; }
 .rangeBox > span { display: flex !important; width: 100%; margin-top: 0 !important; gap: 6px; }
 .rangeBox > span > span { flex: 1 1 0 !important; min-width: 0 !important; }
+
+/* 검색 줄 — 이름표가 같은 높이에 서고, 날짜 칸·토글·드롭다운·단추 높이를 30px 로 통일 (팀장님 2026-12-18) */
+.bar { align-items: flex-start; }
+.bar [role="group"][aria-label] { height: 30px; box-sizing: border-box; align-items: stretch; }
+.bar [role="group"][aria-label] button { padding-top: 0; padding-bottom: 0; }
+.bar select { height: 30px; }
+.bar > button { margin-top: 15px; height: 30px; }
+
+/* 고객사 검색란 — 입력 글자 뒤에 회색 추천 (팀장님 2026-12-18) */
+.custWrap { position: relative; width: 200px; height: 30px; }
+.custInput, .custGhost { position: absolute; inset: 0; box-sizing: border-box; height: 30px; padding: 0 8px; font: inherit; font-size: 12px; line-height: 28px; border-radius: 6px; }
+.custInput { width: 100%; border: 1px solid var(--nt-line2); background: transparent; color: #111; z-index: 1; }
+.custInput:focus { outline: none; border-color: var(--nt-ind); box-shadow: 0 0 0 2px var(--nt-tint2); }
+.custInvalid { border-color: #e2495e; }
+.custGhost { border: 1px solid transparent; background: #fff; color: #a0a6ad; white-space: pre; overflow: hidden; }
+.custGhostTyped { visibility: hidden; }
+.custMsg { font-size: 11px; color: #e2495e; margin-top: 2px; }

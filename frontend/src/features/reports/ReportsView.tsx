@@ -12,6 +12,7 @@ import { formatDateTime, todayKst } from '@/shared/utils/format'
 import { cssPercent, decimalPercent, formatMoney, isNegative } from '@/shared/utils/money'
 import { barHeight, buildScale } from './reportScale'
 import ui from '@/shared/ui/ui.module.css'
+import { ReportCustomerInput, type ReportCustomer } from './ReportCustomerInput'
 import { DateField } from '@/shared/ui/DateField'
 import css from './ReportsView.module.css'
 
@@ -175,6 +176,10 @@ export function ReportsView() {
     tab: 'month' as ReportTab,
     limit: '30',
   })
+  /** 기간별매출의 고객사 검색 — 글자와, 그 글자가 정확히 맞은 고객사. */
+  const [custText, setCustText] = useState('')
+  const [cust, setCust] = useState<ReportCustomer | null>(null)
+  const [custInvalid, setCustInvalid] = useState(false)
   const [chartKind, setChartKind] = useState<ChartKind>('rcm')
   const kind = CHART_KINDS.find((k) => k.key === chartKind) ?? CHART_KINDS[0]
   const groupBy = groupByOf(draft.view, draft.tab)
@@ -196,23 +201,28 @@ export function ReportsView() {
   const onSubmit = (e: FormEvent) => {
     e.preventDefault()
     if (!draft.from || !draft.to) return
+    if (draft.view === 'period' && custText.trim() && !cust) {
+      setCustInvalid(true)
+      return
+    }
     setQuery({
       from: draft.from,
       to: draft.to,
       groupBy,
       limit: draft.limit,
+      ...(draft.view === 'period' && cust ? { customerId: cust.id } : {}),
     })
   }
 
   /** 기간별매출의 묶는 단위(일·월·년). */
   const pickTab = (tab: ReportTab) => {
     setDraft((prev) => ({ ...prev, tab }))
-    setQuery({ from: draft.from, to: draft.to, groupBy: groupByOf(draft.view, tab), limit: draft.limit })
+    setQuery({ from: draft.from, to: draft.to, groupBy: groupByOf(draft.view, tab), limit: draft.limit, ...(draft.view === 'period' && cust ? { customerId: cust.id } : {}) })
   }
   /** 탭을 누르면 지금 날짜 범위로 바로 조회한다 (팀장님 2026-12-18). 처음 열 때도 올해 기준으로 바로 나온다. */
   const pickView = (view: ReportView) => {
     setDraft((prev) => ({ ...prev, view }))
-    setQuery({ from: draft.from, to: draft.to, groupBy: groupByOf(view, draft.tab), limit: draft.limit })
+    setQuery({ from: draft.from, to: draft.to, groupBy: groupByOf(view, draft.tab), limit: draft.limit, ...(view === 'period' && cust ? { customerId: cust.id } : {}) })
   }
   const [exporting, setExporting] = useState(false)
   const [exportError, setExportError] = useState<unknown>(null)
@@ -323,7 +333,7 @@ export function ReportsView() {
           ))}
         </div>
 
-        <form className={ui.filterBar} onSubmit={onSubmit}>
+        <form className={`${ui.filterBar} ${css.bar}`} onSubmit={onSubmit}>
           <div className={ui.filterField}>
             <label className={ui.label} htmlFor="rf-from">
               날짜 범위
@@ -386,6 +396,28 @@ export function ReportsView() {
               ))}
             </span>
           </div>
+
+          {draft.view === 'period' ? (
+            <>
+              <span className={css.vbar} aria-hidden="true" />
+              <div className={ui.filterField}>
+                <label className={ui.label} htmlFor="rf-customer">
+                  고객별 조회
+                </label>
+                <ReportCustomerInput
+                  text={custText}
+                  invalid={custInvalid}
+                  onTextChange={(t) => {
+                    setCustText(t)
+                    setCustInvalid(false)
+                    setQuery(null)
+                  }}
+                  onResolve={setCust}
+                />
+                {custInvalid ? <span className={css.custMsg}>목록의 고객사 이름을 골라 주세요 (Tab 으로 추천 완성).</span> : null}
+              </div>
+            </>
+          ) : null}
 
           <div className={ui.spacer} />
 
