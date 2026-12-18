@@ -930,7 +930,7 @@ bootstrap superuser only, deliberately.
 The file is idempotent throughout, and three of its sections are written so that **re-running it is
 the fix** for the things an ETL load disturbs:
 
-- **The ETL must stop writing `발주` and `수락` into `po_state`,** and write `미승인` and `진행`. The
+- **(Superseded by `db/053_remove_po_state.sql`, 2026-12-18: `po_state` / `po_state_dt` no longer exist — a PO carries only `po_approved` and `po_money_state`. The ETL must not write `po_state` any more, and re-running `015` after 053 would fail on the sections that touch that column.)** The ETL had to stop writing `발주` and `수락` into `po_state`, and write `미승인` and `진행`. The
   column is unconstrained text by design, so an old value does not fail — it simply never matches the
   screen's filters. Section 5's two `UPDATE`s correct whatever is there, and report `UPDATE 0` once
   there is nothing left to correct, so re-running `015` after a load is enough.

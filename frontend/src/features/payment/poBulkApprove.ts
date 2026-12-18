@@ -1,3 +1,4 @@
+import { MONEY_STATE_UNPAID } from '@/apis/neotms.codes'
 import type { PurchaseOrderRow } from '@/apis/neotms.types'
 import { decimalSum, formatMoney, krwToShow } from '@/shared/utils/money'
 
@@ -30,6 +31,22 @@ import { decimalSum, formatMoney, krwToShow } from '@/shared/utils/money'
  * amount is approvable (the payment screen explains why it does not block those), but it must not
  * silently shrink the total the approver is agreeing to.
  */
+
+/**
+ * 승인을 취소할 수 있는 PO 인가 (팀장님 2026-12-18). 인보이스에 묶였거나 정산이 시작된 PO 는
+ * 번역가와 경영지원부가 이미 그 승인에 기대고 있어서 PM 이 되돌릴 수 없다. 서버도 같은 말로
+ * 거절한다.
+ */
+export function canUnapprove(row: PurchaseOrderRow): boolean {
+  return !row.invoiceTranslatorId && (row.poMoneyState ?? MONEY_STATE_UNPAID) === MONEY_STATE_UNPAID
+}
+
+/** 승인된 것 중 승인 취소가 되는 행. */
+export function unapprovableOf(rows: readonly PurchaseOrderRow[]): PurchaseOrderRow[] {
+  return rows.filter((row) => row.poApproved && canUnapprove(row))
+}
+
+export const APPROVAL_LOCKED_NOTICE = '인보이스에 포함됐거나 정산이 시작된 PO 는 승인을 취소할 수 없습니다.'
 
 /** The selected rows that approval would actually change. */
 export function unapprovedOf(rows: readonly PurchaseOrderRow[]): PurchaseOrderRow[] {

@@ -121,7 +121,6 @@ export type InvoicePoMatch = {
   poAmount: string | null;
   poTaxSum: string | null;
   currency: string | null;
-  poState: string | null;
   prjCode: string | null;
   /** 이미 연결된 번역가 인보이스 코드 (결제 > 번역가 인보이스). */
   invCode: string | null;
@@ -150,7 +149,6 @@ export type InvoiceLineRow = {
   poAmount: string | null;
   poTaxSum: string | null;
   poCurrency: string | null;
-  poState: string | null;
   prjCode: string | null;
   /** 같은 PO 가 들어 있는 다른 (지우지 않은) 인보이스 제출. */
   otherSubmissionId: string | null;
@@ -191,7 +189,7 @@ const LINE_JSON = `
              'requestedTo', l.requested_to::text, 'requestedName', l.requested_name, 'requestedAt', ${kst("l.requested_at")},
              'poId', po.id::text, 'poCode', po.po_code, 'poName', po.po_name, 'translatorName', po.po_tran_name,
              'pmId', po.po_pm_id::text, 'pmName', po.po_pm_name, 'poAmount', po.po_price_sum::text, 'poTaxSum', po.po_tax_sum::text,
-             'poCurrency', po.po_coin_code, 'poState', po.po_state, 'prjCode', p.prj_code,
+             'poCurrency', po.po_coin_code, 'prjCode', p.prj_code,
              'otherSubmissionId', (SELECT min(o.submission_id)::text FROM invoice_submission_line o
                                      JOIN invoice_submission os ON os.id = o.submission_id AND os.deleted = false
                                     WHERE o.po_id = l.po_id AND o.submission_id <> l.submission_id))
@@ -267,7 +265,7 @@ export function candidateCodes(code: string): string[] {
 const MatchOps = (codes: string[]): SqlOps<(InvoicePoMatch & { poCodeUpper: string })[]> => ({
   sql: `
     SELECT po.id, po.po_code, po.po_name, po.po_tran_name, po.po_pm_id, po.po_pm_name, po.po_price_sum, po.po_tax_sum,
-           po.po_coin_code, po.po_state, po.inv_code, p.prj_code,
+           po.po_coin_code, po.inv_code, p.prj_code,
            (SELECT min(l.submission_id)::text FROM invoice_submission_line l
               JOIN invoice_submission s ON s.id = l.submission_id AND s.deleted = false WHERE l.po_id = po.id) AS other_id,
            (SELECT s.submitted_name FROM invoice_submission_line l
@@ -290,7 +288,6 @@ const MatchOps = (codes: string[]): SqlOps<(InvoicePoMatch & { poCodeUpper: stri
       poAmount: readMoney(r, "po_price_sum"),
       poTaxSum: readMoney(r, "po_tax_sum"),
       currency: readText(r, "po_coin_code"),
-      poState: readText(r, "po_state"),
       prjCode: readText(r, "prj_code"),
       invCode: readText(r, "inv_code"),
       otherSubmissionId: readText(r, "other_id"),

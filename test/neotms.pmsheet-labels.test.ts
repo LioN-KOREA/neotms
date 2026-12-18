@@ -191,7 +191,7 @@ describe("PO screen search row (2026-11-30)", () => {
     expect(v).toContain("const approvedDefault = isFinance ? 'true' : 'false'");
     // 열 순서 (2026-12-01) — 지급 열은 아무에게도 없다.
     expect(v).not.toContain("<th>지급</th>");
-    expect(v).toMatch(/<th>PO코드<\/th>\s*<th>작업코드<\/th>\s*<th>담당PM<\/th>\s*<th>번역가<\/th>\s*<th>프로젝트명<\/th>\s*<th>시작일<\/th>\s*<th>마감일<\/th>\s*<th>물량<\/th>\s*<th>단가<\/th>\s*<th>총액<\/th>\s*<th>상태<\/th>\s*<th>승인 날짜<\/th>/);
+    expect(v).toMatch(/<th>PO코드<\/th>\s*<th>작업코드<\/th>\s*<th>담당PM<\/th>\s*<th>번역가<\/th>\s*<th>프로젝트명<\/th>\s*<th>시작일<\/th>\s*<th>마감일<\/th>\s*<th>물량<\/th>\s*<th>단가<\/th>\s*<th>총액<\/th>\s*<th>승인 날짜<\/th>/);
     expect(v).toContain("PO 전체 보기");
     // 색 있는 시작일/마감일 토글은 공용 DateKindToggle (2026-12-02 — 밑에 [검색 조건 초기화]).
     expect(v).toContain("<DateKindToggle value={dateKind}");

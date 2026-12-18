@@ -19,7 +19,6 @@ export interface InvoicePoMatch {
   poAmount: string | null
   poTaxSum: string | null
   currency: string | null
-  poState: string | null
   prjCode: string | null
   invCode: string | null
   otherSubmissionId: string | null
@@ -47,7 +46,6 @@ export interface InvoiceLine {
   poAmount: string | null
   poTaxSum: string | null
   poCurrency: string | null
-  poState: string | null
   prjCode: string | null
   otherSubmissionId: string | null
 }

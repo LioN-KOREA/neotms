@@ -1171,7 +1171,6 @@ export interface WorkspaceRow {
   poVolume: string | null
   poUnitCode: string | null
   poEday: string | null
-  poState: string | null
   poApproved: boolean
   poMoneyState: string | null
   /** PO 의 통화. 열로 그리지 않는다 — 번역가 변경 대화상자가 이 값을 쓴다. */
@@ -1469,10 +1468,8 @@ export interface PurchaseOrderRow {
   poVendor?: string | null
   poPayMethod?: string | null
   poSpender?: string | null
-  poState: string | null
-  poStateDt: string | null
   /**
-   * 이 발주의 금액이 승인되었는가. **`poState` 와 완전히 별개의 값이다.**
+   * 이 발주의 금액이 승인되었는가. (PO 는 승인 여부와 정산 상태 두 가지만 가진다 — db/053.)
    *
    * 화면이 그 별개를 지켜야 한다. 승인되지 않은 발주는 **상태가 무엇이든** 출력도 발송도 되지
    * 않고, 반대로 승인된 발주가 아직 '미승인' 상태로 있는 것도 정상이다 — 금액은 결재됐고 일은
@@ -1560,8 +1557,6 @@ export interface PurchaseOrderInput {
   poVendor?: string | null
   poPayMethod?: string | null
   poSpender?: string | null
-  poState?: string | null
-  poStateDt?: string | null
   poInvoiceState?: string | null
   poMoneyState?: string | null
   poMoneyDay?: string | null
@@ -1590,17 +1585,11 @@ export interface PoApprovalInput {
 /**
  * 발주의 입금 기록. `PATCH /api/v0/purchase-orders/:id/settlement`.
  *
- * 역시 결제:수정 권한이고, 본문은 돈에 관한 여섯 칸으로 **좁혀져 있다**. 금액·물량·환율·납기·
+ * 역시 결제:수정 권한이고, 본문은 돈에 관한 다섯 칸으로 **좁혀져 있다**. 금액·물량·환율·납기·
  * 번역가는 이 경로로 바꿀 수 없다 — 입금을 확인해 주는 사람이 얼마를 줘야 했는지를 고칠 수 있는
  * 사람은 아니다.
- *
- * `poState` 가 들어 있는 것은 정산이 곧 사다리를 올리는 일이기 때문이다. '완료' 는 전액 지급을
- * 뜻하므로(`PO_STATES` 주석) 상태와 지급 상태는 **같은 요청에서** 바뀌어야 하고, 따로 바꾸면 두
- * 칸이 서로 다른 말을 하는 순간이 생긴다. 일부만 지급했으면 상태는 '납품' 에 두고
- * `poMoneyState` 만 '부분정산' 으로 한다.
  */
 export interface PoSettlementInput {
-  poState?: string | null
   poInvoiceState?: string | null
   poMoneyState?: string | null
   poMoneyDay?: string | null

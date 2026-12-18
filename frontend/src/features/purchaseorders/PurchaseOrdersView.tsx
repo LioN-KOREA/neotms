@@ -6,8 +6,8 @@ import { duplicatePurchaseOrderInput } from './poDuplicate'
 import { downloadPurchaseOrders } from '@/features/payment/print/downloadPos'
 import { useRowSelection } from '@/shared/hooks/useRowSelection'
 import { describeBulk, runSequential } from '@/shared/utils/bulk'
-import { ALL_ALREADY_APPROVED, approvalPrompt, unapprovedOf } from '@/features/payment/poBulkApprove'
-import { codeOptions, INVOICE_STATES, MONEY_STATES, PO_STATE_CANCELLED, PO_STATES } from '@/apis/neotms.codes'
+import { ALL_ALREADY_APPROVED, APPROVAL_LOCKED_NOTICE, approvalPrompt, unapprovableOf, unapprovedOf } from '@/features/payment/poBulkApprove'
+import { codeOptions, INVOICE_STATES, MONEY_STATES } from '@/apis/neotms.codes'
 import type { PurchaseOrderRow } from '@/apis/neotms.types'
 import { LIST_PAGE_SIZE } from '@/shared/config'
 import { useUrlFilters } from '@/shared/hooks/useUrlFilters'
@@ -22,7 +22,6 @@ import {
 import { Amount } from '@/shared/ui/Amount'
 import { ErrorNotice, LoadMore, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { Icon } from '@/shared/ui/Icon'
-import { StatusChip } from '@/shared/ui/StatusChip'
 import { addDays, dayOfThisMonthKst, formatDate, formatTime, isOverdue, todayKst } from '@/shared/utils/format'
 import { tidyNumber } from '@/features/projects/handoverState'
 import { decimalSum, krwToShow } from '@/shared/utils/money'
@@ -81,7 +80,7 @@ import {
  *   * PM 유저에게는 계산서·지급 조건과 지급 열을 숨긴다 (경영지원부·시스템관리자를 겸하면 보인다).
  * 빈 값('')은 '기본값' 이다 — 주소에 아무것도 없을 때 위 기본값을 쓰고, 고른 것만 주소에 남는다.
  */
-const FILTER_KEYS = ['field', 'term', 'dateKind', 'from', 'to', 'approved', 'scope', 'state', 'invoiceState', 'moneyState'] as const
+const FILTER_KEYS = ['field', 'term', 'dateKind', 'from', 'to', 'approved', 'scope', 'invoiceState', 'moneyState'] as const
 
 // 검색 분류 — '전체' 가 기본(모든 칸에서 찾기, 팀장님 2026-12-01).
 type SearchField = 'all' | 'prjCode' | 'pm' | 'translator'
@@ -115,7 +114,6 @@ export function PurchaseOrdersView() {
     term: filters.term,
     from: filters.from,
     to: filters.to,
-    state: filters.state,
     invoiceState: filters.invoiceState,
     moneyState: filters.moneyState,
   })
@@ -135,7 +133,6 @@ export function PurchaseOrdersView() {
     ...(dateKind === 'start'
       ? { startFrom: filters.from || undefined, startTo: filters.to || undefined }
       : { dueFrom: filters.from || undefined, dueTo: filters.to || undefined }),
-    state: filters.state || undefined,
     invoiceState: isPmUser ? undefined : filters.invoiceState || undefined,
     moneyState: isPmUser ? undefined : filters.moneyState || undefined,
   })
@@ -210,7 +207,7 @@ export function PurchaseOrdersView() {
   }
 
   const onReset = () => {
-    setDraft({ field: 'all', term: '', from: '', to: '', state: '', invoiceState: '', moneyState: '' })
+    setDraft({ field: 'all', term: '', from: '', to: '', invoiceState: '', moneyState: '' })
     resetFilters()
   }
 
@@ -275,9 +272,15 @@ export function PurchaseOrdersView() {
       await showAlert({ title: verb, message: `${verb}할 PO 를 먼저 선택해 주세요.`, detail: '목록 왼쪽의 선택 칸에서 하나 또는 여러 개를 고를 수 있습니다.' })
       return
     }
-    const chosen = next ? unapprovedOf(sel.selected) : sel.selected.filter((r) => r.poApproved)
+    const chosen = next ? unapprovedOf(sel.selected) : unapprovableOf(sel.selected)
     if (chosen.length === 0) {
-      setNotice(next ? ALL_ALREADY_APPROVED : '선택한 PO 는 모두 이미 미승인 상태입니다.')
+      setNotice(
+        next
+          ? ALL_ALREADY_APPROVED
+          : sel.selected.some((r) => r.poApproved)
+            ? APPROVAL_LOCKED_NOTICE
+            : '선택한 PO 는 모두 이미 미승인 상태입니다.',
+      )
       return
     }
     const skipped = sel.selected.length - chosen.length
@@ -422,25 +425,6 @@ export function PurchaseOrdersView() {
             </div>
           </div>
 
-          <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="of-state">
-              진행 상태
-            </label>
-            <select
-              id="of-state"
-              className={ui.select}
-              value={draft.state}
-              onChange={(e) => setDraft((p) => ({ ...p, state: e.target.value }))}
-            >
-              <option value="">전체</option>
-              {codeOptions(PO_STATES, draft.state).map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
           {isPmUser ? null : (
           <>
           <div className={ui.filterField}>
@@ -543,7 +527,6 @@ export function PurchaseOrdersView() {
                 <th>물량</th>
                 <th>단가</th>
                 <th>총액</th>
-                <th>상태</th>
                 <th>승인 날짜</th>
                 <th />
               </tr>
@@ -558,7 +541,7 @@ export function PurchaseOrdersView() {
                     ? '조건에 맞는 PO가 없습니다.'
                     : '등록된 PO가 없습니다.'
                 }
-                colSpan={14}
+                colSpan={13}
               />
               {rows.map((row) => (
                 <tr key={row.id} className={sel.isSelected(row.id) ? ui.rowSelected : ''}>
@@ -596,7 +579,7 @@ export function PurchaseOrdersView() {
                   </td>
                   <td
                     className={
-                      isOverdue(row.poEday) && row.poState !== '완료' && row.poState !== '취소'
+                      isOverdue(row.poEday) && !row.poApproved
                         ? ui.amountNeg
                         : ui.cellMuted
                     }
@@ -625,9 +608,6 @@ export function PurchaseOrdersView() {
                         <Amount value={row.poPriceSum} coinCode={row.poCoinCode} />
                       </div>
                     ) : null}
-                  </td>
-                  <td>
-                    <StatusChip value={row.poState} />
                   </td>
                   <td className={ui.cellMuted}>
                     {row.poApproved ? formatDate(row.poApprovedAt) : <span className={`${ui.badge} ${ui.badgeWarn}`}>미승인</span>}
@@ -738,7 +718,7 @@ export function PurchaseOrdersView() {
           onClose={() => setPrinting(null)}
           onMailSent={setNotice}
           onApprove={
-            mayApprove && !printing.po.poApproved && printing.po.poState !== PO_STATE_CANCELLED
+            mayApprove && !printing.po.poApproved
               ? () => {
                   const target = printing.po
                   void (async () => {

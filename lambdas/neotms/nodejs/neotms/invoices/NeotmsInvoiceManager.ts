@@ -29,7 +29,6 @@ import {
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
 import { readListQuery, sortAlias } from "../NeotmsQuery.js";
-import { PO_STATES_INVOICEABLE, PO_STATE_CANCELLED } from "../NeotmsPoStates.js";
 import { TranslatorNameOps } from "../translators/NeotmsTranslator.dbops.js";
 import { badRequest, created, notFound, ok, runDb, type ListPage } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
@@ -195,7 +194,6 @@ export async function createInvoice(
               invoice.invTranCode,
               assigned.translatorId,
               poIds,
-              PO_STATES_INVOICEABLE,
             ),
             client,
           )
@@ -264,8 +262,7 @@ export async function updateInvoice(
                 row.invTranCode,
                 row.translatorId ?? "",
                 poIds,
-                PO_STATES_INVOICEABLE,
-              ),
+                ),
               client,
             )
           ).data;
@@ -331,6 +328,18 @@ export async function approvePurchaseOrder(
   ctx: WriteContext,
 ): Promise<ResponseData<PurchaseOrderRow | string>> {
   return runDb("approve purchase order", async () => {
+    if (!input.approved) {
+      // 팀장님 2026-12-18: once a PO is on an invoice, or any money has moved on it, the approval
+      // is no longer the PM's to take back - the translator and accounts are already relying on it.
+      const current = (await pgQuery(PoGetOps(caller, id))).data;
+      if (!current) return notFound("purchase order");
+      if (current.invoiceTranslatorId) {
+        return badRequest("인보이스에 포함된 PO는 승인을 취소할 수 없습니다.");
+      }
+      if (current.poMoneyState && current.poMoneyState !== "미정산") {
+        return badRequest("정산이 시작된 PO는 승인을 취소할 수 없습니다.");
+      }
+    }
     const row = (await pgExecute(PoApprovalOps(caller, id, input.approved, ctx))).data;
     if (!row) return notFound("purchase order");
     // Re-read for the job and project columns and the detail row, which an UPDATE's RETURNING
@@ -359,15 +368,8 @@ export async function approvePurchaseOrder(
  * document, which simply does not render, this one has to be refused in words because the caller is
  * trying to record that it already happened.
  *
- * A cancelled PO is refused for the same reason from the other end: it was never approved and never
- * will be, so there is nothing to settle.
- *
- * Nothing here cross-checks PO_STATE_DONE against `po_money_state`. It is tempting - DONE MEANS
- * PAID IN FULL (NeotmsPoStates.ts) - and it is wrong to enforce here: section 11c of
- * db/015_payment.sql lists the legacy rows sitting at DONE without a fully-settled money state,
- * deliberately uncorrected because whether each was really paid is a question for the accounts. A
- * rule that refuses to SAVE those rows would make them uneditable, which is the migration hazard
- * the whole free-text `po_state` decision exists to avoid.
+ * (db/053 removed `po_state`: a PO now carries only the approval flag and `po_money_state`, so there
+ * is no "cancelled" state to refuse - a PO that is called off is deleted.)
  */
 export async function settlePurchaseOrder(
   caller: NeotmsCaller,
@@ -381,9 +383,6 @@ export async function settlePurchaseOrder(
   return runDb("settle purchase order", async () => {
     const current = (await pgQuery(PoGetOps(caller, id))).data;
     if (!current) return notFound("purchase order");
-    if (current.poState === PO_STATE_CANCELLED) {
-      return badRequest("취소된 발주는 정산할 수 없습니다.");
-    }
     if (!current.poApproved) {
       return badRequest(
         "승인되지 않은 발주는 정산할 수 없습니다. 결제 화면에서 금액을 먼저 승인해 주세요.",

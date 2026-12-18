@@ -64,7 +64,6 @@ import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { PO_CODE, codeExpression } from "../NeotmsCodes.js";
 import { isLinguistic, poDetailTable, type PoDetailTable } from "../NeotmsJobTypes.js";
 import { PO_KRW, PO_KRW_JOIN } from "../NeotmsMoney.js";
-import { PO_STATE_ACTIVE, PO_STATE_UNAPPROVED } from "../NeotmsPoStates.js";
 import {
   cursorClause,
   fieldSearchClauseFor,
@@ -200,17 +199,13 @@ export type PurchaseOrderRow = {
   poVendor?: string | null;
   poPayMethod?: string | null;
   poSpender?: string | null;
-  poState: string | null;
-  /** When the state last changed. Written by the server, not by the client. */
-  poStateDt: string | null;
   /**
    * Has the money on this PO been signed off. db/015_payment.sql.
    *
-   * INDEPENDENT of `poState`, and the console must treat it that way: an unapproved PO cannot be
-   * printed or sent whatever state it is in, and an approved one may still be sitting at
-   * PO_STATE_UNAPPROVED because the work has not started. Defaults false, including on anything the
-   * ETL inserts, which is the safe direction - a PO wrongly refused by the print screen is reported
-   * immediately, whereas one wrongly sent is not.
+   * An unapproved PO cannot be printed, sent, invoiced or settled. Defaults false, including on
+   * anything the ETL inserts, which is the safe direction - a PO wrongly refused by the print screen
+   * is reported immediately, whereas one wrongly sent is not. (db/053 removed `po_state`: approval
+   * and `po_money_state` are the only two dimensions a PO has.)
    */
   poApproved: boolean;
   /** Server-stamped. Null on an unapproved PO, and on legacy rows 015 inferred approval for. */
@@ -280,8 +275,6 @@ const poColumns = (q: string): string => `
   ${q}.po_vendor        AS po_vendor,
   ${q}.po_pay_method    AS po_pay_method,
   ${q}.po_spender       AS po_spender,
-  ${q}.po_state         AS po_state,
-  ${q}.po_state_dt      AS po_state_dt,
   ${q}.po_approved      AS po_approved,
   ${q}.po_approved_at   AS po_approved_at,
   ${q}.po_approved_by   AS po_approved_by,
@@ -408,8 +401,6 @@ export const toPurchaseOrderRow = (row: SqlRow): PurchaseOrderRow => ({
   poVendor: readText(row, "po_vendor"),
   poPayMethod: readText(row, "po_pay_method"),
   poSpender: readText(row, "po_spender"),
-  poState: readText(row, "po_state"),
-  poStateDt: readText(row, "po_state_dt"),
   // `?? false` rather than `?? null`: the column is NOT NULL, so the only way this reads undefined
   // is a row that did not come through `poColumns` at all - and "we do not know" must resolve to
   // "not approved", never to "approved".
@@ -498,7 +489,6 @@ const PO_FILTERS = {
   jobId: { column: "po.job_id", kind: "id" },
   projectId: { column: "po.project_id", kind: "id" },
   translatorId: { column: "po.translator_id", kind: "id" },
-  state: { column: "po.po_state", kind: "text" },
   invoiceState: { column: "po.po_invoice_state", kind: "text" },
   moneyState: { column: "po.po_money_state", kind: "text" },
   pmId: { column: "po.po_pm_id", kind: "id" },
@@ -735,9 +725,8 @@ function readCatDetail(raw: unknown): PurchaseOrderRow["poCatDetail"] {
  * The writable columns.
  *
  * Absent on purpose: `po_code` (minted, printed on the PO the translator receives), `inv_code` /
- * `inv_dt` / `invoice_translator_id` (the invoicing module's), `po_state_dt` (set in SQL whenever
- * the state changes - a client-supplied "when did this change" is not an audit trail), and
- * `project_id`, which is written from the job. See the module header.
+ * `inv_dt` / `invoice_translator_id` (the invoicing module's), and `project_id`, which is written
+ * from the job. See the module header.
  *
  * And the three that are absent as a SECURITY boundary rather than as a convention: `po_approved`,
  * `po_approved_at`, `po_approved_by`. Adding a spec for any of them here would make the approval
@@ -785,7 +774,6 @@ const PO_FIELDS: readonly FieldSpec<PurchaseOrderUpdate & { jobId?: string }>[] 
   { column: "po_vendor", kind: "text", read: (i) => i.poVendor },
   { column: "po_pay_method", kind: "text", read: (i) => i.poPayMethod },
   { column: "po_spender", kind: "text", read: (i) => i.poSpender },
-  { column: "po_state", kind: "text", read: (i) => i.poState },
   { column: "po_invoice_state", kind: "text", read: (i) => i.poInvoiceState },
   { column: "po_money_state", kind: "text", read: (i) => i.poMoneyState },
   { column: "po_money_day", kind: "date", read: (i) => i.poMoneyDay },
@@ -820,8 +808,6 @@ const PO_DERIVED: readonly DerivedSpec<PurchaseOrderUpdate>[] = [
  * `projectId` is a separate argument rather than part of `input`, which is the type system carrying
  * the rule: `PurchaseOrderCreateSchema` has no `projectId` field, so there is no way to pass a
  * client-supplied one here even by mistake. The manager obtains it from the job.
- *
- * `po_state_dt` is stamped with `now()` on creation, because a PO's first state is a state change.
  */
 export const PoCreateOps: (
   input: PurchaseOrderCreate,
@@ -835,11 +821,11 @@ export const PoCreateOps: (
       INSERT INTO purchase_order (
         po_code, project_id,
         ${[...fields.columns, ...derived.columns].join(", ")},
-        po_state_dt, created_by, created_ip
+        created_by, created_ip
       ) VALUES (
         ${codeExpression(PO_CODE)}, :project_id,
         ${[...fields.placeholders, ...derived.expressions].join(", ")},
-        now(), :created_by, :created_ip
+        :created_by, :created_ip
       )
       RETURNING ${poColumns("purchase_order")}
     `,
@@ -855,15 +841,6 @@ export const PoCreateOps: (
 
 /**
  * Edit a purchase order.
- *
- * `po_state_dt` is advanced only when `po_state` is part of this edit. A CASE expression rather
- * than a conditional fragment, so the column is always assigned and the statement shape does not
- * depend on the body: when the state is unchanged it is assigned its own value, which PostgreSQL
- * treats as a no-op write.
- *
- * Why it matters: `po_state_dt` is how long a PO has sat unacknowledged, which is the number a PM
- * chases translators by. Touching it on every edit - a typo fixed in the memo - would reset that
- * clock and make the oldest problems look new.
  */
 export const PoUpdateOps: (
   caller: NeotmsCaller,
@@ -874,12 +851,11 @@ export const PoUpdateOps: (
   const fields = updateFragments(PO_FIELDS, input);
   const derived = derivedUpdate(PO_DERIVED, input);
   const scope = scopeClauseForOne(caller, PO_SCOPE_COLUMNS);
-  const stateTouched = input.poState !== undefined;
   return {
     sql: `
       UPDATE purchase_order po
          SET ${setAssignments(
-           [fields.fragment, ...derived, stateTouched ? "po_state_dt = now()" : ""],
+           [fields.fragment, ...derived],
            "updated_at = now()",
            "created_by = :created_by",
          )}
@@ -924,10 +900,7 @@ export const PoUpdateOps: (
  * evidence that the approval ever happened. The flag says whether it holds NOW; the stamps say who
  * last granted it.
  *
- * `updated_at` is advanced but `po_state_dt` is NOT. Approval is not a workflow stage, and
- * resetting the state clock would make a PO that has sat unacknowledged for three weeks look new to
- * the PM chasing it - the hazard `PoUpdateOps` documents, in the one place it would be easiest to
- * cause.
+ * `updated_at` is advanced.
  *
  * Scoped, through the same four columns every other PO write uses. Approval authority decides WHO
  * MAY approve; it does not widen WHICH POs a person can see.
@@ -945,13 +918,6 @@ export const PoApprovalOps: (
          SET po_approved    = :approved,
              po_approved_at = CASE WHEN :approved THEN now() ELSE po.po_approved_at END,
              po_approved_by = CASE WHEN :approved THEN :actor ELSE po.po_approved_by END,
-             po_state       = CASE
-                                WHEN :approved AND po.po_state = :st_unapproved THEN :st_active
-                                WHEN NOT :approved AND po.po_state = :st_active THEN :st_unapproved
-                                ELSE po.po_state END,
-             po_state_dt    = CASE
-                                WHEN (:approved AND po.po_state = :st_unapproved) OR (NOT :approved AND po.po_state = :st_active) THEN now()
-                                ELSE po.po_state_dt END,
              updated_at     = now(),
              created_by     = :actor
         FROM job j, project p
@@ -967,8 +933,6 @@ export const PoApprovalOps: (
     parameters: [
       param("id", id, "id"),
       param("approved", approved, "bool"),
-      param("st_unapproved", PO_STATE_UNAPPROVED, "text"),
-      param("st_active", PO_STATE_ACTIVE, "text"),
       param("actor", ctx.actor, "text"),
       ...scope.parameters,
     ],
@@ -987,8 +951,7 @@ export const PoApprovalOps: (
  *
  *   * `translator_id = :translator_id` - a PO belonging to somebody else cannot be billed to this
  *     translator. The most expensive mistake available on this screen.
-  *   * `po_state = ANY(:states)` - delivered or done only (`PO_STATES_INVOICEABLE`). There is
-  *     nothing to bill for work that has not been delivered.
+  *   * `po_approved = true` - only a PO the PM has signed off for payment can be billed.
  *   * `invoice_translator_id IS NULL OR = :invoice_id` - a PO already on ANOTHER invoice is not
  *     silently moved. Re-running the same assignment is a no-op, which is what makes the update
  *     path's replace-the-set behaviour safe.
@@ -1004,8 +967,7 @@ export const PoInvoiceAssignOps: (
   invoiceCode: string,
   translatorId: string,
   poIds: readonly string[],
-  states: readonly string[],
-) => SqlOps<number> = (caller, invoiceId, invoiceCode, translatorId, poIds, states) => {
+) => SqlOps<number> = (caller, invoiceId, invoiceCode, translatorId, poIds) => {
   const scope = scopeClauseForOne(caller, PO_SCOPE_COLUMNS);
   return {
     sql: `
@@ -1018,7 +980,7 @@ export const PoInvoiceAssignOps: (
        WHERE po.id = ANY(:po_ids)
          AND po.deleted = false
          AND po.translator_id = :translator_id
-         AND po.po_state = ANY(:states)
+         AND po.po_approved = true
          AND (po.invoice_translator_id IS NULL OR po.invoice_translator_id = :invoice_id)
          AND j.id = po.job_id
          AND j.deleted = false
@@ -1031,7 +993,6 @@ export const PoInvoiceAssignOps: (
       // `ANY(array)` rather than an interpolated `IN` list: one placeholder whatever the length, so
       // the statement text is identical for one PO and for two hundred and the plan is cached once.
       param("po_ids", poIds, "idArray"),
-      param("states", states, "textArray"),
       param("invoice_id", invoiceId, "id"),
       param("invoice_code", invoiceCode, "text"),
       param("translator_id", translatorId, "id"),

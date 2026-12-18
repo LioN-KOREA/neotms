@@ -32,7 +32,7 @@ import {
   useUpdateProject,
   useUpdatePurchaseOrder,
 } from '@/apis/queries/neotms.mutation'
-import { CODE_DOMAIN, codeOptions, JOB_STATES, PO_STATE_CANCELLED, PO_STATES, PROJECT_STATES_CLOSED, projectStatesFor } from '@/apis/neotms.codes'
+import { CODE_DOMAIN, codeOptions, JOB_STATES, PROJECT_STATES_CLOSED, projectStatesFor } from '@/apis/neotms.codes'
 import {
   type JobRow,
   type PurchaseOrderRow,
@@ -1556,7 +1556,6 @@ export function ProjectDetailView() {
                     <th>번역가</th>
                     <th>원가(원화)</th>
                     <th>납기</th>
-                    <th>진행</th>
                     {/*
                      * The approval column exists because the 선택 승인 button above it does. Bulk
                      * approving without it would be blind in both directions: no way to see which
@@ -1574,7 +1573,7 @@ export function ProjectDetailView() {
                     error={posQuery.error}
                     isEmpty={pos.length === 0}
                     emptyText="이 프로젝트에는 PO가 없습니다. 원가가 0이므로, 수익과 매출은 동일합니다."
-                    colSpan={10}
+                    colSpan={9}
                   />
                   {pos.map((po) => {
                     const on = poSel.isSelected(po.id)
@@ -1615,21 +1614,11 @@ export function ProjectDetailView() {
                           editable={mayUpdatePo && !poBusy}
                           ariaLabel={`${po.poCode} 납기`}
                           className={
-                            isOverdue(po.poEday) && po.poState !== '완료' && po.poState !== '취소'
+                            isOverdue(po.poEday) && !po.poApproved
                               ? ui.amountNeg
                               : ui.cellMuted
                           }
                           onCommit={(poEday) => patchPo(po, { poEday })}
-                        />
-                        {/* 색을 고르는 삼항 연산자 세 개가 여기 있었다. 같은 '정산완료' 가 이
-                            화면과 PO 목록에서 다른 색으로 나오던 원인이다 — StatusChip.tsx 의
-                            `TONES` 표가 그 판단을 들고 있다. */}
-                        <InlineSelectCell
-                          value={po.poState}
-                          options={codeOptions(PO_STATES, po.poState)}
-                          editable={mayUpdatePo && !poBusy}
-                          ariaLabel={`${po.poCode} 진행 상태`}
-                          onCommit={(poState) => patchPo(po, { poState })}
                         />
                         <td>
                           <ApprovalChip approved={po.poApproved} />
@@ -1850,7 +1839,7 @@ export function ProjectDetailView() {
           onClose={() => setPrinting(null)}
           onMailSent={setNotice}
           onApprove={
-            mayApprovePo && !printing.po.poApproved && printing.po.poState !== PO_STATE_CANCELLED
+            mayApprovePo && !printing.po.poApproved
               ? () => {
                   const target = printing.po
                   setPrinting(null)

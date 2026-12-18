@@ -30,7 +30,6 @@
 // "Live" = not deleted and not cancelled. A job with more POs than that shows the first of each
 // kind; the PO screen remains the place for the rest.
 
-import { PO_STATE_CANCELLED } from "../NeotmsPoStates.js";
 import { PROJECT_STATE_ACTIVE, PROJECT_STATE_DONE, PROJECT_STATE_DONE_LEGACY, PROJECT_STATE_HOLD } from "../NeotmsProjectStates.js";
 import { PM_STATES } from "./NeotmsPmSheet.schemas.js";
 import { param, readBool, readId, readInt, readText, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
@@ -50,7 +49,6 @@ export type PmPoBrief = {
   approved: boolean;
   moneyState: string | null;
   coinCode: string | null;
-  state: string | null;
 };
 
 export type PmSheetRow = {
@@ -231,7 +229,6 @@ function readPo(row: SqlRow, p: string): PmPoBrief | null {
     approved: readBool(row, `${p}_approved`) ?? false,
     moneyState: readText(row, `${p}_money_state`),
     coinCode: readText(row, `${p}_coin_code`),
-    state: readText(row, `${p}_state`),
   };
 }
 
@@ -359,16 +356,15 @@ const poSelect = (p: string) => `
         ${p}.id AS ${p}_po_id, ${p}.po_code AS ${p}_po_code, ${p}.translator_id AS ${p}_translator_id,
         ${p}.po_tran_name AS ${p}_tran_name, ${p}.po_volume AS ${p}_volume, ${p}.po_eday AS ${p}_eday,
         ${p}.po_eday_time AS ${p}_eday_time, ${p}.po_approved AS ${p}_approved,
-        ${p}.po_money_state AS ${p}_money_state, ${p}.po_coin_code AS ${p}_coin_code,
-        ${p}.po_state AS ${p}_state`;
+        ${p}.po_money_state AS ${p}_money_state, ${p}.po_coin_code AS ${p}_coin_code`;
 
 const poLateral = (p: string, predicate: string) => `
     LEFT JOIN LATERAL (
       SELECT po.id, po.po_code, po.translator_id, po.po_tran_name, pdl.po_volume, po.po_eday,
-             po.po_eday_time, po.po_approved, po.po_money_state, po.po_coin_code, po.po_state
+             po.po_eday_time, po.po_approved, po.po_money_state, po.po_coin_code
         FROM purchase_order po
         LEFT JOIN po_detail_linguistic pdl ON pdl.po_id = po.id
-       WHERE po.job_id = j.id AND po.deleted = false AND po.po_state IS DISTINCT FROM :po_cancelled
+       WHERE po.job_id = j.id AND po.deleted = false
          AND ${predicate}
        ORDER BY po.id
        LIMIT 1
@@ -425,7 +421,7 @@ export const PmSheetRowsOps = (staffId: string): SqlOps<PmSheetRow[]> => ({
      ORDER BY r.ord_no NULLS LAST, COALESCE(hv.answered_at, hv.created_at, pacc.created_at), j.id
      LIMIT 2000
   `,
-  parameters: [param("staff_id", staffId, "id"), param("po_cancelled", PO_STATE_CANCELLED, "text")],
+  parameters: [param("staff_id", staffId, "id")],
   mapper: (rows) => rows.map(toPmSheetRow),
 });
 
@@ -479,7 +475,7 @@ export const SalesSheetRowsOps = (staffId: string): SqlOps<PmSheetRow[]> => ({
      ORDER BY r.ord_no NULLS LAST, p.created_at, j.id
      LIMIT 2000
   `,
-  parameters: [param("staff_id", staffId, "id"), param("po_cancelled", PO_STATE_CANCELLED, "text")],
+  parameters: [param("staff_id", staffId, "id")],
   mapper: (rows) => rows.map(toSalesSheetRow),
 });
 
@@ -878,7 +874,7 @@ export const PendingHandoversOps = (staffId: string): SqlOps<(PmHandover & { row
      ORDER BY h.id
      LIMIT 500
   `,
-  parameters: [param("staff_id", staffId, "id"), param("po_cancelled", PO_STATE_CANCELLED, "text")],
+  parameters: [param("staff_id", staffId, "id")],
   mapper: (rows) => rows.map((row) => ({ ...toHandover(row), row: toPmSheetRow(row) })),
 });
 
@@ -1074,7 +1070,7 @@ export const SheetSnapshotRowsOps = (jobIds: readonly string[]): SqlOps<PmSheetR
       ${poLateral("rv", "po.po_work_code = '감수'")}
      WHERE j.id = ANY(:job_ids)
   `,
-  parameters: [param("job_ids", [...jobIds], "idArray"), param("po_cancelled", PO_STATE_CANCELLED, "text")],
+  parameters: [param("job_ids", [...jobIds], "idArray")],
   mapper: (rows) => rows.map(toPmSheetRow),
 });
 

@@ -3975,7 +3975,7 @@ describe("the 대시보드 aggregate", () => {
       .map((file) => path.relative(neotmsLambdaDir, file))
       .filter((relative) => /["'](진행|보류|완료|취소|견적)["']/.test(tsCode(relative)));
     // 2026-11-25: job_state got its own module too (handover moves 대기 -> 진행) - a third column, a third vocabulary.
-    expect(offenders.sort()).toEqual(["NeotmsJobStates.ts", "NeotmsPoStates.ts", "NeotmsProjectStates.ts"]);
+    expect(offenders.sort()).toEqual(["NeotmsJobStates.ts", "NeotmsProjectStates.ts"]);
 
     const states = tsCode("NeotmsProjectStates.ts");
     const server = [
@@ -3999,69 +3999,29 @@ describe("the 대시보드 aggregate", () => {
     expect(client).toEqual(server);
   });
 
-  test("the 발주 상태 ladder matches on both sides, and 완료 means paid in full", () => {
+  test("PO has no 진행 상태 any more - only approval and settlement (db/053, 팀장님 2026-12-18)", () => {
     /*
-     * The PO half of the test above, and it carries one hazard the project half does not:
-     * db/015_payment.sql RENAMES two values in live data (발주 -> 미승인, 수락 -> 진행). A rename is
-     * exactly the event that leaves a literal somewhere matching nothing, and a filter that matches
-     * nothing returns an empty list rather than an error - which on the 승인·정산 screen reads as
-     * "nothing is waiting for approval", the one sentence that screen must never say wrongly.
-     *
-     * Read through the exported constants rather than by matching the Korean words, so the test
-     * fails on a REORDERED ladder too. Order is meaning here: the four rungs are a sequence, and the
-     * screens that ask "how far along" read position, not just membership.
+     * 팀장님 removed the PO state ladder (미승인 -> 진행 -> 납품 -> 완료, 취소): a PO is approved or
+     * not, and settled / partly settled / not settled. Everything the ladder used to decide now reads
+     * `po_approved` or `po_money_state`. Comments are stripped (`tsCode`) so the history written in
+     * prose does not trip the check; what must not come back is CODE that reads or writes the column.
      */
-    /*
-     * Comments stripped (`tsCode`, as the project half does): the module's own docstrings spell the
-     * ladder out in prose, and a regex that reads prose would pass on a module whose exports say
-     * something else entirely.
-     */
-    const states = tsCode("NeotmsPoStates.ts");
-    const names = (block: string) => [...block.matchAll(/PO_STATE_(\w+)/g)].map((m) => m[1]!);
-    const valueOf = (name: string) =>
-      new RegExp(`PO_STATE_${name} = "([^"]+)"`).exec(states)?.[1];
+    const files = walkTs(neotmsLambdaDir).map((file) => path.relative(neotmsLambdaDir, file));
+    expect(files.filter((f) => path.basename(f) === "NeotmsPoStates.ts")).toEqual([]);
+    const users = files.filter((f) => /\bpo_state(_dt)?\b|\bpoState(Dt)?\b/.test(tsCode(f)));
+    // `inv_state` / `prj_state` etc. are other columns; only the PO column is banned.
+    expect(users).toEqual([]);
 
-    const ladder = names(
-      /PO_STATES: readonly string\[\] = \[([\s\S]*?)\]/.exec(states)?.[1] ?? "",
-    );
-    expect(ladder.map(valueOf)).toEqual(["미승인", "진행", "납품", "완료", "취소"]);
-
-    /*
-     * 납품 must NOT be closed and must BE invoiceable. That pair is the user's correction written as
-     * an assertion: a partly-paid PO sits at 납품, so it still owes money (not closed) while the work
-     * exists to be billed (invoiceable). Getting either one wrong is silent - a delivered PO would
-     * either drop out of the outstanding-payables count, or become unbillable.
-     */
-    const closed = names(
-      /PO_STATES_CLOSED: readonly string\[\] = \[([\s\S]*?)\]/.exec(states)?.[1] ?? "",
-    ).map(valueOf);
-    expect(closed).toEqual(["완료", "취소"]);
-    expect(closed).not.toContain("납품");
-
-    const invoiceable = names(
-      /PO_STATES_INVOICEABLE: readonly string\[\] = \[([\s\S]*?)\]/.exec(states)?.[1] ?? "",
-    ).map(valueOf);
-    expect(invoiceable).toEqual(["납품", "완료"]);
-
-    /*
-     * The client's copy. `PO_STATES` is a `CodeOption[]` built from the same constant names, so the
-     * two lists are compared through those names - a client that spells a value differently in its
-     * own `PO_STATE_*` declaration still fails.
-     */
     const codes = frontendFile("apis", "neotms.codes.ts");
-    const clientBlock = /export const PO_STATES: readonly CodeOption\[\][^=]*=\s*\[([\s\S]*?)\n\]/
-      .exec(codes)?.[1] ?? "";
-    expect(clientBlock).not.toBe("");
-    const clientLadder = [...clientBlock.matchAll(/PO_STATE_(\w+)/g)].map(
-      (m) => new RegExp(`PO_STATE_${m[1]!} = '([^']+)'`).exec(codes)?.[1],
-    );
-    expect(clientLadder).toEqual(ladder.map(valueOf));
+    expect(codes).not.toMatch(/export const PO_STATE/);
 
-    const clientInvoiceable = [
-      ...(/PO_STATES_INVOICEABLE: readonly string\[\] = \[([^\]]*)\]/.exec(codes)?.[1] ?? "")
-        .matchAll(/PO_STATE_(\w+)/g),
-    ].map((m) => new RegExp(`PO_STATE_${m[1]!} = '([^']+)'`).exec(codes)?.[1]);
-    expect(clientInvoiceable).toEqual(invoiceable);
+    // An invoice can only take an APPROVED PO, and an approval cannot be taken back once the PO is
+    // on an invoice or money has moved.
+    const dbops = tsCode("purchase-orders/NeotmsPurchaseOrder.dbops.ts");
+    expect(dbops).toMatch(/AND po\.po_approved = true/);
+    const manager = tsCode("invoices/NeotmsInvoiceManager.ts");
+    expect(manager).toMatch(/인보이스에 포함된 PO는 승인을 취소할 수 없습니다/);
+    expect(manager).toMatch(/정산이 시작된 PO는 승인을 취소할 수 없습니다/);
   });
 
   test("every nav path has a route, and both dashboards are in both tables", () => {
@@ -5814,10 +5774,9 @@ describe("date defaults, bulk operations and in-place editing", () => {
      * amount moving with the daily rate - which is not "the same amount".
      */
     const po = frontendCode("features", "purchaseorders", "poDuplicate.ts");
-    for (const cleared of ["poStateDt: null", "poInvoiceState: null", "poMoneyDay: null", "poMoneyPrice: null", "poMoneyGubun: null", "invCode: null", "invDt: null"]) {
+    for (const cleared of ["poInvoiceState: null", "poMoneyDay: null", "poMoneyPrice: null", "poMoneyGubun: null", "invCode: null", "invDt: null"]) {
       expect(po).toContain(cleared);
     }
-    expect(po).toContain("poState: PO_STATE_UNAPPROVED");
     expect(po).toContain("poMoneyState: MONEY_STATE_UNPAID");
     expect(po).toContain("poCoinRate: row.poCoinRate");
     /*
@@ -5876,9 +5835,7 @@ describe("date defaults, bulk operations and in-place editing", () => {
 
     const view = frontendCode("features", "projects", "ProjectDetailView.tsx");
     expect(view).toContain("options={codeOptions(JOB_STATES, job.jobState)}");
-    expect(view).toContain("options={codeOptions(PO_STATES, po.poState)}");
     expect(view).toContain("onCommit={(jobState) => patchJob(job, { jobState })}");
-    expect(view).toContain("onCommit={(poState) => patchPo(po, { poState })}");
 
     /*
      * 지급 is the one status-shaped column left as a plain chip, and that asymmetry is the decision.
@@ -5899,7 +5856,7 @@ describe("date defaults, bulk operations and in-place editing", () => {
      */
     // 2026-11-25: the job table gained 인계 여부 and 작업 종류, so thirteen.
     expect(view.match(/colSpan=\{14\}/g)).toHaveLength(1); // + JOB 그룹 (2026-11-25)
-    expect(view.match(/colSpan=\{10\}/g)).toHaveLength(1);
+    expect(view.match(/colSpan=\{9\}/g)).toHaveLength(1);
     // `indeterminate` is a DOM property with no HTML attribute, so it can only be set through a ref.
     // Without it a partial selection renders as an empty box, and the header reads "nothing selected"
     // while 선택 삭제 is live.
@@ -6713,7 +6670,7 @@ describe("approving purchase orders in bulk", () => {
      * how the jobs table came to span eleven columns of ten for as long as it did.
      */
     const poColumns = (poHead.match(/<th[\s/>]/g) ?? []).length;
-    expect(poColumns).toBe(10);
+    expect(poColumns).toBe(9);
     expect(source).toContain(`colSpan={${String(poColumns)}}`);
     expect(poHead).not.toContain("PO명");
   });

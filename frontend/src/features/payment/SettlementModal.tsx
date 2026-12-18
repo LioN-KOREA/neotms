@@ -4,13 +4,8 @@ import {
   codeOptions,
   INVOICE_STATES,
   MONEY_STATE_PAID,
-  MONEY_STATE_PARTIAL,
   MONEY_STATE_UNPAID,
   MONEY_STATES,
-  PO_STATE_CANCELLED,
-  PO_STATE_DELIVERED,
-  PO_STATE_DONE,
-  PO_STATES,
 } from '@/apis/neotms.codes'
 import type { PoSettlementInput, PurchaseOrderRow } from '@/apis/neotms.types'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
@@ -29,15 +24,15 @@ interface Props {
 }
 
 /**
- * PO 정산 입력 — 여섯 칸만 있는 PO 수정 화면.
+ * PO 정산 입력 — 다섯 칸만 있는 PO 수정 화면.
  *
  * ## 왜 PO 수정 모달을 쓰지 않는가
  *
- * `PurchaseOrderFormModal` 은 같은 여섯 칸을 포함해 스무 칸이 넘는 입력을 가지고 있고, 그래서
+ * `PurchaseOrderFormModal` 은 같은 다섯 칸을 포함해 스무 칸이 넘는 입력을 가지고 있고, 그래서
  * 열 수 있는 사람이 금액·물량·단가·납기·번역가를 전부 바꿀 수 있다. 결제 권한은 그런 권한이
  * 아니다 — **지급이 일어났다는 사실을 적는 권한**이고, 얼마가 약정되었는지를 고치는 권한과 같은
  * 사람에게 있어야 할 이유가 없다. 서버가 `PATCH /purchase-orders/{id}/settlement` 를 따로 두고
- * 본문을 여섯 칸으로 좁힌 이유가 그것이며(`PoSettlementSchema`), 입력란도 그만큼이어야 그
+ * 본문을 다섯 칸으로 좁힌 이유가 그것이며(`PoSettlementSchema`), 입력란도 그만큼이어야 그
  * 좁힘이 화면에서도 사실이 된다.
  *
  * ## 승인되지 않은 PO는 열리지 않는다
@@ -45,27 +40,11 @@ interface Props {
  * 서버가 400 으로 거절한다("승인되지 않은 PO는 정산할 수 없습니다"). 여기서도 막는 이유는
  * 보안이 아니라 순서다 — 금액을 다 적고 저장을 누른 다음에 거절당하면, 사용자는 자기가 적은
  * 숫자가 틀렸다고 생각한다. 승인이 선행 조건이라는 사실은 **입력 전에** 말해야 한다.
- *
- * ## 돈 상태가 진행 상태를 끌고 간다
- *
- * 완료는 전액 지급을 뜻한다(NeotmsPoStates.ts). 그러므로 정산완료를 고르면 진행 상태도 완료로,
- * 부분정산을 고르면 납품으로 같이 움직인다 — `PurchaseOrderFormModal` 이 통화를 바꿀 때 환율을
- * 정리하는 것과 같은 자리, 같은 이유다(`set()` 안에서 함께 바꾼다. `useEffect` 로 하면 그
- * 사이의 한 렌더가 이미 저장 가능한 상태다).
- *
- * 미정산은 끌고 가지 않는다. 지급이 없다는 사실은 그 PO가 진행 중인지 납품되었는지에 대해
- * 아무것도 말하지 않으므로, 추측해서 바꾸면 담당자가 적어 둔 진행 상태를 지우게 된다.
- *
- * 그리고 **강제하지는 않는다.** 두 칸 모두 그 뒤에 손으로 바꿀 수 있고, 어긋난 조합은 아래
- * 안내로만 알린다. 서버도 같은 선택을 했고 이유가 적혀 있다 — db/015_payment.sql 11c 절의
- * 레거시 행들은 정산완료 없이 완료다. 실제로 지급되었는지는 회계가 답할 질문이므로 고치지 않고
- * 남겼고, 그 조합을 저장할 수 없게 만들면 그 행들은 **수정 자체가 불가능해진다**.
  */
 export function SettlementModal({ purchaseOrder: po, onClose, onSaved }: Props) {
   const settle = useSettlePurchaseOrder()
 
   const [form, setForm] = useState({
-    poState: po.poState ?? '',
     poInvoiceState: po.poInvoiceState ?? '',
     poMoneyState: po.poMoneyState ?? MONEY_STATE_UNPAID,
     poMoneyDay: toDateInputValue(po.poMoneyDay),
@@ -77,13 +56,7 @@ export function SettlementModal({ purchaseOrder: po, onClose, onSaved }: Props) 
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
     setDirty(true)
     setForm((prev) => {
-      const next = { ...prev, [key]: value }
-      // 위 주석 참고. 미정산은 의도적으로 빠져 있다.
-      if (key === 'poMoneyState') {
-        if (next.poMoneyState === MONEY_STATE_PAID) next.poState = PO_STATE_DONE
-        else if (next.poMoneyState === MONEY_STATE_PARTIAL) next.poState = PO_STATE_DELIVERED
-      }
-      return next
+      return { ...prev, [key]: value }
     })
   }
 
@@ -106,23 +79,8 @@ export function SettlementModal({ purchaseOrder: po, onClose, onSaved }: Props) 
   const shortOfOwed =
     form.poMoneyState === MONEY_STATE_PAID && (decimalCompare(paid, owed) ?? 0) < 0
 
-  /**
-   * 돈 상태와 진행 상태가 서로 다른 말을 하는지. 위 주석의 "강제하지 않는다" 의 다른 반쪽이다.
-   *
-   * 취소는 견주지 않는다 — 취소된 PO는 사다리 밖이고, 서버가 아예 정산을 거절한다.
-   */
-  const contradiction =
-    form.poState === PO_STATE_CANCELLED
-      ? null
-      : form.poState === PO_STATE_DONE && form.poMoneyState !== MONEY_STATE_PAID
-        ? '진행 상태가 완료인데 지급이 끝나지 않았습니다. 완료는 전액 지급을 뜻합니다 — 일부만 지급되었다면 납품으로 두세요.'
-        : form.poMoneyState === MONEY_STATE_PAID && form.poState !== PO_STATE_DONE
-          ? '전액 지급되었는데 진행 상태가 완료가 아닙니다. 의도한 것이 아니면 완료로 바꿔 주세요.'
-          : null
-
   const onSubmit = async () => {
     const input: PoSettlementInput = {
-      poState: form.poState.trim() || null,
       poInvoiceState: form.poInvoiceState.trim() || null,
       poMoneyState: form.poMoneyState.trim() || null,
       poMoneyDay: form.poMoneyDay || null,
@@ -195,25 +153,6 @@ export function SettlementModal({ purchaseOrder: po, onClose, onSaved }: Props) 
         </div>
 
         <div className={ui.field}>
-          <label className={ui.label} htmlFor="st-state">
-            진행 상태
-          </label>
-          <select
-            id="st-state"
-            className={ui.select}
-            value={form.poState}
-            onChange={(e) => set('poState', e.target.value)}
-          >
-            <option value="">선택 없음</option>
-            {codeOptions(PO_STATES, form.poState).map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className={ui.field}>
           <label className={ui.label} htmlFor="st-money-day">
             지급일
           </label>
@@ -273,7 +212,6 @@ export function SettlementModal({ purchaseOrder: po, onClose, onSaved }: Props) 
         </div>
       </div>
 
-      {contradiction ? <InfoNotice>{contradiction}</InfoNotice> : null}
 
       {shortOfOwed ? (
         <InfoNotice>

@@ -15,11 +15,11 @@
 //   * `invoice_translator` - the document. Its code, its date, its totals, and the payment recorded
 //     against it. One row per document.
 //   * `purchase_order` - the work, and the SSOT for payment STATE. `invoice_translator_id` points
-//     at the document, `po_state` and `po_money_state` say how far the work and the money have got.
+//     at the document, `po_approved` and `po_money_state` say whether the money was signed off and
+//     how far it has been paid.
 //
-// The invoice does not own the PO's state, and nothing here writes `po_state`. An invoice being
-// issued does not move a PO to PO_STATE_DONE - only money does, and that state means paid in full
-// (NeotmsPoStates.ts). The settlement route on the PO is what records that.
+// The invoice does not own the PO's payment state. An invoice being issued does not settle a PO -
+// only money does. The settlement route on the PO is what records that.
 //
 // ## The three columns written by subquery rather than accepted
 //

@@ -12,9 +12,6 @@ import {
   MONEY_STATE_PAID,
   MONEY_STATE_PARTIAL,
   MONEY_STATE_UNPAID,
-  PO_STATE_CANCELLED,
-  PO_STATE_DELIVERED,
-  PO_STATE_DONE,
 } from '@/apis/neotms.codes'
 import type { PurchaseOrderRow } from '@/apis/neotms.types'
 import { LIST_PAGE_SIZE } from '@/shared/config'
@@ -39,7 +36,7 @@ import { DateField } from '@/shared/ui/DateField'
 import { DateKindToggle, SearchFieldPick } from '@/shared/ui/SearchFieldPick'
 import { searchHint } from '@/shared/utils/searchHint'
 import ui from '@/shared/ui/ui.module.css'
-import { ALL_ALREADY_APPROVED, approvalPrompt, unapprovedOf } from './poBulkApprove'
+import { ALL_ALREADY_APPROVED, APPROVAL_LOCKED_NOTICE, approvalPrompt, unapprovableOf, unapprovedOf } from './poBulkApprove'
 import { SettlementModal } from './SettlementModal'
 import { BulkSettleModal } from './BulkSettleModal'
 import { InvoiceFormModal } from './InvoiceFormModal'
@@ -136,7 +133,7 @@ export function PoPaymentView() {
   const [settling, setSettling] = useState<PurchaseOrderRow | null>(null)
   const [bulkSettle, setBulkSettle] = useState<{
     targets: PurchaseOrderRow[]
-    skipped: { unapproved: number; paid: number; cancelled: number }
+    skipped: { unapproved: number; paid: number }
   } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [bulkError, setBulkError] = useState<unknown>(null)
@@ -236,9 +233,15 @@ export function PoPaymentView() {
   const onBulkApproval = async (next: boolean) => {
     const verb = next ? '승인' : '미승인'
     if (await needPick(verb)) return
-    const chosen = next ? unapprovedOf(sel.selected) : sel.selected.filter((r) => r.poApproved)
+    const chosen = next ? unapprovedOf(sel.selected) : unapprovableOf(sel.selected)
     if (chosen.length === 0) {
-      setNotice(next ? ALL_ALREADY_APPROVED : '선택한 PO 는 모두 이미 미승인 상태입니다.')
+      setNotice(
+        next
+          ? ALL_ALREADY_APPROVED
+          : sel.selected.some((r) => r.poApproved)
+            ? APPROVAL_LOCKED_NOTICE
+            : '선택한 PO 는 모두 이미 미승인 상태입니다.',
+      )
       return
     }
     const skipped = sel.selected.length - chosen.length
@@ -265,19 +268,19 @@ export function PoPaymentView() {
   /** 선택한 PO 정산 — 지급일을 고르는 창을 띄운다. */
   const onBulkSettle = async () => {
     if (await needPick('정산')) return
-    const cancelled = sel.selected.filter((r) => r.poState === PO_STATE_CANCELLED)
-    const unapproved = sel.selected.filter((r) => r.poState !== PO_STATE_CANCELLED && !r.poApproved)
-    const paid = sel.selected.filter((r) => r.poState !== PO_STATE_CANCELLED && r.poApproved && moneyOf(r) === MONEY_STATE_PAID)
-    const targets = sel.selected.filter((r) => r.poState !== PO_STATE_CANCELLED && r.poApproved && moneyOf(r) !== MONEY_STATE_PAID)
+    const approvedRows = sel.selected.filter((r) => r.poApproved)
+    const unapproved = { length: sel.selected.length - approvedRows.length }
+    const paid = approvedRows.filter((r) => moneyOf(r) === MONEY_STATE_PAID)
+    const targets = approvedRows.filter((r) => moneyOf(r) !== MONEY_STATE_PAID)
     if (targets.length === 0) {
       await showAlert({
         title: '정산',
         message: '정산완료로 바꿀 PO 가 없습니다.',
-        detail: '승인되지 않았거나 이미 정산완료·취소된 PO 만 골랐습니다. 정산은 승인된 PO 만 할 수 있습니다.',
+        detail: '승인되지 않았거나 이미 정산완료된 PO 만 골랐습니다. 정산은 승인된 PO 만 할 수 있습니다.',
       })
       return
     }
-    setBulkSettle({ targets, skipped: { unapproved: unapproved.length, paid: paid.length, cancelled: cancelled.length } })
+    setBulkSettle({ targets, skipped: { unapproved: unapproved.length, paid: paid.length } })
   }
 
   const runBulkSettle = async (day: string, alsoInvoice: boolean) => {
@@ -292,7 +295,6 @@ export function PoPaymentView() {
           poMoneyDay: day,
           // 지급액 = PO 총액 그대로, PO 통화로 (팀장님 2026-12-03 — USD PO 는 USD 금액).
           poMoneyPrice: row.poPriceSum,
-          poState: PO_STATE_DONE,
         },
       }),
     )
@@ -302,9 +304,7 @@ export function PoPaymentView() {
     /*
      * 정산과 함께 발행 (팀장님 2026-12-16). **정산이 끝난 뒤**에만 한다.
      *
-     * 순서가 중요하다. 인보이스에 올릴 수 있는 PO 는 납품·완료 상태여야 하는데, 정산이 그 상태를
-     * '완료' 로 만든다 — 먼저 발행하려 들면 아직 '진행' 인 PO 가 서버에서 거절된다. 그리고 정산에
-     * 실패한 PO 는 **빼고** 발행한다: 지급되지 않은 건을 청구서에 올리면 번역가에게 받지 못할 돈을
+     * 정산이 끝난 뒤에만 발행한다 — 정산에 실패한 PO 는 **빼고** 발행한다: 지급되지 않은 건을 청구서에 올리면 번역가에게 받지 못할 돈을
      * 청구한 문서가 간다.
      */
     if (alsoInvoice) {
@@ -425,12 +425,12 @@ export function PoPaymentView() {
   /** 선택한 PO 미정산 — 정산완료·부분정산이 있으면 경고하고 확인을 받는다. */
   const onBulkUnsettle = async () => {
     if (await needPick('미정산')) return
-    const targets = sel.selected.filter((r) => r.poState !== PO_STATE_CANCELLED && r.poApproved && moneyOf(r) !== MONEY_STATE_UNPAID)
+    const targets = sel.selected.filter((r) => r.poApproved && moneyOf(r) !== MONEY_STATE_UNPAID)
     if (targets.length === 0) {
       await showAlert({
         title: '미정산',
         message: '미정산으로 되돌릴 PO 가 없습니다.',
-        detail: '이미 미정산이거나, 승인되지 않았거나 취소된 PO 만 골랐습니다.',
+        detail: '이미 미정산이거나, 승인되지 않은 PO 만 골랐습니다.',
       })
       return
     }
@@ -441,8 +441,8 @@ export function PoPaymentView() {
       [
         `선택한 PO ${String(targets.length)}건을 미정산으로 되돌릴까요?`,
         `정산완료 ${String(paidN)}건${partialN > 0 ? ` · 부분정산 ${String(partialN)}건` : ''}이 포함되어 있습니다. 이미 지급한 기록입니다.`,
-        "되돌리면 지급일·지급액이 지워지고, 진행 상태가 '완료'인 PO 는 '납품'으로 바뀝니다.",
-        skipped > 0 ? `이미 미정산이거나 승인 안 된·취소된 ${String(skipped)}건은 그대로 둡니다.` : '',
+        '되돌리면 지급일·지급액이 지워집니다.',
+        skipped > 0 ? `이미 미정산이거나 승인 안 된 ${String(skipped)}건은 그대로 둡니다.` : '',
       ]
         .filter(Boolean)
         .join('\n'),
@@ -457,7 +457,6 @@ export function PoPaymentView() {
           poMoneyState: MONEY_STATE_UNPAID,
           poMoneyDay: null,
           poMoneyPrice: null,
-          ...(row.poState === PO_STATE_DONE ? { poState: PO_STATE_DELIVERED } : {}),
         },
       }),
     )
@@ -738,7 +737,7 @@ export function PoPaymentView() {
                     <ApprovalChip approved={row.poApproved} />
                   </td>
                   <td>
-                    {maySettle && row.poApproved && row.poState !== PO_STATE_CANCELLED ? (
+                    {maySettle && row.poApproved ? (
                       <button type="button" className={ui.btnLink} title="눌러서 정산 내용 자세히 고치기" onClick={() => setSettling(row)}>
                         <StatusChip value={moneyOf(row)} />
                       </button>

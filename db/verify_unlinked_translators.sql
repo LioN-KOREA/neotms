@@ -23,7 +23,7 @@
 -- 1. How many, and whose name is on them.
 SELECT po.po_tran_name                                        AS "표에 보이는 이름",
        count(*)                                               AS "PO 건수",
-       count(*) FILTER (WHERE po.po_state IN ('납품', '완료')) AS "청구 가능 상태",
+       count(*) FILTER (WHERE po.po_approved)                 AS "청구 가능(승인됨)",
        min(po.po_eday)                                        AS "가장 이른 마감",
        max(po.po_eday)                                        AS "가장 늦은 마감",
        -- Does a translator of that exact name exist, and is there exactly one?
@@ -37,7 +37,7 @@ SELECT po.po_tran_name                                        AS "표에 보이�
  ORDER BY count(*) DESC;
 
 -- 2. The individual POs, for the four you just tried.
-SELECT po.po_code, po.po_tran_name, po.po_state, po.po_price_sum, po.po_coin_code, po.po_eday
+SELECT po.po_code, po.po_tran_name, po.po_approved, po.po_price_sum, po.po_coin_code, po.po_eday
   FROM purchase_order po
  WHERE po.deleted = false
    AND po.translator_id IS NULL

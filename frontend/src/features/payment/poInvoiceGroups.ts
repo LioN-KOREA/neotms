@@ -31,7 +31,6 @@
  * 들어가다 결국 React·DOM 에 닿는데, 루트 프로젝트에는 그 타입이 없다(`lib: es2022`). 같은 이유로
  * `archiveActions.ts` 도 상대 경로를 쓰고 있다 — 테스트가 읽는 프론트엔드 모듈의 규칙이다.
  */
-import { PO_STATES_INVOICEABLE } from '../../apis/neotms.codes'
 import type { PurchaseOrderRow } from '../../apis/neotms.types'
 import { decimalSum } from '../../shared/utils/money'
 
@@ -69,7 +68,7 @@ export interface InvoiceSplit {
      * 이름도 다시 파생된다. 그래서 안내문이 그렇게 말한다.
      */
     unlinkedTranslator: number
-    /** 아직 납품되지 않았거나 취소된 PO. */
+    /** 아직 승인되지 않은 PO. */
     notInvoiceable: number
     /** 이미 다른 인보이스에 올라간 PO — 두 번 청구될 뻔한 것들이다. */
     alreadyInvoiced: number
@@ -82,11 +81,10 @@ export function splitForInvoice(
   rows: readonly PurchaseOrderRow[],
   options: {
     /**
-     * 상태 검사를 건너뛴다.
+     * 승인 검사를 건너뛴다.
      *
-     * 정산과 함께 발행할 때 쓴다. 그 흐름에서는 **먼저 정산이 끝나** 모든 PO 가 '완료' 가 된
-     * 뒤에 인보이스를 만드는데, 손에 들고 있는 행은 정산 **전**에 읽은 것이라 아직 '진행' 일 수
-     * 있다. 그 옛 상태로 거르면 방금 정산한 PO 가 "아직 납품 전" 이라는 이유로 빠진다.
+     * 정산과 함께 발행할 때 쓴다. 정산은 승인된 PO 에만 되므로 이 흐름의 행은 이미 승인된
+     * 것이지만, 손에 들고 있는 행은 정산 **전**에 읽은 것이라 서버가 방금 바꾼 값을 모른다.
      */
     assumeInvoiceable?: boolean
   } = {},
@@ -106,7 +104,7 @@ export function splitForInvoice(
       skipped.alreadyInvoiced += 1
       continue
     }
-    if (!options.assumeInvoiceable && !PO_STATES_INVOICEABLE.includes((row.poState ?? '').trim())) {
+    if (!options.assumeInvoiceable && !row.poApproved) {
       skipped.notInvoiceable += 1
       continue
     }

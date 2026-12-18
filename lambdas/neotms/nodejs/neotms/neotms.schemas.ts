@@ -541,7 +541,6 @@ export const PurchaseOrderCreateSchema = v.object({
   poVendor: settable(text(200)),
   poPayMethod: settable(text(50)),
   poSpender: settable(text(100)),
-  poState: settable(text(50)),
   poInvoiceState: settable(text(50)),
   poMoneyState: settable(text(50)),
   poMoneyDay: settable(DateSchema),
@@ -615,18 +614,14 @@ export const ProjectAcceptanceSchema = v.object({
  * Recording what happened to the money on a purchase order.
  *
  * Picked from `PurchaseOrderCreateSchema` rather than restated, so the two cannot drift: these are
- * the same six columns, reached through a different gate. The narrowing is the point - this body
- * can move a PO to done and mark it fully settled, and it cannot touch an amount, a volume, a rate,
+ * the same five columns, reached through a different gate. The narrowing is the point - this body
+ * can mark a PO fully settled, and it cannot touch an amount, a volume, a rate,
  * a deadline or a translator. Someone who may confirm a payment is not thereby someone who may
  * change what was owed.
  *
-  * `poState` is included because settling the money IS what advances the workflow - done means paid
-  * in full (NeotmsPoStates.ts), so the state and the money state are set in the same request or
-  * they are set inconsistently. A partial settlement stays at delivered for the same reason.
  */
 export const PoSettlementSchema = v.partial(
   v.pick(PurchaseOrderCreateSchema, [
-    "poState",
     "poInvoiceState",
     "poMoneyState",
     "poMoneyDay",

@@ -142,7 +142,6 @@ export type WorkspaceRow = {
   poVolume: string | null;
   poUnitCode: string | null;
   poEday: string | null;
-  poState: string | null;
   poApproved: boolean;
   poMoneyState: string | null;
   /**
@@ -333,7 +332,6 @@ export const WorkspaceSheetOps: (
         po.po_code        AS po_code,
         po.translator_id  AS translator_id,
         po.po_tran_name   AS po_tran_name,
-        po.po_state       AS po_state,
         po.po_eday        AS po_eday,
         po.po_approved    AS po_approved,
         po.po_money_state AS po_money_state,
@@ -434,7 +432,6 @@ export const toWorkspaceRow = (row: SqlRow): WorkspaceRow => ({
   poVolume: readMoney(row, "po_volume"),
   poUnitCode: readText(row, "po_unit_code"),
   poEday: readText(row, "po_eday"),
-  poState: readText(row, "po_state"),
   poApproved: readBool(row, "po_approved") ?? false,
   poMoneyState: readText(row, "po_money_state"),
   poCoinCode: readText(row, "po_coin_code"),

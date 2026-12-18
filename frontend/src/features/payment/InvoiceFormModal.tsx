@@ -7,13 +7,12 @@ import {
   INVOICE_STATES,
   MONEY_STATE_UNPAID,
   MONEY_STATES,
-  PO_STATES_INVOICEABLE,
 } from '@/apis/neotms.codes'
 import type { InvoiceInput, InvoiceRow, PurchaseOrderRow } from '@/apis/neotms.types'
 import { Amount } from '@/shared/ui/Amount'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
-import { StatusChip } from '@/shared/ui/StatusChip'
+import { ApprovalChip, StatusChip } from '@/shared/ui/StatusChip'
 import { TranslatorPicker } from '@/features/translators/TranslatorPicker'
 import type { PickerOption } from '@/shared/ui/RecordPicker'
 import { formatDate, todayKst, toDateInputValue } from '@/shared/utils/format'
@@ -195,8 +194,8 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
     setPicked((currentQuery.data?.pages ?? []).flatMap((p) => p.items).map((r) => r.id))
   }
 
-  const invoiceable = (row: PurchaseOrderRow) =>
-    PO_STATES_INVOICEABLE.includes((row.poState ?? '').trim())
+  // 승인된 PO 만 인보이스에 묶을 수 있다 (팀장님 2026-12-18 — PO 상태 폐지, db/053).
+  const invoiceable = (row: PurchaseOrderRow) => row.poApproved
 
   const toggle = (id: string) => {
     setDirty(true)
@@ -459,8 +458,8 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
                 <th>작업</th>
                 <th>원가(원화)</th>
                 <th>마감일</th>
-                <th>진행</th>
                 <th>승인</th>
+                <th>정산</th>
               </tr>
             </thead>
             <tbody>
@@ -500,7 +499,7 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
                     <td className={ui.cellMuted}>{formatDate(row.poEday)}</td>
                     {/* 체크할 수 없는 행에서는 이 칩이 곧 이유다 — 위 주석 참고. */}
                     <td>
-                      <StatusChip value={row.poState} />
+                      <ApprovalChip approved={row.poApproved} />
                     </td>
                     <td>
                       <StatusChip value={row.poMoneyState} />

@@ -14,7 +14,6 @@ import { approvalPrompt } from '@/features/payment/poBulkApprove'
 import { NEOTMS_PERMISSION_PO_APPROVE } from '@/apis/neotms.authorities'
 import { may } from '@/shared/permissions'
 import { askConfirmText } from '@/shared/ui/dialogs'
-import { PO_STATE_CANCELLED } from '@/apis/neotms.codes'
 import { PoPrintModal } from '@/features/payment/print/PoPrintModal'
 import { PurchaseOrderFormModal } from '@/features/purchaseorders/PurchaseOrderFormModal'
 import type { PoAction } from '@/features/purchaseorders/poDraft'
@@ -45,7 +44,7 @@ export function SheetPoModal(props: {
     if (!siblingsOf) return []
     const all = siblingsQuery.data?.pages.flatMap((pg) => pg.items) ?? []
     return all
-      .filter((r) => r.poState !== PO_STATE_CANCELLED && (siblingsOf.group === 'rv') === (r.poWorkCode === '감수'))
+      .filter((r) => (siblingsOf.group === 'rv') === (r.poWorkCode === '감수'))
       .sort((a, b) => Number(a.id) - Number(b.id))
   }, [siblingsQuery.data, siblingsOf])
   /** PO 를 바꾸는 동안 앞 PO 를 그대로 보여 준다 — 창이 '불러오는 중' 으로 깜빡이지 않게. */
@@ -70,8 +69,8 @@ export function SheetPoModal(props: {
     return <PurchaseOrderFormModal purchaseOrder={null} jobScopeProjectId={projectId} draft={action.draft} onClose={onClose} onSaved={onSaved} />
   }
   if (shown && !editing) {
-    // [PO 승인] (팀장님 2026-12-16) — 금액 승인 권한이 있고 아직 승인 전·취소 아닌 PO 만.
-    const approvable = may(profile, NEOTMS_PERMISSION_PO_APPROVE) && !shown.poApproved && shown.poState !== PO_STATE_CANCELLED
+    // [PO 승인] (팀장님 2026-12-16) — 금액 승인 권한이 있고 아직 승인 전인 PO 만.
+    const approvable = may(profile, NEOTMS_PERMISSION_PO_APPROVE) && !shown.poApproved
     const onApprove = async () => {
       if (!(await askConfirmText(approvalPrompt([shown], 1), { title: 'PO 승인', confirmLabel: '승인' }))) return
       setApproveError(null)

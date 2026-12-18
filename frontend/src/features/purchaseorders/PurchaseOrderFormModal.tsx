@@ -21,7 +21,6 @@ import {
   JOB_TYPE_LINGUISTIC,
   MONEY_STATE_UNPAID,
   MONEY_STATES,
-  PO_STATE_UNAPPROVED,
   unsetPlaceholder,
 } from '@/apis/neotms.codes'
 import type {
@@ -225,7 +224,6 @@ export function PurchaseOrderFormModal({
     poSdayTime: po ? (savedSdayTime ?? '') : nowTimeKst(),
     poEday: toDateInputValue(po?.poEday ?? draft?.poEday),
     poEdayTime: (po?.poEdayTime ?? draft?.poEdayTime ?? '').slice(0, 5),
-    poState: po?.poState ?? PO_STATE_UNAPPROVED,
     poMoneyState: po?.poMoneyState ?? MONEY_STATE_UNPAID,
     poMoneyDay: toDateInputValue(po?.poMoneyDay),
     poMoneyPrice: po?.poMoneyPrice ?? '',
@@ -595,7 +593,6 @@ export function PurchaseOrderFormModal({
       poSdayTime: form.poSdayTime || null,
       poEday: form.poEday || null,
       poEdayTime: form.poEdayTime || null,
-      poState: form.poState.trim() || null,
       /*
        * `poInvoiceState` 와 `invCode` 가 여기 없는 것은 **의도다.** 두 칸을 화면에서 뺐고, 보내지
        * 않으므로 수정 경로에서 기존 값이 지워지지 않는다(부분 수정이다 — 본문에 없는 필드는 서버가

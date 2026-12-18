@@ -40,7 +40,7 @@ const po = (over: Record<string, unknown> = {}) =>
     id: "po-1",
     translatorId: "t-1",
     poTranName: "김번역",
-    poState: "납품",
+    poApproved: true,
     invoiceTranslatorId: null,
     poCoinCode: "KRW",
     poPriceSum: "100000",
@@ -82,13 +82,13 @@ describe("인보이스 발행 — splitting a selection", () => {
     expect(groups[0]!.rows.map((r) => (r as { id: string }).id)).toEqual(["a"]);
   });
 
-  test("a PO with no translator, or not yet delivered, is left out", () => {
+  test("a PO with no translator, or not yet approved, is left out", () => {
     const { groups, skipped } = splitForInvoice([
       po({ id: "a" }),
       /* 이름도 비운다 — 이름만 남은 행은 아래 'unlinked' 테스트가 따로 본다. */
       po({ id: "b", translatorId: null, poTranName: null }),
-      po({ id: "c", poState: "진행" }),
-      po({ id: "d", poState: "취소" }),
+      po({ id: "c", poApproved: false }),
+      po({ id: "d", poApproved: false }),
     ]);
     expect(skipped).toEqual({
       noTranslator: 1,
@@ -128,22 +128,23 @@ describe("인보이스 발행 — splitting a selection", () => {
     expect(said).toContain("번역가가 없는 1건");
   });
 
-  test("완료 counts as invoiceable — a settled PO can still be invoiced", () => {
+  test("only an APPROVED PO is invoiceable — a settled one still is, because approval stays", () => {
     /*
-     * Not an oversight: a copy of an invoice for already-settled work is asked for in practice, and
-     * the POs on one invoice may settle at different times. `PO_STATES_INVOICEABLE` says so.
+     * 팀장님 2026-12-18: approval is the PM telling accounts the PO may be paid, so it is the one gate
+     * for invoicing. A settled PO stays approved (an approval cannot be taken back once money has
+     * moved), so a copy of its invoice can still be asked for and produced.
      */
-    expect(splitForInvoice([po({ poState: "완료" })]).groups).toHaveLength(1);
+    expect(splitForInvoice([po({ poApproved: true, poMoneyState: "정산완료" })]).groups).toHaveLength(1);
+    expect(splitForInvoice([po({ poApproved: false })]).groups).toHaveLength(0);
   });
 
   test("`assumeInvoiceable` exists for 정산+발행, where the rows are PRE-settlement", () => {
     /*
-     * The subtle one. 정산 + 발행 settles first, which turns every PO into '완료' - but the rows in
-     * hand were read BEFORE that and still say '진행'. Filtering on the stale state would drop
-     * exactly the POs that were just settled, and the invoice would come out empty with no
-     * explanation.
+     * 정산 + 발행 settles first - but the rows in hand were read BEFORE that. Settlement requires an
+     * approved PO, so these rows are approved on the server even if the copy in hand is stale.
+     * Filtering on the stale copy would drop exactly the POs that were just settled.
      */
-    const stale = [po({ poState: "진행" })];
+    const stale = [po({ poApproved: false })];
     expect(splitForInvoice(stale).groups).toHaveLength(0);
     expect(splitForInvoice(stale, { assumeInvoiceable: true }).groups).toHaveLength(1);
 

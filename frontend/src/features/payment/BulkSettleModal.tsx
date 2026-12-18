@@ -19,7 +19,7 @@ import { describeSkipped, type InvoiceSplit } from './poInvoiceGroups'
 
 export function BulkSettleModal(props: {
   count: number
-  skipped: { unapproved: number; paid: number; cancelled: number }
+  skipped: { unapproved: number; paid: number }
   /** 정산할 PO 를 번역가별로 나눈 것. 발행 권한이 없으면 null 이고 선택지도 나오지 않는다. */
   invoicePreview?: InvoiceSplit | null
   onClose: () => void
@@ -36,11 +36,10 @@ export function BulkSettleModal(props: {
    * 빈 경우에 틀린 설명이 되고 있었다).
    */
   const blankAmount = groups.filter((g) => !g.total).map((g) => g.translatorName)
-  const { unapproved, paid, cancelled } = props.skipped
+  const { unapproved, paid } = props.skipped
   const skippedText = [
     unapproved > 0 ? `승인되지 않은 ${String(unapproved)}건` : '',
     paid > 0 ? `이미 정산완료인 ${String(paid)}건` : '',
-    cancelled > 0 ? `취소된 ${String(cancelled)}건` : '',
   ].filter(Boolean)
   return (
     <Modal

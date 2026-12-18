@@ -1,4 +1,4 @@
-import { MONEY_STATE_UNPAID, PO_STATE_UNAPPROVED } from '@/apis/neotms.codes'
+import { MONEY_STATE_UNPAID } from '@/apis/neotms.codes'
 import type { PurchaseOrderInput, PurchaseOrderRow } from '@/apis/neotms.types'
 
 /**
@@ -17,8 +17,6 @@ import type { PurchaseOrderInput, PurchaseOrderRow } from '@/apis/neotms.types'
  * **2. 지급 사실** — `poMoneyState`, `poMoneyDay`, `poMoneyPrice`, `poMoneyGubun`.
  *   원본이 '정산완료' 라면 베낀 발주도 정산완료로 태어난다. 즉 **아직 한 푼도 주지 않은 번역가
  *   에게 줄 돈이 미정산 목록에서 사라진다.** 조용히 사라지는 쪽이라 아무도 신고하지 않는다.
- *
- * **3. 진행 상태** — `poState`, `poStateDt`. 작업 복제와 같은 이유다.
  *
  * ## 네 칸은 타입이 막아 준다
  *
@@ -75,14 +73,12 @@ export function duplicatePurchaseOrderInput(row: PurchaseOrderRow): PurchaseOrde
     poContent: row.poContent,
 
     /*
-     * 여기서부터가 되돌리는 칸들. 위 세 묶음이다.
+     * 여기서부터가 되돌리는 칸들. 위 두 묶음이다.
      *
      * `null` 로 **명시해서** 보낸다. 생략해도 서버가 비워 두기는 하지만, 생략은 "깜빡했다" 와
      * 구별되지 않는다 — 이 파일을 다음에 읽는 사람이 알아야 하는 것은 그 칸이 빠졌다는 사실이
      * 아니라 **일부러 비웠다**는 사실이다.
      */
-    poState: PO_STATE_UNAPPROVED,
-    poStateDt: null,
     poInvoiceState: null,
     poMoneyState: MONEY_STATE_UNPAID,
     poMoneyDay: null,

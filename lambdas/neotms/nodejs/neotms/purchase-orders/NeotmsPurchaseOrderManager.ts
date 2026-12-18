@@ -45,7 +45,6 @@ function readFilters(request: RequestData): PoFilters {
     jobId: read("jobId"),
     projectId: read("projectId"),
     translatorId: read("translatorId"),
-    state: read("state"),
     invoiceState: read("invoiceState"),
     moneyState: read("moneyState"),
     moneyStates: read("moneyStates"),
