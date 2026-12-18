@@ -196,7 +196,12 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
           />
         </div>
 
-        <div className={ui.fieldWide}>
+        {/*
+          * 한 칸짜리다. '다른 표기' 였을 때는 "김민수 / Minsu Kim / M. Kim" 처럼 길어질 수 있어
+          * `fieldWide` 로 한 줄을 다 썼지만, 주민등록번호는 14 자라 이메일·전화와 같은 폭이면
+          * 충분하다(팀장님 2026-12-18). 같은 줄에 셋이 들어간다.
+          */}
+        <div className={ui.field}>
           <label className={ui.label} htmlFor="tran-dup">
             주민등록번호
           </label>
