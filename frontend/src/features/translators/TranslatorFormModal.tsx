@@ -29,10 +29,18 @@ interface Props {
  *
  * 계좌번호도 문자열이다 — 앞자리 0 과 하이픈이 의미를 가진다.
  *
- * ## 중복 등록 메모(`tranDup`)
+ * ## 주민등록번호(`tranDup`)
  *
- * 같은 사람이 "김민수 / Minsu Kim / M. Kim" 으로 세 번 등록되어 있던 것이 레거시의 실제 상태다.
- * 이 칸은 그 다른 표기를 적어 두는 곳이고, 적어 두면 다음 사람이 검색으로 찾는다.
+ * 칼럼 이름은 `tran_dup` 이고 레거시에서는 '다른 표기'(같은 사람이 "김민수 / Minsu Kim / M. Kim"
+ * 으로 중복 등록되는 것을 막는 메모)였다. **실제로는 주민등록번호만 적는 칸으로 쓰고 있다**
+ * (팀장님 2026-12-18). 화면은 쓰는 대로 적는다.
+ *
+ * 칼럼 이름은 그대로 둔다 — 레거시 `TRANTB_MAIN.TRAN_DUP` 이고, 이름을 바꾸면 ETL·주석·인덱스가
+ * 한꺼번에 움직여야 하는데 얻는 것은 이름뿐이다. 대신 db/048 이 DB 쪽 설명을 고쳐 두었다.
+ *
+ * 적는 내용이 바뀌었으므로 **다루는 방식도 달라져야 한다** — 검색 대상에서 빼는 일,
+ * 목록에서 가리는 일, 저장을 암호화하는 일. 지금은 셋 다 옛 상태 그대로이고, 라벨만 바꾸면
+ * 오히려 주민등록번호를 적으라고 권하는 꼴이 된다. 팀장님께 알린 상태다.
  */
 export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
   const isEdit = !!translator
@@ -190,18 +198,17 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
 
         <div className={ui.fieldWide}>
           <label className={ui.label} htmlFor="tran-dup">
-            다른 표기
+            주민등록번호
           </label>
           <input
             id="tran-dup"
             className={ui.input}
             value={form.tranDup}
             onChange={(e) => set('tranDup', e.target.value)}
-            placeholder="로마자 표기, 이전 이름 등"
+            placeholder="000000-0000000"
+            autoComplete="off"
           />
-          <span className={ui.hint}>
-            같은 사람이 두 번 등록되는 것을 막는 칸입니다. 적어 두면 다음 사람이 검색으로 찾습니다.
-          </span>
+          <span className={ui.hint}>원천징수에 필요한 경우에만 적어 주세요.</span>
         </div>
 
         {/*

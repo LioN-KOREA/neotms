@@ -144,11 +144,19 @@ export const TRANSLATOR_SORTS = {
 export type TranslatorSortKey = keyof typeof TRANSLATOR_SORTS;
 
 /**
- * `tran_dup` is in here on purpose.
+ * `tran_dup` is in here, and what it means changed under it (2026-12-18).
  *
- * It holds alternate spellings and romanisations of the same person, and its whole reason for
- * existing is that a PM searching a romanised name should find the translator registered under the
- * Korean spelling of it. Leaving it out of the search would make the column decorative.
+ * The reason it was added: the column held alternate spellings and romanisations of one person, so
+ * a PM searching a romanised name would find the translator registered under the Korean spelling.
+ *
+ * What the column actually holds now, confirmed by the team: the translator's 주민등록번호, and
+ * nothing else. The console labels it that way and db/048 records it on the column itself. So this
+ * entry no longer matches a romanised name - it runs LIKE over a resident registration number, and
+ * a search for a birthdate prefix lists everyone born that day.
+ *
+ * Kept deliberately for now (팀장님 2026-12-18 chose to change the label only), NOT because it is
+ * still right. Removing the line is the whole change if that decision is revisited; db/048's
+ * header lists this alongside the list-screen display and the plaintext storage.
  */
 const TRANSLATOR_SEARCH_COLUMNS = [
   "t.tran_name",

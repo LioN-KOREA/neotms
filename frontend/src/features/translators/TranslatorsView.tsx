@@ -247,7 +247,11 @@ export function TranslatorsView() {
                   <td className={ui.cellMono}>{row.tranCode}</td>
                   <td>
                     <div>{row.tranName || '-'}</div>
-                    {/* 다른 표기를 같이 보여 준다 — 중복 등록을 알아채는 유일한 단서다. */}
+                    {/*
+                      * `tranDup` 은 이제 **주민등록번호**다(팀장님 2026-12-18, db/048).
+                      * 옛 뜻('다른 표기')으로 이름 아래 같이 보여 주던 자리를 그대로 두었다 —
+                      * 가리는 것은 따로 정하기로 했다. 지금은 값이 그대로 인쇄된다.
+                      */}
                     {row.tranDup ? <div className={ui.cellMuted}>{row.tranDup}</div> : null}
                   </td>
                   <td className={ui.cellMuted}>
