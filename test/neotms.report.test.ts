@@ -83,6 +83,9 @@ const everyRowCaller: NeotmsCaller = { ...scopedCaller, seesEveryRow: true };
  * schema without extending the loops below fails here rather than going untested.
  */
 const GROUP_BYS: ReportQuery["groupBy"][] = [
+  "month",
+  "year",
+  "translator",
   "date",
   "customer",
   "pm",
@@ -127,7 +130,8 @@ describe("revenue is never multiplied by a job's PO count", () => {
      * alongside the lateral by someone who wanted a PO column for a label); and no form of
      * `JOIN purchase_order` may appear at all.
      */
-    for (const groupBy of GROUP_BYS) {
+    // 번역가별은 PO 에서 시작하는 별도 쿼리(PO 한 줄 = 한 번)라 이 규칙의 대상이 아니다.
+    for (const groupBy of GROUP_BYS.filter((g) => g !== "translator")) {
       const sql = flat(ReportBreakdownOps(scopedCaller, query({ groupBy })).sql);
       expect(sql).toContain("LEFT JOIN LATERAL");
       expect(sql.match(/purchase_order/g)).toHaveLength(1);
@@ -374,7 +378,7 @@ describe("the dimensions", () => {
     // runs - PostgreSQL only objects when the result would be ambiguous. Where it runs, the bars
     // are keyed by one expression and aggregated by another, so a drill-down sends back a key that
     // selects a different set of rows than the bar it was clicked on.
-    for (const groupBy of GROUP_BYS) {
+    for (const groupBy of GROUP_BYS.filter((g) => g !== "translator")) {
       const sql = flat(ReportBreakdownOps(scopedCaller, query({ groupBy })).sql);
       // From after `FROM (`, so this reads the INNER select - the outer one re-projects
       // `picked.dim_key`, and matching from the start of the string would capture across both.
@@ -480,12 +484,12 @@ describe("the dimensions", () => {
     expect(byCategory).toContain("'(unassigned)'");
   });
 
-  test("the PM is the job's and the sales manager is the project's", () => {
+  test("the PM is the project's 총괄PM (2026-12-17, 청구·정산이 프로젝트 단위라서) and the sales manager is the project's", () => {
     // The two dimensions that are easy to transpose, and a transposition groups correctly on the
     // wrong thing: both are staff ids joined to the same table, so the chart looks right and simply
     // attributes the work to the other person.
     expect(flat(ReportBreakdownOps(scopedCaller, query({ groupBy: "pm" })).sql)).toContain(
-      "LEFT JOIN staff spm ON spm.id = j.job_pm_id",
+      "LEFT JOIN staff spm ON spm.id = p.prj_pm_id",
     );
     expect(
       flat(ReportBreakdownOps(scopedCaller, query({ groupBy: "salesManager" })).sql),
@@ -521,9 +525,9 @@ describe("picking rows and ordering them are different questions", () => {
     // MEMBERSHIP of a top-10 then changes between two identical requests whenever 10th and 11th
     // place tie: the chart shuffles on refresh with no data change behind it. Ties are common here -
     // a dimension value with one small job in the range, or several at the same round price.
-    for (const groupBy of GROUP_BYS.filter((g) => g !== "date")) {
+    for (const groupBy of GROUP_BYS.filter((g) => g !== "date" && g !== "month" && g !== "year")) {
       expect(flat(ReportBreakdownOps(scopedCaller, query({ groupBy })).sql)).toContain(
-        "ORDER BY revenue DESC, dim_label ASC",
+        groupBy === "translator" ? "ORDER BY cost DESC, dim_label ASC" : "ORDER BY revenue DESC, dim_label ASC",
       );
     }
   });

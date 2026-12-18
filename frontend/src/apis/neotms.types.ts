@@ -1748,6 +1748,9 @@ export type InvoiceUpdate = Partial<Omit<InvoiceInput, 'translatorId'>>
 
 export type ReportGroupBy =
   | 'date'
+  | 'month'
+  | 'year'
+  | 'translator'
   | 'customer'
   | 'pm'
   | 'salesManager'
@@ -1787,12 +1790,21 @@ export interface ReportLine {
   revenue: string
   cost: string
   margin: string
+  /** 청구액 — 세금계산서·나라빌 + 선결제 소진 (팀장님 2026-12-17). */
+  billed: string
+  /** 정산액 — 정산 줄 + 선결제 소진. */
+  settled: string
+  /** 집행액 — IMC·MICE PO 전부, 번역 PO 는 승인 + 정산완료만. */
+  executed: string
 }
 
 export interface ReportTotals {
   revenue: string
   cost: string
   margin: string
+  billed: string
+  settled: string
+  executed: string
   /** 집계에 들어간 행 수. */
   rows: number
 }

@@ -86,6 +86,7 @@ import {
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { mergeClauses, rangeClause, scopeClause, type SqlClause } from "../NeotmsQuery.js";
 import { JOB_TYPE_LINGUISTIC } from "../NeotmsJobTypes.js";
+import { JOB_STATE_CANCELLED } from "../NeotmsJobStates.js";
 import { JOB_KRW, JOB_KRW_JOIN, PO_KRW, PO_KRW_JOIN } from "../NeotmsMoney.js";
 import type { ReportQuery } from "../neotms.schemas.js";
 
@@ -102,12 +103,21 @@ export type ReportLine = {
   revenue: string;
   cost: string;
   margin: string;
+  /** 청구액 — 세금계산서·나라빌 + 선결제 소진 (현금영수증 제외). 프로젝트 금액을 작업 매출 몫으로 나눈 값. */
+  billed: string;
+  /** 정산액 — 정산 줄 + 선결제 소진. */
+  settled: string;
+  /** 집행액 — IMC·MICE PO 는 PO 금액 전부, 번역 PO 는 승인 + 정산완료만. */
+  executed: string;
 };
 
 export type ReportTotals = {
   revenue: string;
   cost: string;
   margin: string;
+  billed: string;
+  settled: string;
+  executed: string;
   /**
    * How many jobs the totals were summed from - not POs and not breakdown lines.
    *
@@ -125,6 +135,9 @@ const toReportLine = (row: SqlRow): ReportLine => ({
   revenue: readMoney(row, "revenue") ?? "0",
   cost: readMoney(row, "cost") ?? "0",
   margin: readMoney(row, "margin") ?? "0",
+  billed: readMoney(row, "billed") ?? "0",
+  settled: readMoney(row, "settled") ?? "0",
+  executed: readMoney(row, "executed") ?? "0",
 });
 
 /* -------------------------------------------------------------------------- */
@@ -163,18 +176,74 @@ const toReportLine = (row: SqlRow): ReportLine => ({
  * reasoning the `sys_code` joins on the dimensions below record. At five currencies the view is a
  * handful of rows the planner will hash once per query.
  */
+/**
+ * 집행된 PO (팀장님 2026-12-17, 대표님 지시) — IMC·MICE PO 는 PO 금액 전부, 번역 PO 는 승인되고
+ * 정산완료(지급 처리)된 것만. 부분정산은 집행이 아니다.
+ */
+const PO_EXECUTED = `(po.po_type IN ('IMC', 'MICE')
+                          OR (po.po_approved = true AND po.po_money_state = '정산완료'))`;
+
 const REPORT_FROM = `
         FROM job j
         JOIN project p ON p.id = j.project_id AND p.deleted = false
+        JOIN pfin ON pfin.project_id = p.id
+        LEFT JOIN prepay_allocation pa ON pa.job_id = j.id
         ${JOB_KRW_JOIN}
         LEFT JOIN LATERAL (
-               SELECT sum(${PO_KRW}) AS cost
+               SELECT sum(${PO_KRW}) AS cost,
+                      sum(${PO_KRW}) FILTER (WHERE ${PO_EXECUTED}) AS executed
                  FROM purchase_order po
                  ${PO_KRW_JOIN}
                 WHERE po.job_id = j.id
                   AND po.deleted = false
              ) poc ON true
 `;
+
+/**
+ * 프로젝트별 청구·정산 (팀장님 2026-12-17 — 사업분야별 리포트). 한 번만 계산해서 작업마다 붙인다.
+ *   · 청구 줄 = 세금계산서·나라빌만 (현금영수증은 뺀다). 금액이 비어 있는 줄은 '전액' = 매출 − 선결제 소진.
+ *   · 정산 줄 = 계좌송금·카드결제. 금액이 비어 있으면 '전액'.
+ *   · 선결제 소진액은 청구·정산 둘 다 된 것으로 본다. 소진되지 않은 선결제는 잡지 않는다.
+ * 함수들은 db/026 (neotms_project_sales_total·neotms_project_prepay_covered) — 같은 기준.
+ */
+const PFIN_CTE = `
+      WITH pfin AS MATERIALIZED (
+        SELECT p.id AS project_id,
+               s.due,
+               bl.bill_line,
+               bl.settle_line
+          FROM project p
+         CROSS JOIN LATERAL (
+               SELECT GREATEST(neotms_project_sales_total(p.id) - neotms_project_prepay_covered(p.id), 0) AS due
+             ) s
+         CROSS JOIN LATERAL (
+               SELECT CASE
+                        WHEN bool_or(b.amount IS NULL AND b.kind = 'bill' AND b.method IN ('세금계산서', '나라빌'))
+                        THEN GREATEST(s.due - COALESCE(sum(b.amount) FILTER (WHERE b.kind = 'bill' AND b.method = '현금영수증'), 0), 0)
+                        ELSE COALESCE(sum(b.amount) FILTER (WHERE b.kind = 'bill' AND b.method IN ('세금계산서', '나라빌')), 0)
+                      END AS bill_line,
+                      CASE
+                        WHEN bool_or(b.amount IS NULL AND b.kind = 'settle') THEN s.due
+                        ELSE COALESCE(sum(b.amount) FILTER (WHERE b.kind = 'settle'), 0)
+                      END AS settle_line
+                 FROM project_billing b
+                WHERE b.project_id = p.id
+             ) bl
+         WHERE p.deleted = false
+      )`;
+
+/** 이 작업의 선결제 소진액 (공급가 기준) — neotms_project_prepay_covered 의 작업 한 줄. */
+const JOB_PREPAY_COVERED = `(CASE
+                 WHEN j.prepay_id IS NULL THEN 0
+                 WHEN COALESCE(j.job_price_ksum, 0) + COALESCE(j.job_price_vat, 0) <= 0 THEN 0
+                 ELSE GREATEST(0, COALESCE(j.job_price_ksum, 0)
+                        * (1 - COALESCE(pa.shortfall, 0) / (COALESCE(j.job_price_ksum, 0) + COALESCE(j.job_price_vat, 0))))
+               END)`;
+
+/** 이 작업이 프로젝트의 (선결제로 덮이지 않은) 청구·정산 대상에서 차지하는 몫 — 0~1. */
+const JOB_SHARE = `(CASE WHEN pfin.due > 0
+                      THEN GREATEST(COALESCE(j.job_price_ksum, 0) - ${JOB_PREPAY_COVERED}, 0) / pfin.due
+                      ELSE 0 END)`;
 
 /**
  * Revenue, cost and margin over whatever rows the surrounding query selected.
@@ -189,7 +258,10 @@ const REPORT_MEASURES = `
                COALESCE(sum(${JOB_KRW}), 0) AS revenue,
                COALESCE(sum(poc.cost), 0)   AS cost,
                COALESCE(sum(${JOB_KRW}), 0)
-                 - COALESCE(sum(poc.cost), 0) AS margin
+                 - COALESCE(sum(poc.cost), 0) AS margin,
+               COALESCE(sum(${JOB_PREPAY_COVERED} + pfin.bill_line * ${JOB_SHARE}), 0)   AS billed,
+               COALESCE(sum(${JOB_PREPAY_COVERED} + pfin.settle_line * ${JOB_SHARE}), 0) AS settled,
+               COALESCE(sum(poc.executed), 0) AS executed
 `;
 
 /* -------------------------------------------------------------------------- */
@@ -306,6 +378,20 @@ const REPORT_DIMENSIONS = {
     pickBy: "dim_key DESC",
     displayBy: "dim_key ASC",
   },
+  month: {
+    key: "to_char(j.job_eday, 'YYYY-MM')",
+    label: "to_char(j.job_eday, 'YYYY-MM')",
+    join: "",
+    pickBy: "dim_key DESC",
+    displayBy: "dim_key ASC",
+  },
+  year: {
+    key: "to_char(j.job_eday, 'YYYY')",
+    label: "to_char(j.job_eday, 'YYYY')",
+    join: "",
+    pickBy: "dim_key DESC",
+    displayBy: "dim_key ASC",
+  },
   customer: {
     key: idKey("p.customer_id"),
     label: unassigned("cu.cus_name"),
@@ -314,9 +400,9 @@ const REPORT_DIMENSIONS = {
     displayBy: BY_REVENUE,
   },
   pm: {
-    key: idKey("j.job_pm_id"),
+    key: idKey("p.prj_pm_id"),
     label: unassigned("spm.mgr_name"),
-    join: "LEFT JOIN staff spm ON spm.id = j.job_pm_id",
+    join: "LEFT JOIN staff spm ON spm.id = p.prj_pm_id",
     pickBy: BY_REVENUE,
     displayBy: BY_REVENUE,
   },
@@ -406,7 +492,7 @@ const REPORT_DIMENSIONS = {
     pickBy: BY_REVENUE,
     displayBy: BY_REVENUE,
   },
-} as const satisfies Record<ReportQuery["groupBy"], Dimension>;
+} as const satisfies Record<Exclude<ReportQuery["groupBy"], "translator">, Dimension>;
 
 /**
  * The most lines one report will return.
@@ -535,12 +621,15 @@ export const ReportBreakdownOps: (
   caller: NeotmsCaller,
   query: ReportQuery,
 ) => SqlOps<ReportLine[]> = (caller, query) => {
+  if (query.groupBy === "translator") return ReportTranslatorOps(caller, query);
   const dimension: Dimension = REPORT_DIMENSIONS[query.groupBy];
   const where = reportWhere(caller, query);
   const lineLimit = Math.min(query.limit ?? REPORT_LINE_CAP, REPORT_LINE_CAP);
   return {
     sql: `
-      SELECT picked.dim_key, picked.dim_label, picked.revenue, picked.cost, picked.margin
+      ${PFIN_CTE}
+      SELECT picked.dim_key, picked.dim_label, picked.revenue, picked.cost, picked.margin,
+             picked.billed, picked.settled, picked.executed
         FROM (
               SELECT ${dimension.key}   AS dim_key,
                      ${dimension.label} AS dim_label,
@@ -548,6 +637,7 @@ export const ReportBreakdownOps: (
               ${REPORT_FROM}
                 ${dimension.join}
                WHERE j.deleted = false
+                 AND j.job_state IS DISTINCT FROM '${JOB_STATE_CANCELLED}'
               ${where.fragment}
                GROUP BY ${dimension.key}, ${dimension.label}
                ORDER BY ${dimension.pickBy}
@@ -572,6 +662,39 @@ export const ReportBreakdownOps: (
  * fan-out could creep in, and omitting it makes this query's total structurally incapable of
  * disagreeing with itself.
  */
+/**
+ * 번역가별 (팀장님 2026-12-17) — PO 가 번역가에게 붙어 있어서 PO 단위로 센다. 매출·청구·정산은 번역가에게
+ * 붙일 수 없으므로 0 이고(화면은 '-'), 지출(= PO 금액)과 집행만 낸다. 기간은 같은 작업 납품일.
+ */
+const ReportTranslatorOps = (caller: NeotmsCaller, query: ReportQuery): SqlOps<ReportLine[]> => {
+  const where = reportWhere(caller, query);
+  const lineLimit = Math.min(query.limit ?? REPORT_LINE_CAP, REPORT_LINE_CAP);
+  return {
+    sql: `
+      SELECT COALESCE(po.translator_id, 0)::text AS dim_key,
+             COALESCE(NULLIF(tr.tran_name, ''), '(unassigned)') AS dim_label,
+             0 AS revenue,
+             COALESCE(sum(${PO_KRW}), 0) AS cost,
+             0 AS margin,
+             0 AS billed,
+             0 AS settled,
+             COALESCE(sum(${PO_KRW}) FILTER (WHERE ${PO_EXECUTED}), 0) AS executed
+        FROM purchase_order po
+        JOIN job j ON j.id = po.job_id AND j.deleted = false AND j.job_state IS DISTINCT FROM '${JOB_STATE_CANCELLED}'
+        JOIN project p ON p.id = j.project_id AND p.deleted = false
+        ${PO_KRW_JOIN}
+        LEFT JOIN translator tr ON tr.id = po.translator_id
+       WHERE po.deleted = false
+      ${where.fragment}
+       GROUP BY COALESCE(po.translator_id, 0), COALESCE(NULLIF(tr.tran_name, ''), '(unassigned)')
+       ORDER BY cost DESC, dim_label ASC
+       LIMIT ${String(lineLimit)}
+    `,
+    parameters: where.parameters,
+    mapper: (rows) => rows.map(toReportLine),
+  };
+};
+
 export const ReportTotalsOps: (
   caller: NeotmsCaller,
   query: ReportQuery,
@@ -579,11 +702,13 @@ export const ReportTotalsOps: (
   const where = reportWhere(caller, query);
   return {
     sql: `
+      ${PFIN_CTE}
       SELECT
       ${REPORT_MEASURES},
              count(*) AS row_count
       ${REPORT_FROM}
        WHERE j.deleted = false
+         AND j.job_state IS DISTINCT FROM '${JOB_STATE_CANCELLED}'
       ${where.fragment}
     `,
     parameters: where.parameters,
@@ -591,6 +716,9 @@ export const ReportTotalsOps: (
       revenue: readMoney(rows[0] ?? {}, "revenue") ?? "0",
       cost: readMoney(rows[0] ?? {}, "cost") ?? "0",
       margin: readMoney(rows[0] ?? {}, "margin") ?? "0",
+      billed: readMoney(rows[0] ?? {}, "billed") ?? "0",
+      settled: readMoney(rows[0] ?? {}, "settled") ?? "0",
+      executed: readMoney(rows[0] ?? {}, "executed") ?? "0",
       rows: Number(rows[0]?.["row_count"] ?? 0),
     }),
   };

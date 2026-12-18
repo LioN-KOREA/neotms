@@ -124,7 +124,7 @@ export const PERMISSION_LABELS: readonly PermissionLabel[] = [
   { name: NEOTMS_PERMISSION_PREPAYMENT_READ, label: '선결제', hint: '선결제 장부 화면을 연다. (프로젝트·작업 창에서 선결제를 고르는 것은 이 권한과 상관없이 된다.)' },
   { name: NEOTMS_PERMISSION_BILLING_REQUEST_READ, label: '청구 요청', hint: '청구 요청 목록을 열고 [발행 완료]·[반려]로 처리한다.' },
   { name: NEOTMS_PERMISSION_SETTLEMENT_READ, label: '정산 확인', hint: '정산 확인 화면을 열고 정산 내역을 일괄 등록한다.' },
-  { name: NEOTMS_PERMISSION_REPORT_READ, label: '보고서', hint: '기간별·고객사별·담당자별 매출과 마진 집계를 연다. 다른 사람의 실적까지 보인다.' },
+  { name: NEOTMS_PERMISSION_REPORT_READ, label: '보고서', hint: '기간별·법인별·고객별·번역가별·PM별·사업분야별 매출·청구·정산·지출·집행·수익 집계를 연다(엑셀 다운로드 포함). 회사 전체 실적이 보인다.' },
   { name: NEOTMS_PERMISSION_MAINTENANCE_READ, label: '각종 코드 및 변수 관리', hint: '폐기된 코드까지 포함한 전체 목록을 연다.' },
   { name: NEOTMS_PERMISSION_MAINTENANCE_CREATE, label: '등록', hint: '새 코드를 추가한다.' },
   { name: NEOTMS_PERMISSION_MAINTENANCE_UPDATE, label: '수정', hint: '코드의 이름·순서·사용 여부를 고친다. 모든 화면의 드롭다운이 바뀐다.' },

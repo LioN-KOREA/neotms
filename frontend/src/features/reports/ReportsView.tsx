@@ -1,15 +1,45 @@
 import { useMemo, useState, type CSSProperties, type FormEvent } from 'react'
 import { useReportSummary, useWorkload } from '@/apis/queries/neotms.query'
-import { codeOptions, REPORT_GROUPS } from '@/apis/neotms.codes'
+import { fetchReportSummary } from '@/apis/neotms.api'
 import type { ReportGroupBy, ReportQuery } from '@/apis/neotms.types'
+import { PeriodButtons } from '@/features/payment/PeriodButtons'
+import { periodRange } from '@/features/payment/settlementView'
+import { downloadXlsx } from '@/shared/utils/downloadXlsx'
 import { Amount } from '@/shared/ui/Amount'
 import { ErrorNotice, InfoNotice, TableState } from '@/shared/ui/Feedback'
 import { ShareBar } from '@/shared/ui/ShareBar'
-import { dateKstOffsetDays, formatDateTime, todayKst } from '@/shared/utils/format'
-import { cssPercent, formatMoney, isNegative } from '@/shared/utils/money'
+import { formatDateTime, todayKst } from '@/shared/utils/format'
+import { cssPercent, decimalPercent, formatMoney, isNegative } from '@/shared/utils/money'
 import { barHeight, buildScale } from './reportScale'
 import ui from '@/shared/ui/ui.module.css'
 import { DateTextInput } from '@/shared/ui/DateField'
+import css from './ReportsView.module.css'
+
+/**
+ * 구 TMS 리포트처럼 (팀장님 2026-12-17, 대표님 지시): 왼쪽에 보는 기준(기간별매출·법인별·고객별·번역가별·PM별·사업분야별),
+ * 위에 일별·월별·년별 탭, 날짜 범위, 그래프와 표. 표 열 = 매출 · 청구 · 정산 · 지출 · 집행 · 수익 · 수익률.
+ * 기간은 작업의 납품일 하나로 모두 묶는다 — 청구·정산은 프로젝트 금액을 작업 매출 몫으로 나눠 붙인 값
+ * (서버 NeotmsReport.dbops.ts PFIN_CTE). 번역가별은 PO 단위라 지출·집행만 낸다.
+ */
+type ReportView = 'period' | 'corp' | 'customer' | 'translator' | 'pm' | 'category'
+type ReportTab = 'day' | 'month' | 'year'
+const REPORT_VIEWS: readonly { key: ReportView; label: string }[] = [
+  { key: 'period', label: '기간별매출' },
+  { key: 'corp', label: '법인별' },
+  { key: 'customer', label: '고객별' },
+  { key: 'translator', label: '번역가별' },
+  { key: 'pm', label: 'PM별' },
+  { key: 'category', label: '사업분야별' },
+]
+const REPORT_TABS: readonly { key: ReportTab; label: string }[] = [
+  { key: 'day', label: '일별' },
+  { key: 'month', label: '월별' },
+  { key: 'year', label: '년별' },
+]
+const groupByOf = (view: ReportView, tab: ReportTab): ReportGroupBy =>
+  view === 'period' ? (tab === 'day' ? 'date' : tab === 'month' ? 'month' : 'year') : view
+/** 번역가별은 지출·집행만 — 나머지 칸은 '-'. */
+const NO_REVENUE = (view: ReportView) => view === 'translator'
 
 /**
  * 집계 리포트.
@@ -81,8 +111,8 @@ import { DateTextInput } from '@/shared/ui/DateField'
  * 그 둥근 수를 만들어 내는 계산이 reportScale.ts 에 있고, 거기서도 `Number` 를 쓰지 않는다.
  */
 
-/** 기본 기간은 최근 30일. 월 단위가 아닌 이유는 이 화면이 월말 정산 전용이 아니기 때문이다. */
-const DEFAULT_FROM = dateKstOffsetDays(-30)
+/** 기본 기간은 올해 (구 TMS 사업분야별 '년별' 처럼). */
+const DEFAULT_RANGE = periodRange('year', todayKst())
 
 /**
  * 막대 그래프에 세울 줄 수. 서버의 `REPORT_TOP_N_MAX` 가 30 이므로 그 위는 둘 수 없다.
@@ -110,23 +140,25 @@ const LINE_LIMITS = ['5', '10', '15', '20', '30'] as const
  */
 const SERIES = [
   { key: 'revenue', label: '매출', tone: ui.chartColRevenue },
-  { key: 'cost', label: '원가', tone: ui.chartColCost },
+  { key: 'cost', label: '지출', tone: ui.chartColCost },
   { key: 'margin', label: '수익', tone: ui.chartColMargin },
 ] as const
 
 export function ReportsView() {
   const [draft, setDraft] = useState({
-    from: DEFAULT_FROM,
-    to: todayKst(),
-    groupBy: 'customer' as ReportGroupBy,
+    from: DEFAULT_RANGE.from,
+    to: DEFAULT_RANGE.to,
+    view: 'category' as ReportView,
+    tab: 'year' as ReportTab,
     limit: '30',
   })
+  const groupBy = groupByOf(draft.view, draft.tab)
 
   /** '조회' 를 눌러 확정된 조건. 이 값만 쿼리에 들어간다. */
   const [query, setQuery] = useState<ReportQuery | null>(null)
 
   const summaryQuery = useReportSummary(
-    query ?? { from: draft.from, to: draft.to, groupBy: draft.groupBy, limit: draft.limit },
+    query ?? { from: draft.from, to: draft.to, groupBy, limit: draft.limit },
     !!query,
   )
 
@@ -144,10 +176,27 @@ export function ReportsView() {
     setQuery({
       from: draft.from,
       to: draft.to,
-      groupBy: draft.groupBy,
+      groupBy,
       limit: draft.limit,
     })
   }
+
+  /** 일별·월별·년별 탭. 기간별매출은 묶는 단위가 바뀌고, 나머지는 기간이 오늘·이번 달·올해로 맞춰진다. */
+  const pickTab = (tab: ReportTab) => {
+    setQuery(null)
+    setDraft((prev) => {
+      if (prev.view === 'period') return { ...prev, tab }
+      const range = periodRange(tab === 'day' ? 'month' : tab === 'month' ? 'month' : 'year', todayKst())
+      const today = todayKst()
+      return { ...prev, tab, ...(tab === 'day' ? { from: today, to: today } : range) }
+    })
+  }
+  const pickView = (view: ReportView) => {
+    setQuery(null)
+    setDraft((prev) => ({ ...prev, view }))
+  }
+  const [exporting, setExporting] = useState(false)
+  const [exportError, setExportError] = useState<unknown>(null)
 
   /** 조건을 고치면 이전 결과를 가리킨 상태를 버린다. 위 주석 참고. */
   const change = <K extends keyof typeof draft>(key: K, value: (typeof draft)[K]) => {
@@ -156,8 +205,49 @@ export function ReportsView() {
   }
 
   const result = summaryQuery.data
-  const groupLabel =
-    REPORT_GROUPS.find((g) => g.value === (query?.groupBy ?? draft.groupBy))?.label ?? '집계'
+  const viewLabel = REPORT_VIEWS.find((v) => v.key === draft.view)?.label ?? '집계'
+  const groupLabel = viewLabel
+  const noRevenue = NO_REVENUE(draft.view)
+  const marginRate = (m: string, r: string) => {
+    const p = decimalPercent(m, r, 0)
+    return p === null ? '-' : `${p}%`
+  }
+
+  /** 엑셀 — 잘린 결과가 전체처럼 쓰이지 않게 줄 수 제한 없이(서버 상한까지) 다시 읽어 만든다. */
+  const exportXlsx = async () => {
+    if (!query) return
+    setExporting(true)
+    setExportError(null)
+    try {
+      const full = await fetchReportSummary({ ...query, limit: undefined })
+      const head = [viewLabel.replace(/별$/, ''), '매출', '청구', '정산', '지출', '집행', '수익', '수익률']
+      const n = (v: string) => Number(v)
+      const rows = full.lines.map((l) =>
+        noRevenue
+          ? [l.label || '(미지정)', '-', '-', '-', n(l.cost), n(l.executed), '-', '-']
+          : [l.label || '(미지정)', n(l.revenue), n(l.billed), n(l.settled), n(l.cost), n(l.executed), n(l.margin), marginRate(l.margin, l.revenue)],
+      )
+      const t = full.totals
+      const total = noRevenue
+        ? [{ v: '합계', bold: true }, '-', '-', '-', n(t.cost), n(t.executed), '-', '-']
+        : [{ v: '합계', bold: true }, n(t.revenue), n(t.billed), n(t.settled), n(t.cost), n(t.executed), n(t.margin), marginRate(t.margin, t.revenue)]
+      downloadXlsx(`리포트_${viewLabel}_${query.from}~${query.to}`, {
+        name: viewLabel,
+        widths: [28, 16, 16, 16, 16, 16, 16, 10],
+        rows: [
+          [{ v: `${viewLabel} (${query.from} ~ ${query.to}, 작업 납품일 기준)`, bold: true }],
+          head.map((h) => ({ v: h, bold: true })),
+          ...rows,
+          total,
+          ...(full.truncated ? [['※ 줄이 많아 일부만 담았습니다. 합계는 기간 전체입니다.']] : []),
+        ],
+      })
+    } catch (e) {
+      setExportError(e)
+    } finally {
+      setExporting(false)
+    }
+  }
 
   /*
    * 세로 막대 그래프.
@@ -201,7 +291,16 @@ export function ReportsView() {
   }, [result])
 
   return (
-    <div className={ui.page}>
+    <div className={css.shell}>
+      <nav className={css.side} aria-label="리포트 종류">
+        <div className={css.sideHead}>리포트</div>
+        {REPORT_VIEWS.map((v) => (
+          <button key={v.key} type="button" className={`${css.sideItem} ${draft.view === v.key ? css.sideOn : ''}`} aria-current={draft.view === v.key} onClick={() => pickView(v.key)}>
+            {v.label}
+          </button>
+        ))}
+      </nav>
+      <div className={`${ui.page} ${css.main}`}>
 
       {/* 마감 임박. 집계와 달리 자동으로 읽는다 — 위 주석 참고. */}
       <div className={ui.statGrid}>
@@ -237,57 +336,41 @@ export function ReportsView() {
           <span>{groupLabel} 집계</span>
         </div>
 
+        <div className={css.tabs} role="tablist" aria-label="기간 단위">
+          {REPORT_TABS.map((tb) => (
+            <button key={tb.key} type="button" role="tab" aria-selected={draft.tab === tb.key} className={`${css.tab} ${draft.tab === tb.key ? css.tabOn : ''}`} onClick={() => pickTab(tb.key)}>
+              {tb.label}
+            </button>
+          ))}
+        </div>
+
         <form className={ui.filterBar} onSubmit={onSubmit}>
           <div className={ui.filterField}>
             <label className={ui.label} htmlFor="rf-from">
-              시작일
+              날짜 범위
             </label>
-            <DateTextInput id="rf-from" value={draft.from} onChange={(v) => change('from', v)} />
+            <div className={css.range}>
+              <DateTextInput id="rf-from" value={draft.from} onChange={(v) => change('from', v)} />
+              <span aria-hidden="true">~</span>
+              <DateTextInput id="rf-to" value={draft.to} onChange={(v) => change('to', v)} />
+              <PeriodButtons
+                inline
+                from={draft.from}
+                to={draft.to}
+                today={todayKst()}
+                onPick={(r) => {
+                  setQuery(null)
+                  setDraft((prev) => ({ ...prev, from: r.from, to: r.to }))
+                }}
+              />
+            </div>
           </div>
 
-          <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="rf-to">
-              종료일
-            </label>
-            <DateTextInput id="rf-to" value={draft.to} onChange={(v) => change('to', v)} />
-          </div>
-
-          <div className={ui.filterField}>
-            <label className={ui.label} htmlFor="rf-group">
-              집계 기준
-            </label>
-            <select
-              id="rf-group"
-              className={ui.select}
-              value={draft.groupBy}
-              onChange={(e) => change('groupBy', e.target.value as ReportGroupBy)}
-            >
-              {/* 서버의 picklist 와 값이 정확히 같아야 한다 — neotms.codes.ts */}
-              {codeOptions(REPORT_GROUPS, draft.groupBy).map((o) => (
-                <option key={o.value} value={o.value}>
-                  {o.label}
-                </option>
-              ))}
-            </select>
-          </div>
-
-          {/*
-           * 표시 개수. 서버의 `limit` 으로 그대로 간다.
-           *
-           * '일자별' 에서 이 값이 뜻하는 것은 **최근** N 일이고, 화면에는 그 N 일이 날짜순으로
-           * 선다(NeotmsReport.dbops.ts 의 pickBy/displayBy 분리). 범위의 앞 N 일이 아니다 —
-           * 3개월을 조회하고 10 을 고른 사람이 보고 싶은 것은 석 달 전의 열흘이 아니다.
-           */}
           <div className={ui.filterField}>
             <label className={ui.label} htmlFor="rf-limit">
               표시 개수
             </label>
-            <select
-              id="rf-limit"
-              className={ui.select}
-              value={draft.limit}
-              onChange={(e) => change('limit', e.target.value)}
-            >
+            <select id="rf-limit" className={ui.select} value={draft.limit} onChange={(e) => change('limit', e.target.value)}>
               {LINE_LIMITS.map((n) => (
                 <option key={n} value={n}>
                   {n}개
@@ -298,11 +381,10 @@ export function ReportsView() {
 
           <div className={ui.spacer} />
 
-          <button
-            type="submit"
-            className={`${ui.btn} ${ui.btnPrimary}`}
-            disabled={summaryQuery.isFetching || !draft.from || !draft.to}
-          >
+          <button type="button" className={ui.btn} disabled={!query || exporting} onClick={() => void exportXlsx()} title="조회한 결과를 엑셀로 받습니다 (줄 수 제한 없이)">
+            {exporting ? '만드는 중…' : '엑셀'}
+          </button>
+          <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`} disabled={summaryQuery.isFetching || !draft.from || !draft.to}>
             {summaryQuery.isFetching ? '집계 중…' : '조회'}
           </button>
         </form>
@@ -515,6 +597,26 @@ export function ReportsView() {
              * 손실·0원 처리는 `ShareBar` 안에 있다. 대시보드가 같은 막대를 쓰는데, 그 판단을
              * 화면마다 다시 쓰면 빠뜨린 쪽이 오류 없이 틀린 그림을 그린다(ShareBar 머리 주석).
              */}
+            <div className={css.statRow}>
+              {(
+                [
+                  ['매출', result.totals.revenue],
+                  ['청구', result.totals.billed],
+                  ['정산', result.totals.settled],
+                  ['지출', result.totals.cost],
+                  ['집행', result.totals.executed],
+                  ['수익', result.totals.margin],
+                ] as const
+              )
+                .filter(([label]) => !(noRevenue && label !== '지출' && label !== '집행'))
+                .map(([label, value]) => (
+                  <div className={css.stat} key={label}>
+                    <span className={css.statLabel}>{label}</span>
+                    <span className={css.statValue}>{formatMoney(value)}원</span>
+                  </div>
+                ))}
+            </div>
+            {noRevenue ? null : (
             <ShareBar
               total={result.totals.revenue}
               margin={result.totals.margin}
@@ -522,6 +624,7 @@ export function ReportsView() {
               totalLabel="총 수주금액"
               emptyHint="이 기간의 수주금액이 0원이어서 수익·원가 비중을 그릴 수 없습니다."
             />
+            )}
 
             {/*
              * 표시 줄 수는 `result.lines.length` 로 센다. `result.query.limit` 을 쓰지 않는
@@ -550,10 +653,15 @@ export function ReportsView() {
           <table className={ui.table}>
             <thead>
               <tr>
+                <th>번호</th>
                 <th>{groupLabel.replace(/별$/, '')}</th>
                 <th>매출</th>
-                <th>원가</th>
-                <th>마진</th>
+                <th>청구</th>
+                <th>정산</th>
+                <th>지출</th>
+                <th>집행</th>
+                <th>수익</th>
+                <th>수익률</th>
               </tr>
             </thead>
             <tbody>
@@ -561,55 +669,43 @@ export function ReportsView() {
                 isLoading={summaryQuery.isFetching}
                 error={summaryQuery.error}
                 isEmpty={!result || result.lines.length === 0}
-                emptyText={
-                  // 이유는 표 위의 안내가 말한다(위 주석). 여기는 표의 빈 칸을 메우는 한 줄이다.
-                  query
-                    ? '이 기간에 집계할 매출·원가가 없습니다.'
-                    : '조회 조건을 선택한 뒤 조회해 주세요.'
-                }
-                colSpan={4}
+                emptyText={query ? '이 기간에 집계할 매출·지출이 없습니다.' : '조회 조건을 선택한 뒤 조회해 주세요.'}
+                colSpan={9}
               />
-              {result?.lines.map((line) => (
+              {result?.lines.map((line, i) => (
                 <tr key={line.key}>
-                  {/* 라벨이 비어 있는 행은 "미지정" 이다 — 고객사나 PM 이 비어 있는 건들이 묶인다. */}
+                  <td>{i + 1}</td>
                   <td>{line.label || '(미지정)'}</td>
-                  <td>
-                    <Amount value={line.revenue} kind="revenue" />
-                  </td>
+                  <td>{noRevenue ? <span className={css.dash}>-</span> : <Amount value={line.revenue} kind="revenue" />}</td>
+                  <td>{noRevenue ? <span className={css.dash}>-</span> : <Amount value={line.billed} />}</td>
+                  <td>{noRevenue ? <span className={css.dash}>-</span> : <Amount value={line.settled} />}</td>
                   <td>
                     <Amount value={line.cost} kind="cost" />
                   </td>
                   <td>
-                    <Amount value={line.margin} kind="margin" />
+                    <Amount value={line.executed} kind="cost" />
                   </td>
+                  <td>{noRevenue ? <span className={css.dash}>-</span> : <Amount value={line.margin} kind="margin" />}</td>
+                  <td className={css.rate}>{noRevenue ? <span className={css.dash}>-</span> : marginRate(line.margin, line.revenue)}</td>
                 </tr>
               ))}
             </tbody>
-            {/*
-             * 합계를 표 바닥에 한 번 더 적는다.
-             *
-             * 위 비중 막대에는 총수주금액만 있고 원가·마진의 **금액**은 없다(거기 있는 것은
-             * 비율이다). 세 금액을 정확한 숫자로 읽는 자리는 여기 한 곳이므로, 비중 막대로
-             * 바꾸면서 이 줄이 없어서는 안 되는 줄이 되었다. `tfoot` 는 `.table tfoot td` 에서
-             * 아래쪽에 고정되므로 표를 스크롤해도 같이 보인다.
-             *
-             * 라벨에 '(기간 전체)' 를 붙이는 이유는 이 숫자가 **위 줄들의 합이 아니기** 때문이다
-             * — 서버가 합계를 별도 쿼리로 구한다(위 잘림 경고 주석). 잘렸을 때만 붙인다: 잘리지
-             *   않았으면 둘이 실제로 같으므로 덧붙일 말이 없다.
-             */}
             {result && result.lines.length > 0 ? (
               <tfoot>
                 <tr>
+                  <td />
                   <td>합계{result.truncated ? ' (기간 전체)' : ''}</td>
-                  <td>
-                    <Amount value={result.totals.revenue} kind="revenue" />
-                  </td>
+                  <td>{noRevenue ? <span className={css.dash}>-</span> : <Amount value={result.totals.revenue} kind="revenue" />}</td>
+                  <td>{noRevenue ? <span className={css.dash}>-</span> : <Amount value={result.totals.billed} />}</td>
+                  <td>{noRevenue ? <span className={css.dash}>-</span> : <Amount value={result.totals.settled} />}</td>
                   <td>
                     <Amount value={result.totals.cost} kind="cost" />
                   </td>
                   <td>
-                    <Amount value={result.totals.margin} kind="margin" />
+                    <Amount value={result.totals.executed} kind="cost" />
                   </td>
+                  <td>{noRevenue ? <span className={css.dash}>-</span> : <Amount value={result.totals.margin} kind="margin" />}</td>
+                  <td className={css.rate}>{noRevenue ? <span className={css.dash}>-</span> : marginRate(result.totals.margin, result.totals.revenue)}</td>
                 </tr>
               </tfoot>
             ) : null}
@@ -617,11 +713,13 @@ export function ReportsView() {
         </div>
       </div>
 
+      <ErrorNotice error={exportError} />
       <p className={ui.pageHint}>
-        엑셀 내려받기는 아직 없습니다. 서버에 XLSX 생성 엔드포인트를 추가한 뒤 이 화면에 붙입니다 —
-        브라우저에서 만들면 잘린 결과(`truncated`)가 그대로 파일이 되어, 전체인 줄 알고 쓰이게
-        됩니다.
+        모든 금액은 작업의 납품일이 기간 안에 든 건 기준이고, 취소된 작업은 뺍니다. 청구는 세금계산서·나라빌(현금영수증 제외)과 선결제 소진액,
+        정산은 정산 입력과 선결제 소진액, 집행은 IMC·MICE PO 전부와 승인·정산완료된 번역 PO 입니다. 프로젝트 하나에 입력된 청구·정산은 작업 매출 몫으로 나눠 붙입니다.
+        수익은 매출에서 지출을 뺀 값입니다.
       </p>
+      </div>
     </div>
   )
 }

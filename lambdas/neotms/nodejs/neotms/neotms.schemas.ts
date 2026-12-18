@@ -916,6 +916,9 @@ export const ReportQuerySchema = v.object({
    */
   groupBy: v.picklist([
     "date",
+    "month",
+    "year",
+    "translator",
     "customer",
     "pm",
     "salesManager",

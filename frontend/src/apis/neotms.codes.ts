@@ -306,6 +306,9 @@ export const isLinguistic = (jobType: string | null | undefined): boolean =>
 /** 리포트 집계 기준. 서버의 ReportQuerySchema 의 picklist 와 **정확히** 같아야 한다. */
 export const REPORT_GROUPS: readonly CodeOption[] = [
   opt('date', '일자별'),
+  opt('month', '월별'),
+  opt('year', '연도별'),
+  opt('translator', '번역가별'),
   opt('customer', '고객사별'),
   opt('pm', 'PM별'),
   opt('salesManager', '영업담당자별'),

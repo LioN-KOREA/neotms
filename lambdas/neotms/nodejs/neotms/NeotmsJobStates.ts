@@ -8,5 +8,7 @@
 
 export const JOB_STATE_WAITING = "대기";
 export const JOB_STATE_IN_PROGRESS = "진행";
+/** 리포트가 매출에서 뺀다 (2026-12-17). */
+export const JOB_STATE_CANCELLED = "취소";
 
 // '일부청구'·'전체청구' 는 2026-12-15 (db/046) 에 뺐다 — 청구는 프로젝트 청구상태가 말한다.
