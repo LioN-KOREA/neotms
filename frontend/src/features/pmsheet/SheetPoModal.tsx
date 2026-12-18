@@ -70,7 +70,7 @@ export function SheetPoModal(props: {
   }
   if (shown && !editing) {
     // [PO 승인] (팀장님 2026-12-16) — 금액 승인 권한이 있고 아직 승인 전인 PO 만.
-    const approvable = may(profile, NEOTMS_PERMISSION_PO_APPROVE) && !shown.poApproved
+    const approvable = may(profile, NEOTMS_PERMISSION_PO_APPROVE)
     const onApprove = async () => {
       if (!(await askConfirmText(approvalPrompt([shown], 1), { title: 'PO 승인', confirmLabel: '승인' }))) return
       setApproveError(null)

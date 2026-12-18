@@ -69,7 +69,7 @@ interface PrintDocModalProps {
   /**
    * PDF저장 바로 오른쪽에 붙는 단추들 — PO 보기의 [의뢰메일] · 시트의 [PO 수정] (팀장님 2026-12-01).
    */
-  extraActions?: readonly { label: string; onClick: () => void }[]
+  extraActions?: readonly { label: string; onClick: () => void; disabled?: boolean; beforePrint?: boolean }[]
   /** 서식 국문/영문 토글 오른쪽에 붙는 것 — 시트에서 한 칸에 PO 가 여럿일 때 PO 선택 (팀장님 2026-12-03). */
   barExtra?: ReactNode
   /** 서식 줄 위의 안내문 (같은 때 — "PO 가 N개 있습니다"). */
@@ -135,11 +135,21 @@ export function PrintDocModal({
           >
             {busy === 'pdf' ? 'PDF 만드는 중…' : 'PDF저장'}
           </button>
-          {extraActions.map((a) => (
-            <button key={a.label} type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={a.onClick} disabled={busy !== null}>
-              {a.label}
-            </button>
-          ))}
+          {extraActions
+            .filter((a) => !a.beforePrint)
+            .map((a) => (
+              <button key={a.label} type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={a.onClick} disabled={busy !== null || a.disabled}>
+                {a.label}
+              </button>
+            ))}
+          {/* 출력 바로 왼쪽 — PO 승인 (팀장님 2026-12-18) */}
+          {extraActions
+            .filter((a) => a.beforePrint)
+            .map((a) => (
+              <button key={a.label} type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={a.onClick} disabled={busy !== null || a.disabled}>
+                {a.label}
+              </button>
+            ))}
           <button
             type="button"
             className={`${ui.btn} ${ui.btnGhost}`}

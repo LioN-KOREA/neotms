@@ -113,7 +113,9 @@ export function PoPrintModal({
       }
       extraActions={[
         ...(po.projectId ? [{ label: '의뢰메일', onClick: () => setMailing(true) }] : []),
-        ...(onApprove ? [{ label: 'PO 승인', onClick: onApprove }] : []),
+        ...(onApprove
+          ? [{ label: po.poApproved ? '승인됨' : 'PO 승인', onClick: onApprove, disabled: !!po.poApproved, beforePrint: true }]
+          : []),
         ...(onEdit ? [{ label: 'PO 수정', onClick: onEdit }] : []),
       ]}
     >

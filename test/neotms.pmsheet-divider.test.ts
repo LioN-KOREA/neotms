@@ -216,8 +216,8 @@ describe("sheet PO [보기] opens the document view first (2026-12-01)", () => {
     expect(m).toContain("const viewing = action.mode === 'edit' && !action.draft");
     expect(m).toContain("onEdit={() => setEditing(true)}\n        onMailSent={(m) => onSaved(m)}");
     const d = readFileSync(join(__dirname, "../frontend/src/features/payment/print/PrintDocModal.tsx"), "utf8");
-    expect(d.indexOf("{extraActions.map(")).toBeGreaterThan(d.indexOf("'PDF저장'"));
-    expect(d.indexOf("{extraActions.map(")).toBeLessThan(d.indexOf("            출력"));
+    expect(d.indexOf("{extraActions")).toBeGreaterThan(d.indexOf("'PDF저장'"));
+    expect(d.lastIndexOf("{extraActions")).toBeLessThan(d.indexOf("            출력"));
   });
 });
 

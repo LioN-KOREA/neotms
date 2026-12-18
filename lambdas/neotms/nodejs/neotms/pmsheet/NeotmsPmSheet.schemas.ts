@@ -47,6 +47,8 @@ export const PM_ROW_FIELDS = [
   "salesRemark",
   "translator", "trVolume", "trPo", "trEday", "trTime", "trFor", "trTid",
   "reviewer", "rvVolume", "rvPo", "rvEday", "rvTime", "rvFor", "rvTid",
+  // 타 발행 표시 (2026-12-18) - '1' = the PO of this cell was issued from another row.
+  "trOther", "rvOther",
 ] as const;
 
 const Colour = v.pipe(v.string(), v.regex(/^#[0-9A-Fa-f]{6}$/, "must be a colour like #FF9900"));

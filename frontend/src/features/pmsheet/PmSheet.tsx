@@ -1330,6 +1330,46 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     }
     setSheetPo({ action: poAction, projectId: row.projectId, siblingsOf: { jobId: row.jobId, group } })
   }
+  /* 타 발행 처리 (팀장님 2026-12-18) — 다른 행에서 이 칸 몫의 PO 까지 발행했을 때 [발행] 대신 [타 발행] 으로 표시. 행 값(fields)에 저장, PO 가 생기면 표시는 숨는다. */
+  const isOtherIssued = (row: PmSheetRow, group: PoGroup): boolean =>
+    row.fields?.[`${group}Other`] === '1' && !poOfGroup(row, group)
+  /** 우클릭한 칸이 고른 범위 안이면 그 범위들의 번역가·감수자 칸 모두, 아니면 그 칸 하나. */
+  const otherTargets = (m: { key: string; jobId: string | null }) => {
+    const out = new Map<string, { row: PmSheetRow; group: PoGroup }>()
+    if (!m.jobId) return []
+    const add = (jobId: string, key: string) => {
+      const row = rowById.get(jobId)
+      const column = columnOf(key)
+      if (row && column && column.spec.kind === 'picker') out.set(`${jobId}|${key}`, { row, group: column.spec.source === 'rv' ? 'rv' : 'tr' })
+    }
+    const inside = selection.ranges.some(
+      (r) => r.rows.some((x) => String(x.rowId) === m.jobId) && r.columns.some((c) => String(c.columnId) === m.key),
+    )
+    if (inside) {
+      for (const r of selection.ranges) for (const x of r.rows) for (const c of r.columns) add(String(x.rowId), String(c.columnId))
+    } else add(m.jobId, m.key)
+    return [...out.values()]
+  }
+  /** [타 발행 처리] / [타 발행 해제] — PO 없는 칸만 처리, 실행취소 됨. */
+  const setOtherIssued = async (targets: { row: PmSheetRow; group: PoGroup }[], on: boolean) => {
+    const list = targets.filter((t) => (on ? !poOfGroup(t.row, t.group) && !isOtherIssued(t.row, t.group) : t.row.fields?.[`${t.group}Other`] === '1'))
+    if (list.length === 0) return
+    const write = async (value: string) => {
+      for (const t of list) await patchPmRow({ staffId: ownerId, jobId: t.row.jobId, fields: { [`${t.group}Other`]: value } })
+      refresh()
+    }
+    try {
+      await write(on ? '1' : '')
+      pushHistory({
+        label: on ? '타 발행 처리' : '타 발행 해제',
+        undo: () => write(on ? '' : '1'),
+        redo: () => write(on ? '1' : ''),
+      })
+      onNotice(`${String(list.length)}칸을 ${on ? '타 발행 처리' : '타 발행 해제'}했습니다.`)
+    } catch (err) {
+      onError(messageOf(err))
+    }
+  }
   /** 우클릭 [PO 추가 발행] — PO 가 이미 있는 번역가·감수자 칸에 PO 를 하나 더 (팀장님 2026-12-03). */
   const menuAddPo = (m: { key: string; jobId: string | null }): (() => void) | null => {
     if (!m.jobId) return null
@@ -2844,16 +2884,21 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             // 청구 칸 오른쪽 [청구] — 프로젝트 상세의 [청구] 와 같은 창 (팀장님 2026-12-04 2차).
             onOpen:
               column.spec.kind === 'picker'
-                ? () => openPoFor(row, column.spec.source === 'rv' ? 'rv' : 'tr')
+                ? isOtherIssued(row, column.spec.source === 'rv' ? 'rv' : 'tr')
+                  ? () => onNotice('다른 행에서 PO 를 발행한 칸입니다. 해제하려면 칸을 우클릭해 \'타 발행 해제\' 를 누르세요.')
+                  : () => openPoFor(row, column.spec.source === 'rv' ? 'rv' : 'tr')
                 : column.key === 'bill' && row.projectId
                   ? () => setRequestOf({ projectId: row.projectId, prjCode: row.prjCode ?? null })
                   : undefined,
             openLabel:
               column.spec.kind === 'picker'
-                ? { issue: '발행', change: '변경', view: '보기' }[personAction(row, column.spec.source === 'rv' ? 'rv' : 'tr')]
+                ? isOtherIssued(row, column.spec.source === 'rv' ? 'rv' : 'tr')
+                  ? '타 발행'
+                  : { issue: '발행', change: '변경', view: '보기' }[personAction(row, column.spec.source === 'rv' ? 'rv' : 'tr')]
                 : column.key === 'bill'
                   ? '청구'
                   : undefined,
+            openMuted: column.spec.kind === 'picker' && isOtherIssued(row, column.spec.source === 'rv' ? 'rv' : 'tr'),
             // 승인된 PO 의 [보기] 는 옅은 파랑 (팀장님 2026-12-02).
             openApproved:
               column.spec.kind === 'picker' &&
@@ -4070,6 +4115,22 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
                 }
               : undefined
           }
+          onOtherIssue={
+            otherTargets(colMenu).some((t) => !poOfGroup(t.row, t.group) && !isOtherIssued(t.row, t.group))
+              ? () => {
+                  void setOtherIssued(otherTargets(colMenu), true)
+                  setColMenu(null)
+                }
+              : undefined
+          }
+          onOtherRelease={
+            otherTargets(colMenu).some((t) => t.row.fields?.[`${t.group}Other`] === '1')
+              ? () => {
+                  void setOtherIssued(otherTargets(colMenu), false)
+                  setColMenu(null)
+                }
+              : undefined
+          }
           onAddPo={
             menuAddPo(colMenu)
               ? () => {
@@ -4953,6 +5014,9 @@ function ColumnMenu(props: {
   onApproval?: () => void
   /** PO 가 있는 번역가·감수자 칸이면 [PO 추가 발행] — 의뢰메일 보내기 바로 밑 (팀장님 2026-12-03). */
   onAddPo?: () => void
+  /** 번역가·감수자 칸(들) 우클릭 [타 발행 처리] · [타 발행 해제] (팀장님 2026-12-18). */
+  onOtherIssue?: () => void
+  onOtherRelease?: () => void
   /** 작업 행의 칸이면 [수정 기록 보기] (팀장님 2026-12-02). */
   onHistory?: () => void
   /** 추가한 열의 서식 — true 날짜 / false 일반, 기본 열이면 null (메뉴 없음, 팀장님 2026-12-03). */
@@ -5005,6 +5069,19 @@ function ColumnMenu(props: {
             <button type="button" className={css.ctxItem} onClick={props.onAddPo} title="이 칸의 값을 채운 새 PO 창을 엽니다">
               ＋ PO 추가 발행
             </button>
+          ) : null}
+          <div className={css.ctxSep} />
+        </>
+      ) : null}
+      {props.onOtherIssue || props.onOtherRelease ? (
+        <>
+          {props.onOtherIssue ? (
+            <button type="button" className={css.ctxItem} onClick={props.onOtherIssue} title="다른 행에서 이 칸 몫의 PO 까지 발행했을 때 — 칸 오른쪽 단추가 [타 발행] 으로 바뀝니다">
+              🔀 타 발행 처리
+            </button>
+          ) : null}
+          {props.onOtherRelease ? (
+            <button type="button" className={css.ctxItem} onClick={props.onOtherRelease}>↩ 타 발행 해제</button>
           ) : null}
           <div className={css.ctxSep} />
         </>
