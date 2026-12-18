@@ -98,8 +98,8 @@ describe("대시보드(MICE) 권한", () => {
   it("새 권한이 목록과 db/043 CHECK 에 있다", () => {
     expect(NEOTMS_PERMISSIONS).toContain(NEOTMS_PERMISSION_DASHBOARD_MICE_READ);
     expect(readFileSync("db/043_mice_dashboard_permission.sql", "utf8")).toContain("'NEOTMS_PERMISSION_DASHBOARD_MICE_READ'");
-    // 지금의 전체 목록은 마지막으로 CHECK 를 다시 만든 db/051 (속성 → 세부 권한 4개, 2026-12-17).
-    const sql = readFileSync("db/051_attribute_permissions.sql", "utf8");
+    // 지금의 전체 목록은 마지막으로 CHECK 를 다시 만든 db/055 (템플릿 프로젝트 생성 권한, 2026-12-18).
+    const sql = readFileSync("db/055_project_template.sql", "utf8");
     for (const p of NEOTMS_PERMISSIONS) expect(sql).toContain(`'${p}'`);
   });
 });

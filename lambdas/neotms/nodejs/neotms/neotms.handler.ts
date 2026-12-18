@@ -64,6 +64,7 @@ import {
   NEOTMS_PERMISSION_PO_READ,
   NEOTMS_PERMISSION_PO_UPDATE,
   NEOTMS_PERMISSION_PROJECT_CREATE,
+  NEOTMS_PERMISSION_PROJECT_TEMPLATE,
   NEOTMS_PERMISSION_PROJECT_DELETE,
   NEOTMS_PERMISSION_PROJECT_EMAIL,
   NEOTMS_PERMISSION_PROJECT_READ,
@@ -217,6 +218,7 @@ import {
   matchInvoicePos,
 } from "./invoicesubmit/NeotmsInvoiceSubmission.js";
 import { billingFileUrl, BillingUploadSchema, createBillingUpload } from "./projects/NeotmsBillingFiles.js";
+import { createProjectTemplate, deleteProjectTemplate, listProjectTemplates, patchProjectTemplate, ProjectTemplateCreateSchema, ProjectTemplatePatchSchema } from "./projecttemplates/NeotmsProjectTemplate.js";
 import { createErrorReport, ErrorReportCreateSchema, ErrorReportPatchSchema, getErrorReport, listErrorReports, patchErrorReport } from "./errorreport/NeotmsErrorReport.js";
 import { addCarry, bulkSettlements, CarrySchema, CarryUpdateSchema, carryCoin, deleteSettlementEntry, listCarries, updateCarry, listSettlementEntries, listSettlements, SettlementBulkSchema, SettlementSuggestSchema, suggestSettlementCodes } from "./projects/NeotmsSettlements.js";
 import { getDashboard } from "./dashboard/NeotmsDashboardManager.js";
@@ -1047,6 +1049,17 @@ const handleActOnBillingRequest: RRHandler = async (request) => {
 };
 // 결제 > 정산 확인 (팀장님 2026-12-07) — 경영지원부·시스템관리자, 매니저가 거른다.
 // 오류 보고 (팀장님 2026-12-15, db/047) — 보내기는 누구나, 보기·처리는 오류보고 권한(함수 안에서 검사).
+const PROJECT_TEMPLATES = "/api/v0/project-templates";
+const handleListProjectTemplates: RRHandler = async () => listProjectTemplates();
+const handleCreateProjectTemplate: RRHandler = async (request) => {
+  const parsed = parseBody(ProjectTemplateCreateSchema, request.body);
+  return parsed.ok ? createProjectTemplate(callerOf(request), parsed.value) : parsed.response;
+};
+const handlePatchProjectTemplate: RRHandler = async (request) => {
+  const parsed = parseBody(ProjectTemplatePatchSchema, request.body);
+  return parsed.ok ? patchProjectTemplate(callerOf(request), (request.pathParams["id"] ?? "").trim(), parsed.value) : parsed.response;
+};
+const handleDeleteProjectTemplate: RRHandler = async (request) => deleteProjectTemplate(callerOf(request), (request.pathParams["id"] ?? "").trim());
 const ERROR_REPORTS = "/api/v0/error-reports";
 const handleCreateErrorReport: RRHandler = async (request) => {
   const parsed = parseBody(ErrorReportCreateSchema, request.body);
@@ -1951,6 +1964,10 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${SETTLEMENTS}/entries/:key`, method: "DELETE", handler: handleDeleteSettlementEntry, anyStaff: true },
   { path: `${SETTLEMENTS}/carry`, method: "POST", handler: handleAddCarry, anyStaff: true },
   { path: `${SETTLEMENTS}/carries`, method: "GET", handler: handleListCarries, anyStaff: true },
+  { path: PROJECT_TEMPLATES, method: "GET", handler: handleListProjectTemplates, permission: NEOTMS_PERMISSION_PROJECT_TEMPLATE },
+  { path: PROJECT_TEMPLATES, method: "POST", handler: handleCreateProjectTemplate, permission: NEOTMS_PERMISSION_PROJECT_TEMPLATE },
+  { path: `${PROJECT_TEMPLATES}/:id`, method: "PATCH", handler: handlePatchProjectTemplate, permission: NEOTMS_PERMISSION_PROJECT_TEMPLATE },
+  { path: `${PROJECT_TEMPLATES}/:id`, method: "DELETE", handler: handleDeleteProjectTemplate, permission: NEOTMS_PERMISSION_PROJECT_TEMPLATE },
   { path: ERROR_REPORTS, method: "POST", handler: handleCreateErrorReport, anyStaff: true },
   { path: ERROR_REPORTS, method: "GET", handler: handleListErrorReports, anyStaff: true },
   { path: `${ERROR_REPORTS}/:id`, method: "GET", handler: handleGetErrorReport, anyStaff: true },

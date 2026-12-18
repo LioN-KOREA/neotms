@@ -1,16 +1,22 @@
 import { useMemo, useState, type FormEvent } from 'react'
+import { useQueries } from '@tanstack/react-query'
 import { Link } from 'react-router'
-import { useProjects } from '@/apis/queries/neotms.query'
+import { billingKeys, fetchProjectBilling } from '@/apis/billing.api'
+import { useProfile, useProjects } from '@/apis/queries/neotms.query'
 import { codeOptions, PROJECT_STATES } from '@/apis/neotms.codes'
+import { isL10nUser } from '@/shared/billingAccess'
 import { LIST_PAGE_SIZE } from '@/shared/config'
 import { ErrorNotice, LoadMore, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { StatusChip } from '@/shared/ui/StatusChip'
 import { formatDate } from '@/shared/utils/format'
+import { formatMoney } from '@/shared/utils/money'
 import ui from '@/shared/ui/ui.module.css'
 import { BillingLinesModal } from './BillingLinesModal'
 import { BillingRequestModal } from './BillingRequestModal'
 import { BulkBillModal } from './BulkBillModal'
+import { dueOfBilling, savedSum } from './billingDraft'
 import { BulkBillingRequestModal } from './BulkBillingRequestModal'
+import { L10N_CORP_PREFIX, PROJECT_CORPS } from './corps'
 
 /**
  * 업무 > 프로젝트 청구 (팀장님 2026-12-17, db/049 PROJECT_BILLING_READ — L10N·시스템관리자).
@@ -34,7 +40,14 @@ const SEARCH_FIELDS: { value: SearchField; label: string }[] = [
 type Modal = { kind: 'request' | 'bill'; ids: string[] } | null
 
 export function ProjectBillingView() {
-  const [draft, setDraft] = useState({ field: 'all' as SearchField, term: '', state: '' })
+  /*
+   * 법인 (팀장님 2026-12-18): L10N 이 들어오면 LioNKOREA 법인만 보인다 — 직접 고르기 전까지의 기본값이다.
+   * corp 가 null 이면 '아직 안 골랐다' 라서 기본값을 따르고, '' 는 '전체' 를 직접 고른 것이다.
+   * 프로필은 늦게 올 수 있어 기본값을 state 에 복사하지 않고 그때그때 계산한다.
+   */
+  const { data: profile } = useProfile()
+  const defaultCorp = isL10nUser(profile) ? L10N_CORP_PREFIX : ''
+  const [draft, setDraft] = useState({ field: 'all' as SearchField, term: '', state: '', corp: null as string | null })
   const [applied, setApplied] = useState(draft)
   const [picked, setPicked] = useState<string[]>([])
   const [modal, setModal] = useState<Modal>(null)
@@ -45,8 +58,20 @@ export function ProjectBillingView() {
     searchField: applied.term ? applied.field : undefined,
     searchTerm: applied.term || undefined,
     state: applied.state || undefined,
+    corpPrefix: (applied.corp ?? defaultCorp) || undefined,
   })
   const rows = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data])
+  /*
+   * 청구요청액/매출액 · 청구액/매출액 (팀장님 2026-12-18) — 프로젝트마다 청구·정산 탭과 같은 값을 읽는다.
+   * 청구·청구 요청 창과 같은 쿼리 키라서, 거기서 저장하면 이 표도 바로 바뀐다.
+   */
+  const billings = useQueries({
+    queries: rows.map((r) => ({
+      queryKey: billingKeys.project(r.id),
+      queryFn: ({ signal }: { signal?: AbortSignal }) => fetchProjectBilling(r.id, signal),
+      staleTime: 30_000,
+    })),
+  })
   const allOn = rows.length > 0 && rows.every((r) => picked.includes(r.id))
 
   const onSearch = (e: FormEvent) => {
@@ -82,7 +107,7 @@ export function ProjectBillingView() {
           {/* 검색분류 토글 위, 검색어 입력창 아래 (팀장님 2026-12-17) */}
           <div className={ui.filterField}>
             <span className={ui.label}>검색분류·검색어</span>
-            <div className={ui.searchStack}>
+            <div className={`${ui.searchStack} ${ui.billSearchStack}`}>
               <span className={ui.jobTabs} role="group" aria-label="검색 분류">
                 {SEARCH_FIELDS.map((f) => (
                   <button
@@ -108,6 +133,19 @@ export function ProjectBillingView() {
               {codeOptions(PROJECT_STATES, '').map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className={ui.filterField}>
+            <label className={ui.label} htmlFor="pb-corp">
+              법인
+            </label>
+            <select id="pb-corp" className={ui.select} value={draft.corp ?? defaultCorp} onChange={(e) => setDraft((p) => ({ ...p, corp: e.target.value }))}>
+              <option value="">전체</option>
+              {PROJECT_CORPS.map((c) => (
+                <option key={c.prefix} value={c.prefix}>
+                  {c.name}
                 </option>
               ))}
             </select>
@@ -139,14 +177,22 @@ export function ProjectBillingView() {
                 <th>프로젝트 코드</th>
                 <th>프로젝트명</th>
                 <th>고객사</th>
+                <th>청구요청액/매출액</th>
+                <th>청구액/매출액</th>
                 <th>진행 상태</th>
                 <th>마감일</th>
                 <th>관리</th>
               </tr>
             </thead>
             <tbody>
-              <TableState isLoading={query.isLoading} error={query.error} isEmpty={rows.length === 0} emptyText="조건에 맞는 프로젝트가 없습니다." colSpan={7} />
-              {rows.map((row) => (
+              <TableState isLoading={query.isLoading} error={query.error} isEmpty={rows.length === 0} emptyText="조건에 맞는 프로젝트가 없습니다." colSpan={9} />
+              {rows.map((row, i) => {
+                const b = billings[i]?.data
+                const wait = billings[i]?.isError ? '-' : '…'
+                const sales = b ? formatMoney(b.salesTotal) : wait
+                const requested = b ? formatMoney(b.requested) : wait
+                const billed = b ? savedSum(b.lines.filter((l) => l.kind === 'bill'), dueOfBilling(b)).toLocaleString('ko-KR', { maximumFractionDigits: 2 }) : wait
+                return (
                 <tr key={row.id}>
                   <td>
                     <input type="checkbox" aria-label={`${row.prjCode} 선택`} checked={picked.includes(row.id)} onChange={() => toggle(row.id)} />
@@ -158,6 +204,12 @@ export function ProjectBillingView() {
                   </td>
                   <td>{row.prjName || '(이름 없음)'}</td>
                   <td>{row.cusCodeName || '-'}</td>
+                  <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+                    {requested} / {sales}
+                  </td>
+                  <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
+                    {billed} / {sales}
+                  </td>
                   <td>
                     <StatusChip value={row.prjState} />
                   </td>
@@ -171,7 +223,8 @@ export function ProjectBillingView() {
                     </button>
                   </td>
                 </tr>
-              ))}
+                )
+              })}
             </tbody>
           </table>
         </div>

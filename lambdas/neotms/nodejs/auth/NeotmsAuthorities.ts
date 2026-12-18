@@ -211,6 +211,8 @@ export const NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET = "NEOTMS_PERMISSION_WORKSPA
 export const NEOTMS_PERMISSION_PO_FINANCE_VIEW = "NEOTMS_PERMISSION_PO_FINANCE_VIEW";
 /** PO 세부 — PM 화면: PO·작업 목록이 '내 것' 위주, 금액·인보이스 필터 숨김 (관리자·경영지원부 화면 권한자는 제외). 예전: 담당PM 속성. */
 export const NEOTMS_PERMISSION_PM_OWN_VIEW = "NEOTMS_PERMISSION_PM_OWN_VIEW";
+/** 프로젝트 세부 — 템플릿 프로젝트 생성: [템플릿 프로젝트 생성] 단추를 쓰고 템플릿을 만들고 고친다 (팀장님 2026-12-18, db/055). L10N·시스템관리자. */
+export const NEOTMS_PERMISSION_PROJECT_TEMPLATE = "NEOTMS_PERMISSION_PROJECT_TEMPLATE";
 
 /**
  * Every permission this build knows, in the order the administration screen lists them.
@@ -281,6 +283,7 @@ export const NEOTMS_PERMISSIONS = [
   NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET,
   NEOTMS_PERMISSION_PO_FINANCE_VIEW,
   NEOTMS_PERMISSION_PM_OWN_VIEW,
+  NEOTMS_PERMISSION_PROJECT_TEMPLATE,
 ] as const;
 
 export type NeotmsPermission = (typeof NEOTMS_PERMISSIONS)[number];

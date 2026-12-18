@@ -1043,6 +1043,8 @@ const DB039_ADDED = [
   "NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET",
   "NEOTMS_PERMISSION_PO_FINANCE_VIEW",
   "NEOTMS_PERMISSION_PM_OWN_VIEW",
+  // db/055 (팀장님 2026-12-18) — 템플릿 프로젝트 생성.
+  "NEOTMS_PERMISSION_PROJECT_TEMPLATE",
 ];
 const PERMISSIONS_BEFORE_039 = () => [...NEOTMS_PERMISSIONS].filter((p) => !DB039_ADDED.includes(p)).sort();
 
@@ -1506,8 +1508,8 @@ describe("the empty-database bootstrap", () => {
     const check = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlAll());
     expect(check).not.toBeNull();
     expect([...check![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual(PERMISSIONS_BEFORE_039());
-    // 그 뒤에 더한 이름까지 — 마지막으로 CHECK 를 다시 만든 db/051 이 지금의 전체 목록이다.
-    const latest = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("051_attribute_permissions.sql"));
+    // 그 뒤에 더한 이름까지 — 마지막으로 CHECK 를 다시 만든 db/055 가 지금의 전체 목록이다.
+    const latest = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("055_project_template.sql"));
     expect([...latest![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual([...NEOTMS_PERMISSIONS].sort());
   });
 

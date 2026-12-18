@@ -2453,6 +2453,11 @@
   box-sizing: border-box;
 }
 
+/* 프로젝트 청구 검색부 (팀장님 2026-12-18) — 검색분류 토글 글자(PRCODE·프로젝트명)가 삐져나오지 않게, 토글과 아래 검색어 칸을 같이 넓힌다. 토글은 칸 폭을 넷이 나눠 갖는다. */
+.searchStack.billSearchStack { width: 290px; }
+.billSearchStack > .jobTabs { display: flex; width: 100%; box-sizing: border-box; }
+.billSearchStack > .jobTabs > .jobTab { flex: 1 1 auto; min-width: 0; white-space: nowrap; text-align: center; padding-left: 4px; padding-right: 4px; }
+
 /* 의뢰메일 본문 편집기 (팀장님 2026-12-01) — 양식 그대로 보이고 그 자리에서 고친다. */
 .mailEditor {
   border: 1px solid #dadce0;

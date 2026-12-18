@@ -275,7 +275,7 @@ export function BulkBillingRequestModal({ projectIds, onClose, onDone }: { proje
                       <td>
                         <NumberInput
                           value={edits[r.id]?.amount ?? (batchAmount === '' ? '' : String(r.amount))}
-                          placeholder={batchAmount === '' ? String(r.left) : undefined}
+                          placeholder={batchAmount === '' ? r.left.toLocaleString('ko-KR', { maximumFractionDigits: 2 }) : undefined}
                           onValueChange={(v) => setEdits((prev) => ({ ...prev, [r.id]: { ...prev[r.id], amount: v } }))}
                         />
                         {r.over ? <span className={ui.hint}> 남은 금액까지만</span> : null}

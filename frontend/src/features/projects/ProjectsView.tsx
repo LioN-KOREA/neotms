@@ -10,6 +10,7 @@ import { useUrlFilters } from '@/shared/hooks/useUrlFilters'
 import { may } from '@/shared/permissions'
 import {
   NEOTMS_PERMISSION_PROJECT_CREATE,
+  NEOTMS_PERMISSION_PROJECT_TEMPLATE,
   NEOTMS_PERMISSION_PROJECT_DELETE,
   NEOTMS_PERMISSION_PROJECT_UPDATE,
 } from '@/apis/neotms.authorities'
@@ -21,6 +22,7 @@ import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
 import ui from '@/shared/ui/ui.module.css'
 import { JobHandoverFlow } from './JobHandoverFlow'
+import { TemplateProjectModal } from './templates/TemplateProjectModal'
 import { ProjectFormModal } from './ProjectFormModal'
 import { DateField } from '@/shared/ui/DateField'
 import { DateKindToggle, SearchFieldPick } from '@/shared/ui/SearchFieldPick'
@@ -111,6 +113,7 @@ export function ProjectsView() {
    */
   const [handingOver, setHandingOver] = useState<ProjectRow | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
+  const [templateOpen, setTemplateOpen] = useState(false)
 
   /*
    * 주소의 기간을 서버 파라미터 한 쌍으로 옮긴다.
@@ -325,6 +328,11 @@ export function ProjectsView() {
 
           {/* [검색 조건 초기화] 는 시작일/마감일 토글 밑으로 (팀장님 2026-12-02). */}
           <div className={ui.poSearchActions}>
+            {may(profile, NEOTMS_PERMISSION_PROJECT_TEMPLATE) ? (
+              <button type="button" className={ui.btn} onClick={() => setTemplateOpen(true)}>
+                템플릿 프로젝트 생성
+              </button>
+            ) : null}
             <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
               조회
             </button>
@@ -486,6 +494,8 @@ export function ProjectsView() {
           onClick={() => void projectsQuery.fetchNextPage()}
         />
       </div>
+
+      {templateOpen ? <TemplateProjectModal onClose={() => setTemplateOpen(false)} /> : null}
 
       {editing !== undefined ? (
         <ProjectFormModal

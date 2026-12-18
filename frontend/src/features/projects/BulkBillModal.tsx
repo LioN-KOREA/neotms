@@ -157,7 +157,7 @@ export function BulkBillModal({ projectIds, onClose, onDone }: { projectIds: str
                       <td>
                         <NumberInput
                           value={edits[r.id]?.amount ?? (batchAmount === '' ? '' : String(r.amount))}
-                          placeholder={batchAmount === '' ? String(r.left) : undefined}
+                          placeholder={batchAmount === '' ? r.left.toLocaleString('ko-KR', { maximumFractionDigits: 2 }) : undefined}
                           disabled={done.has(r.id)}
                           onValueChange={(v) => setEdits((prev) => ({ ...prev, [r.id]: { ...prev[r.id], amount: v } }))}
                         />
