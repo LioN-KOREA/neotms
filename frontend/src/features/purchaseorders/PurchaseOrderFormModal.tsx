@@ -249,7 +249,7 @@ export function PurchaseOrderFormModal({
     let alive = true
     fetchTranslators({ limit: 20, q: draftName })
       .then((page) => {
-        const exact = page.items.filter((r) => (r.tranName ?? '').trim() === draftName)
+        const exact = page.items.filter((r) => (r.tranName ?? '').trim().toLowerCase() === draftName.toLowerCase())
         if (alive && exact.length === 1) setTranslator({ id: exact[0]!.id, title: exact[0]!.tranName ?? draftName })
       })
       .catch(() => undefined)

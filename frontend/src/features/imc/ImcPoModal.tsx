@@ -255,7 +255,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
         const t = v.trim()
         const line = next[row]!
         if (col === 0) {
-          const hit = jobs.find((j) => j.jobCode === t || (j.jobName ?? '').trim() === t)
+          const hit = jobs.find((j) => j.jobCode.toLowerCase() === t.toLowerCase() || (j.jobName ?? '').trim().toLowerCase() === t.toLowerCase())
           // 이미 저장된 PO 줄의 작업은 바꾸지 않는다(그 칸은 잠겨 있다).
           if (hit && !line.poId) line.jobId = hit.id
         } else if (col === 1) line.subtask = t

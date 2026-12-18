@@ -169,6 +169,10 @@ const escapeLike = (term: string): string =>
 /**
  * A substring search across one or more columns, answered from a PGroonga index.
  *
+ * CASE-INSENSITIVE (팀장님 2026-12-18 — "taijia" must find "Taijia"): `ILIKE`, not `LIKE`. Checked on dev:
+ * `EXPLAIN` on `tran_name ILIKE '%x%'` still plans a Bitmap Heap Scan on the PGroonga index
+ * (`~~*` is served by `pgroonga_text_regexp_ops_v2` like `~~`), so the index is not lost.
+ *
  * `LIKE '%term%'` rather than a tsvector match, and PGroonga rather than pg_trgm, for a reason that
  * only shows up in Korean: pg_trgm indexes 3-grams, so a two-character term - and most Korean
  * company and subject words are two characters long - has no trigram at all and the planner falls
@@ -205,7 +209,7 @@ const escapeLike = (term: string): string =>
  */
 export function searchClause(columns: string[], term: string | null): SqlClause {
   if (!term || columns.length === 0) return EMPTY_CLAUSE;
-  const predicate = columns.map((column) => `${column} LIKE :search`).join(" OR ");
+  const predicate = columns.map((column) => `${column} ILIKE :search`).join(" OR ");
   return {
     fragment: `AND (${predicate})`,
     parameters: [param("search", `%${escapeLike(term)}%`, "text")],

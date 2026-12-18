@@ -87,7 +87,7 @@ export function PersonEditor(props: {
   }
   /** 적은 글자 그대로 — 목록에 정확히 같은 이름이 하나 있으면 그 번역가로. */
   const commitTyped = () => {
-    const same = options.filter((o) => o.title.trim() === typed)
+    const same = options.filter((o) => o.title.trim().toLowerCase() === typed.toLowerCase())
     commit(typed, same.length === 1 ? same[0]!.id : null)
   }
 

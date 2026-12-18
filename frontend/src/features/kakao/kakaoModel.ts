@@ -265,7 +265,7 @@ export function fixKakaoEdits(edits: Edit[], staff: readonly KakaoStaff[], year:
   const out = edits.map((e) => {
     let text = e.text
     if (e.rowId === 'h1') {
-      if (LANG_COLS.has(e.col)) keys[pmKey(e.col)] = staff.find((s) => s.name === text.trim())?.id ?? ''
+      if (LANG_COLS.has(e.col)) keys[pmKey(e.col)] = staff.find((s) => s.name.toLowerCase() === text.trim().toLowerCase())?.id ?? ''
     } else if (!e.rowId.startsWith('h')) {
       if (DATE_COLS.has(e.col)) {
         const iso = text.trim() ? normalizeDay(text, year) : null

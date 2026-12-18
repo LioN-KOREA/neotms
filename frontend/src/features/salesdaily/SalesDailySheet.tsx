@@ -133,7 +133,7 @@ export function SalesDailySheet({ staffId }: { staffId: string | null }) {
       if (asked.current === mark) return
     }
     if (e.col === 'D') {
-      const hit = data.customers.find((c) => c.name.trim() === text)
+      const hit = data.customers.find((c) => c.name.trim().toLowerCase() === text.toLowerCase())
       if (hit) setExtraCids((l) => (l.includes(hit.id) ? l : [...l, hit.id]))
       else {
         asked.current = mark
@@ -146,8 +146,8 @@ export function SalesDailySheet({ staffId }: { staffId: string | null }) {
       const list = contacts[cid]
       if (!cid || !list) return
       const cur = (c: string) => (c === e.col ? text : (values[`${e.rowId}:${c}`] ?? '').trim())
-      const byName = list.find((c) => c.name.trim() === cur('E'))
-      const known = e.col === 'E' ? !!byName : e.col === 'F' ? list.some((c) => c.phone.trim() === text) : list.some((c) => c.email.trim() === text)
+      const byName = list.find((c) => c.name.trim().toLowerCase() === cur('E').toLowerCase())
+      const known = e.col === 'E' ? !!byName : e.col === 'F' ? list.some((c) => c.phone.trim() === text) : list.some((c) => c.email.trim().toLowerCase() === text.toLowerCase())
       // 연락처·메일은 이름이 목록의 담당자와 같으면 새 담당자가 아니다 (그 담당자의 다른 연락처일 수 있음).
       if (known || (e.col !== 'E' && byName)) return
       asked.current = mark

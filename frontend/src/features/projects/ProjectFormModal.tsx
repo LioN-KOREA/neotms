@@ -332,7 +332,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
   const addContact = useAddCustomerContact()
   const mayAddContact = may(profile, NEOTMS_PERMISSION_CUSTOMER_UPDATE)
   const mgrName = form.cusMgrName.trim()
-  const matchedContact = mgrName ? contacts.find((c) => (c.name ?? '').trim() === mgrName) : undefined
+  const matchedContact = mgrName ? contacts.find((c) => (c.name ?? '').trim().toLowerCase() === mgrName.toLowerCase()) : undefined
   /** 목록에 없는 이름 — 고객사 담당자를 다 불러온 뒤에만 판단한다. */
   const unknownName = !!customer && mgrName !== '' && !matchedContact && customerDetail.isSuccess
   const [newContact, setNewContact] = useState({ dept: '', position: '', phone: '', mobile: '', email: '', note: '' })

@@ -175,7 +175,7 @@ export function buildDailyGrid(input: {
     // 고객사 id 가 없어도 이미 값이 있는 칸은 잠그지 않는다 (예전에 적은 줄).
     const cid = values[cidKey(r.id)] ?? ''
     const list = cid ? (input.contacts?.[cid] ?? []) : []
-    const byName = list.find((c) => c.name.trim() === (cells.E?.text ?? '').trim())
+    const byName = list.find((c) => c.name.trim().toLowerCase() === (cells.E?.text ?? '').trim().toLowerCase())
     const pick = (f: (c: DailyContact) => string, mine: DailyContact | undefined) => [...new Set([...(mine ? [f(mine)] : []), ...list.map(f)].filter(Boolean))]
     for (const [col, f] of [['E', (c: DailyContact) => c.name], ['F', (c: DailyContact) => c.phone], ['G', (c: DailyContact) => c.email]] as const) {
       const cell = cells[col]
@@ -229,7 +229,7 @@ export function fixDailyEdits(
   for (const e of [...out]) {
     if (e.col !== 'E' || !e.text.trim()) continue
     const cid = keys[cidKey(e.rowId)] ?? values[cidKey(e.rowId)] ?? ''
-    const hit = (contacts[cid] ?? []).find((c) => c.name.trim() === e.text.trim())
+    const hit = (contacts[cid] ?? []).find((c) => c.name.trim().toLowerCase() === e.text.trim().toLowerCase())
     if (!hit) continue
     for (const [col, v] of [['F', hit.phone], ['G', hit.email]] as const) {
       const given = out.find((x) => x.rowId === e.rowId && x.col === col)

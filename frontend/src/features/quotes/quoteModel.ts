@@ -253,7 +253,7 @@ export function projectContact(
   const byId = project.customerContactId ? list.find((c) => c.id === project.customerContactId) : undefined
   if (byId) return byId
   const name = project.cusMgrName?.trim()
-  return name ? (list.find((c) => (c.name ?? '').trim() === name) ?? null) : null
+  return name ? (list.find((c) => (c.name ?? '').trim().toLowerCase() === name.toLowerCase()) ?? null) : null
 }
 
 /** 견적서 고객 칸 — 이름 + 직책, 연락처·핸드폰 둘 다, 이메일 (팀장님 2026-12-02). */
