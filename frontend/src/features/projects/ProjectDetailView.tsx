@@ -32,7 +32,7 @@ import {
   useUpdateProject,
   useUpdatePurchaseOrder,
 } from '@/apis/queries/neotms.mutation'
-import { CODE_DOMAIN, codeOptions, JOB_STATES, PO_STATES, PROJECT_STATES_CLOSED, projectStatesFor } from '@/apis/neotms.codes'
+import { CODE_DOMAIN, codeOptions, JOB_STATES, PO_STATE_CANCELLED, PO_STATES, PROJECT_STATES_CLOSED, projectStatesFor } from '@/apis/neotms.codes'
 import {
   type JobRow,
   type PurchaseOrderRow,
@@ -1844,7 +1844,21 @@ export function ProjectDetailView() {
       ) : null}
 
       {printing ? (
-        <PoPrintModal po={printing.po} lang={printing.lang} onClose={() => setPrinting(null)} onMailSent={setNotice} />
+        <PoPrintModal
+          po={printing.po}
+          lang={printing.lang}
+          onClose={() => setPrinting(null)}
+          onMailSent={setNotice}
+          onApprove={
+            mayApprovePo && !printing.po.poApproved && printing.po.poState !== PO_STATE_CANCELLED
+              ? () => {
+                  const target = printing.po
+                  setPrinting(null)
+                  void runBulk([target], approvalPrompt([target], 1), '승인', () => undefined, (row) => approvePo.mutateAsync({ id: row.id, input: { approved: true } }))
+                }
+              : undefined
+          }
+        />
       ) : null}
       {mailPick ? (
         <PoRequestPickModal

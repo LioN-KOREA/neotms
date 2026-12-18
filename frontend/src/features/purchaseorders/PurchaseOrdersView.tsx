@@ -7,7 +7,7 @@ import { downloadPurchaseOrders } from '@/features/payment/print/downloadPos'
 import { useRowSelection } from '@/shared/hooks/useRowSelection'
 import { describeBulk, runSequential } from '@/shared/utils/bulk'
 import { ALL_ALREADY_APPROVED, approvalPrompt, unapprovedOf } from '@/features/payment/poBulkApprove'
-import { codeOptions, INVOICE_STATES, MONEY_STATES, PO_STATES } from '@/apis/neotms.codes'
+import { codeOptions, INVOICE_STATES, MONEY_STATES, PO_STATE_CANCELLED, PO_STATES } from '@/apis/neotms.codes'
 import type { PurchaseOrderRow } from '@/apis/neotms.types'
 import { LIST_PAGE_SIZE } from '@/shared/config'
 import { useUrlFilters } from '@/shared/hooks/useUrlFilters'
@@ -737,6 +737,21 @@ export function PurchaseOrdersView() {
           lang={printing.lang}
           onClose={() => setPrinting(null)}
           onMailSent={setNotice}
+          onApprove={
+            mayApprove && !printing.po.poApproved && printing.po.poState !== PO_STATE_CANCELLED
+              ? () => {
+                  const target = printing.po
+                  void (async () => {
+                    if (!(await askConfirmText(approvalPrompt([target], 1), { title: 'PO 승인', confirmLabel: '승인' }))) return
+                    setPrinting(null)
+                    setBulkError(null)
+                    const result = await runSequential([target], (row) => approve.mutateAsync({ id: row.id, input: { approved: true } }))
+                    setBulkError(result.firstError)
+                    setNotice(describeBulk(result, 1, '승인'))
+                  })()
+                }
+              : undefined
+          }
         />
       ) : null}
 
