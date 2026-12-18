@@ -29,8 +29,33 @@ export function ReportCustomerInput(props: {
     () => (list.data?.pages.flatMap((p) => p.items) ?? []).filter((c) => c.cusName).map((c) => ({ id: c.id, name: c.cusName as string })),
     [list.data],
   )
-  const names = useMemo(() => customers.map((c) => c.name), [customers])
+  /** 친 글과 가장 잘 맞는 순 — 같음 > 앞글자 일치 > 앞쪽에 포함, 같으면 이름 순. */
+  const ranked = useMemo(() => {
+    const t = text.trim().toLowerCase()
+    if (!t) return []
+    const score = (n: string) => {
+      const l = n.toLowerCase()
+      if (l === t) return 0
+      if (l.startsWith(t)) return 1
+      const at = l.indexOf(t)
+      return at < 0 ? 99 : 2 + at / 1000
+    }
+    return customers
+      .map((c) => ({ c, sc: score(c.name) }))
+      .filter((x) => x.sc < 99)
+      .sort((a, b) => a.sc - b.sc || a.c.name.localeCompare(b.c.name, 'ko'))
+      .map((x) => x.c)
+  }, [customers, text])
+  const names = useMemo(() => ranked.map((c) => c.name), [ranked])
   const hint = ghostOf(text, names)
+  const [open, setOpen] = useState(false)
+  const [active, setActive] = useState(-1)
+  const pick = (c: ReportCustomer) => {
+    onTextChange(c.name)
+    onResolve(c)
+    setOpen(false)
+    setActive(-1)
+  }
 
   const resolve = (value: string) => {
     const hit = customers.find((c) => c.name.toLowerCase() === value.trim().toLowerCase())
@@ -62,15 +87,51 @@ export function ReportCustomerInput(props: {
         onChange={(e) => {
           onTextChange(e.currentTarget.value)
           resolve(e.currentTarget.value)
+          setOpen(true)
+          setActive(-1)
         }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setOpen(false)}
         onKeyDown={(e) => {
           if (e.key === 'Tab' && hint && !e.shiftKey) {
             e.preventDefault()
             onTextChange(hint)
             resolve(hint)
+            setOpen(false)
+          } else if (e.key === 'ArrowDown' && ranked.length > 0) {
+            e.preventDefault()
+            setOpen(true)
+            setActive((i) => Math.min(i + 1, ranked.length - 1))
+          } else if (e.key === 'ArrowUp' && ranked.length > 0) {
+            e.preventDefault()
+            setActive((i) => Math.max(i - 1, 0))
+          } else if (e.key === 'Enter' && open && active >= 0 && ranked[active]) {
+            e.preventDefault()
+            pick(ranked[active])
+          } else if (e.key === 'Escape') {
+            setOpen(false)
           }
         }}
       />
+      {open && ranked.length > 0 ? (
+        <ul className={css.custList} role="listbox" aria-label="고객사 추천">
+          {ranked.map((c, i) => (
+            <li
+              key={c.id}
+              role="option"
+              aria-selected={i === active}
+              className={`${css.custItem} ${i === active ? css.custItemOn : ''}`}
+              onMouseDown={(e) => {
+                e.preventDefault()
+                pick(c)
+              }}
+              onMouseEnter={() => setActive(i)}
+            >
+              {c.name}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   )
 }

@@ -57,3 +57,8 @@
 .custRow { display: flex; align-items: center; gap: 8px; }
 .custRow > button { height: 30px !important; margin-top: 0 !important; }
 .custHelp { font-size: 11px; color: #9aa0a6; white-space: nowrap; }
+
+/* 고객사 추천창 — 입력칸 바로 아래, 잘 맞는 순 (팀장님 2026-12-18) */
+.custList { position: absolute; top: 100%; left: 0; width: 100%; z-index: 30; margin: 2px 0 0; padding: 3px; list-style: none; max-height: 260px; overflow-y: auto; background: #fff; border: 1px solid var(--nt-line2); border-radius: 6px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.14); }
+.custItem { padding: 6px 8px; font-size: 12px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.custItemOn { background: var(--nt-tint, #eef0ff); }
