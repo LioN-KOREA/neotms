@@ -33,6 +33,7 @@ import {
   type PurchaseOrderListQuery,
   type TranslatorListQuery,
   fetchWorkspace,
+  fetchTranslatorFiles,
 } from '../neotms.api'
 import { codeOptions, codesToOptions, type CodeDomainId, type CodeOption } from '../neotms.codes'
 import type {
@@ -403,6 +404,21 @@ export function useTranslator(id: string | null) {
   return useQuery({
     queryKey: neotmsKeys.translator(id ?? ''),
     queryFn: ({ signal }) => fetchTranslator(id!, signal),
+    enabled: !!id,
+    staleTime: DETAIL_STALE_MS,
+  })
+}
+
+/**
+ * 번역가에게 붙어 있는 파일 목록.
+ *
+ * `id` 가 없으면 아무것도 묻지 않는다 — 신규 등록 창에서는 아직 번역가가 없고, 읽어 올 목록도
+ * 없다. 그 창에서도 파일은 올릴 수 있고, 올린 것은 저장 전까지 폼이 들고 있는다.
+ */
+export function useTranslatorFiles(id: string | undefined) {
+  return useQuery({
+    queryKey: neotmsKeys.translatorFiles(id ?? ''),
+    queryFn: ({ signal }) => fetchTranslatorFiles(id!, signal),
     enabled: !!id,
     staleTime: DETAIL_STALE_MS,
   })

@@ -55,6 +55,8 @@ import {
   setWorkspaceLayout,
   setWorkspaceStyles,
   writeWorkspaceCell,
+  createTranslatorFileUpload,
+  deleteTranslatorFile,
 } from '../neotms.api'
 import type {
   CodeInput,
@@ -87,6 +89,7 @@ import type {
   WorkspaceColumnRef,
   WorkspaceSheet,
   WorkspaceStyle,
+  TranslatorFileUploadInput,
 } from '../neotms.types'
 import { neotmsKeys } from './neotms.keys'
 
@@ -534,6 +537,31 @@ export function useDeleteCustomer() {
 
 /** 번역가 이름은 발주 목록에 나타난다(`poTranName`). */
 const TRANSLATOR_AFFECTS = [neotmsKeys.translators, neotmsKeys.purchaseOrders] as const
+
+/**
+ * 번역가 파일 한 개 올리기. 등록 + S3 PUT 을 한 번에 한다.
+ *
+ * `useUploadDocumentAttachment` 와 같은 모양이고, 다른 것은 보내는 주소와 `translatorId` 가
+ * 없어도 된다는 점뿐이다 — 신규 등록 창에서는 번역가가 아직 없다.
+ */
+export function useUploadTranslatorFile() {
+  return useMutation({
+    mutationFn: async ({ input, file }: { input: TranslatorFileUploadInput; file: File }) => {
+      const registered = await createTranslatorFileUpload(input)
+      await uploadAttachmentBytes(registered.uploadUrl, file)
+      return registered
+    },
+  })
+}
+
+export function useDeleteTranslatorFile() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ translatorId, fileId }: { translatorId: string; fileId: string }) =>
+      deleteTranslatorFile(translatorId, fileId),
+    onSuccess: () => invalidateAll(qc, TRANSLATOR_AFFECTS),
+  })
+}
 
 export function useCreateTranslator() {
   const qc = useQueryClient()

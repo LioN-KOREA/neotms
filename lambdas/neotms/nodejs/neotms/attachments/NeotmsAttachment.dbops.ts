@@ -72,7 +72,8 @@ export const ATTACHMENT_TTL_DAYS = 1;
  * means at the read: the field was added when the second kind appeared, so an old row can only be
  * the first kind.
  */
-export type AttachmentPurpose = "po-mail" | "approval-document";
+const PURPOSES = ["po-mail", "approval-document", "translator-file"] as const;
+export type AttachmentPurpose = (typeof PURPOSES)[number];
 
 export type AttachmentRecord = {
   /** The S3 object key. Never leaves the server - the translator only ever sees the token. */
@@ -85,8 +86,17 @@ export type AttachmentRecord = {
   contentType: string;
   /** Who uploaded it (`staff.mgr_id`), for answering "where did this link come from" later. */
   createdBy: string;
-  /** The PO this file was attached to, for the same reason. */
+  /** The PO this file was attached to, for the same reason. Empty for a translator file. */
   poId: string;
+  /**
+   * The translator this file belongs to, for purpose "translator-file".
+   *
+   * Absent while registering a NEW translator, because the row does not exist yet - the browser
+   * uploads first and the id is only decided when the form is saved. That is why the binding is
+   * done from the token at save time rather than from this field; it is here for the same reason
+   * `poId` is, so that somebody looking at the bucket later can tell what a file was.
+   */
+  translatorId?: string;
   /** Milliseconds. Checked by the application; `NTTTL` is what actually deletes the row. */
   expiresAt: number;
 };
@@ -139,12 +149,17 @@ export const AttachmentGetOps = (token: string): GetOps<AttachmentRecord | null>
     const expiresAt = Number(item["expiresAt"]?.N ?? item["expiresAt"]?.S ?? 0);
     return {
       objectKey: read("objectKey"),
-      /* See `AttachmentPurpose`: a row with no purpose predates the second kind, so it is a mail one. */
-      purpose: read("purpose") === "approval-document" ? "approval-document" : "po-mail",
+      /*
+       * See `AttachmentPurpose`: a row with no purpose predates the second kind, so it is a mail
+       * one. Read through a list rather than a chain of ternaries so that adding a third kind is
+       * one entry - and so an unknown string still lands on "po-mail" rather than on itself.
+       */
+      purpose: PURPOSES.find((k) => k === read("purpose")) ?? "po-mail",
       fileName: read("fileName"),
       contentType: read("contentType"),
       createdBy: read("createdBy"),
       poId: read("poId"),
+      translatorId: read("translatorId") || undefined,
       expiresAt,
     };
   },

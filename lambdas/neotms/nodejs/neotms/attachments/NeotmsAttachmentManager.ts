@@ -31,7 +31,7 @@ import { dynamoDBGet, dynamoDBPut } from "../../utils/DynamoDBUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../reqres/RequestResponse.js";
 import { badRequest, notFound, ok } from "../NeotmsResult.js";
-import type { AttachmentUploadInput } from "../neotms.schemas.js";
+import type { AttachmentUploadInput, TranslatorFileUploadInput } from "../neotms.schemas.js";
 import {
   ATTACHMENT_TTL_DAYS,
   AttachmentGetOps,
@@ -72,6 +72,23 @@ const MAX_UPLOAD_BYTES = 1500 * 1024 * 1024;
  */
 export const MAX_DOCUMENT_UPLOAD_BYTES = 10 * 1024 * 1024;
 export const MAX_DOCUMENT_ATTACHMENTS = 5;
+
+/**
+ * 10MB per file held against a translator (CV, NDA, tax residency certificate), and ten of them
+ * per save.
+ *
+ * Neither number comes from a time budget, unlike the two above: nothing streams these anywhere
+ * inside a request. The object is written by the browser straight to S3 and stays there, and the
+ * save only writes a row naming it. The ceiling is here because the ceiling has to be somewhere -
+ * `translator_file.byte_size` allows 100MB, which is the storage limit rather than a sensible
+ * upload - and because a CV that does not fit in 10MB is a scanned one that should be a PDF.
+ *
+ * Ten rather than legacy's five. TRANTB_MAIN had TRAN_FILE_1..TRAN_FILE_5, five numbered columns
+ * and therefore a hard five-file ceiling; `translator_file` is a child table precisely so that
+ * ceiling could go (db/001). Ten is a guard against a runaway loop, not a product rule.
+ */
+export const MAX_TRANSLATOR_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_TRANSLATOR_FILES = 10;
 
 let client: S3Client | null = null;
 const s3 = (): S3Client => (client ??= new S3Client({}));
@@ -183,6 +200,84 @@ export async function createUpload(
   if (written.status >= 400) {
     console.error(`Could not record the attachment token: ${written.message}`);
     return { status: 500, body: "The upload could not be registered. Please try again." };
+  }
+
+  return ok({ uploadUrl, token, fileName: input.fileName });
+}
+
+/**
+ * Hand the browser a presigned PUT for a file to be held against a translator.
+ *
+ * ## Why this is not `createUpload` with a third purpose
+ *
+ * It very nearly is, and the presign and the token row below are deliberately the same shape. What
+ * differs is what the token MEANS. For a PO the upload is owned by a row that already exists, so
+ * `createUpload` can require a `poId` and write it into the key. A translator file is attached on
+ * the REGISTRATION form as often as on the edit one, and during registration the translator has no
+ * id yet - it is decided when the form is saved, which is after every one of these uploads has
+ * finished. Forcing an owner id here would mean either refusing attachments on new translators
+ * (which the legacy form allows) or inventing an id the save then has to reconcile.
+ *
+ * So the token is the owner until the save binds it. `translatorId` below is written when it
+ * happens to be known - editing an existing translator - and is forensic only: `bindTranslatorFiles`
+ * reads the token, never this field.
+ *
+ * ## What is NOT the same
+ *
+ * The S3 object outlives the token. The Dynamo row still expires on the usual schedule, because its
+ * only job is to survive the gap between the upload finishing and the form being saved; the object
+ * under `translator/` has no lifecycle rule against it (NeotmsStorage expires `tmp/` and
+ * `po-request/` by prefix, nothing else), which is what a signed NDA needs. The consequence to know
+ * about: a file uploaded into a form that is then abandoned stays in the bucket with no row
+ * pointing at it. That is the same trade the approval-document path already makes, and the cleanup
+ * is the reconciliation job `translator_file`'s own comment already calls for.
+ */
+export async function createTranslatorFileUpload(
+  caller: NeotmsCaller,
+  input: TranslatorFileUploadInput,
+): Promise<ResponseData<AttachmentUpload | string>> {
+  const bucket = NeotmsEnv.NEOTMS_ATTACHMENT_BUCKET_NAME;
+  if (!bucket) {
+    console.error("NEOTMS_ATTACHMENT_BUCKET_NAME is not set; cannot accept uploads.");
+    return { status: 500, body: "첨부파일 저장소가 설정되지 않았습니다." };
+  }
+  if (input.sizeBytes > MAX_TRANSLATOR_FILE_BYTES) {
+    const megabytes = String(Math.round(MAX_TRANSLATOR_FILE_BYTES / 1024 / 1024));
+    return badRequest(
+      `${input.fileName} 은(는) ${String(Math.round(input.sizeBytes / 1024 / 1024))}MB 로, ` +
+        `파일 한 개의 상한인 ${megabytes}MB 를 넘습니다. 압축하거나 나눠서 올려 주세요.`,
+    );
+  }
+
+  const token = randomBytes(32).toString("base64url");
+  const expiresAt = Date.now() + ATTACHMENT_TTL_DAYS * 24 * 60 * 60 * 1000;
+  /*
+   * `new` where the translator is not yet saved. It is a folder name in a bucket, not an id the
+   * application ever reads back - the token below it is what makes the key unique.
+   */
+  const objectKey = `translator/${input.translatorId ?? "new"}/${token}/${safeKeyPart(input.fileName)}`;
+
+  const uploadUrl = await getSignedUrl(
+    s3(),
+    new PutObjectCommand({ Bucket: bucket, Key: objectKey, ContentType: input.contentType }),
+    { expiresIn: UPLOAD_URL_TTL_SECONDS },
+  );
+
+  const written = await dynamoDBPut(
+    AttachmentPutOps(token, {
+      objectKey,
+      purpose: "translator-file",
+      fileName: input.fileName,
+      contentType: input.contentType,
+      createdBy: caller.mgrId,
+      poId: "",
+      ...(input.translatorId ? { translatorId: input.translatorId } : {}),
+      expiresAt,
+    }),
+  );
+  if (written.status >= 400) {
+    console.error(`Could not record the translator file token: ${written.message}`);
+    return { status: 500, body: "업로드를 등록하지 못했습니다. 다시 시도해 주세요." };
   }
 
   return ok({ uploadUrl, token, fileName: input.fileName });

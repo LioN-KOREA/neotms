@@ -71,7 +71,34 @@ export type TranslatorRow = {
   updatedAt: string | null;
   /** 단가표(translator_rate)의 언어쌍 — `출발>도착` 을 쉼표로 이은 코드. PO 의 번역가 추천에 보인다. */
   tranLangs: string | null;
+  /**
+   * CAT 가중치 일곱 구간 (레거시 TRAN_CAT_0..6, db/054). `CAT_BANDS` 순서 그대로다:
+   * 반복 / 100% / 95% / 85% / 75% / 50% / 일치없음.
+   *
+   * 행이 없으면 `null` 이고, 그건 "0 일곱 개" 와 다르다 — 0 일곱 개는 "전부 공짜로 한다" 는
+   * 뜻이 되어 버린다. null 은 "정해 둔 것이 없으니 화면의 기본값을 쓰라" 는 뜻이다.
+   */
+  catWeights: number[] | null;
 };
+
+/**
+ * The seven CAT weights, or null when this translator has no row in `translator_cat_tool`.
+ *
+ * `pg` hands back a `numeric[]` as an array of STRINGS - numeric is arbitrary precision and has no
+ * lossless JS counterpart, so the driver refuses to guess. These are percentages between 0 and 100
+ * with two decimals, which `Number` represents exactly, so the conversion is safe here and is done
+ * here rather than in the browser: the console treats weights as numbers and a silent string would
+ * turn its arithmetic into concatenation.
+ *
+ * Null rather than seven zeroes when there is no row. Seven zeroes is a real and very different
+ * answer - it means every band is paid nothing.
+ */
+function readCatWeights(row: SqlRow): number[] | null {
+  const raw = row["cat_weights"];
+  if (!Array.isArray(raw)) return null;
+  const nums = raw.map((v) => Number(v));
+  return nums.length === 7 && nums.every((n) => Number.isFinite(n)) ? nums : null;
+}
 
 const translatorColumns = (q: string): string => `
   ${q}.id            AS translator_id,
@@ -97,6 +124,8 @@ const translatorColumns = (q: string): string => `
   ${q}.active        AS tran_active,
   ${q}.created_at    AS created_at,
   ${q}.updated_at    AS updated_at,
+  (SELECT ARRAY[w.cat_rep, w.cat_100, w.cat_95, w.cat_85, w.cat_75, w.cat_50, w.cat_no_match]
+     FROM translator_cat_tool w WHERE w.translator_id = ${q}.id) AS cat_weights,
   (SELECT string_agg(DISTINCT concat_ws('>', r.tran_la_slang, r.tran_la_elang), ',')
      FROM translator_rate r
     WHERE r.translator_id = ${q}.id AND r.active AND (r.tran_la_slang IS NOT NULL OR r.tran_la_elang IS NOT NULL)) AS tran_langs
@@ -127,6 +156,7 @@ export const toTranslatorRow = (row: SqlRow): TranslatorRow => ({
   createdAt: readText(row, "created_at"),
   updatedAt: readText(row, "updated_at"),
   tranLangs: readText(row, "tran_langs"),
+  catWeights: readCatWeights(row),
 });
 
 /* -------------------------------------------------------------------------- */
@@ -292,6 +322,48 @@ const TRANSLATOR_FIELDS: readonly FieldSpec<TranslatorUpdate>[] = [
   { column: "tran_reg_day", kind: "date", read: (i) => i.tranRegDay },
   { column: "active", kind: "bool", read: (i) => i.active },
 ];
+
+/**
+ * Write one translator's CAT weights.
+ *
+ * An upsert, because the row may or may not exist and the caller has no cheap way to know - a
+ * translator registered before anyone filled the weights in has none, and the same save that first
+ * supplies them must create it. The same reasoning as the job/PO detail tables in db/011.
+ *
+ * Called only when `catWeights` was actually supplied. A save that does not mention them leaves the
+ * stored row alone, which is what makes editing a phone number safe.
+ */
+export const TranslatorCatWeightsUpsertOps: (
+  translatorId: string,
+  weights: readonly number[],
+) => SqlOps<string | null> = (translatorId, weights) => ({
+  sql: `
+    INSERT INTO translator_cat_tool (
+      translator_id, cat_rep, cat_100, cat_95, cat_85, cat_75, cat_50, cat_no_match, updated_at
+    ) VALUES (
+      :translator_id, :w0, :w1, :w2, :w3, :w4, :w5, :w6, now()
+    )
+    ON CONFLICT (translator_id) DO UPDATE
+       SET cat_rep      = EXCLUDED.cat_rep,
+           cat_100      = EXCLUDED.cat_100,
+           cat_95       = EXCLUDED.cat_95,
+           cat_85       = EXCLUDED.cat_85,
+           cat_75       = EXCLUDED.cat_75,
+           cat_50       = EXCLUDED.cat_50,
+           cat_no_match = EXCLUDED.cat_no_match,
+           updated_at   = now()
+    RETURNING id
+  `,
+  parameters: [
+    param("translator_id", translatorId, "id"),
+    /*
+     * Sent as text and cast by the column's own numeric type. `param`'s "money" kind is the one
+     * that exists for "a number that must not go through a float", which is what numeric(5,2) is.
+     */
+    ...weights.map((w, i) => param(`w${String(i)}`, String(w), "money")),
+  ],
+  mapper: (rows) => (rows[0] ? (readId(rows[0], "id") ?? null) : null),
+});
 
 export const TranslatorCreateOps: (
   input: TranslatorCreate,

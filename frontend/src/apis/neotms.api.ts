@@ -61,6 +61,8 @@ import type {
   StaffRow,
   StaffUpdateInput,
   TranslatorInput,
+  TranslatorFileRow,
+  TranslatorFileUploadInput,
   TranslatorRow,
   WorkloadCounts,
   WorkspaceColumnDef,
@@ -228,6 +230,39 @@ export const createAttachmentUpload = (input: AttachmentUploadInput) =>
  */
 export const createDocumentAttachmentUpload = (input: AttachmentUploadInput) =>
   neotmsApi<AttachmentUpload>('/api/v0/attachments/document-uploads', { method: 'POST', body: input })
+
+/**
+ * 번역가 파일첨부 등록 (레거시 파일첨부, TRAN_FILE_1..5).
+ *
+ * `translatorId` 가 **없을 수 있다** — 신규 등록 창에서는 번역가가 아직 저장되지 않았고, 그래서
+ * 아이디가 없다. 서버는 토큰만으로 파일을 붙일 수 있게 되어 있다(`createTranslatorFileUpload`).
+ */
+export const createTranslatorFileUpload = (input: TranslatorFileUploadInput) =>
+  neotmsApi<AttachmentUpload>('/api/v0/attachments/translator-uploads', { method: 'POST', body: input })
+
+export const fetchTranslatorFiles = (translatorId: string, signal?: AbortSignal) =>
+  neotmsApi<{ items: TranslatorFileRow[] }>(
+    `/api/v0/translators/${encodeURIComponent(translatorId)}/files`,
+    { signal },
+  )
+
+export const deleteTranslatorFile = (translatorId: string, fileId: string) =>
+  neotmsApi<{ id: string }>(
+    `/api/v0/translators/${encodeURIComponent(translatorId)}/files/${encodeURIComponent(fileId)}`,
+    { method: 'DELETE' },
+  )
+
+/**
+ * 내려받기 주소를 **받아 온다**. 바로 링크를 걸지 않는 이유가 있다.
+ *
+ * 이 라우트에는 권한이 걸려 있고, 브라우저가 스스로 따라가는 링크에는 `Authorization` 헤더가
+ * 붙지 않는다 — 누가 눌러도 401 이다. 그래서 토큰을 붙여 주소를 먼저 받고, 받은 S3 서명 주소로
+ * 이동한다. 바이트는 브라우저와 S3 사이에서만 오가므로 Lambda 응답 한도(6MB)와 무관하다.
+ */
+export const fetchTranslatorFileLink = (translatorId: string, fileId: string) =>
+  neotmsApi<{ location: string }>(
+    `/api/v0/translators/${encodeURIComponent(translatorId)}/files/${encodeURIComponent(fileId)}`,
+  )
 
 /**
  * 받은 주소로 파일을 올린다. **`neotmsApi` 가 아니라 평범한 `fetch` 다.**

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { fetchTranslators } from '@/apis/neotms.api'
 import { fetchLastPoPrice } from '@/apis/pmsheet.api'
 import type { PoDraft } from './poDraft'
@@ -6,7 +6,7 @@ import {
   useCreatePurchaseOrder,
   useUpdatePurchaseOrder,
 } from '@/apis/queries/neotms.mutation'
-import { useFxRate, useJob, useProfile, useProject } from '@/apis/queries/neotms.query'
+import { useFxRate, useJob, useProfile, useProject, useTranslator } from '@/apis/queries/neotms.query'
 import { isFinanceView, isImcUser, isMiceUser } from '@/shared/permissions'
 import { isMiceRole } from '@/features/projects/miceForm'
 import { MicePoModal } from '@/features/mice/MicePoModal'
@@ -45,7 +45,7 @@ import { useMyPmPrefs, useSavePoTimes } from '@/apis/pmsheet.api'
 import ui from '@/shared/ui/ui.module.css'
 import { LanguagePickers } from '@/features/jobs/TargetLanguages'
 import { CatTable } from './CatTable'
-import { catDetail, catWeightsFor, CAT_BANDS, DEFAULT_CAT_WEIGHTS } from './catMath'
+import { catDetail, catWeightsFor, catWeightsUnset, CAT_BANDS, DEFAULT_CAT_WEIGHTS } from './catMath'
 import { PoJobPicker, PoTranslatorPicker } from './PoPickers'
 import { NumberInput } from '@/shared/ui/NumberInput'
 
@@ -413,8 +413,15 @@ export function PurchaseOrderFormModal({
     setForm((prev) => ({ ...prev, poSday: next.start, poEday: next.end }))
   }
 
-  /* CAT 분량 표 — 가중치는 번역가로 정해지고(고칠 수 없다), 합계가 물량이 된다. */
-  const weights = catWeightsFor(translator?.title)
+  /*
+   * CAT 분량 표 — 가중치는 번역가로 정해지고(고칠 수 없다), 합계가 물량이 된다.
+   *
+   * 가중치는 번역가에게 저장돼 있다(db/054). 그래서 고른 번역가를 한 번 더 읽는다 — 목록이 주는
+   * 것은 id 와 이름뿐이다. 읽어 오기 전에는 `catWeightsFor` 의 이름 기준 값이 쓰이고, 도착하면
+   * 저장된 값으로 바뀐다.
+   */
+  const pickedTranslator = useTranslator(translator?.id ?? null)
+  const weights = catWeightsFor(translator?.title, pickedTranslator.data?.catWeights)
   const catInfo = catDetail(form.catWords, weights)
   const withCat = (prev: typeof form, words: string[], w: readonly number[]): typeof form => {
     const info = catDetail(words, w)
@@ -431,6 +438,27 @@ export function PurchaseOrderFormModal({
     setMoneyTouched(true)
     setForm((prev) => withCat(prev, words, weights))
   }
+
+  /*
+   * 저장된 가중치가 **뒤늦게** 도착했을 때 물량을 다시 계산한다.
+   *
+   * 번역가를 고른 순간에는 이름 기준 값으로 계산해 두고, 그 번역가를 읽어 오면 저장된 값으로
+   * 바뀐다. 그 사이 화면에 보이던 물량은 다른 가중치로 만든 숫자이고, 다시 계산하지 않으면
+   * 표의 가중치 줄과 합계가 서로 맞지 않는 채로 저장된다.
+   *
+   * 적용한 가중치를 기억해 두고 **달라졌을 때만** 건드린다. 매번 돌면 `withCat` 이 금액을
+   * 다시 쓰고, 그것이 다시 이 effect 를 부른다.
+   */
+  const appliedWeights = useRef<string>(weights.join(','))
+  useEffect(() => {
+    const key = weights.join(',')
+    if (appliedWeights.current === key) return
+    appliedWeights.current = key
+    /* 아직 아무것도 적지 않았으면 다시 계산할 것도 없다 — 빈 표를 건드려 dirty 로 만들지 않는다. */
+    if (form.catWords.every((w) => w.trim() === '')) return
+    setForm((prev) => withCat(prev, prev.catWords, weights))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [weights.join(',')])
 
   /** 세금·지급 칸은 세부 권한 'PO > 경영지원부 화면' 이 있는 사람에게만 (팀장님 2026-11-25 → 2026-12-17 db/051). */
   const { data: profile } = useProfile()
@@ -775,7 +803,12 @@ export function PurchaseOrderFormModal({
               onChange={(option) => {
                 setDirty(true)
                 setTranslator(option)
-                // 번역가에 따라 CAT 가중치가 바뀐다 — 물량도 다시 계산.
+                /*
+                 * 번역가에 따라 CAT 가중치가 바뀐다 — 물량도 다시 계산.
+                 *
+                 * 여기서는 이름 기준 값으로 먼저 계산한다. 새 번역가의 저장된 가중치는 아직
+                 * 읽어 오지 않았고, 도착하면 아래 effect 가 다시 계산한다.
+                 */
                 setForm((prev) => withCat(prev, prev.catWords, catWeightsFor(option?.title)))
               }}
             />
@@ -875,6 +908,17 @@ export function PurchaseOrderFormModal({
                 CAT 분량 <span className={ui.hint}>(단어만 입력 · 시트에서 여러 칸 붙여넣기 가능{weights === DEFAULT_CAT_WEIGHTS ? '' : ' · 이 번역가 전용 가중치'})</span>
               </span>
               <CatTable words={form.catWords} weights={weights} onChange={setCatWords} disabled={pending} />
+              {/*
+                가중치가 전부 0 이면 단어를 아무리 넣어도 물량이 0 이다. 왜 0 인지 화면에서
+                알려 주지 않으면 고장으로 보인다 — 기본이 0 이 된 뒤로(팀장님 2026-12-18) 가중치를
+                정하지 않은 번역가가 보통이므로, 이 안내가 없으면 매번 같은 질문이 돌아온다.
+              */}
+              {translator && catWeightsUnset(weights) ? (
+                <span className={ui.hintWarn}>
+                  이 번역가는 CAT 가중치가 모두 0 이라 물량이 0 으로 나옵니다. 번역가 등록 창의
+                  'CAT 가중치' 에서 먼저 정해 주세요.
+                </span>
+              ) : null}
             </div>
           </div>
         ) : null}

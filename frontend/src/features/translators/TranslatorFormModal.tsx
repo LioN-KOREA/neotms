@@ -7,6 +7,10 @@ import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import { toDateInputValue, todayKst } from '@/shared/utils/format'
 import ui from '@/shared/ui/ui.module.css'
+import { CAT_BANDS } from '../purchaseorders/catMath'
+import { TranslatorCatWeights, readWeight } from './TranslatorCatWeights'
+import { TranslatorFiles } from './TranslatorFiles'
+import type { PendingFile } from './translatorFileUploads'
 import { DateTextInput } from '@/shared/ui/DateField'
 
 interface Props {
@@ -47,6 +51,23 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
   const createTranslator = useCreateTranslator()
   const updateTranslator = useUpdateTranslator()
   const pending = createTranslator.isPending || updateTranslator.isPending
+
+  /* 올렸지만 아직 저장되지 않은 파일. 저장을 누를 때 토큰만 함께 간다 — `TranslatorFiles` 주석. */
+  /*
+   * CAT 가중치 일곱 칸 (레거시 TRAN_CAT_0..6, db/054).
+   *
+   * 글로 들고 있다가 저장할 때만 숫자로 바꾼다. 숫자로 들고 있으면 '3' 을 지우고 다시 적는 동안
+   * 칸이 0 으로 되돌아간다.
+   *
+   * 정해 둔 값이 없으면 **0** 이다 (팀장님 2026-12-18). 0 과 '정하지 않음' 이 같은 뜻이 되었으므로
+   * — 둘 다 그 구간을 물량에서 빼므로 — 빈 칸으로 두고 구별할 이유가 없어졌다.
+   */
+  const [catWeights, setCatWeights] = useState<string[]>(() =>
+    CAT_BANDS.map((_, i) => String(translator?.catWeights?.[i] ?? 0)),
+  )
+  const catWeightsBad = catWeights.some((v) => readWeight(v) === null)
+
+  const [pendingFiles, setPendingFiles] = useState<PendingFile[]>([])
 
   const [form, setForm] = useState({
     tranName: translator?.tranName ?? '',
@@ -105,6 +126,8 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
       tranWorkCon: form.tranWorkCon.trim() || null,
       tranCalc: form.tranCalc.trim() || null,
       tranCatUse: form.tranCatUse,
+      /* 빈 칸은 0 으로 읽는다. 기본이 0 이므로 안 보내는 것과 0 을 보내는 것의 결과가 같다. */
+      catWeights: catWeights.map((v) => readWeight(v) ?? 0),
       tranCoin: form.tranCoin.trim() || null,
       tranGive: form.tranGive.trim() || null,
       tranIctax: form.tranIctax.trim() || null,
@@ -114,14 +137,21 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
       tranRegDay: form.tranRegDay || null,
       tranMsg: form.tranMsg.trim() || null,
       active: form.active,
+      /*
+       * 올라가 있지만 아직 붙지 않은 파일들. 서버가 저장과 같은 호출 안에서 붙인다 —
+       * 토큰이 하나라도 잘못되면 **저장 자체가 거절된다**(`resolveTranslatorFiles`). 번역가만
+       * 저장되고 이력서가 사라지는 경우를 없애려고 그렇게 되어 있다.
+       */
+      attachmentTokens: pendingFiles.map((f) => f.token),
     }
 
+    const attached = pendingFiles.length > 0 ? ` 파일 ${String(pendingFiles.length)}건을 첨부했습니다.` : ''
     if (translator) {
       await updateTranslator.mutateAsync({ id: translator.id, input })
-      onSaved(`${name} 번역가 정보를 수정했습니다.`)
+      onSaved(`${name} 번역가 정보를 수정했습니다.${attached}`)
     } else {
       const created = await createTranslator.mutateAsync(input)
-      onSaved(`${name} 번역가를 등록했습니다. (코드: ${created.tranCode})`)
+      onSaved(`${name} 번역가를 등록했습니다. (코드: ${created.tranCode})${attached}`)
     }
     onClose()
   }
@@ -141,7 +171,13 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
             type="button"
             className={`${ui.btn} ${ui.btnPrimary}`}
             onClick={() => void onSubmit()}
-            disabled={pending || form.tranName.trim().length === 0 || form.tranIctax.trim().length === 0}
+            disabled={
+              pending ||
+              form.tranName.trim().length === 0 ||
+              form.tranIctax.trim().length === 0 ||
+              /* 0~100 밖의 가중치는 DB 의 CHECK 에 걸린다(db/054) — 저장을 눌러 보고 알 일이 아니다. */
+              catWeightsBad
+            }
             title={form.tranIctax.trim().length === 0 ? '원천징수를 입력해야 저장할 수 있습니다' : undefined}
           >
             {pending ? '저장 중…' : '저장'}
@@ -245,18 +281,22 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
 
         <div className={ui.field}>
           <label className={ui.label} htmlFor="tran-workcon">
-            작업 조건
+            근무형태
           </label>
           {/*
-           * `tran_work_con` 은 작업 종류 도메인을 참조한다 — 라벨이 '작업 조건' 이라 다른
-           * 것처럼 읽히지만, 이 번역가가 맡는 작업의 종류(번역/감수/DTP)를 담는 칸이다.
+           * 레거시 `TRAN_WORK_CON` 은 '근무형태' — 프리랜서/인하우스/번역업체 — 다
+           * (2026-12-18 레거시 폼 확인, db/053).
+           *
+           * 여기는 작업 종류 도메인(WORK: 번역/감수/DTP)을 물어 왔다. 둘은 다른 질문이고,
+           * 틀린 쪽이 더 나쁘게 작동했다: 옮겨 온 '프리랜서' 는 WORK 목록에 없으므로 드롭다운이
+           * 빈 칸으로 그려지고, 다른 칸만 고치고 저장해도 그 값이 지워진다.
            */}
           <CodeSelect
             id="tran-workcon"
-            domain={CODE_DOMAIN.WORK}
+            domain={CODE_DOMAIN.WORKC}
             value={form.tranWorkCon}
             onChange={(v) => set('tranWorkCon', v)}
-            hint="주로 맡는 작업 종류입니다."
+            hint="프리랜서 / 인하우스 / 번역업체."
           />
         </div>
 
@@ -306,15 +346,46 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
 
         <div className={ui.field}>
           <label className={ui.label} htmlFor="tran-calc">
-            정산 기준
+            계산방법
           </label>
-          <input
+          {/*
+           * 레거시 `TRAN_CALC` 는 절삭계산·반올림계산 **둘 중 하나**인 라디오다(db/053).
+           * 자유 입력('출발어 기준 / 도착어 기준 등')은 다른 질문이었다.
+           *
+           * 그래도 `<select>` 가 아니라 목록 + 직접입력으로 두는 이유: 옮겨 온 값이 두 가지가
+           * 아닐 수 있고, 모르는 값을 만나면 드롭다운은 그 값을 **지운다**. 아는 값은 고르고,
+           * 모르는 값은 남긴다.
+           */}
+          <select
             id="tran-calc"
-            className={ui.input}
-            value={form.tranCalc}
-            onChange={(e) => set('tranCalc', e.target.value)}
-            placeholder="출발어 기준 / 도착어 기준 등"
-          />
+            className={ui.select}
+            value={
+              !form.tranCalc || CALC_CHOICES.some((c) => c.value === form.tranCalc)
+                ? form.tranCalc
+                : CALC_CUSTOM
+            }
+            onChange={(e) => {
+              const v = e.target.value
+              set('tranCalc', v === CALC_CUSTOM ? '' : v)
+            }}
+          >
+            <option value="">선택 없음</option>
+            {CALC_CHOICES.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+            <option value={CALC_CUSTOM}>{CALC_CUSTOM}</option>
+          </select>
+          {form.tranCalc && !CALC_CHOICES.some((c) => c.value === form.tranCalc) ? (
+            <input
+              className={ui.input}
+              style={{ marginTop: 4 }}
+              aria-label="계산방법 직접입력"
+              value={form.tranCalc}
+              onChange={(e) => set('tranCalc', e.target.value)}
+            />
+          ) : null}
         </div>
 
         <div className={ui.field}>
@@ -358,11 +429,14 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
         </div>
 
         {/*
-         * 원천징수는 텍스트다.
+         * 원천징수는 텍스트다 — **세율이 맞다**(2026-12-18 레거시 폼 확인).
          *
-         * 레거시 값이 세율(3.3)인지 소득 구분 코드인지 아직 확인되지 않았다. 숫자 칸으로 만들면
-         * 코드였을 때 입력이 막히고, 세율이었을 때는 `3.3` 이 `3` 으로 잘린다. 확인된 뒤에
-         * 바꾸는 쪽이 지금 추측하는 쪽보다 싸다.
+         * 여기 적혀 있던 "세율인지 소득 구분 코드인지 알 수 없다" 는 이제 답이 나왔다. 레거시
+         * '사업소득세' 는 0 / 3.3 / 8.8 / 10 / -10 다섯 중 하나를 고르는 드롭다운이고, 표본
+         * 열넷 중 열셋이 3.3 이었다. 그래서 그 다섯을 목록으로 준다.
+         *
+         * 그래도 칼럼과 입력은 텍스트로 둔다. 숫자 칸이면 `-10` 과 `3.3` 이 각각 다른 이유로
+         * 깨지고, 다섯에 없는 값이 옮겨 와 있을 때 드롭다운만 있으면 그 값이 지워진다.
          */}
         <div className={ui.field}>
           <label className={`${ui.label} ${ui.required}`} htmlFor="tran-ictax">
@@ -371,11 +445,18 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
           <input
             id="tran-ictax"
             className={ui.input}
+            list="tran-ictax-rates"
             value={form.tranIctax}
             onChange={(e) => set('tranIctax', e.target.value)}
             placeholder="3.3"
             required
           />
+          <datalist id="tran-ictax-rates">
+            {ICTAX_RATES.map((r) => (
+              <option key={r} value={r} />
+            ))}
+          </datalist>
+          <span className={ui.hint}>레거시 값: {ICTAX_RATES.join(' · ')}</span>
         </div>
 
         <div className={ui.field}>
@@ -423,19 +504,22 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
           <DateTextInput id="tran-regday" value={form.tranRegDay} onChange={(v) => set('tranRegDay', v)} />
         </div>
 
-        <div className={ui.fieldWide}>
+        {/*
+          * 메신저 아이디 한 줄이다(db/053). '배정 시 참고사항' 이라는 메모 칸이던 동안에는
+          * 세 줄짜리 textarea 가 맞았지만, 아이디는 이메일·전화와 같은 한 줄이다.
+          */}
+        <div className={ui.field}>
           <label className={ui.label} htmlFor="tran-msg">
-            배정 시 참고사항
+            메신저
           </label>
-          <textarea
+          <input
             id="tran-msg"
-            className={ui.textarea}
-            rows={3}
+            className={ui.input}
             value={form.tranMsg}
             onChange={(e) => set('tranMsg', e.target.value)}
-            placeholder="가능 시간대, 품질 주의사항 등"
+            placeholder="카카오톡 / Skype / WeChat 아이디 등"
           />
-          <span className={ui.hint}>PO 를 배정하는 담당자가 이 내용을 먼저 봅니다.</span>
+          <span className={ui.hint}>연락이 닿는 메신저 아이디입니다.</span>
         </div>
 
         <div className={ui.fieldWide}>
@@ -453,6 +537,18 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
             </span>
           </label>
         </div>
+
+        <TranslatorCatWeights values={catWeights} onChange={setCatWeights} disabled={pending} />
+
+        <TranslatorFiles
+          translatorId={translator?.id}
+          pending={pendingFiles}
+          onPendingChange={(next) => {
+            setDirty(true)
+            setPendingFiles(next)
+          }}
+          disabled={pending}
+        />
 
         <div className={ui.fieldWide}>
           <label className={ui.check}>
@@ -474,6 +570,28 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
     </Modal>
   )
 }
+
+/**
+ * 계산방법 (레거시 TRAN_CALC, db/053·054).
+ *
+ * **저장되는 값은 'A' / 'B' 다.** 레거시 라디오의 value 가 그렇고(A=절삭계산, B=반올림계산),
+ * 운영 데이터도 그 글자를 담고 있다(팀장님 2026-12-18 조회). 화면에는 한글을 보여 주되 저장은
+ * 레거시 글자로 한다 — 한글을 저장하면 같은 칼럼에 'A' 와 '절삭계산' 이 섞인다.
+ *
+ * '직접입력' 을 함께 두는 이유: 드롭다운만 두면 둘에 없는 값을 가진 행을 열었을 때 그 값이
+ * 조용히 지워진다.
+ */
+const CALC_CHOICES = [
+  { value: 'A', label: '절삭계산' },
+  { value: 'B', label: '반올림계산' },
+] as const
+const CALC_CUSTOM = '직접입력'
+
+/**
+ * 사업소득세 세율 (레거시 TRAN_ICTAX, db/053). 고르게는 하되 막지는 않는다 — `<datalist>` 라
+ * 다섯 중에 없는 값도 그대로 적을 수 있다. `-10` 은 레거시에 실제로 있는 값이다.
+ */
+const ICTAX_RATES = ['0', '3.3', '8.8', '10', '-10'] as const
 
 /** 지급 방법 드롭다운 항목 (팀장님 2026-12-17) — 값은 그대로 translator.tran_give 에 글자로 저장한다. */
 const GIVE_CHOICES = ['계좌이체', 'Paypal'] as const

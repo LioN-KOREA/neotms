@@ -816,6 +816,11 @@ export interface TranslatorRow {
   updatedAt: string | null
   /** 단가표의 언어쌍 코드 — `출발>도착` 을 쉼표로 (PO 번역가 추천에 보인다). */
   tranLangs?: string | null
+  /**
+   * CAT 가중치 일곱 구간 (레거시 TRAN_CAT_0..6). 정해 둔 것이 없으면 `null` 이다 — 0 일곱 개와
+   * 다르다. PO 등록 창이 이 값을 기본 가중치로 쓴다.
+   */
+  catWeights?: number[] | null
 }
 
 export interface TranslatorInput {
@@ -838,6 +843,15 @@ export interface TranslatorInput {
   tranPaypal?: string | null
   tranRegDay?: string | null
   active?: boolean | null
+  /** 올렸지만 아직 이 번역가에게 붙지 않은 파일들의 토큰. 저장할 때 서버가 붙인다. */
+  attachmentTokens?: string[]
+  /**
+   * CAT 가중치 일곱 구간, `CAT_BANDS` 순서 (레거시 TRAN_CAT_0..6).
+   *
+   * **빼면 건드리지 않는다.** 0 일곱 개는 "전부 공짜" 라는 진짜 지시이므로, 안 보내는 것과
+   * 0 을 보내는 것은 다르다.
+   */
+  catWeights?: number[]
 }
 
 /* -------------------------------------------------------------------------- */
@@ -1387,6 +1401,25 @@ export type JobUpdate = Omit<JobInput, 'projectId'>
 /* -------------------------------------------------------------------------- */
 /* 발주(PO) — 원가                                                             */
 /* -------------------------------------------------------------------------- */
+
+/** 번역가에게 붙여 둔 파일 한 개 (레거시 파일첨부, TRAN_FILE_1..5). */
+export interface TranslatorFileRow {
+  id: string
+  /** 표시 순서. 저장할 때 서버가 지금 있는 것 다음 번호로 매긴다. */
+  seq: number
+  fileName: string
+  contentType: string | null
+  byteSize: number | null
+  uploadedAt: string | null
+}
+
+/** 번역가 파일 등록. `translatorId` 는 신규 등록 창에서 아직 없을 수 있다. */
+export interface TranslatorFileUploadInput {
+  translatorId?: string
+  fileName: string
+  contentType: string
+  sizeBytes: number
+}
 
 export interface PurchaseOrderRow {
   id: string

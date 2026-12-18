@@ -4,17 +4,56 @@
  *
  * - 구간: 반복 / 100% / 95% / 85% / 75% / 50% / 일치없음
  * - 소계 = 단어 × 가중치(%) 를 소수 첫째 자리에서 반올림한 정수, 합계 = 소계의 합
- * - 가중치는 고칠 수 없다. 기본값 하나, 번역가 '[거래처] Taijia' 만 예외.
+ * - 가중치는 이 표에서 고칠 수 없다. 번역가에게 저장된 값을 쓴다(db/054, 번역가 등록 창의
+ *   'CAT 가중치'). 정해 둔 것이 없으면 **전부 0** 이다 — '[거래처] Taijia' 만 예외다.
  */
 
 export const CAT_BANDS = ['반복', '100%', '95%', '85%', '75%', '50%', '일치없음'] as const
 
-export const DEFAULT_CAT_WEIGHTS: readonly number[] = [10, 0, 30, 30, 30, 30, 100]
-/** 번역가 '[거래처] Taijia' 의 가중치. */
+/**
+ * 가중치를 정해 두지 않은 번역가의 값 — **전부 0** (팀장님 2026-12-18).
+ *
+ * 한동안 `[10, 0, 30, 30, 30, 30, 100]` 이 여기 박혀 있었고, 그건 기본값이 아니라 **번역가 한
+ * 명의 설정**이었다. 레거시를 조회했을 때 그 숫자를 가진 행이 보였던 것은 그 사람의 값이기
+ * 때문이고, 그걸 모두의 기본값으로 읽은 것이 잘못이었다.
+ *
+ * 0 이면 CAT 합계가 0 이 된다. 그게 맞다 — 가중치를 정하지 않은 번역가에게 남의 할인표를 조용히
+ * 적용하는 것보다, 물량이 0 으로 나와서 "이 번역가의 가중치를 먼저 정하라" 고 드러나는 쪽이 낫다.
+ * PO 등록 창이 그 상태를 글로도 알려 준다.
+ */
+export const DEFAULT_CAT_WEIGHTS: readonly number[] = [0, 0, 0, 0, 0, 0, 0]
+
+/**
+ * 번역가 '[거래처] Taijia' 의 가중치.
+ *
+ * 이것도 **한 사람의 설정이 코드에 박혀 있는 것**이고, 위와 같은 잘못이다. 제자리는
+ * `translator_cat_tool` 이다(db/054). 지금 지우지 않는 이유는 지우는 순간 이 거래처의 PO 물량이
+ * 0 이 되기 때문이고, 그 값을 DB 에 넣은 뒤에 지워야 한다.
+ */
 export const TAIJIA_CAT_WEIGHTS: readonly number[] = [10, 0, 30, 60, 60, 100, 100]
 
-/** 번역가 이름에 맞는 가중치. 띄어쓰기·대소문자는 보지 않는다. */
-export function catWeightsFor(translatorName: string | null | undefined): readonly number[] {
+/** 가중치가 하나도 정해지지 않았는가 — PO 등록 창이 이걸로 안내문을 띄운다. */
+export function catWeightsUnset(weights: readonly number[]): boolean {
+  return weights.every((w) => w === 0)
+}
+
+/**
+ * 이 번역가에게 쓸 가중치.
+ *
+ * **번역가에게 저장된 값이 먼저다**(`translator_cat_tool`, db/054 — 레거시 TRAN_CAT_0..6).
+ * 그 전에는 저장할 곳이 없어서 이름으로 구분했고, 그래서 Taijia 한 곳만 예외로 박혀 있었다.
+ * 이제는 번역가 등록 창에서 정할 수 있으므로 저장된 값이 있으면 그것을 쓴다.
+ *
+ * 이름으로 고르는 길은 `[거래처] Taijia` 하나 때문에 남아 있다 — `TAIJIA_CAT_WEIGHTS` 주석 참고.
+ *
+ * 저장된 값이 일곱 개가 아니면 쓰지 않는다. 일곱 칸은 자리로 뜻이 정해지므로, 여섯 개를 그대로
+ * 쓰면 '일치없음' 자리에 '50%' 의 값이 들어간다.
+ */
+export function catWeightsFor(
+  translatorName: string | null | undefined,
+  stored?: readonly number[] | null,
+): readonly number[] {
+  if (stored && stored.length === CAT_BANDS.length) return stored
   const key = (translatorName ?? '').replace(/\s+/g, '').toLowerCase()
   return key === '[거래처]taijia' ? TAIJIA_CAT_WEIGHTS : DEFAULT_CAT_WEIGHTS
 }

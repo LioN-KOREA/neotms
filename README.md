@@ -1964,6 +1964,103 @@ put it on somebody's list of invoices to pay.
 > rather than having the caller pull a document number out of its Korean success sentence — that
 > sentence is prose for a person, and rewording it would quietly break the summary.
 
+### 6.13 번역가 등록 — what the legacy form actually asks
+
+The console's 번역가 form was compared field by field against the legacy one
+(`m4/tran/tranForm.asp`) on 2026-12-18. Every legacy field already had a column: **no DDL was
+needed**, and db/053 only seeds code values and corrects comments. What was wrong was meaning —
+four columns were wired to a different question than the one legacy asks:
+
+| column | legacy | was | now |
+|---|---|---|---|
+| `tran_work_con` | 근무형태 | "작업 조건", bound to WORK (번역/감수/DTP) | 근무형태, bound to WORKC |
+| `tran_calc` | 계산방법 | "정산 기준", free text | 절삭계산 / 반올림계산 + 직접입력 |
+| `tran_msg` | 메신저 | "배정 시 참고사항", a PM memo | 메신저, one line |
+| `tran_ictax` | 사업소득세 | free text, meaning unknown | the five legacy rates, suggested not enforced |
+
+The `tran_work_con` one was not cosmetic. A migrated 프리랜서 is not in the WORK list, so the
+dropdown drew **blank** — and saving any other field on that translator wrote the blank back.
+
+**`tran_give` was deliberately left alone.** Legacy 지급방법 is a payment *term* (2주(국내) /
+1달(해외거주)), but the console's 계좌이체 / Paypal / 직접입력 with 원천징수 auto-filled is
+`39f7b7f` (2026-12-17) — a decision, not an ETL leftover. Matching legacy there would have deleted
+a feature from the day before. The cost is that one column now holds two kinds of value depending on
+whether the row came from the ETL or from the console; if the payment term is wanted back it needs
+a column of its own.
+
+> **`TRAN_CAT_0..TRAN_CAT_6` are not CAT tools.** `001_schemas.sql` described them as a tool list
+> and told the ETL to pivot them into `translator_cat_tool` rows resolved against `cat_tool`. They
+> are the seven CAT fuzzy-match bands (Repetitions / 100% / 95~99% / 85~94% / 75~84% / 50~74% / No
+> Match) holding per-translator discount **weights**; that pivot turns seven percentages into
+> nonsense. The legacy CAT tool is `TRAN_UPRO`. db/053 corrects the comment. No columns were added
+> for the weights at first, on a 14-row sample that showed zeroes everywhere — **that was wrong**,
+> the sample missed them. They are in use; see 'CAT 가중치' below and db/054.
+
+#### CAT 가중치 — the seven fuzzy-match bands, per translator
+
+`TRAN_CAT_0..TRAN_CAT_6` **are used.** An earlier note here said they were not, on a 14-row sample
+that happened to miss every translator who has them.
+
+**There is no house discount schedule.** `catMath.ts` carried
+`DEFAULT_CAT_WEIGHTS = [10, 0, 30, 30, 30, 30, 100]` and applied it to every translator who had no
+weights of their own. Those numbers were never a default — they are one translator's settings, which
+is why a live row carries exactly them. Applying them to everybody priced other people's POs off a
+schedule nobody had agreed to, and did it silently, because a plausible total looks like a correct
+one. The default is now all zeroes (팀장님 2026-12-18): nothing configured means nothing applied.
+
+A consequence worth knowing: a PO for a translator with no weights shows 물량 0 however many words
+are typed. That is the intended signal — "configure this translator first" — and the PO form says so
+in words, because otherwise it reads as a broken form.
+
+`translator_cat_tool` now holds them (db/054). That table was created for these seven columns on
+the belief that they were a list of CAT tools; it had never been written to — nothing referenced it
+and its `cat_tool_id` was `NOT NULL` against an unseeded `cat_tool`, so an insert was impossible —
+so db/054 rewrites its shape rather than adding a second table. The migration **counts the rows
+first and refuses** if any exist, because it drops a column on the premise that nobody used it.
+
+Columns are named for their band (`cat_rep`, `cat_100`, `cat_95`, …) rather than numbered.
+`TRAN_CAT_0..6` being meaningless numbers is precisely how they came to be misread.
+
+> **Explicit zeroes must survive the fallback.** `[0,0,0,0,0,0,0]` is falsy-looking in every way a
+> careless check would test, so a `.some(Boolean)` or `w || FALLBACK` discards it. For `[거래처]
+> Taijia` — the one name still hard-coded — that would mean the hard-coded schedule overriding what
+> somebody deliberately set to zero in the console.
+
+The PO form now reads the selected translator's weights instead of matching on their name. One
+name-match survives: `[거래처] Taijia`. That is the **same mistake** as the default was — one
+account's rates living in code — and it belongs in `translator_cat_tool`. It is still there only
+because deleting it today would take that account's PO volumes to zero; the order is to put the
+weights in the database first, then delete `TAIJIA_CAT_WEIGHTS`. Because the weights arrive from a second fetch, the PO
+form recomputes the CAT total when they land, or the weight row and the total shown would disagree.
+
+**계산방법 is stored as `A` / `B`**, not as Korean text — those are the legacy radio values
+(A = 절삭계산, B = 반올림계산) and what the live rows contain. The console shows the Korean label and
+writes the letter, so the column holds one vocabulary.
+
+#### 파일첨부 — files held against a translator
+
+Legacy `TRAN_FILE_1..TRAN_FILE_5`. `translator_file` already existed and already had the right
+shape, so this is API and UI only.
+
+The same presigned-upload pattern as the PO mail and 품의 attachments — the browser PUTs straight to
+S3 and the server only ever sees a token — with three differences that matter:
+
+* **The object is permanent.** It lands under `translator/`, and `NeotmsStorage` expires `tmp/` and
+  `po-request/` **by prefix** with no catch-all rule, so nothing deletes it. That is permanence by
+  the *absence* of a rule, which is fragile, so a test asserts that every expiry rule on that bucket
+  names a prefix. An unscoped rule added later would delete signed NDAs.
+* **The upload has no owner yet.** Legacy attaches files on the registration screen, where the
+  translator has no id — it is decided by the save, after every upload has finished. So
+  `translatorId` is optional on the register call and the token is the owner until the save binds it.
+* **Files are resolved before the row is written.** Everything that can be wrong with an attachment
+  is knowable without touching the database, so a bad token refuses the whole save with nothing
+  created. The other order leaves a translator saved and their CV missing, with no way to tell which
+  half happened.
+
+Removing a file deletes the row and **not** the S3 object, which is what `translator_file`'s own
+comment in db/001 calls for: a delete is one click, the object may be the only copy of a signed
+document, and versioning is enabled only on the retained bucket.
+
 ### 6.3 `003_access_control.sql` — moving a live database to named permissions
 
 The only file in `db/` that changes an existing database rather than building a new one, and the

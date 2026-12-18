@@ -126,6 +126,7 @@ import {
   StaffAdminUpdateSchema,
   TranslatorCreateSchema,
   TranslatorUpdateSchema,
+  TranslatorFileUploadSchema,
 } from "./neotms.schemas.js";
 import {
   addCustomerContact,
@@ -142,6 +143,11 @@ import {
   listTranslators,
   updateTranslator,
 } from "./translators/NeotmsTranslatorManager.js";
+import {
+  deleteTranslatorFile,
+  downloadTranslatorFile,
+  listTranslatorFiles,
+} from "./translators/NeotmsTranslatorFiles.js";
 import {
   createProject,
   deleteProject,
@@ -302,7 +308,11 @@ import {
 import { listFxRates } from "./fx/NeotmsFxRateManager.js";
 import { listRoles, listStaff, listStaffHistory, updateStaff } from "./staff/NeotmsStaffAdminManager.js";
 import { listAssignableStaff } from "./staff/NeotmsAssignableManager.js";
-import { createUpload, resolveDownload } from "./attachments/NeotmsAttachmentManager.js";
+import {
+  createTranslatorFileUpload,
+  createUpload,
+  resolveDownload,
+} from "./attachments/NeotmsAttachmentManager.js";
 import { sendPoRequestMail } from "./purchase-orders/NeotmsPoRequestMailManager.js";
 import { getMailSignature, setMailSignatureNameEng } from "./profile/NeotmsMailSignature.js";
 import { getBadges } from "./profile/NeotmsBadges.js";
@@ -517,6 +527,46 @@ const handleUpdateTranslator: RRHandler = async (request) => {
   if (!id) return NOT_A_RECORD_ID;
   const parsed = parseBody(TranslatorUpdateSchema, request.body);
   return parsed.ok ? updateTranslator(id, parsed.value, writeContext(request)) : parsed.response;
+};
+
+/**
+ * 번역가 파일첨부 (legacy TRAN_FILE_1..5).
+ *
+ * `:id` is the translator and the files hang off it, so the translator id is part of every path
+ * rather than the file id standing alone. That is not tidiness: `deleteTranslatorFile` and
+ * `downloadTranslatorFile` both match on BOTH ids, so a file id guessed or copied from another
+ * translator's list resolves to nothing instead of to somebody else's NDA.
+ */
+const handleListTranslatorFiles: RRHandler = async (request) => {
+  const id = recordId(request);
+  return id ? listTranslatorFiles(id) : NOT_A_RECORD_ID;
+};
+
+const handleCreateTranslatorFileUpload: RRHandler = async (request) => {
+  const parsed = parseBody(TranslatorFileUploadSchema, request.body);
+  return parsed.ok ? createTranslatorFileUpload(callerOf(request), parsed.value) : parsed.response;
+};
+
+/**
+ * Answers with the presigned URL as JSON, NOT with a 302 like `handleDownloadAttachment`.
+ *
+ * The difference is the gate. That route is `publicRoute` - its token IS its authentication, so a
+ * browser can follow a bare link to it. This one is behind TRANSLATOR_READ, and a link the browser
+ * follows on its own carries no `Authorization` header; it would answer 401 whoever clicked it.
+ * So the console asks for the URL with its token and then goes to the URL it gets back.
+ */
+const handleDownloadTranslatorFile: RRHandler = async (request) => {
+  const id = recordId(request);
+  const fileId = request.pathParams?.["fileId"];
+  if (!id || !fileId) return NOT_A_RECORD_ID;
+  return downloadTranslatorFile(id, fileId);
+};
+
+const handleDeleteTranslatorFile: RRHandler = async (request) => {
+  const id = recordId(request);
+  const fileId = request.pathParams?.["fileId"];
+  if (!id || !fileId) return NOT_A_RECORD_ID;
+  return deleteTranslatorFile(callerOf(request), id, fileId);
 };
 
 const handleDeleteTranslator: RRHandler = async (request) => {
@@ -1669,6 +1719,7 @@ const ATTACHMENTS = "/api/v0/attachments";
 const ATTACHMENT_UPLOADS = "/api/v0/attachments/uploads";
 /** 품의 첨부파일 등록. A path of its own so the route table can gate it separately - see the route. */
 const DOCUMENT_ATTACHMENT_UPLOADS = "/api/v0/attachments/document-uploads";
+const TRANSLATOR_FILE_UPLOADS = "/api/v0/attachments/translator-uploads";
 const RECENT_SEARCHES = "/api/v0/me/recent-searches";
 /**
  * The caller's own Hiworks sign-in. Singular on purpose - a person has one.
@@ -1753,6 +1804,14 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${TRANSLATORS}/:id`, method: "GET", handler: handleGetTranslator, permission: NEOTMS_PERMISSION_TRANSLATOR_READ },
   { path: `${TRANSLATORS}/:id`, method: "PATCH", handler: handleUpdateTranslator, permission: NEOTMS_PERMISSION_TRANSLATOR_UPDATE },
   { path: `${TRANSLATORS}/:id`, method: "DELETE", handler: handleDeleteTranslator, permission: NEOTMS_PERMISSION_TRANSLATOR_DELETE },
+  /*
+   * 파일첨부. Reading a translator's files is reading the translator, and attaching or removing one
+   * is editing them - so these carry the TRANSLATOR permissions rather than a set of their own. A
+   * CV and an NDA are exactly as sensitive as the record they hang off.
+   */
+  { path: `${TRANSLATORS}/:id/files`, method: "GET", handler: handleListTranslatorFiles, permission: NEOTMS_PERMISSION_TRANSLATOR_READ },
+  { path: `${TRANSLATORS}/:id/files/:fileId`, method: "GET", handler: handleDownloadTranslatorFile, permission: NEOTMS_PERMISSION_TRANSLATOR_READ },
+  { path: `${TRANSLATORS}/:id/files/:fileId`, method: "DELETE", handler: handleDeleteTranslatorFile, permission: NEOTMS_PERMISSION_TRANSLATOR_UPDATE },
 
   // -- Projects -------------------------------------------------------------
   { path: PROJECTS, method: "GET", handler: handleListProjects, permission: NEOTMS_PERMISSION_PROJECT_READ },
@@ -1979,6 +2038,12 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
    * is that the upload is gated exactly as the thing it feeds - see the 품의 routes below.
    */
   { path: DOCUMENT_ATTACHMENT_UPLOADS, method: "POST", handler: handleCreateDocumentAttachmentUpload, anyPermission: [NEOTMS_PERMISSION_PO_READ, NEOTMS_PERMISSION_INVOICE_READ] },
+  /*
+   * Registering a translator file. CREATE rather than UPDATE because the registration form uploads
+   * before the translator exists - gating it on UPDATE would mean whoever may add a translator
+   * could not attach the CV they were given with them.
+   */
+  { path: TRANSLATOR_FILE_UPLOADS, method: "POST", handler: handleCreateTranslatorFileUpload, anyPermission: [NEOTMS_PERMISSION_TRANSLATOR_CREATE, NEOTMS_PERMISSION_TRANSLATOR_UPDATE] },
   { path: `${ATTACHMENTS}/:token`, method: "GET", handler: handleDownloadAttachment, publicRoute: true },
 
   // -- Recent searches (the caller's own) -----------------------------------

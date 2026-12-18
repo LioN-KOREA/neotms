@@ -204,6 +204,26 @@ export const WORK_CODES: readonly CodeOption[] = [
 ]
 
 /**
+ * 근무형태. **db/053_translator_legacy_fields.sql 의 WORKC 블록과 값이 같아야 한다** —
+ * `UNIT_CODES` 주석 참고.
+ *
+ * 번역가가 **어떤 자격으로 일하는가**다. 이 번역가가 맡는 작업의 종류(`WORK_CODES`: 번역/감수/
+ * DTP)와 다른 질문이고, 번역가 화면은 한동안 둘을 바꿔 묻고 있었다 — 레거시 `TRAN_WORK_CON` 에는
+ * 프리랜서·번역업체가 들어 있는데 화면은 작업 종류를 물었으므로, 옮겨 온 값은 고를 수 없는 값이
+ * 되어 화면에서 사라졌다(2026-12-18 레거시 폼 확인).
+ */
+export const WORKCON_CODES: readonly CodeOption[] = [
+  /*
+   * 코드값은 **레거시 코드 그대로** `WORKC_000001..3` 이다. 한글을 코드로 쓰면 안 된다 —
+   * `translator.tran_work_con` 은 `sys_code` 를 가리키는 외래키이고, db/053 이 넣는 코드값이
+   * 이 세 글자다. 한글을 저장하면 외래키 위반으로 저장 자체가 막힌다. 보이는 글은 label 이다.
+   */
+  opt('WORKC_000001', '프리랜서'),
+  opt('WORKC_000002', '인하우스'),
+  opt('WORKC_000003', '번역업체'),
+]
+
+/**
  * 업무 구분. **db/011_job_types.sql 의 JOBTYPE 블록과 값이 같아야 한다** — `UNIT_CODES` 주석 참고.
  *
  * 다른 하드코딩 목록들보다 어긋났을 때의 피해가 크다. 업무 구분은 어느 상세 테이블에 출발어·도착어
@@ -330,6 +350,8 @@ export const CODE_DOMAIN = {
   PRJCAT: 'PRJCAT',
   /** 작업 종류. */
   WORK: 'WORK',
+  /** 근무형태 — 프리랜서/인하우스/번역업체. `WORKCON_CODES` 주석 참고. */
+  WORKC: 'WORKC',
   /** 단가 단위. */
   UNIT: 'UNIT',
   /** 언어. 출발어·도착어 모두 이 도메인에서 고른다. */
@@ -363,6 +385,7 @@ export const CODE_DOMAIN_LABELS: Readonly<Record<CodeDomainId, string>> = {
   FIELD: '분야',
   PRJCAT: '프로젝트 분야',
   WORK: '작업 종류',
+  WORKC: '근무형태',
   UNIT: '단가 단위',
   LANG: '언어',
   UPRO: '사용 프로그램',
@@ -373,6 +396,11 @@ export const CODE_DOMAIN_LABELS: Readonly<Record<CodeDomainId, string>> = {
 /** 서버가 그 도메인에 대해 아무 행도 주지 않았을 때 쓰는 대비책. 없는 도메인은 빈 목록이다. */
 const CODE_FALLBACKS: Readonly<Partial<Record<CodeDomainId, readonly CodeOption[]>>> = {
   WORK: WORK_CODES,
+  /*
+   * 번역가 등록은 근무형태 없이도 되지만, 목록이 비면 **옮겨 온 값이 화면에서 사라진다** —
+   * 프리랜서로 등록된 번역가를 열었을 때 빈 칸이 보이고, 그대로 저장하면 값이 지워진다.
+   */
+  WORKC: WORKCON_CODES,
   UNIT: UNIT_CODES,
   // 작업을 등록하는 데 반드시 필요한 도메인만 여기 둔다 — `JOBTYPE_CODES` 주석 참고.
   JOBTYPE: JOBTYPE_CODES,

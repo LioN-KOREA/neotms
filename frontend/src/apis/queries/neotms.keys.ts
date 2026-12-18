@@ -64,6 +64,8 @@ export const neotmsKeys = {
   translators: ['translators'] as const,
   translatorList: (query: unknown) => ['translators', 'list', query] as const,
   translator: (id: string) => ['translators', 'detail', id] as const,
+  /** 번역가에게 붙어 있는 파일 목록. 번역가 상세 아래에 두어 번역가가 바뀌면 같이 버려진다. */
+  translatorFiles: (id: string) => ['translators', 'detail', id, 'files'] as const,
 
   /**
    * The assignee pickers' lists, one key per attribute.

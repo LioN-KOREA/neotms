@@ -218,12 +218,23 @@ describe("PO form — CAT table, pickers, finance-only fields", () => {
     expect(m.catSubtotal(125, 30)).toBe(38);
     expect(m.catSubtotal(1000, 10)).toBe(100);
     expect(m.catSubtotal(null, 30)).toBe(0);
-    expect(m.catTotal([100, 200, 125, 0, null, 10, 50], m.DEFAULT_CAT_WEIGHTS)).toBe(10 + 0 + 38 + 0 + 0 + 3 + 50);
+    /*
+     * Explicit weights, not DEFAULT_CAT_WEIGHTS. This is a test of the arithmetic, and the default
+     * is a policy value - it became all-zero on 2026-12-18, which would have made every expectation
+     * here 0 and the test vacuous without a single assertion changing.
+     */
+    const w = [10, 0, 30, 30, 30, 30, 100];
+    expect(m.catTotal([100, 200, 125, 0, null, 10, 50], w)).toBe(10 + 0 + 38 + 0 + 0 + 3 + 50);
   });
 
-  it("weights are fixed; only [거래처] Taijia differs", async () => {
+  it("a translator with nothing set gets all zeroes; only [거래처] Taijia is hard-coded", async () => {
     const m = await import("../frontend/src/features/purchaseorders/catMath");
-    expect(m.catWeightsFor("홍길동")).toEqual([10, 0, 30, 30, 30, 30, 100]);
+    /*
+     * 팀장님 2026-12-18: there is no house discount schedule. The weights are each translator's
+     * own, so somebody with none configured gets nothing applied rather than inheriting a set of
+     * numbers that turned out to be one translator's settings.
+     */
+    expect(m.catWeightsFor("홍길동")).toEqual([0, 0, 0, 0, 0, 0, 0]);
     expect(m.catWeightsFor("[거래처] Taijia")).toEqual([10, 0, 30, 60, 60, 100, 100]);
     expect(m.catWeightsFor(" [거래처]  taijia ")).toEqual(m.TAIJIA_CAT_WEIGHTS);
   });
@@ -233,11 +244,12 @@ describe("PO form — CAT table, pickers, finance-only fields", () => {
     expect(m.parseCatPaste("1,200\t300\t40\r\n")).toEqual(["1,200", "300", "40"]);
     expect(m.parseCatPaste("10\n20\n30")).toEqual(["10", "20", "30"]);
     expect(m.parseCatPaste("반복\t100%\t95%\n5\t6\t7")).toEqual(["5", "6", "7"]);
-    const d = m.catDetail(["", "", "100", "100", "", "", "50"], m.DEFAULT_CAT_WEIGHTS);
+    const w2 = [10, 0, 30, 30, 30, 30, 100];
+    const d = m.catDetail(["", "", "100", "100", "", "", "50"], w2);
     expect(d?.total).toBe(30 + 30 + 50);
     expect(d?.midWords).toBe(200);
     expect(d?.newWords).toBe(50);
-    expect(m.catDetail(["", "", "", "", "", "", ""], m.DEFAULT_CAT_WEIGHTS)).toBeNull();
+    expect(m.catDetail(["", "", "", "", "", "", ""], w2)).toBeNull();
   });
 
   it("the form hides state and KRW total, gates tax/payment, and saves the table", () => {

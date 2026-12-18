@@ -188,13 +188,19 @@ export const TranslatorCreateSchema = v.object({
   tranName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(300)),
   tranPhone: settable(text(100)),
   tranEmail: settable(text(300)),
-  /** Alternate spellings and romanisations, so the same person is not registered twice. */
+  /**
+   * The translator's 주민등록번호 (resident registration number). Named for its legacy use as a
+   * duplicate-check alias; see db/048 and the column's own comment. PIPA 고유식별정보.
+   */
   tranDup: settable(text(500)),
-  /** The note a PM sees when assigning: availability caveats, quality warnings. */
+  /** The translator's messenger id - KakaoTalk / Skype / WeChat. Legacy 메신저, db/053. */
   tranMsg: settable(text(2000)),
   tranWorkCon: settable(CodeSchema),
   tranCatUse: v.optional(v.boolean()),
-  /** How the fee is computed. Unconstrained text - the legacy value set is unconfirmed. */
+  /**
+   * Rounding rule: 절삭계산 (truncate) or 반올림계산 (round). Legacy 계산방법, db/053. Still
+   * unconstrained text so an unrecognised legacy value loads rather than being refused.
+   */
   tranCalc: settable(text(50)),
   tranUpro: settable(CodeSchema),
   tranField: settable(CodeSchema),
@@ -203,8 +209,12 @@ export const TranslatorCreateSchema = v.object({
   tranCoin: settable(CodeSchema),
   tranGive: settable(text(100)),
   /**
-   * Withholding tax. A STRING, not a number: at `nvarchar(20)` the legacy column could hold either
-   * a rate (3.3) or a classification code, and typing it numeric would reject half the real data.
+   * Withholding tax, as a percentage RATE: 0 / 3.3 / 8.8 / 10 / -10 in legacy, 3.3 on nearly every
+   * row (legacy 사업소득세, confirmed against the form 2026-12-18, db/053).
+   *
+   * Still a STRING, not a number. `-10` and `3.3` each break a numeric column in their own way,
+   * and at `nvarchar(20)` the legacy column could hold anything - typing it numeric would refuse
+   * rows rather than surface them.
    */
   tranIctax: settable(text(50)),
   tranBank: settable(text(200)),
@@ -214,6 +224,32 @@ export const TranslatorCreateSchema = v.object({
   /** When the translator was onboarded. A business fact, distinct from the row's `created_at`. */
   tranRegDay: settable(DateSchema),
   active: v.optional(v.boolean()),
+  /**
+   * Files uploaded from the form but not yet bound to this translator (legacy 파일첨부,
+   * TRAN_FILE_1..5).
+   *
+   * Tokens, not keys and not bytes. The browser has already PUT each file straight to S3; the save
+   * resolves each token and writes the `translator_file` row that makes it permanent. Capped so a
+   * malformed client cannot ask the save to do unbounded work - `MAX_TRANSLATOR_FILES` is the same
+   * number, and the manager checks it again against what the tokens actually resolve to.
+   */
+  /**
+   * CAT 가중치 일곱 구간 (legacy TRAN_CAT_0..6, db/054), in `CAT_BANDS` order.
+   *
+   * Exactly seven or absent - a shorter array would be written into bands by position and silently
+   * shift every weight after the gap. Absent means "leave whatever is stored alone"; an array of
+   * seven zeroes is a real instruction and is stored as given.
+   */
+  catWeights: v.optional(
+    v.pipe(
+      v.array(v.pipe(v.number(), v.minValue(0), v.maxValue(100))),
+      v.length(7),
+    ),
+  ),
+  attachmentTokens: v.optional(
+    v.pipe(v.array(v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200))), v.maxLength(10)),
+    [],
+  ),
 });
 
 export const TranslatorUpdateSchema = v.partial(TranslatorCreateSchema);
@@ -1056,6 +1092,21 @@ export const StaffAdminUpdateSchema = v.partial(
  * 번역본.docx has to survive intact; the S3 KEY is sanitised separately, in the manager, because
  * that is where path separators would do damage.
  */
+/**
+ * Registering a file to be held against a translator (CV, NDA, tax certificate).
+ *
+ * Separate from `AttachmentUploadSchema` because of `translatorId`: it is OPTIONAL here, and that
+ * is the whole difference. A PO attachment always has a PO; a translator attachment is uploaded
+ * from the registration form as often as from the edit one, and during registration there is no
+ * translator yet. See `createTranslatorFileUpload`.
+ */
+export const TranslatorFileUploadSchema = v.object({
+  translatorId: v.optional(IdSchema),
+  fileName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(255)),
+  contentType: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(200)),
+  sizeBytes: v.pipe(v.number(), v.integer(), v.minValue(0)),
+});
+
 export const AttachmentUploadSchema = v.object({
   poId: IdSchema,
   fileName: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(255)),
@@ -1449,6 +1500,7 @@ export const WorkspaceStyleApplySchema = v.object({
 /* -------------------------------------------------------------------------- */
 
 export type AttachmentUploadInput = v.InferOutput<typeof AttachmentUploadSchema>;
+export type TranslatorFileUploadInput = v.InferOutput<typeof TranslatorFileUploadSchema>;
 export type PoRequestMailSend = v.InferOutput<typeof PoRequestMailSchema>;
 export type RecentSearchRecord = v.InferOutput<typeof RecentSearchRecordSchema>;
 export type RecentSearchForget = v.InferOutput<typeof RecentSearchForgetSchema>;

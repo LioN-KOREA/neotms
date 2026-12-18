@@ -14,11 +14,13 @@ import {
 } from "../../utils/PostgresUtils.js";
 import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
 import { readListQuery, sortAlias } from "../NeotmsQuery.js";
-import { created, notFound, ok, runDb, type ListPage } from "../NeotmsResult.js";
+import { badRequest, created, notFound, ok, runDb, type ListPage } from "../NeotmsResult.js";
+import { attachTranslatorFiles, resolveTranslatorFiles } from "./NeotmsTranslatorFiles.js";
 import type { WriteContext } from "../NeotmsWrite.js";
 import type { TranslatorCreate, TranslatorUpdate } from "../neotms.schemas.js";
 import {
   TRANSLATOR_SORTS,
+  TranslatorCatWeightsUpsertOps,
   TranslatorCreateOps,
   TranslatorGetOps,
   TranslatorListOps,
@@ -88,13 +90,41 @@ export async function getTranslator(id: string): Promise<ResponseData<Translator
   });
 }
 
+/**
+ * Write the CAT weights if the save supplied them, and answer with a row that reflects it.
+ *
+ * Two things are deliberate. **Absent means leave them alone** - the weights live in another table
+ * and a PATCH that never mentions them must not clear them, which is the same `undefined` vs `null`
+ * rule the column fields follow. And the returned row is **patched in memory** rather than re-read:
+ * `TranslatorCreateOps` built its row from `RETURNING`, before this write happened, so it still
+ * carries the old weights (or null). Re-reading would be a second round trip to learn something
+ * already known.
+ */
+async function withCatWeights(
+  row: TranslatorRow,
+  weights: readonly number[] | undefined,
+): Promise<TranslatorRow> {
+  if (!weights) return row;
+  await pgExecute(TranslatorCatWeightsUpsertOps(row.id, weights));
+  return { ...row, catWeights: [...weights] };
+}
+
 export async function createTranslator(
   input: TranslatorCreate,
   ctx: WriteContext,
 ): Promise<ResponseData<TranslatorRow | string>> {
+  /*
+   * Attachments are resolved BEFORE the row is written. See `resolveTranslatorFiles`: a bad token
+   * must refuse the whole save, and once the translator exists it is too late to refuse anything.
+   */
+  const files = await resolveTranslatorFiles(input.attachmentTokens ?? []);
+  if ("error" in files) return badRequest(files.error);
+
   return runDb("create translator", async () => {
     const row = (await pgExecute(TranslatorCreateOps(input, ctx))).data;
-    return row ? created(row) : { status: 500, body: "The translator was not created" };
+    if (!row) return { status: 500, body: "The translator was not created" };
+    await attachTranslatorFiles(row.id, files.files);
+    return created(await withCatWeights(row, input.catWeights));
   });
 }
 
@@ -106,9 +136,20 @@ export async function updateTranslator(
   if (Object.keys(input).length === 0) {
     return { status: 400, body: "No editable field was supplied" };
   }
+  const files = await resolveTranslatorFiles(input.attachmentTokens ?? []);
+  if ("error" in files) return badRequest(files.error);
+
   return runDb("update translator", async () => {
+    /*
+     * A body carrying ONLY `attachmentTokens` is a real case - adding a file to a translator whose
+     * details are unchanged - and it still reaches here. `setAssignments` drops the empty column
+     * list and keeps `updated_at = now()`, so the statement stays valid and the row is touched,
+     * which is the right record of what happened.
+     */
     const row = (await pgExecute(TranslatorUpdateOps(id, input, ctx))).data;
-    return row ? ok(row) : notFound("translator");
+    if (!row) return notFound("translator");
+    await attachTranslatorFiles(row.id, files.files);
+    return ok(await withCatWeights(row, input.catWeights));
   });
 }
 
