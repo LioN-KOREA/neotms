@@ -373,10 +373,13 @@ export function CalendarPopup({
   onPick,
   onClose,
   anchor,
+  yearNav = false,
 }: {
   value: string
   onPick: (next: string) => void
   onClose: () => void
+  /** 리포트 전용 단추 구성 «전년 ‹전월 당월 익월› 명년» (팀장님 2026-12-18). */
+  yearNav?: boolean
   /** 달력 아이콘. 가운데 달이 이 아이콘 바로 위나 아래에 오게 띄운다 (팀장님 2026-11-25). */
   anchor: React.RefObject<HTMLElement | null>
 }) {
@@ -461,12 +464,17 @@ export function CalendarPopup({
       }}
     >
       <div className={ui.calendarBar}>
+        {yearNav ? (
+          <button type="button" className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`} onClick={() => move(-12)}>
+            « 전년
+          </button>
+        ) : null}
         <button
           type="button"
           className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
           onClick={() => move(-1)}
         >
-          ‹ 이전
+          {yearNav ? '‹ 전월' : '‹ 이전'}
         </button>
         <button
           type="button"
@@ -476,15 +484,20 @@ export function CalendarPopup({
             setCenter({ year: Number(y), month: Number(m) })
           }}
         >
-          이번달
+          {yearNav ? '당월' : '이번달'}
         </button>
         <button
           type="button"
           className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`}
           onClick={() => move(1)}
         >
-          다음 ›
+          {yearNav ? '익월 ›' : '다음 ›'}
         </button>
+        {yearNav ? (
+          <button type="button" className={`${ui.btn} ${ui.btnGhost} ${ui.btnSm}`} onClick={() => move(12)}>
+            명년 »
+          </button>
+        ) : null}
         <span className={ui.spacer} />
         <button
           type="button"
@@ -568,6 +581,8 @@ interface Props {
   noLabel?: boolean
   /** 단추 줄(오늘 +2 +4 +7)을 날짜 칸 **위**에 둔다 (이월금 등록 내역 검색 줄, 팀장님 2026-12-15). */
   buttonsFirst?: boolean
+  /** 달력 팝오버에 «전년 … 명년» 단추를 더한다 (리포트 전용). */
+  yearNav?: boolean
   /** 시각 칸. 주면 날짜 줄 오른쪽에 붙는다 — 아래 주석 참고. */
   time?: {
     value: string
@@ -641,7 +656,7 @@ const DAY_STEPS = [2, 4, 7] as const
  * 높이에 선다. 넘치지도 겹치지도 않아 오류로는 안 보이고 그냥 어수선해 보인다 — 줄을 마크업이
  * 정하면 두 칸은 모달 폭과 상관없이 같은 모양이 된다.
  */
-export function DateField({ value, onChange, id, label, disabled = false, children, time, quick, quietLabel = false, noButtons = false, noLabel = false, buttonsFirst = false, flash = null }: Props) {
+export function DateField({ yearNav = false, value, onChange, id, label, disabled = false, children, time, quick, quietLabel = false, noButtons = false, noLabel = false, buttonsFirst = false, flash = null }: Props) {
   const [open, setOpen] = useState(false)
   const iconRef = useRef<HTMLButtonElement>(null)
 
@@ -724,6 +739,7 @@ export function DateField({ value, onChange, id, label, disabled = false, childr
         {open && !disabled ? (
           <CalendarPopup
             anchor={iconRef}
+            yearNav={yearNav}
             value={value}
             onPick={(next) => {
               onChange(next)

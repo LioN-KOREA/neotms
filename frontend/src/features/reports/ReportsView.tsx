@@ -340,9 +340,9 @@ export function ReportsView() {
             </label>
             <div className={css.rangeBox}>
             <div className={css.range}>
-              <DateField id="rf-from" label="시작일" noLabel noButtons value={draft.from} onChange={(v) => change('from', v)} />
+              <DateField id="rf-from" label="시작일" noLabel noButtons yearNav value={draft.from} onChange={(v) => change('from', v)} />
               <span aria-hidden="true">~</span>
-              <DateField id="rf-to" label="종료일" noLabel noButtons value={draft.to} onChange={(v) => change('to', v)} />
+              <DateField id="rf-to" label="종료일" noLabel noButtons yearNav value={draft.to} onChange={(v) => change('to', v)} />
             </div>
               <PeriodButtons
                 wide
@@ -404,16 +404,32 @@ export function ReportsView() {
                 <label className={ui.label} htmlFor="rf-customer">
                   고객별 조회
                 </label>
-                <ReportCustomerInput
-                  text={custText}
-                  invalid={custInvalid}
-                  onTextChange={(t) => {
-                    setCustText(t)
-                    setCustInvalid(false)
-                    setQuery(null)
-                  }}
-                  onResolve={setCust}
-                />
+                <div className={css.custRow}>
+                  <ReportCustomerInput
+                    text={custText}
+                    invalid={custInvalid}
+                    onTextChange={(t) => {
+                      setCustText(t)
+                      setCustInvalid(false)
+                      setQuery(null)
+                    }}
+                    onResolve={setCust}
+                  />
+                  <button
+                    type="button"
+                    className={`${ui.btn} ${ui.btnGhost}`}
+                    disabled={!custText}
+                    onClick={() => {
+                      setCustText('')
+                      setCust(null)
+                      setCustInvalid(false)
+                      setQuery(null)
+                    }}
+                  >
+                    비우기
+                  </button>
+                  <span className={css.custHelp}>고객사 란을 비우고 조회하면 다시 회사 전체 기준으로 그래프를 보여줍니다.</span>
+                </div>
                 {custInvalid ? <span className={css.custMsg}>목록의 고객사 이름을 골라 주세요 (Tab 으로 추천 완성).</span> : null}
               </div>
             </>

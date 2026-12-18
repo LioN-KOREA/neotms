@@ -48,3 +48,12 @@
 .custGhost { border: 1px solid transparent; background: #fff; color: #a0a6ad; white-space: pre; overflow: hidden; }
 .custGhostTyped { visibility: hidden; }
 .custMsg { font-size: 11px; color: #e2495e; margin-top: 2px; }
+
+/* 앞 규칙이 공용 `.filterField .input` 에 져서 안 먹던 것 — 날짜 칸·드롭다운 높이를 토글(30px)과 같게 강제 (팀장님 2026-12-18) */
+.bar .range input { height: 30px !important; line-height: 28px !important; }
+.bar select { height: 30px !important; }
+
+/* 고객사 검색란 옆 비우기 단추·회색 설명 (팀장님 2026-12-18) */
+.custRow { display: flex; align-items: center; gap: 8px; }
+.custRow > button { height: 30px !important; margin-top: 0 !important; }
+.custHelp { font-size: 11px; color: #9aa0a6; white-space: nowrap; }
