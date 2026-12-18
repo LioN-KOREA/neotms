@@ -40,7 +40,7 @@ import { MiceDashboardView } from '@/features/micedash/MiceDashboardView'
 import { JobsView } from '@/features/jobs/JobsView'
 import { MaintenanceView } from '@/features/maintenance/MaintenanceView'
 import { MyInfoView } from '@/features/me/MyInfoView'
-import { InvoicePaymentView } from '@/features/payment/InvoicePaymentView'
+import { ExternalInvoiceReviewView } from '@/features/payment/InvoicePaymentView'
 import { PrepaymentsView } from '@/features/prepayments/PrepaymentsView'
 import { BillingRequestsView } from '@/features/payment/BillingRequestsView'
 import { SettlementsView } from '@/features/payment/SettlementsView'
@@ -353,7 +353,7 @@ export const neotmsRouter = createBrowserRouter([
         path: 'payment/invoices',
         element: (
           <RequireMenu permission={NEOTMS_PERMISSION_INVOICE_READ}>
-            <InvoicePaymentView />
+            <ExternalInvoiceReviewView />
           </RequireMenu>
         ),
       },

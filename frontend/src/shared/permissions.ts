@@ -384,8 +384,8 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
     menuId: NeotmsMenuId.PAYMENT,
     readPermission: NEOTMS_PERMISSION_INVOICE_READ,
     path: '/payment/invoices',
-    label: '번역가 인보이스',
-    hint: '인보이스 발행·입금 기록',
+    label: '외부 인보이스 검토',
+    hint: 'PM 이 제출한 외부 인보이스 검토·지급',
     group: 'payment',
   },
   {

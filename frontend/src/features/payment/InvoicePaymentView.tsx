@@ -93,7 +93,7 @@ const DEFAULTS = {
   to: DEFAULT_TO,
 }
 
-export function InvoicePaymentView() {
+export function GeneratedInvoicesTab() {
   const { data: profile } = useProfile()
   const { filters, setFilters, resetFilters, activeCount } = useUrlFilters(FILTER_KEYS)
 
@@ -249,15 +249,12 @@ export function InvoicePaymentView() {
         ) : null}
       </div>
 
-      {/* PM 이 업무 > 인보이스 확인·제출에서 보낸 인보이스 — 경영지원부·시스템관리자 (팀장님 2026-12-07, db/029). */}
-      {mayProcessBilling(profile) ? <SubmittedInvoicesCard me={profile?.staffId} /> : null}
-
       {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
       <ErrorNotice error={removeInvoice.error} />
 
       <div className={ui.card}>
         <div className={ui.cardHeader}>
-          <span>내부 생성 인보이스 검토 ({rows.length}건)</span>
+          <span>생성 인보이스 ({rows.length}건)</span>
           <span className={ui.spacer} />
           <span className={ui.hint}>
             표시된 {cost.counted}건 PO 원가 합계 <Amount value={cost.total} kind="cost" />
@@ -502,6 +499,23 @@ export function InvoicePaymentView() {
       {printing ? (
         <InvoicePrintModal invoice={printing} onClose={() => setPrinting(null)} />
       ) : null}
+    </div>
+  )
+}
+
+/**
+ * 결제 > 외부 인보이스 검토 (팀장님 2026-12-18 — 예전 '번역가 인보이스'). 이 화면에는 PM 이 업무 > 인보이스 확인·제출에서 보낸
+ * 외부 인보이스 표만 남았다. 내부 생성 인보이스 표는 결제 > PO 승인·정산의 [생성 인보이스] 탭으로 옮겼다.
+ */
+export function ExternalInvoiceReviewView() {
+  const { data: profile } = useProfile()
+  return (
+    <div className={ui.page}>
+      {mayProcessBilling(profile) ? (
+        <SubmittedInvoicesCard me={profile?.staffId} />
+      ) : (
+        <ErrorNotice sticky error="외부 인보이스 검토는 경영지원부·시스템관리자만 볼 수 있습니다." />
+      )}
     </div>
   )
 }

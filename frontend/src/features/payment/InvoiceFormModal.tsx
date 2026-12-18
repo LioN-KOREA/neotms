@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react'
 import { useCreateInvoice, useUpdateInvoice } from '@/apis/queries/neotms.mutation'
-import { usePurchaseOrders } from '@/apis/queries/neotms.query'
+import { useProfile, usePurchaseOrders } from '@/apis/queries/neotms.query'
+import { InvoicePrintDoc } from './print/InvoicePrintDoc'
+import { PrintDocModal } from './print/PrintDocModal'
+import { pdfFileName } from './print/exportPdf'
 import {
   codeOptions,
   COIN_CODES,
@@ -251,7 +254,48 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
 
   const loadingPos = addableQuery.isLoading || currentQuery.isLoading
 
+  /*
+   * [미리보기] (팀장님 2026-12-18) — 지금 입력한 값과 고른 PO 로 만든 인보이스 문서를 발행 전에 본다.
+   * 열람 창에서 PDF저장·출력을 하거나 바로 [발행] 할 수 있다. 서버에 저장되지 않은 임시 인보이스라 코드는 아직 없다.
+   */
+  const { data: me } = useProfile()
+  const [previewing, setPreviewing] = useState(false)
+  const draftInvoice = useMemo<InvoiceRow>(() => {
+    const chosen = pos.filter((r) => picked.includes(r.id))
+    const first = chosen[0]
+    return {
+      id: invoice?.id ?? 'draft',
+      invTranCode: invoice?.invTranCode ?? '발행 전 (코드 미부여)',
+      coinCode: form.coinCode.trim() || null,
+      translatorId: translator?.id ?? null,
+      tranName: translator?.title ?? invoice?.tranName ?? null,
+      pmCode: invoice?.pmCode ?? me?.mgrId ?? null,
+      pmName: invoice?.pmName ?? me?.name ?? null,
+      invPmId: invoice?.invPmId ?? me?.staffId ?? null,
+      invDay: form.invDay || null,
+      invSum: toDecimalInput(form.invSum) ?? null,
+      invTax: toDecimalInput(form.invTax) ?? null,
+      invMoPday: form.invMoPday || null,
+      invMoState: form.invMoState.trim() || null,
+      invMoGubun: form.invMoGubun.trim() || null,
+      invMoDay: form.invMoDay || null,
+      invMoSum: toDecimalInput(form.invMoSum) ?? null,
+      invMoTax: toDecimalInput(form.invMoTax) ?? null,
+      invState: form.invState.trim() || null,
+      poCount: chosen.length,
+      poSum: null,
+      poKsum: null,
+      tranEmail: invoice?.tranEmail ?? first?.poTranEmail ?? null,
+      pmEmail: invoice?.pmEmail ?? me?.email ?? null,
+      pmPhone: invoice?.pmPhone ?? me?.phone ?? null,
+      createdAt: invoice?.createdAt ?? null,
+      updatedAt: invoice?.updatedAt ?? null,
+    }
+  }, [invoice, form, translator, pos, picked, me])
+  const previewPos = useMemo(() => pos.filter((r) => picked.includes(r.id)), [pos, picked])
+
   return (
+    <>
     <Modal
       title={
         isEdit
@@ -267,6 +311,15 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
         <>
           <button type="button" className={ui.btn} onClick={onClose} disabled={pending}>
             취소
+          </button>
+          <button
+            type="button"
+            className={ui.btn}
+            onClick={() => setPreviewing(true)}
+            disabled={!translator || picked.length === 0 || pending}
+            title="입력한 값으로 만든 인보이스 문서를 발행 전에 봅니다 (PDF 저장·출력·발행도 거기서 할 수 있습니다)"
+          >
+            미리보기
           </button>
           <button
             type="button"
@@ -532,5 +585,26 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
         원가이고, 위 Sub Total 은 번역가가 청구한 금액입니다 — 두 값이 달라도 됩니다.
       </p>
     </Modal>
+    {previewing ? (
+      <PrintDocModal
+        title={`인보이스 미리보기 — ${translator?.title ?? ''}`}
+        fileName={pdfFileName(draftInvoice.invTranCode, draftInvoice.tranName)}
+        onClose={() => setPreviewing(false)}
+        extraActions={[
+          {
+            label: isEdit ? '저장' : '발행',
+            primary: true,
+            disabled: !canSave,
+            onClick: () => {
+              setPreviewing(false)
+              void onSubmit()
+            },
+          },
+        ]}
+      >
+        {(lang) => <InvoicePrintDoc invoice={draftInvoice} pos={previewPos} lang={lang} />}
+      </PrintDocModal>
+    ) : null}
+    </>
   )
 }

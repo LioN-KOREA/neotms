@@ -40,6 +40,7 @@ import { ALL_ALREADY_APPROVED, APPROVAL_LOCKED_NOTICE, approvalPrompt, unapprova
 import { SettlementModal } from './SettlementModal'
 import { BulkSettleModal } from './BulkSettleModal'
 import { InvoiceFormModal } from './InvoiceFormModal'
+import { GeneratedInvoicesTab } from './InvoicePaymentView'
 import { describeSkipped, splitForInvoice, type InvoiceGroup } from './poInvoiceGroups'
 import { askConfirmText, showAlert } from '@/shared/ui/dialogs'
 
@@ -105,7 +106,7 @@ const rangeFor = (kind: Kind, from: string, to: string): Partial<PurchaseOrderLi
       ? { paidFrom: from || undefined, paidTo: to || undefined }
       : { dueFrom: from || undefined, dueTo: to || undefined }
 
-export function PoPaymentView() {
+function PoListTab() {
   const { data: profile } = useProfile()
   const { filters, setFilters, resetFilters, activeCount } = useUrlFilters(FILTER_KEYS)
 
@@ -626,6 +627,12 @@ export function PoPaymentView() {
 
           <div className={ui.payActions}>
             <div className={ui.payActionsTop}>
+              {/* [인보이스 발행] — 조회 왼쪽, 조회와 같은 높이·폭, 색칠 (팀장님 2026-12-18) */}
+              {mayIssueInvoice ? (
+                <button type="button" className={`${ui.btn} ${ui.btnInvoice}`} disabled={busy} onClick={() => void onBulkInvoice()} title="고른 PO 로 번역가별 인보이스를 발행합니다">
+                  인보이스 발행{countSuffix}
+                </button>
+              ) : null}
               <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
                 조회
               </button>
@@ -640,13 +647,6 @@ export function PoPaymentView() {
               </button>
             </div>
             {/* 일괄 상태 변경 (팀장님 2026-12-17) — [인보이스 발행] 왼쪽, 승인·미승인은 조회 버튼 폭, 정산·미정산은 다운로드 버튼 폭 */}
-            {mayIssueInvoice ? (
-              <button type="button" className={`${ui.btn} ${ui.btnSm} ${ui.payBulkLeft}`} disabled={busy} onClick={() => void onBulkInvoice()} title="고른 PO 로 번역가별 인보이스를 발행합니다">
-                인보이스 발행{countSuffix}
-              </button>
-            ) : (
-              <span />
-            )}
             {mayWrite || maySettle ? (
               <div className={ui.payActionsBulk}>
                 <div className={ui.payBulkCol}>
@@ -705,6 +705,7 @@ export function PoPaymentView() {
                 <th style={{ ...COL_MONEY, textAlign: 'right' }}>지급액</th>
                 <th style={COL_STATE}>승인</th>
                 <th style={COL_STATE}>지급</th>
+                <th style={COL_STATE}>인보이스</th>
               </tr>
             </thead>
             <tbody>
@@ -713,7 +714,7 @@ export function PoPaymentView() {
                 error={posQuery.error}
                 isEmpty={rows.length === 0}
                 emptyText={noMoney ? '지급 상태(미정산·부분정산·정산완료)를 하나 이상 켜 주세요.' : pristine ? '마감일이 오늘 앞뒤 30일 안인 승인된 PO가 없습니다. 날짜 범위나 승인 여부를 바꿔 보세요.' : '조건에 맞는 PO가 없습니다.'}
-                colSpan={12}
+                colSpan={13}
               />
               {rows.map((row) => (
                 <tr key={row.id} className={sel.isSelected(row.id) ? ui.rowSelected : ''}>
@@ -743,6 +744,16 @@ export function PoPaymentView() {
                       </button>
                     ) : (
                       <StatusChip value={moneyOf(row)} />
+                    )}
+                  </td>
+                  {/* 인보이스가 발행된 PO 는 '발행' 표시 (팀장님 2026-12-18) */}
+                  <td>
+                    {row.invoiceTranslatorId ? (
+                      <span className={`${ui.badge} ${ui.badgeInvoiced}`} title={row.invCode ? `인보이스 ${row.invCode}` : '인보이스 발행됨'}>
+                        발행
+                      </span>
+                    ) : (
+                      <span className={ui.cellMuted}>-</span>
                     )}
                   </td>
                 </tr>
@@ -792,5 +803,32 @@ export function PoPaymentView() {
         />
       ) : null}
     </div>
+  )
+}
+
+/** 결제 > PO 승인·정산 — 위쪽 탭 둘: [PO 목록] (기존 표) · [생성 인보이스] (예전 번역가 인보이스의 내부 생성 인보이스 표, 팀장님 2026-12-18). */
+type PaymentTab = 'pos' | 'invoices'
+const PAYMENT_TABS: { value: PaymentTab; label: string }[] = [
+  { value: 'pos', label: 'PO 목록' },
+  { value: 'invoices', label: '생성 인보이스' },
+]
+
+export function PoPaymentView() {
+  const [tab, setTab] = useState<PaymentTab>('pos')
+  return (
+    <>
+      <div className={ui.page} style={{ paddingBottom: 0 }}>
+        <div className={ui.pageTabBar}>
+          <span className={ui.pageTabs} role="tablist" aria-label="PO 승인·정산 탭">
+            {PAYMENT_TABS.map((t) => (
+              <button key={t.value} type="button" role="tab" aria-selected={tab === t.value} className={`${ui.pageTab} ${tab === t.value ? ui.pageTabOn : ''}`} onClick={() => setTab(t.value)}>
+                {t.label}
+              </button>
+            ))}
+          </span>
+        </div>
+      </div>
+      {tab === 'pos' ? <PoListTab /> : <GeneratedInvoicesTab />}
+    </>
   )
 }

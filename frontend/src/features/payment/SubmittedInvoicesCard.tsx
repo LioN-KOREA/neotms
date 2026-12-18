@@ -63,20 +63,6 @@ export function SubmittedInvoicesCard({ me }: { me: string | undefined }) {
 
   return (
     <div className={ui.card}>
-      <div className={ui.cardHeader} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-        <span>외부 제출 인보이스 검토 ({rows.length}건)</span>
-        <span className={ui.hint}>PM 이 업무 &gt; 인보이스 확인·제출에서 보낸 것</span>
-        <span className={ui.spacer} />
-        <button
-          type="button"
-          className={`${ui.btn} ${ui.btnSm} ${ui.btnPrimary}`}
-          disabled={pickedRows.length === 0}
-          onClick={() => setBulk(pickedRows)}
-          title={pickedRows.length === 0 ? "맨 왼쪽 '선택' 칸에서 제출 상태인 인보이스를 골라 주세요" : '고른 인보이스를 한 번에 지급 처리'}
-        >
-          지급 처리{pickedRows.length > 0 ? ` (${String(pickedRows.length)})` : ''}
-        </button>
-      </div>
       <div className={ui.filterBar}>
         <div className={ui.filterField}>
           <span className={ui.label}>상태</span>
@@ -88,6 +74,17 @@ export function SubmittedInvoicesCard({ me }: { me: string | undefined }) {
             ))}
           </span>
         </div>
+        <span className={ui.hint}>{rows.length}건 · PM 이 업무 &gt; 인보이스 확인·제출에서 보낸 것</span>
+        <span className={ui.spacer} />
+        <button
+          type="button"
+          className={`${ui.btn} ${ui.btnSm} ${ui.btnPrimary}`}
+          disabled={pickedRows.length === 0}
+          onClick={() => setBulk(pickedRows)}
+          title={pickedRows.length === 0 ? "맨 왼쪽 '선택' 칸에서 제출 상태인 인보이스를 골라 주세요" : '고른 인보이스를 한 번에 지급 처리'}
+        >
+          지급 처리{pickedRows.length > 0 ? ` (${String(pickedRows.length)})` : ''}
+        </button>
       </div>
       {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
       {error && !deciding ? <ErrorNotice error={error} /> : null}

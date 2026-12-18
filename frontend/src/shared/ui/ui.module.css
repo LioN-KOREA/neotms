@@ -2496,6 +2496,10 @@
 .payActionsSep { color: #c4c7cc; padding: 0 2px; user-select: none; }
 /* 일괄 상태 변경 (팀장님 2026-12-17) — 인보이스 발행(왼쪽 칸) | 승인·미승인(조회 폭) | 정산·미정산(다운로드 폭) 한 줄 */
 .payActions > .payBulkLeft { grid-column: 1; justify-self: end; white-space: nowrap; }
+/* [인보이스 발행] — 초록 (팀장님 2026-12-18). 조회·다운로드와 같은 높이·폭(payActionsTop 이 셋을 같은 폭으로 나눈다). */
+.btnInvoice { background: #1e8e5a; border-color: #1e8e5a; color: #fff; }
+.btnInvoice:hover:not(:disabled) { background: #17724a; border-color: #17724a; }
+.badgeInvoiced { background: #e6f4ec; color: #17724a; border-color: #b7dfc7; }
 .payActions > .payActionsBulk { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: center; }
 .payBulkCol { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .payBulkCol > .btn { justify-content: center; white-space: nowrap; min-width: 0; padding-left: 4px; padding-right: 4px; }
