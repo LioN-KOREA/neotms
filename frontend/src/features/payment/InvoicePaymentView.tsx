@@ -237,16 +237,6 @@ export function GeneratedInvoicesTab() {
           번역가가 보낸 청구서 한 장이 한 행입니다. 한 장에 <b>여러 PO</b>를 묶을 수 있습니다.
           처음 열면 <b>발행일이 오늘 앞뒤 30일 안인 청구서</b>만 보여 줍니다.
         </p>
-        {mayCreate ? (
-          <button
-            type="button"
-            className={`${ui.btn} ${ui.btnPrimary}`}
-            onClick={() => setEditing(null)}
-          >
-            <Icon name="plus" size={13} />
-            인보이스 발행
-          </button>
-        ) : null}
       </div>
 
       {notice ? <SuccessNotice>{notice}</SuccessNotice> : null}
@@ -375,6 +365,13 @@ export function GeneratedInvoicesTab() {
 
           <div className={ui.spacer} />
 
+          {/* [인보이스 발행] — 조회 왼쪽, PO 목록의 같은 버튼과 같은 색 (팀장님 2026-12-18) */}
+          {mayCreate ? (
+            <button type="button" className={`${ui.btn} ${ui.btnInvoice}`} onClick={() => setEditing(null)}>
+              <Icon name="plus" size={13} />
+              인보이스 발행
+            </button>
+          ) : null}
           <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
             조회
           </button>
