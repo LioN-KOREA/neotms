@@ -139,11 +139,33 @@ const LINE_LIMITS = ['5', '10', '15', '20', '30'] as const
  * 순서가 매출 → 원가 → 수익인 것은 표의 열 순서와 같기 때문이다. 그래프에서 두 번째 막대를
  * 보고 표로 눈을 옮기면 두 번째 열이 그 숫자다.
  */
-const SERIES = [
-  { key: 'revenue', label: '매출', tone: ui.chartColRevenue },
-  { key: 'cost', label: '지출', tone: ui.chartColCost },
-  { key: 'margin', label: '수익', tone: ui.chartColMargin },
+const SERIES_ALL = {
+  revenue: { key: 'revenue', label: '매출', tone: ui.chartColRevenue },
+  billed: { key: 'billed', label: '청구', tone: css.colBilled },
+  settled: { key: 'settled', label: '정산', tone: css.colSettled },
+  cost: { key: 'cost', label: '지출', tone: ui.chartColCost },
+  executed: { key: 'executed', label: '집행', tone: css.colExecuted },
+  margin: { key: 'margin', label: '수익', tone: ui.chartColMargin },
+} as const
+
+/** 그래프 종류 (팀장님 2026-12-18) — 표와 합계 카드는 그대로, 그래프에 그릴 계열만 바뀐다. */
+const CHART_KINDS = [
+  { key: 'rcm', label: '매출·지출·수익', series: [SERIES_ALL.revenue, SERIES_ALL.cost, SERIES_ALL.margin] },
+  { key: 'se', label: '정산·집행', series: [SERIES_ALL.settled, SERIES_ALL.executed] },
+  { key: 'rbs', label: '매출·청구·정산', series: [SERIES_ALL.revenue, SERIES_ALL.billed, SERIES_ALL.settled] },
+  { key: 'ce', label: '지출·집행', series: [SERIES_ALL.cost, SERIES_ALL.executed] },
 ] as const
+type ChartKind = (typeof CHART_KINDS)[number]['key']
+
+/** 합계 카드 항목 설명 (팀장님 2026-12-18). */
+const STAT_HELP: Record<string, string> = {
+  매출: '프로젝트 시작일이 기간 안에 드는 작업의 금액 합계입니다. 견적·취소 프로젝트와 취소된 작업은 뺍니다.',
+  청구: '매출 중 세금계산서·나라빌로 청구한 금액입니다. 선결제된 금액은 포함하지 않으며, 다만 선결제 소진액만 청구된 걸로 봅니다.',
+  정산: '청구한 금액 중 실제로 입금 처리된 금액입니다. 선결제된 금액은 포함하지 않으며, 다만 선결제 소진액만 정산된 걸로 봅니다.',
+  지출: '매출을 위해 발주한 PO 금액의 합계입니다. 승인 여부와 관계없이 잡힙니다.',
+  집행: '지출 중 실제로 나간 금액입니다. IMC·MICE는 PO 전부, 번역은 승인 후 정산완료된 PO만 셉니다.',
+  수익: '매출에서 지출을 뺀 금액입니다. 마이너스면 손실이고, 수익률은 수익을 매출로 나눈 값입니다.',
+}
 
 export function ReportsView() {
   const [draft, setDraft] = useState({
@@ -153,6 +175,8 @@ export function ReportsView() {
     tab: 'year' as ReportTab,
     limit: '30',
   })
+  const [chartKind, setChartKind] = useState<ChartKind>('rcm')
+  const kind = CHART_KINDS.find((k) => k.key === chartKind) ?? CHART_KINDS[0]
   const groupBy = groupByOf(draft.view, draft.tab)
 
   /** '조회' 를 눌러 확정된 조건. 이 값만 쿼리에 들어간다. */
@@ -260,12 +284,12 @@ export function ReportsView() {
     const lines = result?.lines
     if (!lines || lines.length === 0) return null
 
-    const scale = buildScale(lines.flatMap((line) => [line.revenue, line.cost, line.margin]))
+    const scale = buildScale(lines.flatMap((line) => kind.series.map((series) => line[series.key])))
     if (!scale) return null
 
     const columns = lines.map((line) => ({
       line,
-      bars: SERIES.map((series) => {
+      bars: kind.series.map((series) => {
         const value = line[series.key]
         return {
           series,
@@ -284,7 +308,7 @@ export function ReportsView() {
      * 무슨 뜻인지 화면 어디에도 없다. 범례는 **지금 화면에 있는 색**을 설명하는 것이다.
      */
     return { scale, columns }
-  }, [result])
+  }, [result, kind])
 
   return (
     <div className={css.shell}>
@@ -379,6 +403,19 @@ export function ReportsView() {
                 </option>
               ))}
             </select>
+          </div>
+
+          <span className={css.vbar} aria-hidden="true" />
+
+          <div className={ui.filterField}>
+            <span className={ui.label}>그래프 종류</span>
+            <span className={ui.jobTabs} role="group" aria-label="그래프 종류">
+              {CHART_KINDS.map((k) => (
+                <button key={k.key} type="button" className={`${ui.jobTab} ${chartKind === k.key ? ui.jobTabOn : ''}`} aria-pressed={chartKind === k.key} onClick={() => setChartKind(k.key)}>
+                  {k.label}
+                </button>
+              ))}
+            </span>
           </div>
 
           <div className={ui.spacer} />
@@ -567,7 +604,7 @@ export function ReportsView() {
               </div>
 
               <div className={ui.chartLegend}>
-                {SERIES.map((series) => (
+                {kind.series.map((series) => (
                   <span className={ui.chartLegendItem} key={series.key}>
                     <span className={`${ui.chartSwatch} ${series.tone}`} />
                     {series.label}
@@ -605,7 +642,10 @@ export function ReportsView() {
                 .filter(([label]) => !(noRevenue && label !== '지출' && label !== '집행'))
                 .map(([label, value]) => (
                   <div className={css.stat} key={label}>
-                    <span className={css.statLabel}>{label}</span>
+                    <span className={css.statLabel}>
+                      <strong>{label}</strong>
+                    </span>
+                    <span className={css.statHelp}>{STAT_HELP[label]}</span>
                     <span className={css.statValue}>{formatMoney(value)}원</span>
                   </div>
                 ))}

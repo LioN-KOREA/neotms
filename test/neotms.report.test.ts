@@ -238,7 +238,7 @@ describe("the reports and the job list see the same work", () => {
 });
 
 describe("the definitions the rollup left behind", () => {
-  test("the range is on job_eday, the business date, and binds both ends as dates", () => {
+  test("the range is on the project start date prj_sday (팀장님 2026-12-18), and binds both ends as dates", () => {
     /*
      * Delivery is the point of revenue recognition, so a job created in December and delivered in
      * January belongs to January. `created_at` would look defensible and be wrong, and the two
@@ -251,8 +251,8 @@ describe("the definitions the rollup left behind", () => {
      */
     const ops = ReportBreakdownOps(scopedCaller, query());
     const sql = flat(ops.sql);
-    expect(sql).toContain("j.job_eday >= :range_from");
-    expect(sql).toContain("j.job_eday <= :range_to");
+    expect(sql).toContain("p.prj_sday >= :range_from");
+    expect(sql).toContain("p.prj_sday <= :range_to");
     expect(sql).not.toContain("created_at");
     for (const name of ["range_from", "range_to"]) {
       expect(params(ops).find((p) => p.name === name)?.kind).toBe("date");
@@ -425,7 +425,7 @@ describe("the dimensions", () => {
     // failed the range predicate, because `NULL >= :from` is NULL rather than true. Such a job is
     // revenue that appears in no report for any range - a data-entry gap, visible on the job list.
     expect(flat(ReportBreakdownOps(scopedCaller, query({ groupBy: "date" })).sql)).toContain(
-      "j.job_eday::text AS dim_key",
+      "p.prj_sday::text AS dim_key",
     );
   });
 

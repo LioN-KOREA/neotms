@@ -87,6 +87,7 @@ import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { mergeClauses, rangeClause, scopeClause, type SqlClause } from "../NeotmsQuery.js";
 import { JOB_TYPE_LINGUISTIC } from "../NeotmsJobTypes.js";
 import { JOB_STATE_CANCELLED } from "../NeotmsJobStates.js";
+import { PROJECT_STATE_CANCELLED, PROJECT_STATE_QUOTE } from "../NeotmsProjectStates.js";
 import { JOB_KRW, JOB_KRW_JOIN, PO_KRW, PO_KRW_JOIN } from "../NeotmsMoney.js";
 import type { ReportQuery } from "../neotms.schemas.js";
 
@@ -369,25 +370,25 @@ const REPORT_DIMENSIONS = {
    *
    * `dim_key` is `job_eday::text`, and an ISO date string sorts identically to the date itself
    * (fixed width, most significant field first) - which is why ordering on the alias rather than on
-   * `j.job_eday` is safe here and saves repeating the expression.
+   * `p.prj_sday` is safe here and saves repeating the expression.
    */
   date: {
-    key: "j.job_eday::text",
-    label: "j.job_eday::text",
+    key: "p.prj_sday::text",
+    label: "p.prj_sday::text",
     join: "",
     pickBy: "dim_key DESC",
     displayBy: "dim_key ASC",
   },
   month: {
-    key: "to_char(j.job_eday, 'YYYY-MM')",
-    label: "to_char(j.job_eday, 'YYYY-MM')",
+    key: "to_char(p.prj_sday, 'YYYY-MM')",
+    label: "to_char(p.prj_sday, 'YYYY-MM')",
     join: "",
     pickBy: "dim_key DESC",
     displayBy: "dim_key ASC",
   },
   year: {
-    key: "to_char(j.job_eday, 'YYYY')",
-    label: "to_char(j.job_eday, 'YYYY')",
+    key: "to_char(p.prj_sday, 'YYYY')",
+    label: "to_char(p.prj_sday, 'YYYY')",
     join: "",
     pickBy: "dim_key DESC",
     displayBy: "dim_key ASC",
@@ -575,13 +576,13 @@ export const REPORT_SCOPE_COLUMNS = ["j.job_pm_id", "p.prj_mgr_id", "p.prj_pm_id
 /**
  * The range, the filters and the scope, as one clause.
  *
- * The range is on `j.job_eday` - the business date, see the module header - and both ends are
- * required by `ReportQuerySchema`, which is what keeps this an index scan on `ix_job_eday` rather
- * than the full-history aggregation the legacy report does.
+ * 팀장님 2026-12-18: the range is on the PROJECT start date `p.prj_sday` (매출은 납품 전에도 발생으로 잡는다),
+ * and quote ("견적") and cancelled projects are left out (진행 이상만). Both ends are required by
+ * `ReportQuerySchema`, so the scan stays bounded.
  */
 const reportWhere = (caller: NeotmsCaller, query: ReportQuery): SqlClause =>
   mergeClauses(
-    rangeClause("range", "j.job_eday", query.from, query.to),
+    rangeClause("range", "p.prj_sday", query.from, query.to),
     dimensionFilters(query),
     scopeClause(caller, REPORT_SCOPE_COLUMNS),
   );
@@ -638,6 +639,8 @@ export const ReportBreakdownOps: (
                 ${dimension.join}
                WHERE j.deleted = false
                  AND j.job_state IS DISTINCT FROM '${JOB_STATE_CANCELLED}'
+                 AND p.prj_state IS DISTINCT FROM '${PROJECT_STATE_QUOTE}'
+                 AND p.prj_state IS DISTINCT FROM '${PROJECT_STATE_CANCELLED}'
               ${where.fragment}
                GROUP BY ${dimension.key}, ${dimension.label}
                ORDER BY ${dimension.pickBy}
@@ -682,6 +685,8 @@ const ReportTranslatorOps = (caller: NeotmsCaller, query: ReportQuery): SqlOps<R
         FROM purchase_order po
         JOIN job j ON j.id = po.job_id AND j.deleted = false AND j.job_state IS DISTINCT FROM '${JOB_STATE_CANCELLED}'
         JOIN project p ON p.id = j.project_id AND p.deleted = false
+         AND p.prj_state IS DISTINCT FROM '${PROJECT_STATE_QUOTE}'
+         AND p.prj_state IS DISTINCT FROM '${PROJECT_STATE_CANCELLED}'
         ${PO_KRW_JOIN}
         LEFT JOIN translator tr ON tr.id = po.translator_id
        WHERE po.deleted = false
@@ -710,6 +715,8 @@ export const ReportTotalsOps: (
       ${REPORT_FROM}
        WHERE j.deleted = false
          AND j.job_state IS DISTINCT FROM '${JOB_STATE_CANCELLED}'
+         AND p.prj_state IS DISTINCT FROM '${PROJECT_STATE_QUOTE}'
+         AND p.prj_state IS DISTINCT FROM '${PROJECT_STATE_CANCELLED}'
       ${where.fragment}
     `,
     parameters: where.parameters,
