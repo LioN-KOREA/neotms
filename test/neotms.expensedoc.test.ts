@@ -173,7 +173,7 @@ describe("how the document is submitted", () => {
      * asks for them back.
      */
     const { postCompanyDocumentForApproval, HiworksApprovalType } = await import(
-      "../lambdas/neotms/nodejs/neotms/handover/HiworksClient.js"
+      "../lambdas/neotms/nodejs/neotms/hiworks/HiworksClient.js"
     );
     const title = "지출결의서 - A & B 번역 50% \"긴급\" +1";
     const html = buildExpenseDocumentHtml([row({ summary: "A & B", vendor: '김"번역"' })]);

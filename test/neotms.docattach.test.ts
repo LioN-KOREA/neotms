@@ -241,7 +241,7 @@ describe("품의 첨부파일 — what the document carries", () => {
      * the way a server would, and asked for the ids.
      */
     const { postCompanyDocumentForApproval, HiworksApprovalType } = await import(
-      "../lambdas/neotms/nodejs/neotms/handover/HiworksClient.js"
+      "../lambdas/neotms/nodejs/neotms/hiworks/HiworksClient.js"
     );
     const realFetch = globalThis.fetch;
     let body = "";
@@ -295,7 +295,7 @@ describe("품의 첨부파일 — what the document carries", () => {
      * parameter, which is the kind of thing that works until the day it does not.
      */
     const { postCompanyDocumentForApproval, HiworksApprovalType } = await import(
-      "../lambdas/neotms/nodejs/neotms/handover/HiworksClient.js"
+      "../lambdas/neotms/nodejs/neotms/hiworks/HiworksClient.js"
     );
     const realFetch = globalThis.fetch;
     let body = "";

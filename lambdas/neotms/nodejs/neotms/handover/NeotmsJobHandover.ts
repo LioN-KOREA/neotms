@@ -26,7 +26,7 @@ import type { WriteContext } from "../NeotmsWrite.js";
 import { ProjectGetOps } from "../projects/NeotmsProject.dbops.js";
 import type { JobHandoverInput } from "../neotms.schemas.js";
 import { createHandovers, type HandoverCreateResult } from "../pmsheet/NeotmsPmSheetManager.js";
-import { hiworksLogin, hiworksSendEmail } from "./HiworksClient.js";
+import { hiworksLogin, hiworksSendEmail } from "../hiworks/HiworksClient.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import type { HandoverJob } from "./NeotmsHandover.dbops.js";
 import { composeHandoverMail, withSignature } from "./NeotmsHandoverMail.js";

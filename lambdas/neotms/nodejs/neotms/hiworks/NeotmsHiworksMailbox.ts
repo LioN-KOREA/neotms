@@ -28,7 +28,7 @@
 // the original recipients rather than mailing the PM themselves.
 
 import * as v from "valibot";
-import { hiworksLogin, getHiworksEmailItem, getHiworksEmailList, WRAP_ORIGINAL_EMAIL } from "../handover/HiworksClient.js";
+import { hiworksLogin, getHiworksEmailItem, getHiworksEmailList, WRAP_ORIGINAL_EMAIL } from "./HiworksClient.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../reqres/RequestResponse.js";
 import { badRequest, ok, runDb } from "../NeotmsResult.js";

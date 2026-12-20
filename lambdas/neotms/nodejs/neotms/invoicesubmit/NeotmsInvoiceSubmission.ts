@@ -25,7 +25,7 @@ import { NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT } from "../../auth/NeotmsAuthoritie
 import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import { DateSchema } from "../neotms.schemas.js";
-import { hiworksLogin, hiworksSendEmail, type HiworksAttachmentSource } from "../handover/HiworksClient.js";
+import { hiworksLogin, hiworksSendEmail, type HiworksAttachmentSource } from "../hiworks/HiworksClient.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import { mayProcessBilling } from "../projects/NeotmsBillingRequest.js";
 import { NeotmsEnv } from "../../env/NeotmsEnv.js";

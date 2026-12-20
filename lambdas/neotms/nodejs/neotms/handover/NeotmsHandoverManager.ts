@@ -39,7 +39,7 @@ import type { ResponseData } from "../../reqres/RequestResponse.js";
 import { notFound, ok, runDb } from "../NeotmsResult.js";
 import { ProjectGetOps } from "../projects/NeotmsProject.dbops.js";
 import type { HandoverMailSend } from "../neotms.schemas.js";
-import { hiworksLogin, hiworksSendEmail } from "./HiworksClient.js";
+import { hiworksLogin, hiworksSendEmail } from "../hiworks/HiworksClient.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import { HandoverJobsOps } from "./NeotmsHandover.dbops.js";
 import { composeHandoverMail, withSignature } from "./NeotmsHandoverMail.js";

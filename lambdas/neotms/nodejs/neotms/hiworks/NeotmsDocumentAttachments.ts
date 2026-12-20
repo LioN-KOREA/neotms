@@ -39,7 +39,7 @@ import {
   type HiworksAttachmentSource,
   type HiworksDocumentApproverUser,
   type HiworksDocumentFileAttachResult,
-} from "../handover/HiworksClient.js";
+} from "./HiworksClient.js";
 import { NeotmsEnv } from "../../env/NeotmsEnv.js";
 import { dynamoDBDelete, dynamoDBGet } from "../../utils/DynamoDBUtils.js";
 import { deleteS3Object, headS3Object, openS3ObjectStream } from "../../utils/NeotmsS3Objects.js";

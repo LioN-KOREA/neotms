@@ -40,7 +40,7 @@ import { deleteS3Object, openS3ObjectStream } from "../../utils/NeotmsS3Objects.
 import {
   hiworksSendEmail,
   type HiworksAttachmentSource,
-} from "../handover/HiworksClient.js";
+} from "../hiworks/HiworksClient.js";
 import { AttachmentDeleteOps } from "../attachments/NeotmsAttachment.dbops.js";
 import { NoticeInsertOps } from "../pmsheet/NeotmsPmSheet.dbops.js";
 import {

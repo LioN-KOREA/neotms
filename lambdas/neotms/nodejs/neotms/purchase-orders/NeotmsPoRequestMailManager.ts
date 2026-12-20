@@ -33,7 +33,7 @@ import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { PoRequestMailSend } from "../neotms.schemas.js";
-import { hiworksLogin } from "../handover/HiworksClient.js";
+import { hiworksLogin } from "../hiworks/HiworksClient.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import { AttachmentGetOps } from "../attachments/NeotmsAttachment.dbops.js";
 import { PoGetOps, type PurchaseOrderRow } from "./NeotmsPurchaseOrder.dbops.js";

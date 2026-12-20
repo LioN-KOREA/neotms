@@ -48,7 +48,7 @@
 // leak a password, and these lines are written on exactly the paths where one is in scope. The
 // staff id is logged instead: it identifies the person for support without being a secret.
 
-import { hiworksLogin } from "../handover/HiworksClient.js";
+import { hiworksLogin } from "./HiworksClient.js";
 import { isHiworksVaultConfigured, NeotmsEnv } from "../../env/NeotmsEnv.js";
 import { openSecret, sealSecret, type KmsEncryptionContext } from "../../utils/KmsEnvelopeUtils.js";
 import { pgExecute, pgQuery } from "../../utils/PostgresUtils.js";

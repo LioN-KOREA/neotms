@@ -32,7 +32,7 @@ import {
   fetchHiworksAccountData,
   hiworksLogin,
   type HiworksDocumentApproverUser,
-} from "../handover/HiworksClient.js";
+} from "./HiworksClient.js";
 import { pgQuery } from "../../utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../reqres/RequestResponse.js";
