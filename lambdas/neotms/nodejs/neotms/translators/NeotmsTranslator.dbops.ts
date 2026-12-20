@@ -417,6 +417,74 @@ export const TranslatorRatesOps: (translatorId: string) => SqlOps<TranslatorRate
 });
 
 /**
+ * The agreed rate for one (language pair, work type) off a translator's rate card - what a new PO
+ * should be priced at (2026-12-20). Null when the card has no line for it.
+ *
+ * This is the FIRST source the PO form asks. Before this existed the form asked `LastPoPriceOps`
+ * only, which answers "what this translator was paid last time", and that is a different question:
+ * the last PO is evidence of history, the rate card is the agreement. When they disagree the
+ * agreement is right, and the card was silently losing.
+ *
+ * ## Which line wins
+ *
+ * The language pair must match exactly, NULL included - `IS NOT DISTINCT FROM`, so a PO with no
+ * languages matches only a line with no languages. Position in the seven-band CAT table is not
+ * involved here; this is the unit price, one number.
+ *
+ * The work type is looser on purpose. A card line with no 작업구분 is the translator's rate for that
+ * pair whatever the work is, which is how the legacy screen was filled in - most lines have a work
+ * type, some do not. So a line matches when its work type is the one asked for OR it has none, and
+ * the ORDER BY puts the exact match first. Asking with NO work type is the mirror of that: every
+ * line for the pair matches and the one with no work type is preferred, because a question with no
+ * work type is best answered by the rate that does not depend on one. `r.id DESC` breaks the
+ * remaining ties - the most recently entered line is the most recently agreed.
+ *
+ * Verified against a throwaway Postgres on 2026-12-20, seven cases: exact beats any-work, an
+ * unlisted work type falls to the any-work line, a priced line of another pair is never borrowed,
+ * a retired line and a priceless line both stay silent, and a PO with no languages matches only a
+ * line with no languages.
+ *
+ * `tran_la_cost IS NOT NULL` because a line can be entered for the pair alone, with the price still
+ * to be agreed. Such a line must not answer "the rate is nothing"; it must not answer at all, so
+ * the last PO can.
+ *
+ * Retired lines (`active = false`) are out, same as everywhere else - see `TranslatorRatesOps`.
+ */
+export const TranslatorRateMatchOps = (
+  translatorId: string,
+  slang: string | null,
+  elang: string | null,
+  workCode: string | null,
+): SqlOps<{ price: string; unit: string | null; coin: string | null } | null> => ({
+  sql: `
+    SELECT r.tran_la_cost, r.tran_la_unit, r.tran_la_coin
+      FROM translator_rate r
+     WHERE r.translator_id = :translator_id
+       AND r.active
+       AND r.tran_la_cost IS NOT NULL
+       AND r.tran_la_slang IS NOT DISTINCT FROM :slang
+       AND r.tran_la_elang IS NOT DISTINCT FROM :elang
+       AND (CAST(:work_code AS text) IS NULL
+            OR r.work_code IS NOT DISTINCT FROM :work_code
+            OR r.work_code IS NULL)
+     ORDER BY (r.work_code IS NOT DISTINCT FROM CAST(:work_code AS text)) DESC, r.id DESC
+     LIMIT 1
+  `,
+  parameters: [
+    param("translator_id", translatorId, "id"),
+    param("slang", slang, "text"),
+    param("elang", elang, "text"),
+    param("work_code", workCode, "text"),
+  ],
+  mapper: (rows) => {
+    const row = rows[0];
+    if (!row) return null;
+    const price = readText(row, "tran_la_cost");
+    return price === null ? null : { price, unit: readText(row, "tran_la_unit"), coin: readText(row, "tran_la_coin") };
+  },
+});
+
+/**
  * Replace a translator's rate card with the lines the form submitted.
  *
  * Modelled on `CustomerContactsSyncOps` - the same shape of problem (a parent plus a child list

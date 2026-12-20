@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { fetchTranslators } from '@/apis/neotms.api'
-import { fetchLastPoPrice } from '@/apis/pmsheet.api'
+import { fetchPoPriceSuggestion } from '@/apis/pmsheet.api'
 import type { PoDraft } from './poDraft'
 import {
   useCreatePurchaseOrder,
@@ -45,7 +45,7 @@ import { useMyPmPrefs, useSavePoTimes } from '@/apis/pmsheet.api'
 import ui from '@/shared/ui/ui.module.css'
 import { LanguagePickers } from '@/features/jobs/TargetLanguages'
 import { CatTable } from './CatTable'
-import { catDetail, catWeightsFor, catWeightsUnset, CAT_BANDS, DEFAULT_CAT_WEIGHTS } from './catMath'
+import { catDetail, catWeightsOf, catWeightsUnset, CAT_BANDS, DEFAULT_CAT_WEIGHTS } from './catMath'
 import { PoJobPicker, PoTranslatorPicker } from './PoPickers'
 import { NumberInput } from '@/shared/ui/NumberInput'
 
@@ -255,13 +255,41 @@ export function PurchaseOrderFormModal({
       alive = false
     }
   }, [draftName])
-  const priceFor = draft && !po && translator ? translator.id : null
+  /*
+   * 단가 채우기 (팀장님 2026-12-20).
+   *
+   * 서버가 번역가의 **단가표**(`translator_rate`) 를 먼저 보고, 그 언어쌍의 줄이 없으면 같은
+   * 조건의 가장 최근 발주 단가를 준다 — `fetchPoPriceSuggestion` 주석 참고.
+   *
+   * **시트에서 연 발주만이 아니라 신규 발주 전체**에서 묻는다. 예전에는 `draft` 가 있을 때만,
+   * 즉 시트의 [발행] 로 연 창에서만 물었다. 단가표를 쓰기 시작한 이상 담당자가 직접 연 창에서도
+   * 약속한 단가가 나와야 한다 — 그러지 않으면 단가표를 채워 둘 이유가 없다.
+   *
+   * 조건도 `draft` 가 아니라 **지금 칸에 들어 있는 값**으로 묻는다. 직접 연 창에는 draft 가 없고,
+   * 언어쌍은 담당자가 고르는 중이다. 그래서 번역가 → 언어쌍 순으로 고르면 그때 단가가 들어온다.
+   *
+   * **비어 있는 단가만 채운다**(`if (prev.poPrice) return prev`). 담당자가 적은 값을 덮지 않고,
+   * 늦게 도착한 응답이 이미 채워진 칸을 다시 쓰지도 않는다. 수정(`po`)에서는 아예 묻지 않는다.
+   */
+  const priceFor = !po && translator ? translator.id : null
+  const [priceSource, setPriceSource] = useState<'rate' | 'po' | null>(null)
   useEffect(() => {
     if (!priceFor) return
     let alive = true
-    fetchLastPoPrice({ translatorId: priceFor, slang: draft?.poSlang, elang: draft?.poElang, workCode: draft?.poWorkCode })
+    fetchPoPriceSuggestion({
+      translatorId: priceFor,
+      slang: form.poSlang,
+      elang: form.poElang,
+      workCode: form.poWorkCode,
+    })
       .then((hit) => {
         if (!alive || !hit) return
+        /*
+         * 출처는 `setForm` **밖에서** 적는다. updater 안에서 다른 state 를 건드리면 updater 가
+         * 순수하지 않고, StrictMode 는 updater 를 두 번 부른다. 여기서 적어도 틀리지 않는 이유는
+         * 담당자가 단가를 직접 고치는 순간 `set('poPrice')` 가 출처를 지우기 때문이다.
+         */
+        setPriceSource(hit.source ?? null)
         setForm((prev) => {
           if (prev.poPrice) return prev
           const next = { ...prev, poPrice: hit.price }
@@ -278,7 +306,7 @@ export function PurchaseOrderFormModal({
     return () => {
       alive = false
     }
-  }, [priceFor, draft?.poSlang, draft?.poElang, draft?.poWorkCode])
+  }, [priceFor, form.poSlang, form.poElang, form.poWorkCode])
 
   /**
    * 등록할 때 업무 구분의 출발점이 되는 **작업의** 업무 구분.
@@ -362,6 +390,8 @@ export function PurchaseOrderFormModal({
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
     setDirty(true)
     if (MONEY_KEYS.includes(key as string)) setMoneyTouched(true)
+    /* 단가를 손으로 고치면 그 값은 단가표에서 온 것도, 지난 발주에서 온 것도 아니다. */
+    if (key === 'poPrice') setPriceSource(null)
     setForm((prev) => {
       const next = { ...prev, [key]: value }
       /*
@@ -417,11 +447,10 @@ export function PurchaseOrderFormModal({
    * CAT 분량 표 — 가중치는 번역가로 정해지고(고칠 수 없다), 합계가 물량이 된다.
    *
    * 가중치는 번역가에게 저장돼 있다(db/054). 그래서 고른 번역가를 한 번 더 읽는다 — 목록이 주는
-   * 것은 id 와 이름뿐이다. 읽어 오기 전에는 `catWeightsFor` 의 이름 기준 값이 쓰이고, 도착하면
-   * 저장된 값으로 바뀐다.
+   * 것은 id 와 이름뿐이다. 읽어 오기 전에는 전부 0 이 쓰이고, 도착하면 저장된 값으로 바뀐다.
    */
   const pickedTranslator = useTranslator(translator?.id ?? null)
-  const weights = catWeightsFor(translator?.title, pickedTranslator.data?.catWeights)
+  const weights = catWeightsOf(pickedTranslator.data?.catWeights)
   const catInfo = catDetail(form.catWords, weights)
   const withCat = (prev: typeof form, words: string[], w: readonly number[]): typeof form => {
     const info = catDetail(words, w)
@@ -806,10 +835,10 @@ export function PurchaseOrderFormModal({
                 /*
                  * 번역가에 따라 CAT 가중치가 바뀐다 — 물량도 다시 계산.
                  *
-                 * 여기서는 이름 기준 값으로 먼저 계산한다. 새 번역가의 저장된 가중치는 아직
-                 * 읽어 오지 않았고, 도착하면 아래 effect 가 다시 계산한다.
+                 * 새 번역가의 저장된 가중치는 아직 읽어 오지 않았으므로 여기서는 전부 0 으로
+                 * 계산해 두고, 도착하면 위의 `appliedWeights` effect 가 다시 계산한다.
                  */
-                setForm((prev) => withCat(prev, prev.catWords, catWeightsFor(option?.title)))
+                setForm((prev) => withCat(prev, prev.catWords, DEFAULT_CAT_WEIGHTS))
               }}
             />
           </div>
@@ -905,7 +934,7 @@ export function PurchaseOrderFormModal({
             </div>
             <div className={ui.field}>
               <span className={ui.label}>
-                CAT 분량 <span className={ui.hint}>(단어만 입력 · 시트에서 여러 칸 붙여넣기 가능{weights === DEFAULT_CAT_WEIGHTS ? '' : ' · 이 번역가 전용 가중치'})</span>
+                CAT 분량 <span className={ui.hint}>(단어만 입력 · 시트에서 여러 칸 붙여넣기 가능{weights === DEFAULT_CAT_WEIGHTS ? '' : ' · 이 번역가에게 저장된 가중치'})</span>
               </span>
               <CatTable words={form.catWords} weights={weights} onChange={setCatWords} disabled={pending} />
               {/*
@@ -935,6 +964,15 @@ export function PurchaseOrderFormModal({
                 value={form.poPrice}
                 onValueChange={(v) => set('poPrice', v)}
               />
+              {/*
+                채워 넣은 단가가 어디서 왔는지 — 약속한 단가와 지난 발주의 단가는 뜻이 다르다.
+                담당자가 직접 적은 값에는 출처가 없으므로 아무것도 보이지 않는다.
+              */}
+              {priceSource === 'rate' ? (
+                <span className={ui.hint}>번역가 단가표의 단가입니다.</span>
+              ) : priceSource === 'po' ? (
+                <span className={ui.hint}>단가표에 이 언어쌍이 없어 가장 최근 발주의 단가를 넣었습니다.</span>
+              ) : null}
             </div>
           ) : null}
         <div className={ui.field}>

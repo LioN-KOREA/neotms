@@ -14,8 +14,10 @@
 //   2. **A save must not clear weights it was not asked about.** Editing a phone number goes
 //      through the same endpoint.
 //   3. **Order is identity.** The seven are positional; a shift moves 100%'s weight onto 95~99%.
-//   4. **The stored weights beat the name-matching fallback**, which survives only for
-//      `[거래처] Taijia` - dropping it would silently reprice that account's POs.
+//   4. **No translator is priced by their name.** Until 2026-12-20 one was: `[거래처] Taijia` got a
+//      hard-coded schedule when nothing was stored. db/056 put those weights in the table and the
+//      name match is gone, along with the name parameter - `catWeightsOf` cannot see a name. A new
+//      name exception creeping back in is a regression this file catches.
 
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
@@ -24,8 +26,7 @@ import { describe, expect, test } from "@jest/globals";
 import {
   CAT_BANDS,
   DEFAULT_CAT_WEIGHTS,
-  TAIJIA_CAT_WEIGHTS,
-  catWeightsFor,
+  catWeightsOf,
   catWeightsUnset,
 } from "../frontend/src/features/purchaseorders/catMath.js";
 
@@ -37,13 +38,12 @@ const form = () => read("frontend", "src", "features", "translators", "Translato
 const dbops = () =>
   read("lambdas", "neotms", "nodejs", "neotms", "translators", "NeotmsTranslator.dbops.ts");
 const migration = () => read("db", "054_translator_cat_weights.sql");
+const catMath = () => read("frontend", "src", "features", "purchaseorders", "catMath.ts");
 
-describe("catWeightsFor — stored weights win, the fallback survives", () => {
+describe("catWeightsOf — the stored weights are the only weights", () => {
   test("a translator's own weights are used", () => {
     const mine = [5, 1, 2, 3, 4, 6, 99];
-    expect(catWeightsFor("아무개", mine)).toEqual(mine);
-    /* Even for the one name that has a hard-coded exception. */
-    expect(catWeightsFor("[거래처] Taijia", mine)).toEqual(mine);
+    expect(catWeightsOf(mine)).toEqual(mine);
   });
 
   test("the default is all zeroes — no house schedule is applied to anyone", () => {
@@ -53,26 +53,56 @@ describe("catWeightsFor — stored weights win, the fallback survives", () => {
      * does so silently, because a plausible-looking total is indistinguishable from a correct one.
      */
     expect(DEFAULT_CAT_WEIGHTS).toEqual([0, 0, 0, 0, 0, 0, 0]);
-    expect(catWeightsFor("아무개", null)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(catWeightsOf(null)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(catWeightsOf(undefined)).toEqual([0, 0, 0, 0, 0, 0, 0]);
   });
 
-  test("explicit zeroes beat the hard-coded name exception", () => {
+  test("explicit zeroes are kept, not treated as unset", () => {
     /*
      * `[0,0,0,0,0,0,0]` is falsy-looking in every way a careless check would test, so a
-     * `.some(Boolean)` or `w || FALLBACK` would discard it. For Taijia that would mean the
-     * hard-coded schedule overriding what somebody deliberately set to zero in the console.
+     * `.some(Boolean)` or `w || FALLBACK` would discard it. It must come back as itself - somebody
+     * set those zeroes on purpose, and the value is also what 기본값 is, so a careless fallback
+     * would be invisible here until a non-zero default came back.
      */
     const free = [0, 0, 0, 0, 0, 0, 0];
-    expect(catWeightsFor("[거래처] Taijia", free)).toEqual(free);
-    expect(catWeightsFor("[거래처] Taijia", null)).toEqual(TAIJIA_CAT_WEIGHTS);
+    expect(catWeightsOf(free)).toBe(free);
   });
 
-  test("no stored weights falls back to the name rule, which still works", () => {
-    for (const stored of [null, undefined]) {
-      expect(catWeightsFor("아무개", stored)).toEqual(DEFAULT_CAT_WEIGHTS);
-      expect(catWeightsFor("[거래처] Taijia", stored)).toEqual(TAIJIA_CAT_WEIGHTS);
-      expect(catWeightsFor("[거래처]taijia", stored)).toEqual(TAIJIA_CAT_WEIGHTS);
-    }
+  test("nothing stored returns the shared default object, so callers can detect 'unset'", () => {
+    /*
+     * The PO form distinguishes "this translator has weights" from "nothing is set" by identity
+     * (`weights === DEFAULT_CAT_WEIGHTS`) to label the CAT table. Copying the array here would make
+     * that check always false and the label always claim stored weights.
+     */
+    expect(catWeightsOf(null)).toBe(DEFAULT_CAT_WEIGHTS);
+  });
+
+  test("no name reaches the weights at all — the Taijia exception is gone (2026-12-20)", () => {
+    /*
+     * The one hard-coded account. Its weights are in translator_cat_tool now (db/056), so the code
+     * must not know the name any more. Asserted three ways because each could come back alone:
+     * the constant, the name match, and the parameter that made a name available to match on.
+     *
+     * `catWeightsOf.length === 1` is the structural half: with no name parameter there is nothing
+     * for a future exception to branch on without changing every call site, which is the point.
+     */
+    const src = strip(catMath());
+    expect(src).not.toMatch(/taijia/i);
+    expect(src).not.toContain("translatorName");
+    expect(catWeightsOf.length).toBe(1);
+    /* And the weights themselves must not be anywhere in the console. */
+    expect(strip(read("frontend", "src", "features", "purchaseorders", "PurchaseOrderFormModal.tsx")))
+      .not.toMatch(/taijia/i);
+  });
+
+  test("a wrong-length array is refused rather than used short", () => {
+    /*
+     * Positional data: six weights would be read into the first six bands and leave 일치없음 at
+     * whatever the seventh element isn't. Falling back is the safe answer.
+     */
+    expect(catWeightsOf([10, 0, 30])).toEqual(DEFAULT_CAT_WEIGHTS);
+    expect(catWeightsOf([])).toEqual(DEFAULT_CAT_WEIGHTS);
+    expect(catWeightsOf([1, 2, 3, 4, 5, 6, 7, 8])).toEqual(DEFAULT_CAT_WEIGHTS);
   });
 
   test("catWeightsUnset tells the PO form when to explain a zero total", () => {
@@ -82,18 +112,8 @@ describe("catWeightsFor — stored weights win, the fallback survives", () => {
      */
     expect(catWeightsUnset([0, 0, 0, 0, 0, 0, 0])).toBe(true);
     expect(catWeightsUnset(DEFAULT_CAT_WEIGHTS)).toBe(true);
-    expect(catWeightsUnset(TAIJIA_CAT_WEIGHTS)).toBe(false);
+    expect(catWeightsUnset([10, 0, 30, 60, 60, 100, 100])).toBe(false);
     expect(catWeightsUnset([0, 0, 0, 0, 0, 0, 1])).toBe(false);
-  });
-
-  test("a wrong-length array is refused rather than used short", () => {
-    /*
-     * Positional data: six weights would be read into the first six bands and leave 일치없음 at
-     * whatever the seventh element isn't. Falling back is the safe answer.
-     */
-    expect(catWeightsFor("아무개", [10, 0, 30])).toEqual(DEFAULT_CAT_WEIGHTS);
-    expect(catWeightsFor("아무개", [])).toEqual(DEFAULT_CAT_WEIGHTS);
-    expect(catWeightsFor("아무개", [1, 2, 3, 4, 5, 6, 7, 8])).toEqual(DEFAULT_CAT_WEIGHTS);
   });
 
   test("the seven bands are in the legacy order", () => {

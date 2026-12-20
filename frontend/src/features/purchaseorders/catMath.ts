@@ -5,7 +5,11 @@
  * - 구간: 반복 / 100% / 95% / 85% / 75% / 50% / 일치없음
  * - 소계 = 단어 × 가중치(%) 를 소수 첫째 자리에서 반올림한 정수, 합계 = 소계의 합
  * - 가중치는 이 표에서 고칠 수 없다. 번역가에게 저장된 값을 쓴다(db/054, 번역가 등록 창의
- *   'CAT 가중치'). 정해 둔 것이 없으면 **전부 0** 이다 — '[거래처] Taijia' 만 예외다.
+ *   'CAT 가중치'). 정해 둔 것이 없으면 **전부 0** 이다 — **예외는 없다**(팀장님 2026-12-20).
+ *
+ * 2026-12-20 이전에는 이름이 '[거래처] Taijia' 인 번역가 하나만 코드에 박힌 가중치를 받았다.
+ * 그 값은 db/056 이 `translator_cat_tool` 에 넣었고, 여기서는 지웠다. 이 파일에 이제 특정
+ * 번역가를 아는 코드는 없다.
  */
 
 export const CAT_BANDS = ['반복', '100%', '95%', '85%', '75%', '50%', '일치없음'] as const
@@ -20,17 +24,11 @@ export const CAT_BANDS = ['반복', '100%', '95%', '85%', '75%', '50%', '일치�
  * 0 이면 CAT 합계가 0 이 된다. 그게 맞다 — 가중치를 정하지 않은 번역가에게 남의 할인표를 조용히
  * 적용하는 것보다, 물량이 0 으로 나와서 "이 번역가의 가중치를 먼저 정하라" 고 드러나는 쪽이 낫다.
  * PO 등록 창이 그 상태를 글로도 알려 준다.
+ *
+ * 이 배열을 **그대로 돌려준다**(복사하지 않는다). `catWeightsOf` 가 저장된 값이 없을 때 주는 것이
+ * 바로 이 객체이므로, 호출한 쪽에서 `=== DEFAULT_CAT_WEIGHTS` 로 "정해 둔 것이 없음" 을 알 수 있다.
  */
 export const DEFAULT_CAT_WEIGHTS: readonly number[] = [0, 0, 0, 0, 0, 0, 0]
-
-/**
- * 번역가 '[거래처] Taijia' 의 가중치.
- *
- * 이것도 **한 사람의 설정이 코드에 박혀 있는 것**이고, 위와 같은 잘못이다. 제자리는
- * `translator_cat_tool` 이다(db/054). 지금 지우지 않는 이유는 지우는 순간 이 거래처의 PO 물량이
- * 0 이 되기 때문이고, 그 값을 DB 에 넣은 뒤에 지워야 한다.
- */
-export const TAIJIA_CAT_WEIGHTS: readonly number[] = [10, 0, 30, 60, 60, 100, 100]
 
 /** 가중치가 하나도 정해지지 않았는가 — PO 등록 창이 이걸로 안내문을 띄운다. */
 export function catWeightsUnset(weights: readonly number[]): boolean {
@@ -38,24 +36,20 @@ export function catWeightsUnset(weights: readonly number[]): boolean {
 }
 
 /**
- * 이 번역가에게 쓸 가중치.
+ * 이 번역가에게 쓸 가중치 — **저장된 값이 전부다**(`translator_cat_tool`, db/054 — 레거시
+ * TRAN_CAT_0..6). 없으면 전부 0.
  *
- * **번역가에게 저장된 값이 먼저다**(`translator_cat_tool`, db/054 — 레거시 TRAN_CAT_0..6).
- * 그 전에는 저장할 곳이 없어서 이름으로 구분했고, 그래서 Taijia 한 곳만 예외로 박혀 있었다.
- * 이제는 번역가 등록 창에서 정할 수 있으므로 저장된 값이 있으면 그것을 쓴다.
- *
- * 이름으로 고르는 길은 `[거래처] Taijia` 하나 때문에 남아 있다 — `TAIJIA_CAT_WEIGHTS` 주석 참고.
+ * 번역가 **이름을 받지 않는다**. 예전에는 받았다 — 저장할 곳이 없던 시절에 '[거래처] Taijia'
+ * 하나를 이름으로 골라 다른 가중치를 주었기 때문이다(db/056 이 그 값을 표로 옮겼다). 이름을
+ * 인자에서 없애는 것이 "이름으로 가격이 달라지는 일은 없다" 를 코드로 보증하는 방법이다 —
+ * 남겨 두면 다음 예외가 또 여기로 들어온다.
  *
  * 저장된 값이 일곱 개가 아니면 쓰지 않는다. 일곱 칸은 자리로 뜻이 정해지므로, 여섯 개를 그대로
  * 쓰면 '일치없음' 자리에 '50%' 의 값이 들어간다.
  */
-export function catWeightsFor(
-  translatorName: string | null | undefined,
-  stored?: readonly number[] | null,
-): readonly number[] {
+export function catWeightsOf(stored?: readonly number[] | null): readonly number[] {
   if (stored && stored.length === CAT_BANDS.length) return stored
-  const key = (translatorName ?? '').replace(/\s+/g, '').toLowerCase()
-  return key === '[거래처]taijia' ? TAIJIA_CAT_WEIGHTS : DEFAULT_CAT_WEIGHTS
+  return DEFAULT_CAT_WEIGHTS
 }
 
 /** 칸의 글 → 단어 수. 빈 칸·숫자 아닌 글은 null. 쉼표(1,234)는 뺀다. */

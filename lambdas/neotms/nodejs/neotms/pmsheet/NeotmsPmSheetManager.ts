@@ -99,6 +99,7 @@ import {
 import type { PoolClient } from "pg";
 import { appendRehandoverRemark } from "../handover/handoverRemark.js";
 import { isSheetAdmin, mayOpenSheetOf, PM_ROLE, SALES_ROLE } from "./NeotmsSheetAccess.js";
+import { TranslatorRateMatchOps } from "../translators/NeotmsTranslator.dbops.js";
 
 const ID = /^\d{1,19}$/;
 
@@ -721,15 +722,45 @@ export async function undoArchivePmRows(
   );
 }
 
-/** GET pm-sheet/last-price?translatorId&slang&elang&workCode - see `LastPoPriceOps`. */
-export async function lastPoPrice(
+/**
+ * GET pm-sheet/last-price?translatorId&slang&elang&workCode - the unit price to suggest for a new PO
+ * to this translator for this language pair and work type. Null when there is nothing to suggest.
+ *
+ * ## Two sources, in this order (2026-12-20)
+ *
+ * 1. **The rate card** (`TranslatorRateMatchOps`, translator_rate / 단가표) - the price agreed with
+ *    this translator for this pair. `source: "rate"`.
+ * 2. **The last PO** (`LastPoPriceOps`) - what they were actually paid last time, used when the card
+ *    has no line for this pair. `source: "po"`.
+ *
+ * The agreement comes first because it is the agreement. Until the rate card had a screen (단가표,
+ * 2026-12-19) this endpoint only knew the last PO, which was the only thing it could know; now that
+ * PMs maintain the card, a PO priced off an old PO would quietly ignore a rate they had just agreed.
+ * The fallback stays because the card is new and most translators' cards are still empty - dropping
+ * it would turn "suggests the last price" into "suggests nothing" for them.
+ *
+ * ## The route keeps its old path
+ *
+ * `last-price` is no longer the whole truth, but renaming the path would make the console and the
+ * lambda have to ship together, and `source` is additive - an older console ignores the field and
+ * still gets a better price. Deliberate: see the shape mismatch that `/translators/:id/rates` hit.
+ */
+export async function poPriceSuggestion(
   request: RequestData,
-): Promise<ResponseData<{ price: string; unit: string | null; coin: string | null } | null | string>> {
+): Promise<
+  ResponseData<{ price: string; unit: string | null; coin: string | null; source: "rate" | "po" } | null | string>
+> {
   const q = request.queryParams;
   const translatorId = q["translatorId"] ?? "";
   if (!ID.test(translatorId)) return badRequest("translatorId must be a record id");
   const text = (key: string) => (q[key] ?? "").trim().slice(0, 50) || null;
-  return runDb("last po price", async () =>
-    ok((await pgQuery(LastPoPriceOps(translatorId, text("slang"), text("elang"), text("workCode")))).data),
-  );
+  const slang = text("slang");
+  const elang = text("elang");
+  const workCode = text("workCode");
+  return runDb("po price suggestion", async () => {
+    const rate = (await pgQuery(TranslatorRateMatchOps(translatorId, slang, elang, workCode))).data;
+    if (rate) return ok({ ...rate, source: "rate" as const });
+    const last = (await pgQuery(LastPoPriceOps(translatorId, slang, elang, workCode))).data;
+    return ok(last ? { ...last, source: "po" as const } : null);
+  });
 }

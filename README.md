@@ -2022,16 +2022,33 @@ Columns are named for their band (`cat_rep`, `cat_100`, `cat_95`, …) rather th
 `TRAN_CAT_0..6` being meaningless numbers is precisely how they came to be misread.
 
 > **Explicit zeroes must survive the fallback.** `[0,0,0,0,0,0,0]` is falsy-looking in every way a
-> careless check would test, so a `.some(Boolean)` or `w || FALLBACK` discards it. For `[거래처]
-> Taijia` — the one name still hard-coded — that would mean the hard-coded schedule overriding what
-> somebody deliberately set to zero in the console.
+> careless check would test, so a `.some(Boolean)` or `w || FALLBACK` discards it — and because the
+> default is also all zeroes, that bug is invisible until somebody reintroduces a non-zero default.
 
-The PO form now reads the selected translator's weights instead of matching on their name. One
-name-match survives: `[거래처] Taijia`. That is the **same mistake** as the default was — one
-account's rates living in code — and it belongs in `translator_cat_tool`. It is still there only
-because deleting it today would take that account's PO volumes to zero; the order is to put the
-weights in the database first, then delete `TAIJIA_CAT_WEIGHTS`. Because the weights arrive from a second fetch, the PO
-form recomputes the CAT total when they land, or the weight row and the total shown would disagree.
+**No translator is priced by their name any more (2026-12-20).** One was: `[거래처] Taijia` got a
+hard-coded `[10, 0, 30, 60, 60, 100, 100]` whenever nothing was stored, matched on a
+whitespace-stripped, lower-cased name. That was the **same mistake** as the default had been — one
+account's rates living in code — and `db/056_taijia_cat_weights.sql` moves the seven numbers into
+`translator_cat_tool`, on the row the code was actually hitting:
+
+```sql
+WHERE regexp_replace(lower(t.tran_name), '[[:space:]]+', '', 'g') = '[거래처]taijia'
+```
+
+Normalising the same way the JavaScript did is what makes "nothing about this account's pricing
+changes" a checkable claim rather than a guess about which row was meant. Weights already entered in
+the console win (`ON CONFLICT DO NOTHING`), and the migration reports a count instead of failing,
+because a fresh database has no such translator and an aborting migration would block every deploy.
+
+> **db/056 must run before the console that drops the name match.** Afterwards nothing in the code
+> knows the name, so if the weights are not in the table yet that account's CAT 물량 comes out 0.
+> **Read the NOTICE.** `0 row(s) matched` on the live database means the name is spelled
+> differently and the weights have to be entered by hand.
+
+`catWeightsOf(stored)` **does not take a name**. Dropping the parameter, not just the branch, is
+what keeps the next exception out: there is nothing left to match on without changing every call
+site. Because the weights arrive from a second fetch, the PO form recomputes the CAT total when they
+land, or the weight row and the total shown would disagree.
 
 **계산방법 is stored as `A` / `B`**, not as Korean text — those are the legacy radio values
 (A = 절삭계산, B = 반올림계산) and what the live rows contain. The console shows the Korean label and
@@ -2074,6 +2091,46 @@ number would append a copy of the whole card.
 > **The journal cannot express a deletion distinctly.** A retired line and an edited line both
 > leave a before-image, and nothing says which. Telling them apart needs an action column on
 > `translator_rate_log`.
+
+##### The card prices POs (2026-12-20)
+
+For its first day the rate card was **displayed and edited and priced nothing**. The PO form's 단가
+came from one place: `LastPoPriceOps`, the most recent previous PO for the same translator, language
+pair and work type. A PM could agree a new rate, enter it, and still have the form quietly suggest
+last month's price.
+
+`GET /api/v0/pm-sheet/last-price` now answers from **two sources, in this order**:
+
+1. **The rate card** — `TranslatorRateMatchOps`, the agreed price. `source: "rate"`.
+2. **The last PO** — `LastPoPriceOps`, what they were actually paid last time. `source: "po"`.
+
+The agreement beats the history, because that is what an agreement is. The fallback stays because
+most cards are still empty, and removing it would turn "suggests a price" into "suggests nothing" for
+nearly every translator. The PO form labels which one it used — 단가표의 단가 and 지난 발주의 단가
+mean different things, and the second may be exactly what the PM is trying to change.
+
+Which line answers:
+
+* The **language pair matches exactly, NULL included** (`IS NOT DISTINCT FROM`), so a PO with no
+  languages matches only a line with no languages.
+* The **work type is looser**: a line with no 작업구분 is the rate for that pair whatever the work is,
+  which is how the legacy screen was filled in. An exact work-type match outranks it; asking with no
+  work type prefers the line that has none. `id DESC` breaks the rest.
+* A line with **no price does not answer at all** — a pair can be entered before the rate is agreed,
+  and "there is a rate and it is nothing" is the wrong reading. Staying silent lets the last PO answer instead.
+* Retired lines (`active = false`) are out, as everywhere else.
+
+Two deliberate choices about shipping it:
+
+* **The route keeps its path.** `last-price` is no longer the whole truth, but renaming it would
+  force the console and the lambda to deploy together. `source` is additive — an older console
+  ignores the field and still gets a better price — and the console types it optional, which is the
+  lesson from the `/translators/:id/rates` shape mismatch.
+* **The suggestion now fires on every new PO**, not only the ones opened from the sheet's [발행], and
+  it asks with the form's **own** languages and work type rather than the draft's, because a PO
+  opened by hand has no draft and the PM picks the pair inside the dialog. It fills an **empty** 단가
+  only, the guard sitting inside the `setForm` updater so a slow response cannot overwrite something
+  typed while it was in flight. An existing PO is never repriced on open.
 
 #### 파일첨부 — files held against a translator
 

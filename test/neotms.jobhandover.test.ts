@@ -227,16 +227,19 @@ describe("PO form — CAT table, pickers, finance-only fields", () => {
     expect(m.catTotal([100, 200, 125, 0, null, 10, 50], w)).toBe(10 + 0 + 38 + 0 + 0 + 3 + 50);
   });
 
-  it("a translator with nothing set gets all zeroes; only [거래처] Taijia is hard-coded", async () => {
+  it("a translator with nothing set gets all zeroes, and no name is an exception", async () => {
     const m = await import("../frontend/src/features/purchaseorders/catMath");
     /*
      * 팀장님 2026-12-18: there is no house discount schedule. The weights are each translator's
      * own, so somebody with none configured gets nothing applied rather than inheriting a set of
      * numbers that turned out to be one translator's settings.
+     *
+     * 팀장님 2026-12-20: and no name is an exception either. `[거래처] Taijia` was, until db/056
+     * moved its weights into translator_cat_tool. See neotms.translatorcat.test.ts for the guard
+     * that keeps a name out of this module.
      */
-    expect(m.catWeightsFor("홍길동")).toEqual([0, 0, 0, 0, 0, 0, 0]);
-    expect(m.catWeightsFor("[거래처] Taijia")).toEqual([10, 0, 30, 60, 60, 100, 100]);
-    expect(m.catWeightsFor(" [거래처]  taijia ")).toEqual(m.TAIJIA_CAT_WEIGHTS);
+    expect(m.catWeightsOf(null)).toEqual([0, 0, 0, 0, 0, 0, 0]);
+    expect(m.catWeightsOf([10, 0, 30, 60, 60, 100, 100])).toEqual([10, 0, 30, 60, 60, 100, 100]);
   });
 
   it("pastes a spreadsheet row or column, skipping a header row", async () => {
@@ -540,7 +543,7 @@ describe("work sheet: translator group, PO buttons, task menu, archive (2026-11-
   });
   it("project page opens the PO form from the sheet's state", () => {
     expect(read("frontend/src/features/projects/ProjectDetailView.tsx")).toContain("draft={poDraft}");
-    expect(read("frontend/src/features/purchaseorders/PurchaseOrderFormModal.tsx")).toContain("fetchLastPoPrice({ translatorId: priceFor");
+    expect(read("frontend/src/features/purchaseorders/PurchaseOrderFormModal.tsx")).toContain("fetchPoPriceSuggestion({");
   });
 });
 

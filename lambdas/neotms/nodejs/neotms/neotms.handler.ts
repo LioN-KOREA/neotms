@@ -253,7 +253,7 @@ import {
   listPmArchive,
   archivePmRows,
   undoArchivePmRows,
-  lastPoPrice,
+  poPriceSuggestion,
 } from "./pmsheet/NeotmsPmSheetManager.js";
 import { readCellHistory } from "./pmsheet/NeotmsPmSheetManager.js";
 import { pmSheetAccess } from "./pmsheet/NeotmsSheetAccess.js";
@@ -1274,7 +1274,7 @@ const handleUndoArchivePmRows: RRHandler = async (request) => {
   const parsed = parseBody(PmArchiveUndoSchema, request.body);
   return parsed.ok ? undoArchivePmRows(callerOf(request), parsed.value, writeContext(request)) : parsed.response;
 };
-const handleLastPoPrice: RRHandler = async (request) => lastPoPrice(request);
+const handlePoPriceSuggestion: RRHandler = async (request) => poPriceSuggestion(request);
 
 /*
  * Codes - the code tables, in two halves.
@@ -1946,7 +1946,7 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: "/api/v0/pm-sheet/history", method: "GET", handler: handleReadCellHistory, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: "/api/v0/pm-sheet/archive", method: "POST", handler: pmSheetOnly(handleArchivePmRows), permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: "/api/v0/pm-sheet/archive/undo", method: "POST", handler: pmSheetOnly(handleUndoArchivePmRows), permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: "/api/v0/pm-sheet/last-price", method: "GET", handler: handleLastPoPrice, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
+  { path: "/api/v0/pm-sheet/last-price", method: "GET", handler: handlePoPriceSuggestion, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: "/api/v0/pm-sheet/translator-suggestions", method: "GET", handler: handleTranslatorSuggestions, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
   { path: `${PROJECTS}/:id/job-handovers`, method: "GET", handler: handleListProjectHandovers, permission: NEOTMS_PERMISSION_PROJECT_READ },
   // 견적서 — 읽기는 프로젝트 읽기, 만들기·고치기·지우기는 프로젝트 수정 (팀장님 2026-12-01).

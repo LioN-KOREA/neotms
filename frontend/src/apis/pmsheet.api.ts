@@ -765,11 +765,20 @@ export function usePmArchive(staffId: string | null, sheet: 'pm' | 'sales' = 'pm
   })
 }
 
-/** 이 번역가가 같은 언어쌍·같은 작업 종류로 받은 가장 최근 단가 (없으면 null). */
-export const fetchLastPoPrice = (q: { translatorId: string; slang?: string | null; elang?: string | null; workCode?: string | null }) => {
+/**
+ * 새 발주에 넣을 단가 (없으면 null).
+ *
+ * 서버가 두 곳을 **이 순서로** 본다 — 번역가의 단가표(`translator_rate`, 약속한 값)가 먼저고,
+ * 그 언어쌍의 줄이 없으면 같은 언어쌍·같은 작업 종류의 **가장 최근 발주** 단가다. 어디서 온
+ * 값인지는 `source` 로 온다('rate' | 'po').
+ *
+ * `source` 가 없을 수도 있다 — 람다보다 화면이 먼저 올라간 경우다. 그래서 선택 항목이다.
+ * 경로 이름이 `last-price` 로 남은 이유는 서버 쪽 `poPriceSuggestion` 주석에 있다.
+ */
+export const fetchPoPriceSuggestion = (q: { translatorId: string; slang?: string | null; elang?: string | null; workCode?: string | null }) => {
   const params = new URLSearchParams({ translatorId: q.translatorId })
   if (q.slang) params.set('slang', q.slang)
   if (q.elang) params.set('elang', q.elang)
   if (q.workCode) params.set('workCode', q.workCode)
-  return neotmsApi<{ price: string; unit: string | null; coin: string | null } | null>(`/api/v0/pm-sheet/last-price?${params.toString()}`)
+  return neotmsApi<{ price: string; unit: string | null; coin: string | null; source?: 'rate' | 'po' } | null>(`/api/v0/pm-sheet/last-price?${params.toString()}`)
 }
