@@ -690,6 +690,11 @@ export const PoApprovalSchema = v.object({ approved: v.boolean() });
  * sales manager learns only that the project came back - but it is not REQUIRED on one, because a
  * reason given under protest ("-") is worse than a blank.
  */
+/** 영업 시트 배정 방식 (db/008, 팀장님 2026-12-21) — all: 전체 작업 이전, future: 이후 등록 작업 한정 이전. */
+export const SalesSheetAssignSchema = v.object({
+  mode: v.picklist(["all", "future"]),
+});
+
 export const ProjectAcceptanceSchema = v.object({
   accepted: v.boolean(),
   note: settable(text(500)),
@@ -1569,6 +1574,7 @@ export type PurchaseOrderCreate = v.InferOutput<typeof PurchaseOrderCreateSchema
 export type PurchaseOrderUpdate = v.InferOutput<typeof PurchaseOrderUpdateSchema>;
 export type PoApproval = v.InferOutput<typeof PoApprovalSchema>;
 export type ProjectAcceptance = v.InferOutput<typeof ProjectAcceptanceSchema>;
+export type SalesSheetAssign = v.InferOutput<typeof SalesSheetAssignSchema>;
 export type PoSettlement = v.InferOutput<typeof PoSettlementSchema>;
 export type InvoiceTranslatorCreate = v.InferOutput<typeof InvoiceTranslatorCreateSchema>;
 export type InvoiceTranslatorUpdate = v.InferOutput<typeof InvoiceTranslatorUpdateSchema>;

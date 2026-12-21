@@ -618,6 +618,10 @@ export const fetchProject = (id: string, signal?: AbortSignal) =>
 export const createProject = (input: ProjectInput) =>
   neotmsApi<ProjectRow>('/api/v0/projects', { method: 'POST', body: input })
 
+/** 영업 시트 배정 (db/008, 팀장님 2026-12-21) — all: 전체 작업 이전, future: 이후 등록 작업 한정 이전. */
+export type SalesSheetMode = 'all' | 'future'
+export const assignSalesSheet = (id: string, mode: SalesSheetMode) =>
+  neotmsApi<{ moved: number }>(`/api/v0/projects/${encodeURIComponent(id)}/sales-sheet`, { method: 'POST', body: { mode } })
 export const updateProject = (id: string, input: Partial<ProjectInput>) =>
   neotmsApi<ProjectRow>(`/api/v0/projects/${encodeURIComponent(id)}`, {
     method: 'PATCH',

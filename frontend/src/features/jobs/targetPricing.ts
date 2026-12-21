@@ -1,7 +1,7 @@
 /**
  * 작업 등록의 '언어별 설정' 계산 (팀장님 2026-11-25, 참고: 세부작업 UI task_form.py).
  *
- *   액면 물량 = 물량 ÷ 기준 (소수 첫째 자리 반올림, 손으로 고칠 수 있음)
+ *   액면 물량 = 물량 ÷ 기준 (0.5 단위 반올림 — 0.25 이상 올림·0.75 이상 올림, 손으로 고칠 수 있음)
  *   합산      = 단가 방식: 액면 물량 × 단가 · 고정가격: 단가 칸의 금액 · 무료: 0
  *   총 합산   = Σ 합산 − 할인금액
  *
@@ -74,15 +74,18 @@ const divRound = (a: bigint, b: bigint) => {
   return neg ? -q : q
 }
 
-/** 액면 물량 = 물량 ÷ 기준, 소수 첫째 자리 반올림. '1234.5' 꼴, 계산할 수 없으면 null. */
+/**
+ * 액면 물량 = 물량 ÷ 기준 — **0.5 단위**로만 (팀장님 2026-12-21). 소수 부분이 0.25 이상이면 0.5 로 올리고,
+ * 0.75 이상이면 다시 1 로 올린다 (1.24→1, 1.25→1.5, 1.74→1.5, 1.75→2). '1234.5' 꼴, 계산할 수 없으면 null.
+ */
 export function faceVolume(raw: string, basis: string): string | null {
   const r = toCents(raw)
   const b = toCents(basis)
   if (r === null || b === null || b <= 0n) return null
-  const tenths = divRound(r * 10n, b)
-  const neg = tenths < 0n
-  const abs = neg ? -tenths : tenths
-  return `${neg ? '-' : ''}${abs / 10n}.${abs % 10n}`
+  const halves = divRound(r * 2n, b) // 0.5 가 몇 개인가 (half up)
+  const neg = halves < 0n
+  const abs = neg ? -halves : halves
+  return `${neg ? '-' : ''}${abs / 2n}.${abs % 2n === 1n ? 5 : 0}`
 }
 
 /** 한 줄의 합산(1/100). 숫자가 틀리면 null. */

@@ -955,6 +955,8 @@ export interface ProjectRow {
   /** 영업담당자. */
   prjMgrId: string | null
   prjMgrName: string | null
+  /** 직전 영업담당 (db/008) — 영업담당이 바뀐 적이 있으면 값이 있다. */
+  prjMgrPrevId?: string | null
   /** PM. */
   prjPmId: string | null
   prjPmName: string | null

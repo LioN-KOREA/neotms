@@ -129,8 +129,8 @@ describe("영업 업무 워크시트 (2026-12-03)", () => {
   test("rows: projects whose 영업담당자 is the owner; writes allowed on them", () => {
     const d = readFileSync(path.join(__dirname, "../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops.ts"), "utf8");
     expect(d).toContain("export const SalesSheetRowsOps");
-    expect(d).toContain("AND p.prj_mgr_id = :staff_id");
-    expect(d).toContain("OR p.prj_mgr_id = :staff_id");
+    expect(d).toContain("AND COALESCE(j.sales_staff_id, p.prj_mgr_id) = :staff_id");
+    expect(d).toContain("OR COALESCE(j.sales_staff_id, p.prj_mgr_id) = :staff_id");
     const sql = readFileSync(path.join(__dirname, "../db/001_schemas.sql"), "utf8");
     expect(sql).toContain("prj_pay_method IN ('세금계산서', '카드결제', '나라빌')");
     expect(sql).toContain("'sales_columns', 'sales_cf', 'sales_filters', 'sales_view'");

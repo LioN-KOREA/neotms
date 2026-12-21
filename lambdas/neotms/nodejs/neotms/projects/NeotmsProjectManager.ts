@@ -36,6 +36,8 @@ import {
   ProjectAcceptanceRecordOps,
   ProjectAcceptanceResetOps,
   CorpIdByPrefixOps,
+  ProjectMgrPrevOps,
+  SalesSheetAssignOps,
   ProjectCreateOps,
   ProjectGetOps,
   ProjectListOps,
@@ -440,7 +442,34 @@ export async function updateProject(
     if (refusal) return { status: 400, body: refusal };
 
     const row = (await pgExecute(ProjectUpdateOps(caller, id, input, ctx))).data;
-    return row ? ok(row) : notFound("project");
+    if (!row) return notFound("project");
+    // 영업담당이 바뀌면 이전 담당자를 남긴다 (db/008, 팀장님 2026-12-21) — [시트 배정] 의 근거.
+    if (existing.prjMgrId && row.prjMgrId !== existing.prjMgrId) {
+      await pgExecute(ProjectMgrPrevOps(id, existing.prjMgrId));
+      row.prjMgrPrevId = existing.prjMgrId;
+    }
+    return ok(row);
+  });
+}
+
+/**
+ * 영업 시트 배정 (db/008, 팀장님 2026-12-21) — 프로젝트 영업담당이 바뀐 뒤 그 프로젝트 작업들이 어느
+ * 영업 시트에 올라갈지. all: 전체 작업 이전 / future: 이후 등록 작업 한정 이전.
+ * 프로젝트를 볼 수 있는 사람만(ProjectGetOps 의 범위) — 호출 권한은 PROJECT_UPDATE.
+ */
+export async function assignSalesSheet(
+  caller: NeotmsCaller,
+  id: string,
+  mode: "all" | "future",
+): Promise<ResponseData<{ moved: number } | string>> {
+  return runDb("assign sales sheet", async () => {
+    const existing = (await pgQuery(ProjectGetOps(caller, id))).data;
+    if (!existing) return notFound("project");
+    if (mode === "future" && !existing.prjMgrPrevId) {
+      return { status: 400, body: "영업담당이 바뀐 적이 없는 프로젝트입니다." };
+    }
+    const moved = (await pgExecute(SalesSheetAssignOps(id, mode))).data;
+    return ok({ moved });
   });
 }
 

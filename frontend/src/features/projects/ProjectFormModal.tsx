@@ -1,5 +1,8 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
+import { useQueryClient } from '@tanstack/react-query'
+import { assignSalesSheet, type SalesSheetMode } from '@/apis/neotms.api'
+import { SalesSheetAssignModal } from './SalesSheetAssignModal'
 import { useAddCustomerContact, useCreateProject, useUpdateProject } from '@/apis/queries/neotms.mutation'
 import {
   CODE_DOMAIN,
@@ -125,6 +128,9 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
   const navigate = useNavigate()
   const createProject = useCreateProject()
   const updateProject = useUpdateProject()
+  const qc = useQueryClient()
+  // 영업담당을 바꿨을 때 시트 배정 방식을 묻는 창 (팀장님 2026-12-21) — 고를 때까지 저장을 기다린다.
+  const [askSheet, setAskSheet] = useState<{ resolve: (m: SalesSheetMode | null) => void } | null>(null)
   /*
    * 청구·정산 탭 (팀장님 2026-12-04, db/026). 일반 탭에 있던 정산 방식·정산일은 여기로 옮겼다.
    * 새 프로젝트는 작업(매출)이 아직 없어 탭을 쓸 수 없다 — 등록한 뒤 수정 창에서.
@@ -458,7 +464,17 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
     }
 
     if (project) {
+      let sheetMode: SalesSheetMode | null = null
+      if (project.prjMgrId && input.prjMgrId && input.prjMgrId !== project.prjMgrId) {
+        sheetMode = await new Promise<SalesSheetMode | null>((resolve) => setAskSheet({ resolve }))
+        setAskSheet(null)
+        if (!sheetMode) return // 취소 — 저장도 하지 않는다
+      }
       await updateProject.mutateAsync({ id: project.id, input })
+      if (sheetMode) {
+        await assignSalesSheet(project.id, sheetMode)
+        void qc.invalidateQueries()
+      }
       // 청구·정산은 탭의 [확인] 이 바로 저장한다 (팀장님 2026-12-07) — 여기서는 저장하지 않는다.
       onSaved(`${name} 프로젝트를 수정했습니다.`)
     } else {
@@ -1087,6 +1103,14 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
         </div>
       </div>
       </div>
+      {askSheet ? (
+        <SalesSheetAssignModal
+          prevName={project?.prjMgrName}
+          currentName={salesManager?.title}
+          onChoose={(m) => askSheet.resolve(m)}
+          onCancel={() => askSheet.resolve(null)}
+        />
+      ) : null}
     </Modal>
   )
 }

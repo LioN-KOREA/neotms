@@ -111,6 +111,8 @@ export type ProjectRow = {
   coinCode: string | null;
   /** The sales manager's `staff.id`. Authoritative; `prjMgrName` is the maintained copy. */
   prjMgrId: string | null;
+  /** 직전 영업담당 (db/008) — [시트 배정] 단추가 보일지, '이후 등록 작업 한정' 의 이전 담당자. */
+  prjMgrPrevId?: string | null;
   prjMgrName: string | null;
   /** The delivery PM's `staff.id`. */
   prjPmId: string | null;
@@ -169,6 +171,7 @@ const projectColumns = (q: string): string => `
   (SELECT co.prj_prefix FROM corp co WHERE co.id = ${q}.corp_id) AS corp_prefix,
   ${q}.coin_code           AS coin_code,
   ${q}.prj_mgr_id          AS prj_mgr_id,
+  ${q}.prj_mgr_prev_id     AS prj_mgr_prev_id,
   ${q}.prj_mgr_name        AS prj_mgr_name,
   ${q}.prj_pm_id           AS prj_pm_id,
   ${q}.prj_pm_name         AS prj_pm_name,
@@ -212,6 +215,7 @@ export const toProjectRow = (row: SqlRow): ProjectRow => ({
   corpPrefix: readText(row, "corp_prefix"),
   coinCode: readText(row, "coin_code"),
   prjMgrId: readId(row, "prj_mgr_id"),
+  prjMgrPrevId: readId(row, "prj_mgr_prev_id"),
   prjMgrName: readText(row, "prj_mgr_name"),
   prjPmId: readId(row, "prj_pm_id"),
   prjPmName: readText(row, "prj_pm_name"),
@@ -899,3 +903,37 @@ export const ProjectSoftDeleteOps: (
     mapper: (rows) => (rows.length > 0 ? readId(rows[0]!, "project_id") : null),
   };
 };
+
+
+/**
+ * 영업담당이 바뀌면 이전 담당자를 `prj_mgr_prev_id` 에 남긴다 (db/008, 팀장님 2026-12-21).
+ * 프로젝트 수정 저장과 같은 호출 안에서만 쓴다 — 접근 확인은 그 저장이 이미 했다.
+ */
+export const ProjectMgrPrevOps = (projectId: string, prevId: string): SqlOps<null> => ({
+  sql: `UPDATE project SET prj_mgr_prev_id = :prev_id WHERE id = :id`,
+  parameters: [param("id", projectId, "id"), param("prev_id", prevId, "id")],
+  mapper: () => null,
+});
+
+/**
+ * 영업 시트 배정 (db/008).
+ *   all    : 이 프로젝트 작업의 고정(sales_staff_id)을 모두 풀어 프로젝트 영업담당을 따르게 한다.
+ *   future : 고정이 없는 작업을 직전 영업담당(prj_mgr_prev_id)에 고정한다 — 이후 등록 작업은 NULL 이라
+ *            새 영업담당을 따른다. 이미 다른 사람에게 고정된 작업은 건드리지 않는다.
+ * 지워진 작업도 같이 바꾼다(복구해도 같은 시트에 있게).
+ */
+export const SalesSheetAssignOps = (projectId: string, mode: "all" | "future"): SqlOps<number> => ({
+  sql:
+    mode === "all"
+      ? `WITH u AS (UPDATE job SET sales_staff_id = NULL WHERE project_id = :id AND sales_staff_id IS NOT NULL RETURNING 1)
+         SELECT count(*)::int AS n FROM u`
+      : `WITH u AS (
+           UPDATE job SET sales_staff_id = (SELECT prj_mgr_prev_id FROM project WHERE id = :id)
+            WHERE project_id = :id AND sales_staff_id IS NULL
+              AND (SELECT prj_mgr_prev_id FROM project WHERE id = :id) IS NOT NULL
+              AND (SELECT prj_mgr_prev_id FROM project WHERE id = :id) IS DISTINCT FROM (SELECT prj_mgr_id FROM project WHERE id = :id)
+            RETURNING 1)
+         SELECT count(*)::int AS n FROM u`,
+  parameters: [param("id", projectId, "id")],
+  mapper: (rows) => Number(rows[0]?.["n"] ?? 0),
+});

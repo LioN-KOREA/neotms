@@ -95,6 +95,8 @@ import { PoRequestPickModal } from '@/features/purchaseorders/PoRequestPickModal
 import { PoApprovalModal, PoApprovalPickModal } from '@/features/purchaseorders/PoApprovalModal'
 import { imcSheetKeys } from '@/apis/imcSheet.api'
 import { useQueryClient } from '@tanstack/react-query'
+import { assignSalesSheet, type SalesSheetMode } from '@/apis/neotms.api'
+import { SalesSheetAssignModal } from './SalesSheetAssignModal'
 import { sameTranslator } from '@/features/purchaseorders/requestMailTemplate'
 import { duplicatePurchaseOrderInput } from '@/features/purchaseorders/poDuplicate'
 import { downloadPurchaseOrders } from '@/features/payment/print/downloadPos'
@@ -105,7 +107,7 @@ import {
   TranslatorSwapModal,
 } from '@/features/purchaseorders/TranslatorSwapModal'
 import { ProjectFormModal } from './ProjectFormModal'
-import { useCustomer, useMailSignature } from '@/apis/queries/neotms.query'
+import { useCustomer, useMailSignature, useStaff } from '@/apis/queries/neotms.query'
 import { todayKst } from '@/shared/utils/format'
 import { QuoteModal } from '@/features/quotes/QuoteModal'
 import { QuotePickModal } from '@/features/quotes/QuotePickModal'
@@ -265,6 +267,11 @@ export function ProjectDetailView() {
   const [poDownloading, setPoDownloading] = useState(false)
   /** 인계 창 — 열려 있으면 미리 고른 작업 번호들(빈 배열이면 작업 선택 창부터). */
   const [handingOver, setHandingOver] = useState<string[] | null>(null)
+  // 영업 시트 배정 창 (팀장님 2026-12-21, db/008)
+  const [sheetAssign, setSheetAssign] = useState(false)
+  const [sheetAssignBusy, setSheetAssignBusy] = useState(false)
+  const staffList = useStaff().data?.items
+  const staffNameOf = (id: string | null | undefined) => (id ? (staffList?.find((x) => x.id === id)?.name ?? null) : null)
   /** 견적서 (팀장님 2026-12-01): 고르기 창(미리 고른 작업) → 편집 창(저장된 것 또는 새것). */
   const [quotePick, setQuotePick] = useState<string[] | null>(null)
   const [quoteOpen, setQuoteOpen] = useState<{ id: string | null; seed?: QuoteDoc } | null>(null)
@@ -930,6 +937,12 @@ export function ProjectDetailView() {
            */}
           {/* [그룹] 탭: 안내·[인계]·[작업 그룹] 을 ProjectJobGroups 가 이 자리에 그린다 — 단추가 제자리 (팀장님 2026-12-01). */}
           {jobTab === 'groups' && mayReadJob && project ? <span ref={setGroupBarEl} style={{ display: 'contents' }} /> : null}
+          {/* 시트 배정 (팀장님 2026-12-21) — 영업담당이 바뀐 적이 있는 프로젝트에서, 영업 역할인 사람만. */}
+          {jobTab === 'jobs' && mayUpdateProject && mayRequestBilling(profile) && project?.prjMgrPrevId ? (
+            <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => setSheetAssign(true)} title="영업담당이 바뀐 이 프로젝트의 작업이 어느 영업 업무 시트에 올라갈지 정합니다">
+              시트 배정
+            </button>
+          ) : null}
           {jobTab === 'jobs' && mayUpdateProject && project && !isImcProject(project.prjField, codesAll) ? (
             <button
               type="button"
@@ -1329,6 +1342,25 @@ export function ProjectDetailView() {
         />
       ) : null}
 
+      {sheetAssign && project ? (
+        <SalesSheetAssignModal
+          prevName={staffNameOf(project.prjMgrPrevId)}
+          currentName={project.prjMgrName}
+          pending={sheetAssignBusy}
+          confirmLabel="배정"
+          onCancel={() => setSheetAssign(false)}
+          onChoose={(m: SalesSheetMode) => {
+            setSheetAssignBusy(true)
+            void assignSalesSheet(project.id, m)
+              .then(() => {
+                setSheetAssign(false)
+                void queryClient.invalidateQueries()
+              })
+              .catch((e: unknown) => setBulkError(e))
+              .finally(() => setSheetAssignBusy(false))
+          }}
+        />
+      ) : null}
       {handingOver && project ? (
         <JobHandoverFlow
           projectId={project.id}

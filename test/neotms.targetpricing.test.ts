@@ -44,9 +44,14 @@ describe("job targets: face volume and line totals", () => {
 
   it("face volume is volume / basis rounded to one decimal", () => {
     expect(faceVolume("12000", "250")).toBe("48.0");
-    expect(faceVolume("1000", "300")).toBe("3.3");
+    expect(faceVolume("1000", "300")).toBe("3.5");
     expect(faceVolume("1,125", "250")).toBe("4.5");
     expect(faceVolume("10", "4")).toBe("2.5");
+    // 0.5 단위 (팀장님 2026-12-21)
+    expect(faceVolume("1.24", "1")).toBe("1.0");
+    expect(faceVolume("1.25", "1")).toBe("1.5");
+    expect(faceVolume("1.74", "1")).toBe("1.5");
+    expect(faceVolume("1.75", "1")).toBe("2.0");
     expect(faceVolume("12000", "0")).toBeNull();
     expect(faceVolume("abc", "250")).toBeNull();
   });

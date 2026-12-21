@@ -473,7 +473,8 @@ export const SalesSheetRowsOps = (staffId: string): SqlOps<PmSheetRow[]> => ({
       LEFT JOIN pm_sheet_row r ON r.staff_id = :staff_id AND r.job_id = j.id
      WHERE j.deleted = false
        AND COALESCE(r.hidden, false) = false
-       AND p.prj_mgr_id = :staff_id
+       -- job.sales_staff_id 가 있으면 그 사람 시트, 없으면 프로젝트 영업담당 (db/008, 팀장님 2026-12-21)
+       AND COALESCE(j.sales_staff_id, p.prj_mgr_id) = :staff_id
      ORDER BY r.ord_no NULLS LAST, p.created_at, j.id
      LIMIT 2000
   `,
@@ -503,7 +504,7 @@ export const PmSheetHasJobOps = (staffId: string, jobId: string): SqlOps<boolean
              (hv.id IS NOT NULL AND hv.to_staff_id = :staff_id AND hv.status = 1)
           OR (hv.id IS NULL AND (j.job_pm_id = :staff_id OR :staff_id = ANY(j.job_pm_extra)) AND p.acceptance_status = 1)
           -- 영업 업무 워크시트 (2026-12-03): 영업담당자인 프로젝트의 작업.
-          OR p.prj_mgr_id = :staff_id
+          OR COALESCE(j.sales_staff_id, p.prj_mgr_id) = :staff_id
        )
   `,
   parameters: [param("staff_id", staffId, "id"), param("job_id", jobId, "id")],
@@ -646,7 +647,7 @@ export const PmSheetStaffOps = (): SqlOps<PmStaffKind[]> => ({
                  OR (hv.id IS NULL AND (j.job_pm_id = s.id OR s.id = ANY(j.job_pm_extra)) AND p.acceptance_status = 1))) AS rows,
            (SELECT count(*) FROM job j
               JOIN project p ON p.id = j.project_id AND p.deleted = false
-             WHERE j.deleted = false AND p.prj_mgr_id = s.id) AS sales_rows
+             WHERE j.deleted = false AND COALESCE(j.sales_staff_id, p.prj_mgr_id) = s.id) AS sales_rows
       FROM staff s
       LEFT JOIN sys_role r ON r.id = s.role_id
      WHERE s.deleted = false AND s.active = true AND s.role_id IS NOT NULL

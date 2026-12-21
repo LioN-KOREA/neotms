@@ -106,6 +106,7 @@ import {
   PoSettlementSchema,
   ProjectAcceptanceSchema,
   ProjectUpdateSchema,
+  SalesSheetAssignSchema,
   PurchaseOrderCreateSchema,
   PurchaseOrderUpdateSchema,
   SelfProfileSchema,
@@ -158,6 +159,7 @@ import {
   requestProjectAcceptanceAgain,
   setProjectAcceptance,
   updateProject,
+  assignSalesSheet,
 } from "./projects/NeotmsProjectManager.js";
 import { createJob, deleteJob, getJob, listJobs, updateJob } from "./jobs/NeotmsJobManager.js";
 import { sendHandoverMail } from "./handover/NeotmsHandoverManager.js";
@@ -617,6 +619,13 @@ const handleUpdateProject: RRHandler = async (request) => {
   return parsed.ok
     ? keepOwnEditsSeen(callerOf(request), { projectId: id }, () => updateProject(callerOf(request), id, parsed.value, writeContext(request)))
     : parsed.response;
+};
+
+const handleAssignSalesSheet: RRHandler = async (request) => {
+  const id = recordId(request);
+  if (!id) return NOT_A_RECORD_ID;
+  const parsed = parseBody(SalesSheetAssignSchema, request.body);
+  return parsed.ok ? assignSalesSheet(callerOf(request), id, parsed.value.mode) : parsed.response;
 };
 
 const handleDeleteProject: RRHandler = async (request) => {
@@ -1850,6 +1859,7 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: PROJECTS, method: "POST", handler: handleCreateProject, permission: NEOTMS_PERMISSION_PROJECT_CREATE },
   { path: `${PROJECTS}/:id`, method: "GET", handler: handleGetProject, permission: NEOTMS_PERMISSION_PROJECT_READ },
   { path: `${PROJECTS}/:id`, method: "PATCH", handler: handleUpdateProject, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
+  { path: `${PROJECTS}/:id/sales-sheet`, method: "POST", handler: handleAssignSalesSheet, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
   { path: `${PROJECTS}/:id`, method: "DELETE", handler: handleDeleteProject, permission: NEOTMS_PERMISSION_PROJECT_DELETE },
   // Handover mail. A static trailing segment on the project resource, like
   // `/purchase-orders/:id/approval` above - the id in the path says which project is being handed
