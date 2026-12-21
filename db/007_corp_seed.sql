@@ -10,15 +10,12 @@
 --
 -- 이름·앞 글자·순서는 db/032 와 같다. 다시 실행해도 안전하다 (앞 글자가 이미 있으면 건드리지 않음).
 -- =====================================================================
-INSERT INTO corp (corp_code, corp_name, active, deleted, prj_prefix, prj_order, created_by)
-SELECT 'CORP_' || t.prefix, t.name, true, false, t.prefix, t.ord, 'db/007'
-  FROM (VALUES
-    ('PRJ', '(주)라이온코리아',       1),
-    ('LPJ', 'LioNKOREA',              2),
-    ('BPJ', 'LION',                   3),
-    ('WPJ', '(주)워드캣',             4),
-    ('JPJ', '제이제이커뮤니케이션즈', 5),
-    ('TRJ', '여행업',                 6)
-  ) AS t(prefix, name, ord)
- WHERE NOT EXISTS (SELECT 1 FROM corp c WHERE c.prj_prefix = t.prefix)
-ON CONFLICT (corp_code) DO NOTHING;
+INSERT INTO corp 
+(id, corp_code, corp_name, active, deleted, created_at, updated_at, created_by, created_ip, prj_prefix, prj_order) 
+VALUES 
+(1, 'CORP_000001', '(주)라이온코리아', true, false, '2026-12-21 06:54:48.427943+00', null, 'db/007', null, 'PRJ', 1), 
+(2, 'CORP_000002', 'LioNKOREA', true, false, '2026-12-21 06:54:48.427943+00', null, 'db/007', null, 'LPJ', 2), 
+(3, 'CORP_000003', 'LION', true, false, '2026-12-21 06:54:48.427943+00', null, 'db/007', null, 'BPJ', 3), 
+(4, 'CORP_000004', '(주)워드캣', true, false, '2026-12-21 06:54:48.427943+00', null, 'db/007', null, 'WPJ', 4), 
+(5, 'CORP_000005', '제이제이커뮤니케이션즈', true, false, '2026-12-21 06:54:48.427943+00', null, 'db/007', null, 'JPJ', 5), 
+(6, 'CORP_000006', '여행업', true, false, '2026-12-21 06:54:48.427943+00', null, 'db/007', null, 'TRJ', 6);
