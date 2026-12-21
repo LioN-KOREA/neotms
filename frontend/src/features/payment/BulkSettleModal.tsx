@@ -109,24 +109,20 @@ export function BulkSettleModal(props: {
               {props.targets.map((row, i) => {
                 const it = items[i]!
                 return (
-                  <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '110px 1fr 1fr', gap: 8, alignItems: 'end' }}>
+                  <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '170px 1fr 1fr', gap: 8, alignItems: 'center' }}>
+                    {/* 총액·부분정산 표시는 왼쪽 정보 칸에 — 입력칸 밑에 글을 붙이면 그 칸만 커져 날짜 칸과 세로 위치가 어긋난다. */}
                     <div style={{ fontSize: 12, lineHeight: 1.4, wordBreak: 'break-all' }}>
-                      <b>{row.poCode}</b>
+                      <b>{row.poCode}</b> <span className={ui.cellMuted}>{row.poTranName || '번역가 미지정'}</span>
                       <br />
-                      <span className={ui.cellMuted}>{row.poTranName || '번역가 미지정'}</span>
+                      <span className={ui.cellMuted}>총액 {formatMoneyWithCoin(row.poPriceSum, row.poCoinCode?.trim() || 'KRW')}</span>
+                      {it.state === MONEY_STATE_PARTIAL ? <b style={{ color: '#EC9820' }}> · 부분정산</b> : null}
                     </div>
                     <DateField id={`bulk-settle-day-${row.id}`} label={`${row.poCode} 지급일`} noLabel noButtons value={it.day} onChange={(v) => setOverride(row.id, { day: v })} />
-                    <div>
-                      <NumberInput
-                        aria-label={`${row.poCode} 지급액`}
-                        value={it.price}
-                        onValueChange={(v) => setOverride(row.id, { price: v })}
-                      />
-                      <span className={ui.hint}>
-                        총액 {formatMoneyWithCoin(row.poPriceSum, row.poCoinCode?.trim() || 'KRW')}
-                        {it.state === MONEY_STATE_PARTIAL ? ' · 부분정산' : ''}
-                      </span>
-                    </div>
+                    <NumberInput
+                      aria-label={`${row.poCode} 지급액`}
+                      value={it.price}
+                      onValueChange={(v) => setOverride(row.id, { price: v })}
+                    />
                   </div>
                 )
               })}

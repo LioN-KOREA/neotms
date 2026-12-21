@@ -2406,6 +2406,9 @@
 .searchStack > .searchPickRow > .myPoBtn { background: #ede7f6; border-color: #c9b8ec; color: #5e35b1; font-weight: 600; }
 .searchStack > .searchPickRow > .myPoBtn:hover:not(:disabled) { background: #e1d5f5; border-color: #9575cd; }
 .poSearchActions .btn { height: var(--nt-ctl-h); }
+/* 인보이스 생성 탭 — 두 단추가 같은 폭 (팀장님 2026-12-21) */
+.invActions { width: 200px; }
+.invActions > .btn { flex: 1 1 0; min-width: 0; justify-content: center; white-space: nowrap; padding-left: 6px; padding-right: 6px; }
 /* 고객사 등록창 활성여부 토글 — 우편번호 입력란과 같은 높이 (팀장님 2026-12-02) */
 .activeToggle { display: flex; width: 100%; height: var(--nt-ctl-h); box-sizing: border-box; align-items: stretch; }
 /* 기본 통화 입력란과 같은 폭, 활성화·비활성화가 반씩 (팀장님 2026-12-02) */
@@ -2457,6 +2460,10 @@
 .searchStack.billSearchStack { width: 290px; }
 .billSearchStack > .jobTabs { display: flex; width: 100%; box-sizing: border-box; }
 .billSearchStack > .jobTabs > .jobTab { flex: 1 1 auto; min-width: 0; white-space: nowrap; text-align: center; padding-left: 4px; padding-right: 4px; }
+/* 인보이스 생성 검색부 (팀장님 2026-12-21) — [인보이스 코드|번역가|전체] 토글이 칸 폭을 꽉 채우고(켜진 칸 오른쪽에 남는 틈 없음, 글자는 켜진 칸 가운데), 검색어 칸도 같이 넓힌다. */
+.searchStack.invSearchStack { width: 240px; }
+.invSearchStack > .jobTabs { display: flex; width: 100%; box-sizing: border-box; }
+.invSearchStack > .jobTabs > .jobTab { flex: 1 1 0; min-width: 0; white-space: nowrap; display: inline-flex; align-items: center; justify-content: center; padding-left: 4px; padding-right: 4px; }
 
 /* 의뢰메일 본문 편집기 (팀장님 2026-12-01) — 양식 그대로 보이고 그 자리에서 고친다. */
 .mailEditor {

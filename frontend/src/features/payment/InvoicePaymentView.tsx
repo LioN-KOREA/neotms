@@ -73,6 +73,12 @@ const PERIOD_BASES = [
   { value: FILTER_ALL, label: '전체 기간' },
 ] as const
 
+/* 기간 기준 토글 색 — PO 목록의 기준 토글(시작일 파랑·마감일 주황·지급일 초록)과 같은 방식으로 칠한다 (팀장님 2026-12-21). 발행일은 파랑, 지급일은 초록, 전체 기간은 회색. */
+const BASIS_COLOR: Record<string, string> = { issued: '#1a73e8', paid: '#188038', [FILTER_ALL]: '#5f6368' }
+
+/* 검색 열 토글 색 (팀장님 2026-12-21) — 인보이스 코드 파랑 · 번역가 주황 · 전체 회색. */
+const FIELD_COLOR: Record<string, string> = { code: '#1a73e8', translator: '#EC9820', '': '#5f6368' }
+
 /** 모듈 상수여야 하는 이유는 `PoPaymentView` 의 같은 상수와 같다 — 캐시 키가 흔들리면 안 된다. */
 const DEFAULT_FROM = dateKstOffsetDays(-30)
 const DEFAULT_TO = dateKstOffsetDays(30)
@@ -262,6 +268,7 @@ export function GeneratedInvoicesTab() {
                     key={b.value}
                     type="button"
                     className={`${ui.jobTab} ${draft.basis === b.value ? ui.jobTabOn : ''}`}
+                    style={draft.basis === b.value ? { background: BASIS_COLOR[b.value], color: '#fff' } : { color: BASIS_COLOR[b.value] }}
                     aria-pressed={draft.basis === b.value}
                     onClick={() => setDraft((p) => ({ ...p, basis: b.value }))}
                   >
@@ -286,20 +293,22 @@ export function GeneratedInvoicesTab() {
           {/* 검색어 — 위에 [인보이스 코드|번역가] 토글(다시 누르면 전체), 그 밑에 검색창 */}
           <div className={ui.filterField}>
             <span className={ui.label}>검색어</span>
-            <div className={ui.searchStack}>
-              <span className={ui.jobTabs} role="group" aria-label="검색 열 (다시 누르면 전체)">
+            <div className={`${ui.searchStack} ${ui.invSearchStack}`}>
+              <span className={ui.jobTabs} role="group" aria-label="검색 열">
                 {(
                   [
                     ['code', '인보이스 코드'],
                     ['translator', '번역가'],
+                    ['', '전체'],
                   ] as const
                 ).map(([value, name]) => (
                   <button
-                    key={value}
+                    key={value || 'all'}
                     type="button"
                     className={`${ui.jobTab} ${draft.field === value ? ui.jobTabOn : ''}`}
+                    style={draft.field === value ? { background: FIELD_COLOR[value], color: '#fff' } : { color: FIELD_COLOR[value] }}
                     aria-pressed={draft.field === value}
-                    onClick={() => setDraft((p) => ({ ...p, field: p.field === value ? '' : value }))}
+                    onClick={() => setDraft((p) => ({ ...p, field: value }))}
                   >
                     {name}
                   </button>
@@ -365,16 +374,18 @@ export function GeneratedInvoicesTab() {
 
           <div className={ui.spacer} />
 
-          {/* [인보이스 발행] — 조회 왼쪽, PO 목록의 같은 버튼과 같은 색 (팀장님 2026-12-18) */}
-          {mayCreate ? (
-            <button type="button" className={`${ui.btn} ${ui.btnInvoice}`} onClick={() => setEditing(null)}>
-              <Icon name="plus" size={13} />
-              인보이스 발행
+          {/* [인보이스 발행] [조회] — 기간 기준 토글이 있는 줄(이름표 밑 입력 줄)에 맞춰 같은 높이로, 두 단추는 같은 폭 (팀장님 2026-12-21). 색은 PO 목록의 같은 단추와 같다. */}
+          <div className={`${ui.poSearchActions} ${ui.invActions}`}>
+            {mayCreate ? (
+              <button type="button" className={`${ui.btn} ${ui.btnInvoice}`} onClick={() => setEditing(null)}>
+                <Icon name="plus" size={13} />
+                인보이스 발행
+              </button>
+            ) : null}
+            <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
+              조회
             </button>
-          ) : null}
-          <button type="submit" className={`${ui.btn} ${ui.btnPrimary}`}>
-            조회
-          </button>
+          </div>
           {rangeReversed ? (
             <p className={`${ui.filterNote} ${ui.hintWarn}`}>
               기간 시작이 종료보다 뒤입니다. 이대로 조회하면 결과가 항상 비어 있습니다.
