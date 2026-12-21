@@ -65,7 +65,7 @@ export function BulkSettleModal(props: {
     <Modal
       title="선택한 PO 정산"
       onClose={props.onClose}
-      width={open ? 600 : 460}
+      width={open ? 660 : 460}
       footer={
         <>
           <button type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={props.onClose}>
@@ -109,9 +109,9 @@ export function BulkSettleModal(props: {
               {props.targets.map((row, i) => {
                 const it = items[i]!
                 return (
-                  <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '170px 1fr 1fr', gap: 8, alignItems: 'center' }}>
+                  <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '230px 1fr 1fr', gap: 8, alignItems: 'center' }}>
                     {/* 총액·부분정산 표시는 왼쪽 정보 칸에 — 입력칸 밑에 글을 붙이면 그 칸만 커져 날짜 칸과 세로 위치가 어긋난다. */}
-                    <div style={{ fontSize: 12, lineHeight: 1.4, wordBreak: 'break-all' }}>
+                    <div style={{ fontSize: 12, lineHeight: 1.4, overflowWrap: 'anywhere' }}>
                       <b>{row.poCode}</b> <span className={ui.cellMuted}>{row.poTranName || '번역가 미지정'}</span>
                       <br />
                       <span className={ui.cellMuted}>총액 {formatMoneyWithCoin(row.poPriceSum, row.poCoinCode?.trim() || 'KRW')}</span>
