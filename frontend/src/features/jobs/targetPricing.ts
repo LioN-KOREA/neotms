@@ -13,6 +13,8 @@
  * 화면 코드(DOM)를 가져오지 않는다 — 서버 쪽 테스트가 그대로 시험한다.
  */
 
+import { UNIT_CODE_CHAR, UNIT_CODE_WORD } from '../../apis/neotms.codes'
+
 export type PriceMode = 'unit' | 'fixed' | 'free'
 
 export const PRICE_MODES: readonly { value: PriceMode; label: string }[] = [
@@ -21,11 +23,18 @@ export const PRICE_MODES: readonly { value: PriceMode; label: string }[] = [
   { value: 'free', label: '무료' },
 ]
 
-/** 단위별 기준. 단어 → 250/200/1단어, 글자 → 800/700/600/400/1자, 그 밖은 1. */
+/**
+ * 단위별 기준. 단어수 → 250/200/1단어, 글자수 → 800/700/600/400/1자, 그 밖은 1.
+ *
+ * `unit` 은 `sys_code.code`(`UNIT_000001`) 이지 한글 이름이 아니다. 전에는 코드가 곧 한글이어서
+ * `unit.includes('단어')` 로 '단어'·'단어수' 를 함께 잡을 수 있었는데, 이제 코드가 불투명하므로
+ * 정확히 비교한다 — 부분 일치는 더 잡을 것이 없을 뿐 아니라, 새 단위 코드가 우연히 걸리면
+ * 엉뚱한 기준 목록을 내놓는다.
+ */
 export function basisOptions(unit: string): { value: string; label: string }[] {
   // '1' 은 단어당·글자당 단가 — 예전 작업이 모두 이 방식이다 (기준이 없던 때).
-  if (unit.includes('단어')) return ['250', '200', '1'].map((v) => ({ value: v, label: `${v}단어` }))
-  if (unit.includes('글자')) return ['800', '700', '600', '400', '1'].map((v) => ({ value: v, label: `${v}자` }))
+  if (unit === UNIT_CODE_WORD) return ['250', '200', '1'].map((v) => ({ value: v, label: `${v}단어` }))
+  if (unit === UNIT_CODE_CHAR) return ['800', '700', '600', '400', '1'].map((v) => ({ value: v, label: `${v}자` }))
   return [{ value: '1', label: '1' }]
 }
 
@@ -119,11 +128,12 @@ export interface TargetLine {
 }
 
 /**
- * 단어 물량의 끝자리 0 을 지운다 — `3325.00` → `3325`, `13.30` → `13.3` (팀장님 2026-11-30: 작업 수정 창의 .00).
+ * 단어수 물량의 끝자리 0 을 지운다 — `3325.00` → `3325`, `13.30` → `13.3` (팀장님 2026-11-30: 작업 수정 창의 .00).
  * 단어는 소수가 의미 없을 때가 대부분이라 보이는 자리만 줄인다(값은 같다). 다른 단위는 그대로.
+ * `unit` 은 단위 **코드**다 — `basisOptions` 주석 참고.
  */
 export function tidyWordVolume(value: string, unit: string): string {
-  if (unit !== '단어' || !/^-?\d+\.\d+$/.test(value.trim())) return value
+  if (unit !== UNIT_CODE_WORD || !/^-?\d+\.\d+$/.test(value.trim())) return value
   return value.trim().replace(/0+$/, '').replace(/\.$/, '')
 }
 

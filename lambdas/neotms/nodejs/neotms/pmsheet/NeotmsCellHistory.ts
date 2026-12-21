@@ -6,7 +6,7 @@
  *   * source 'job'   — 작업이 바뀐 것 (납품일·D·시간) — 시트에서 고쳤든 작업 창에서 고쳤든
  *   * source 'po'    — PO 가 바뀐 것 (번역가/감수자·분량·도착일·시간) — 시트에서 고쳤든 PO 창에서 고쳤든
  *
- * 열 키는 시트의 열 키(`sheetColumns.ts`)와 같다. PO 는 '감수' 작업코드면 rv*, 아니면 tr* 열로 남긴다
+ * 열 키는 시트의 열 키(`sheetColumns.ts`)와 같다. PO 는 감수(WORK_CODE_REVIEW) 작업코드면 rv*, 아니면 tr* 열로 남긴다
  * (시트가 번역·감수 PO 를 고르는 규칙과 같다).
  *
  * 기록은 덤이다 — 기록을 남기다 실패해도 본래 저장은 그대로 성공해야 한다. 그래서 작업·PO 쪽은
@@ -17,6 +17,7 @@
  */
 import type { PoolClient } from "pg";
 import { param, readText, pgExecute, pgQuery, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
+import { isReviewWork } from "../NeotmsWorkCodes.js";
 
 export type CellHistorySource = "sheet" | "job" | "po";
 
@@ -172,11 +173,11 @@ type PoSnapshot = {
   poEdayTime: string | null;
 };
 
-/** PO 저장 뒤 — 번역가/감수자·분량·도착일·시간 ('감수' 면 rv 열, 아니면 tr 열). */
+/** PO 저장 뒤 — 번역가/감수자·분량·도착일·시간 (감수면 rv 열, 아니면 tr 열). */
 export async function recordPoHistory(before: PoSnapshot | null, after: PoSnapshot | null, actor: string): Promise<void> {
   if (!before || !after || !after.jobId) return;
   await recordSafely(async () => {
-    const rv = (after.poWorkCode ?? "") === "감수";
+    const rv = isReviewWork(after.poWorkCode);
     const pairs: [string, string | null, string | null][] = [
       [rv ? "reviewer" : "translator", before.poTranName, after.poTranName],
       [rv ? "rvVolume" : "trVolume", before.poVolume, after.poVolume],

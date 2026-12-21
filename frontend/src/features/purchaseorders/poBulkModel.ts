@@ -1,8 +1,11 @@
 /**
  * 번역 PO 일괄등록 시트의 계산 (팀장님 2026-12-17) — 한 줄 = PO 한 건.
  * 열: 작업 · 번역가 · 작업 종류 · 업무 구분 · 출발어 · 도착어 · 물량 · 기준 · 단가 · 통화 · 합계(자동).
- * 가져오는 것이 없는 순수 함수 — jest 가 그대로 시험한다.
+ * 상태도 React 도 쓰지 않는 순수 함수 — jest 가 그대로 시험한다. 가져오는 것은 코드 상수뿐이다
+ * (`WORK_CODE_TRANSLATION`·`UNIT_CODE_WORD`: 빈 칸의 기본값이고, 날것의 `WORK_000002` 를
+ * 여기 적지 않기 위한 것이다).
  */
+import { UNIT_CODE_WORD, WORK_CODE_TRANSLATION } from '../../apis/neotms.codes'
 
 export const BULK_COL = { job: 0, translator: 1, work: 2, type: 3, slang: 4, elang: 5, volume: 6, unit: 7, price: 8, coin: 9, sum: 10 } as const
 
@@ -128,12 +131,12 @@ export function readBulkPo(rows: readonly { cells: readonly string[] }[], lk: Bu
       rowIndex: i,
       jobId: job.value,
       translatorId: tran.value,
-      workCode: work ? work.value : '번역',
+      workCode: work ? work.value : WORK_CODE_TRANSLATION,
       poType: type ? type.value : null,
       slang: slang ? slang.value : null,
       elang: elang ? elang.value : null,
       volume: volume || null,
-      unitCode: unit ? unit.value : '단어',
+      unitCode: unit ? unit.value : UNIT_CODE_WORD,
       price: price || null,
       coin: coin ? coin.value : 'KRW',
       sum: bulkSum(volume, price) || null,

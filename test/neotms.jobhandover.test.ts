@@ -266,7 +266,7 @@ describe("PO form — CAT table, pickers, finance-only fields", () => {
     expect(form).toContain("<PoTranslatorPicker");
     const dbops = read("lambdas/neotms/nodejs/neotms/purchase-orders/NeotmsPurchaseOrder.dbops.ts");
     expect(dbops).toContain('{ column: "po_cat_detail", kind: "json", read: (i) => i.poCatDetail }');
-    expect(read("db/013_po_cat_detail.sql")).toContain("ADD COLUMN IF NOT EXISTS po_cat_detail jsonb");
+    expect(read("db/001_schemas.sql")).toMatch(/po_cat_detail\s+jsonb,/);
   });
 });
 
@@ -303,9 +303,11 @@ describe("date fields accept short forms", () => {
 });
 
 describe("job groups", () => {
-  it("db/014 adds the columns, the company-wide sequence from 6000 and the letter rules", () => {
-    const sql = read("db/014_job_group.sql");
-    expect(sql).toContain("CREATE SEQUENCE IF NOT EXISTS job_group_seq START WITH 6000");
+  it("the columns, the company-wide sequence from 6000 and the letter rules", () => {
+    const sql = read("db/001_schemas.sql");
+    // MINVALUE as well as START WITH: without it the sequence rewinds past 6000 on a CYCLE or a
+    // restart and hands back a code some job already carries.
+    expect(sql).toMatch(/CREATE SEQUENCE IF NOT EXISTS job_group_seq[^;]*START WITH 6000[^;]*MINVALUE 6000/);
     expect(sql).toContain("WHEN '조선미' THEN 'J' WHEN '유나경' THEN 'N' WHEN '조수현' THEN 'H' WHEN '이하경' THEN 'L'");
     expect(sql).toContain("NEOTMS_USER_ATTRIBUTE_SALES_MANAGER");
   });
@@ -349,10 +351,12 @@ describe("column hide / add / delete never moves handover data", () => {
   });
 });
 
-describe("project NAS path (db/015)", () => {
+describe("project NAS path", () => {
   it("project has prj_path; handover keeps its own path and lands in the sheet path column", () => {
-    expect(read("db/015_project_path.sql")).toContain("ADD COLUMN IF NOT EXISTS prj_path text");
-    expect(read("db/015_project_path.sql")).toContain("ALTER TABLE job_handover ADD COLUMN IF NOT EXISTS path");
+    expect(read("db/001_schemas.sql")).toMatch(/CREATE TABLE project \([\s\S]*?prj_path\s+text,/);
+    // The handover's OWN path, separate from the project's: a handover can name a folder under the
+    // project's, and overwriting one with the other loses which was typed by whom.
+    expect(read("db/001_schemas.sql")).toMatch(/CREATE TABLE job_handover \([\s\S]*?\n  path\s+text,/);
     const dbops = read("lambdas/neotms/nodejs/neotms/projects/NeotmsProject.dbops.ts");
     expect(dbops).toContain('{ column: "prj_path", kind: "text", read: (i) => i.prjPath }');
     const manager = read("lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheetManager.ts");

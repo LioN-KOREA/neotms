@@ -68,10 +68,12 @@ describe("MICE PO 줄", () => {
 
 describe("MICE PO 창 연결·DB", () => {
   const src = (f: string) => readFileSync(path.join(__dirname, "..", f), "utf8");
-  it("db/042 는 PO 에 칸 넷, 서버가 읽고 쓴다", () => {
-    const sql = src("db/042_mice_po_fields.sql");
+  it("PO 에 칸 넷, 서버가 읽고 쓴다", () => {
+    const sql = src("db/001_schemas.sql");
+    const table = /CREATE TABLE purchase_order \([\s\S]*?\n\);/.exec(sql)?.[0] ?? "";
+    expect(table).toBeTruthy();
     for (const c of ["po_major", "po_vendor", "po_pay_method", "po_spender"]) {
-      expect(sql).toContain(`ADD COLUMN IF NOT EXISTS ${c}`);
+      expect(table).toMatch(new RegExp(`^  ${c}\\s+\\S`, "m"));
       expect(src("lambdas/neotms/nodejs/neotms/purchase-orders/NeotmsPurchaseOrder.dbops.ts")).toContain(`column: "${c}"`);
     }
   });

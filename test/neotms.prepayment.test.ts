@@ -115,7 +115,8 @@ describe("prepayment permissions (2026-11-30)", () => {
   test("menu is gated on the role permission PREPAYMENT_READ (2026-12-10, db/039 — was: hidden from PM users)", () => {
     const p = read("frontend/src/shared/permissions.ts");
     expect(p).toMatch(/readPermission: NEOTMS_PERMISSION_PREPAYMENT_READ,\s*path: '\/payment\/prepayments'/);
-    expect(read("db/039_menu_permissions.sql")).toContain("'NEOTMS_PERMISSION_PREPAYMENT_READ', 'db/039'");
+    // 권한 이름이 스키마의 어휘(ck_sys_role_permission)에 있어야 준다는 것 자체가 가능하다.
+    expect(read("db/001_schemas.sql")).toContain("'NEOTMS_PERMISSION_PREPAYMENT_READ'");
   });
   test("search escapes LIKE wildcards", () => {
     expect(escapeLike("50%_a\\")).toBe(String.raw`50\%\_a\\`);
@@ -124,7 +125,7 @@ describe("prepayment permissions (2026-11-30)", () => {
 
 describe("prepayment wiring (2026-11-30)", () => {
   test("DB: link time trigger, allocation view, project money-state sync", () => {
-    const sql = read("db/018_prepayment.sql");
+    const sql = read("db/001_schemas.sql");
     expect(sql).toContain("CREATE OR REPLACE VIEW prepay_allocation");
     expect(sql).toContain("GREATEST(0, LEAST(o.job_total, o.prepay_total - o.used_before)) AS allocated");
     expect(sql).toContain("BEFORE INSERT OR UPDATE OF prepay_id ON job");
@@ -154,12 +155,16 @@ describe("prepayment wiring (2026-11-30)", () => {
 });
 
 describe("선결제 결제 방식 (db/019, 2026-12-01)", () => {
-  test("migration adds method + two issue dates, re-runnable, method limited to three values", () => {
-    const sql = read("db/019_prepay_payment_method.sql");
-    for (const c of ["pay_method text", "tax_invoice_day date", "cash_receipt_day date"]) {
-      expect(sql).toContain(`ADD COLUMN IF NOT EXISTS ${c}`);
+  test("method + two issue dates, method limited to three values", () => {
+    const sql = read("db/001_schemas.sql");
+    const table = /CREATE TABLE prepayment \([\s\S]*?\n\);/.exec(sql)?.[0] ?? "";
+    expect(table).toBeTruthy();
+    for (const [c, t] of [["pay_method", "text"], ["tax_invoice_day", "date"], ["cash_receipt_day", "date"]]) {
+      expect(table).toMatch(new RegExp(`^  ${c}\\s+${t},`, "m"));
     }
-    expect(sql).toContain("pay_method IN ('세금계산서', '카드결제', '현금영수증')");
+    // NULL 을 허용한 채로 셋만 — 결제 방식을 아직 안 적은 선결제가 있고, 그게 '미정'이다.
+    expect(table).toContain("pay_method IN ('세금계산서', '카드결제', '현금영수증')");
+    expect(table).toContain("(pay_method IS NULL)");
   });
   test("server reads and writes the three columns; schema accepts only the three methods", () => {
     const m = read("lambdas/neotms/nodejs/neotms/prepayments/NeotmsPrepayment.ts");

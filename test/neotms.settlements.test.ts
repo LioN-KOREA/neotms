@@ -196,7 +196,7 @@ describe("wiring", () => {
     expect(v).toContain("{ value: 'overseas', label: '업체별 정산 내역(해외)' }");
     expect(v).toContain("{ value: 'carries', label: '이월금 등록 내역' }");
     expect(h).toContain("path: `${SETTLEMENTS}/carries/:id`, method: \"PATCH\"");
-    expect(read("db/045_settlement_fx.sql")).toContain("ADD COLUMN IF NOT EXISTS amount_fx");
+    expect(read("db/001_schemas.sql")).toMatch(/CREATE TABLE project_billing \([\s\S]*?amount_fx\s+numeric/);
     expect(v).toContain("{ value: 'entries', label: '정산 등록 내역' }");
     expect(v.indexOf("정산 등록\n")).toBeLessThan(v.indexOf("이월금 설정\n"));
     const m = read("frontend/src/features/payment/SettlementBulkModal.tsx");
@@ -204,7 +204,7 @@ describe("wiring", () => {
     expect(m).toContain("'카드결제 or 계좌송금'");
     expect(m).toContain("suggestSettlementCodes(rows)");
     expect(h).toContain("path: `${SETTLEMENTS}/suggest`, method: \"POST\"");
-    expect(read("db/044_customer_ledger.sql")).toContain("CREATE TABLE IF NOT EXISTS customer_ledger");
+    expect(read("db/001_schemas.sql")).toContain("CREATE TABLE customer_ledger");
   });
 });
 

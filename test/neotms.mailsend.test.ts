@@ -263,7 +263,7 @@ describe("streaming an attachment to Hiworks", () => {
      * files in parallel multiplied the peak by ten, and the failure mode was the whole function
      * dying rather than one attachment failing.
      */
-    const client = lambda("neotms", "handover", "HiworksClient.ts");
+    const client = lambda("neotms", "hiworks", "HiworksClient.ts");
     // Whitespace-tolerant: this file is hand-formatted and `open :` / `open:` both occur.
     expect(client).toMatch(/open\s*:\s*\(\)\s*=>\s*Promise<Readable>/);
     expect(client).toContain("body: await fileToAttach.open()");

@@ -29,6 +29,7 @@ import {
   type MailLang,
   type MailNames,
 } from './requestMailTemplate'
+import { WORK_CODE_REVIEW, WORK_CODE_TRANSLATION } from '@/apis/neotms.codes'
 
 /**
  * 의뢰메일 편집창 (팀장님 2026-12-01) — 같은 번역가의 PO 하나 또는 여럿을 한 통으로.
@@ -64,7 +65,10 @@ interface Attached {
   fileName: string
 }
 
-const WORK_EN: Record<string, string> = { 번역: 'Translation', 감수: 'Review' }
+const WORK_EN: Record<string, string> = {
+  [WORK_CODE_TRANSLATION]: 'Translation',
+  [WORK_CODE_REVIEW]: 'Review',
+}
 
 export function PoRequestMailModal({ pos, customerName, onClose, onSent }: Props) {
   const upload = useUploadAttachment()
@@ -113,9 +117,13 @@ export function PoRequestMailModal({ pos, customerName, onClose, onSent }: Props
     const items = codes.data?.items ?? []
     const eng = (parent: string) => (code: string) =>
       items.find((c) => c.codeParent === parent && c.code === code)?.codeEngName?.trim() || ''
+    const ko = (parent: string, code: string) =>
+      items.find((c) => c.codeParent === parent && c.code === code)?.codeName?.trim() || ''
     return {
       langEng: (code) => eng('LANG')(code) || code,
       workEng: (code) => WORK_EN[code] ?? (eng('WORK')(code) || code),
+      // 코드를 못 찾으면 코드 그대로 — 이름이 비는 것보다 낫고, 메일을 보내기 전에 눈에 띈다.
+      nameKo: (domain, code) => ko(domain, code) || code,
     }
   }, [codes.data])
 

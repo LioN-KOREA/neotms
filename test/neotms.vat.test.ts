@@ -42,8 +42,10 @@ describe("VAT split (Hometax rounding)", () => {
 describe("job VAT column wiring", () => {
   const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
 
-  test("migration adds job.job_price_vat, re-runnable", () => {
-    expect(read("db/017_job_vat.sql")).toMatch(/ALTER TABLE job ADD COLUMN IF NOT EXISTS job_price_vat numeric\(18,2\)/);
+  test("the schema declares job.job_price_vat", () => {
+    // db/017 added it; the squash folded that into 001. Nullable on purpose - NULL means "not a
+    // KRW job", which is not the same answer as a VAT of zero.
+    expect(read("db/001_schemas.sql")).toMatch(/CREATE TABLE job \([\s\S]*?job_price_vat\s+numeric\(18,2\),/);
   });
 
   test("the server reads and writes it", () => {
@@ -84,13 +86,15 @@ describe("VAT setter placeholder and truncation buttons (2026-11-30)", () => {
 });
 
 import { tidyWordVolume } from "../frontend/src/features/jobs/targetPricing";
+import { UNIT_CODE_WORD } from "../frontend/src/apis/neotms.codes";
 describe("word volumes drop trailing zeros in the job form (2026-11-30)", () => {
-  test("only for 단어, and only the shown digits", () => {
-    expect(tidyWordVolume("3325.00", "단어")).toBe("3325");
-    expect(tidyWordVolume("13.30", "단어")).toBe("13.3");
-    expect(tidyWordVolume("1000.0", "단어")).toBe("1000");
-    expect(tidyWordVolume("12", "단어")).toBe("12");
-    expect(tidyWordVolume("3.50", "시간")).toBe("3.50");
-    expect(tidyWordVolume("", "단어")).toBe("");
+  test("only for 단어수, and only the shown digits", () => {
+    // By UNIT CODE. The Korean name is a label an operator may edit; the code is the stored value.
+    expect(tidyWordVolume("3325.00", UNIT_CODE_WORD)).toBe("3325");
+    expect(tidyWordVolume("13.30", UNIT_CODE_WORD)).toBe("13.3");
+    expect(tidyWordVolume("1000.0", UNIT_CODE_WORD)).toBe("1000");
+    expect(tidyWordVolume("12", UNIT_CODE_WORD)).toBe("12");
+    expect(tidyWordVolume("3.50", "UNIT_000005")).toBe("3.50");
+    expect(tidyWordVolume("", UNIT_CODE_WORD)).toBe("");
   });
 });

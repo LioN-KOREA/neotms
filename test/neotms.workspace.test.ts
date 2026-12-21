@@ -274,11 +274,9 @@ describe("나의 업무 — the caller's own columns", () => {
      * could not be told apart from the one that was meant to be gone.
      */
     const schema = repoFile("db", "001_schemas.sql");
-    const migration = repoFile("db", "006_workspace.sql");
-    for (const sql of [schema, migration]) {
-      expect(sql).toContain("column_id  bigint NOT NULL REFERENCES workspace_column (id) ON DELETE CASCADE");
-      expect(sql).toContain("po_id      bigint NOT NULL REFERENCES purchase_order (id) ON DELETE CASCADE");
-    }
+    // `\s+` because the column lists are padded so that the types line up.
+    expect(schema).toMatch(/column_id\s+bigint NOT NULL REFERENCES workspace_column \(id\) ON DELETE CASCADE/);
+    expect(schema).toMatch(/po_id\s+bigint NOT NULL REFERENCES purchase_order \(id\) ON DELETE CASCADE/);
     // No soft delete on either table: there is nothing here whose history is company history.
     expect(code(dbops())).not.toContain("deleted = false\n       AND wc");
     expect(WorkspaceColumnDeleteOps("7", "3").sql).toContain("DELETE FROM workspace_column");
@@ -456,20 +454,17 @@ describe("a PATCH that names no column on the parent table", () => {
 
 describe("나의 업무 — layout and styling", () => {
   const schema = () => repoFile("db", "001_schemas.sql");
-  const migration = () => repoFile("db", "007_workspace_styles.sql");
 
-  test("a colour is checked as a colour, in the schema and in both migrations", () => {
+  test("a colour is checked as a colour, in the schema and in the request", () => {
     /*
      * These strings end up in a browser's style attribute. The API refuses anything that is not
      * `#rrggbb`, and so does the database - in both places, because they fail differently and both
-     * failures matter: the schema's CHECK is what holds if a future endpoint forgets to validate,
+     * failures matter: the schema's CHECK is what holds if an endpoint forgets to validate,
      * and the request schema is what produces a 400 that says what a colour looks like rather than
      * a 23514 naming a constraint.
      */
-    for (const sql of [schema(), migration()]) {
-      expect(sql).toContain("^#[0-9a-fA-F]{6}$");
-      expect(sql).toContain("text_size IS NULL OR text_size BETWEEN 8 AND 24");
-    }
+    expect(schema()).toContain("^#[0-9a-fA-F]{6}$");
+    expect(schema()).toMatch(/\(text_size IS NULL\) OR \(text_size BETWEEN 8 AND 24\)/);
     const schemas = repoFile("lambdas", "neotms", "nodejs", "neotms", "neotms.schemas.ts");
     expect(schemas).toContain("/^#[0-9a-fA-F]{6}$/");
   });
@@ -480,10 +475,8 @@ describe("나의 업무 — layout and styling", () => {
      * columns: exactly one of the two identities, so a custom column cannot lose its label and a
      * fixed one cannot acquire a competing copy of the UI's word.
      */
-    for (const sql of [schema(), migration()]) {
-      expect(sql).toContain("CHECK ((col_key IS NULL) <> (col_label IS NULL))");
-      expect(sql).toContain("UNIQUE (staff_id, col_key)");
-    }
+    expect(schema()).toMatch(/CHECK \(+\(col_key IS NULL\) <> \(col_label IS NULL\)/);
+    expect(schema()).toContain("UNIQUE (staff_id, col_key)");
   });
 
   test("the layout upserts fixed columns and only updates custom ones", () => {

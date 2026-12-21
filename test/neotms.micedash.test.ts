@@ -97,9 +97,12 @@ describe("대시보드(MICE) 권한", () => {
   });
   it("새 권한이 목록과 db/043 CHECK 에 있다", () => {
     expect(NEOTMS_PERMISSIONS).toContain(NEOTMS_PERMISSION_DASHBOARD_MICE_READ);
-    expect(readFileSync("db/043_mice_dashboard_permission.sql", "utf8")).toContain("'NEOTMS_PERMISSION_DASHBOARD_MICE_READ'");
-    // 지금의 전체 목록은 마지막으로 CHECK 를 다시 만든 db/055 (템플릿 프로젝트 생성 권한, 2026-12-18).
-    const sql = readFileSync("db/055_project_template.sql", "utf8");
+    /*
+     * 어휘는 이제 한 군데다 — 001 의 ck_sys_role_permission. 전에는 권한을 더한 마이그레이션마다
+     * CHECK 를 다시 만들어서 "지금의 전체 목록"이 마지막 파일이었고, 시험이 그게 어느 파일인지
+     * 알고 있어야 했다.
+     */
+    const sql = readFileSync("db/001_schemas.sql", "utf8");
     for (const p of NEOTMS_PERMISSIONS) expect(sql).toContain(`'${p}'`);
   });
 });

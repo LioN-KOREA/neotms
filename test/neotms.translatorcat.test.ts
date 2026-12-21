@@ -37,7 +37,7 @@ const strip = (t: string) => t.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/\/\/[^
 const form = () => read("frontend", "src", "features", "translators", "TranslatorFormModal.tsx");
 const dbops = () =>
   read("lambdas", "neotms", "nodejs", "neotms", "translators", "NeotmsTranslator.dbops.ts");
-const migration = () => read("db", "054_translator_cat_weights.sql");
+const migration = () => read("db", "001_schemas.sql");
 const catMath = () => read("frontend", "src", "features", "purchaseorders", "catMath.ts");
 
 describe("catWeightsOf — the stored weights are the only weights", () => {
@@ -143,16 +143,20 @@ describe("db/054 — the column order matches the band order", () => {
     expect(ins.replace(/\s/g, "").split(",").slice(1, 8)).toEqual(order);
   });
 
-  test("the migration refuses to run if the table it rewrites has rows", () => {
+  test("the table holds the seven bands and nothing the old shape had", () => {
     /*
-     * db/054 drops a column on the premise that nothing ever used this table. The premise is
-     * checked rather than assumed, because the cost of being wrong is deleted data.
+     * db/054 rewrote this table, dropping a column on the premise that nothing had ever used it,
+     * and guarded that premise with a row count that raised rather than deleting data. The squash
+     * removed the guard with the migration - there is nothing to rewrite in a new database - so
+     * what is asserted is the END shape: the seven bands and no survivor of the old one.
      */
-    const sql = migration();
-    expect(sql).toContain("SELECT count(*) INTO n FROM translator_cat_tool");
-    expect(sql).toContain("RAISE EXCEPTION");
-    const guardAt = sql.indexOf("RAISE EXCEPTION");
-    expect(guardAt).toBeLessThan(sql.indexOf("DROP COLUMN"));
+    const table = /CREATE TABLE translator_cat_tool \([\s\S]*?\n\);/.exec(migration())?.[0] ?? "";
+    expect(table).toBeTruthy();
+    for (const c of ["cat_rep", "cat_100", "cat_95", "cat_85", "cat_75", "cat_50", "cat_no_match"]) {
+      expect(table).toMatch(new RegExp(`^  ${c}\\s+\\S`, "m"));
+    }
+    // The column db/054 dropped. Its name is the one thing that must not come back.
+    expect(table).not.toContain("tool_code");
   });
 
   test("the weights are range-checked in the database too", () => {

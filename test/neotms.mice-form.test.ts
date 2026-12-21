@@ -87,7 +87,7 @@ describe("MICE job form follows the IMC job form", () => {
 
 describe("업무 분류 lists for IMC and MICE job forms (db/040)", () => {
   const { jobCategoriesFor } = require("../frontend/src/features/jobs/jobCategories");
-  const sql = readFileSync(path.join(__dirname, "../db/040_mice_job_categories.sql"), "utf8");
+  const sql = readFileSync(path.join(__dirname, "../db/002_initial_seeding.sql"), "utf8");
   it("MICE shows 수출·연수·행사·홍보·회의, IMC keeps the old four", () => {
     expect(jobCategoriesFor(true)).toEqual(["mice_export", "mice_training", "mice_event", "mice_promotion", "mice_meeting"]);
     expect(jobCategoriesFor(false)).toHaveLength(4);

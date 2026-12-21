@@ -8,6 +8,7 @@
  * [보기] = 바꿀 값(draft) 없이 연 'edit', [변경] 은 draft 가 있어 바로 수정 창.
  */
 import { useMemo, useState } from 'react'
+import { WORK_CODE_REVIEW } from '@/apis/neotms.codes'
 import { useApprovePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import { useProfile, usePurchaseOrder, usePurchaseOrders } from '@/apis/queries/neotms.query'
 import { approvalPrompt } from '@/features/payment/poBulkApprove'
@@ -44,7 +45,7 @@ export function SheetPoModal(props: {
     if (!siblingsOf) return []
     const all = siblingsQuery.data?.pages.flatMap((pg) => pg.items) ?? []
     return all
-      .filter((r) => (siblingsOf.group === 'rv') === (r.poWorkCode === '감수'))
+      .filter((r) => (siblingsOf.group === 'rv') === (r.poWorkCode === WORK_CODE_REVIEW))
       .sort((a, b) => Number(a.id) - Number(b.id))
   }, [siblingsQuery.data, siblingsOf])
   /** PO 를 바꾸는 동안 앞 PO 를 그대로 보여 준다 — 창이 '불러오는 중' 으로 깜빡이지 않게. */

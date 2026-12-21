@@ -1,34 +1,61 @@
 -- =====================================================================
 -- NEOTMS :: 002_initial_seeding.sql
--- The rows a new database needs before the application will run at all.
--- Run after 001_schemas.sql.
+-- The rows a new database needs before anybody can sign in. Run after 001.
 -- =====================================================================
 --
--- Four kinds of row, and each one is load-bearing rather than illustrative:
+-- WHAT IS SEEDED HERE, AND WHY EACH OF IT HAS TO BE
 --
---   1. sys_code   -- the code tables. Twenty-two columns across the schema
---                    are `REFERENCES sys_code (code)`, so with this table
---                    empty every INSERT that carries a code fails 23503 and
---                    every dropdown in the application is empty.
---   2. currency   -- `coin_code` is a foreign key on job and purchase_order,
---                    so no amount can be recorded in any currency until the
---                    rows exist.
---   3. sys_menu   -- the permission system is per menu. A menu that is not
---                    here cannot be granted, so its screens are unreachable.
---   4. sys_role   -- one role, NEOTMS_SYSADMIN, granted every menu. It is
---                    what the first administrator is given at first sign-in.
+--   1. sys_code  -- the code tables. Twenty-eight columns in 001 are
+--      foreign keys onto sys_code (code); until the rows exist, the
+--      registration screens cannot save anything at all.
+--   2. currency  -- every monetary row carries a coin_code FK, and all
+--      five registration forms default to 'KRW'.
+--   3. sys_menu  -- the permission system gates per menu, so a menu with
+--      no row cannot be granted to anybody.
+--   4. sys_role  -- 시스템관리자 is the role the first sign-in is handed.
+--   5. project_template -- 템플릿 프로젝트 생성's own starting set.
 --
--- WHAT IS NOT HERE: a person. There is no `INSERT INTO staff` carrying
--- somebody's email, because a seeded credential-shaped row is the one that
--- gets forgotten and left enabled. The first staff row is minted at first
--- sign-in by `staff_bootstrap_superuser()`, from the identity the account
--- system vouched for. The authority is the credential; 001 only taught the
--- database what to do when one shows up.
+--   The permission GRANTS are in 003, which must run after this file.
 --
--- Every INSERT is `ON CONFLICT DO NOTHING`, so running this file twice is
--- harmless and running it against a database that already has some of these
--- rows adds only what is missing.
+-- ---------------------------------------------------------------------
+-- THE CODES COME FROM sy_code.csv, WHICH IS THE BUSINESS'S OWN LIST
+-- ---------------------------------------------------------------------
+--   Everything in section 1 except the last block is a transcription of
+--   sy_code.csv in the repository root -- the list 팀장님 keeps, exported
+--   from the system this one replaces. So `code` holds the legacy
+--   identifier (WORK_000002, LANG_000001, ...) and `code_name` holds the
+--   Korean the console shows.
 --
+--   THAT SPLIT IS THE POINT. The earlier seeding put the Korean label in
+--   `code` as well, which read nicely in a WHERE clause and cost two
+--   things: `code` is UNIQUE across the WHOLE table, so '기타' could only
+--   exist once in the whole database and the field list had to invent
+--   '일반·기타' to get out of the way; and renaming a label in 유지보수
+--   would have had to rewrite every row that referenced it. An opaque
+--   key has neither problem -- 번역 can be renamed to 번역(일반) in one
+--   UPDATE, and every domain may have its own 기타.
+--
+--   WHAT READS A CODE AND WHAT READS A NAME: the console sends the CODE
+--   (the FK value) and displays the NAME. templateRun.ts is the exception
+--   worth knowing -- project_template stores NAMES and resolves them with
+--   codeByName() when a template is run, so the template rows below read
+--   as Korean on purpose.
+--
+--   CORRECTIONS MADE TO THE CSV ON THE WAY IN are listed at the foot of
+--   section 1. Nothing else was changed: the sort order, the Y/N state
+--   and the Korean are the CSV's.
+--
+-- ---------------------------------------------------------------------
+-- RE-RUNNABLE
+-- ---------------------------------------------------------------------
+--   Every statement is ON CONFLICT DO NOTHING on a natural key, so this
+--   file can be applied twice, and applying it to a database somebody has
+--   already edited in 유지보수 will not undo their edits. The one
+--   exception is sys_role, which DO UPDATEs 시스템관리자's label -- that
+--   row is the superuser and is not meant to be editable.
+--
+--   created_by = 'neotms-seed' marks every row this file inserts. A NULL
+--   there means the ETL or a user put the row in.
 -- =====================================================================
 
 
@@ -36,760 +63,805 @@
 -- 1. sys_code -- the code tables
 -- =====================================================================
 
+-- The root first, then the twenty-two domains, then one block per
+-- domain. A domain row is its own parent's child: code_parent =
+-- SYCD_000001, which is the one row with no parent at all.
 
 -- ---------------------------------------------------------------------
--- 1. the domain rows
+-- the root and the twenty-two domains
 -- ---------------------------------------------------------------------
--- `sys_code` is self-referencing: `code_parent` points at another row's
--- `code`, and the convention this schema documents is that the parent IS
--- the domain. So the domains have to exist as rows of their own, with
--- `code_parent` NULL, before anything can belong to them -- hence two
--- statements rather than one.
---
--- The five domain codes are ASCII while their children are Korean, and
--- that asymmetry is deliberate in both directions:
---
---   * The domain code travels in a URL. `GET /api/v0/codes?parent=FIELD`
---     is typed into a browser address bar during debugging, pasted into a
---     ticket, and compared against a TypeScript constant
---     (NeotmsCodeDomain in NeotmsCodes.dbops.ts). `?parent=%EB%B6%84%EC%95%BC`
---     is all three of those jobs made harder for no gain.
---   * The children's codes are the values that land in `job.work_code` and
---     friends, and they are already Korean in the frontend and in the
---     legacy data. Renaming them to ASCII here would mean the ETL has to
---     remap every code column -- exactly what 002's decision to FK on
---     `code` rather than `id` exists to avoid.
---
--- No `NEOTMS_` prefix, unlike `sys_role.role_code` in 006. There the
--- prefix was defensive: an upsert landing on a legacy role row would have
--- granted every right on every menu to whoever already held it. Here a
--- collision is harmless in the same way it would be wrong to prevent -- if
--- legacy SY_CODE turns out to contain a row coded 'FIELD', DO NOTHING
--- leaves that row alone and section 2's children simply attach to it,
--- which is the correct outcome. The legacy row wins, and nothing is
--- overwritten.
 INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
 VALUES
-  ('FIELD', '분야',          'Subject field',   NULL, 1, true),
-  ('WORK',  '작업 종류',     'Service type',    NULL, 2, true),
-  ('UNIT',  '단가 단위',     'Billing unit',    NULL, 3, true),
-  ('LANG',  '언어',          'Language',        NULL, 4, true),
-  ('UPRO',  '사용 프로그램', 'CAT tool',        NULL, 5, true)
+  ('SYCD_000001', '코드', NULL, NULL,    1, true)
 ON CONFLICT (code) DO NOTHING;
 
-COMMENT ON COLUMN sys_code.code_parent IS
-  'Parent code = the code domain this entry belongs to. NULL for a top-level domain row. '
-  'db/007_codes.sql seeds five domain rows -- FIELD, WORK, UNIT, LANG, UPRO -- and the application '
-  'reads them by those literal codes (NeotmsCodeDomain in NeotmsCodes.dbops.ts). Renaming one of '
-  'those five breaks every dropdown that reads it; adding a sixth is free, but nothing will query it '
-  'until a NeotmsCodeDomain entry exists too.';
-
-
--- ---------------------------------------------------------------------
--- 2a. 분야 -- subject fields
--- ---------------------------------------------------------------------
--- The one group here that is purely a guess. It exists so the 고객사
--- registration screen has a dropdown instead of a free-text box asking
--- the user to remember a code, and the expectation is that an
--- administrator opens 유지보수 on day one and rewrites it to match how
--- this company actually categorises work.
---
--- Note '일반·기타' rather than the obvious '기타'. `sys_code.code` is
--- UNIQUE across the WHOLE table, not per domain -- a consequence of the
--- legacy design that this schema keeps, because the twenty-two foreign
--- keys above reference `sys_code (code)` and a composite key would have to
--- be mirrored into all of them. So '기타' can exist exactly once in this
--- database, 작업 below has the stronger claim on it (the frontend already
--- sends the literal string '기타' as a work type), and the other three
--- domains qualify theirs: '일반·기타', '기타 언어', '기타 프로그램'.
---
--- This is also the one sharp edge of the 유지보수 screen: adding a code
--- that another domain already uses fails with a unique violation rather
--- than being accepted into its own domain. The screen reports that in
--- those terms; see NeotmsCodes.dbops.ts.
 INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
 VALUES
-  ('IT·소프트웨어',      'IT·소프트웨어',      'IT / Software',             'FIELD',  1, true),
-  ('의학·제약',          '의학·제약',          'Medical / Pharmaceutical',  'FIELD',  2, true),
-  ('법률·계약',          '법률·계약',          'Legal / Contracts',         'FIELD',  3, true),
-  ('금융·회계',          '금융·회계',          'Finance / Accounting',      'FIELD',  4, true),
-  ('기계·장비',          '기계·장비',          'Machinery / Equipment',     'FIELD',  5, true),
-  ('전자·반도체',        '전자·반도체',        'Electronics / Semiconductor','FIELD', 6, true),
-  ('화학·소재',          '화학·소재',          'Chemicals / Materials',     'FIELD',  7, true),
-  ('건설·플랜트',        '건설·플랜트',        'Construction / Plant',      'FIELD',  8, true),
-  ('자동차',             '자동차',             'Automotive',                'FIELD',  9, true),
-  ('에너지·환경',        '에너지·환경',        'Energy / Environment',      'FIELD', 10, true),
-  ('게임·엔터테인먼트',  '게임·엔터테인먼트',  'Game / Entertainment',      'FIELD', 11, true),
-  ('마케팅·홍보',        '마케팅·홍보',        'Marketing / PR',            'FIELD', 12, true),
-  ('특허·지식재산',      '특허·지식재산',      'Patent / IP',               'FIELD', 13, true),
-  ('학술·논문',          '학술·논문',          'Academic / Research',       'FIELD', 14, true),
-  ('문학·출판',          '문학·출판',          'Literature / Publishing',   'FIELD', 15, true),
-  ('방송·영상',          '방송·영상',          'Broadcast / Audiovisual',   'FIELD', 16, true),
-  ('공공·행정',          '공공·행정',          'Public / Government',       'FIELD', 17, true),
-  ('일반·기타',          '일반·기타',          'General / Other',           'FIELD', 18, true)
+  ('COIN'      , '화폐단위'        , NULL, 'SYCD_000001',    2, true),
+  ('FIELD'     , '프로젝트분야'    , NULL, 'SYCD_000001',    8, true),
+  ('FIELD2'    , '대분류(영업방식)', NULL, 'SYCD_000001',   21, true),
+  ('GIVE'      , '지급기준'        , NULL, 'SYCD_000001',   31, true),
+  ('ICTAX'     , '소득세율(Tax)'   , NULL, 'SYCD_000001',   34, true),
+  ('INVMO'     , '견적서미수여부'  , NULL, 'SYCD_000001',   40, true),
+  ('INVRE'     , '견적서발행여부'  , NULL, 'SYCD_000001',   43, true),
+  ('INVSEL'    , '견적서발행내용'  , NULL, 'SYCD_000001',   47, true),
+  ('PINMO'     , 'PO지급여부'      , NULL, 'SYCD_000001',   53, true),
+  ('PINVO'     , 'PO발행여부'      , NULL, 'SYCD_000001',   56, true),
+  ('PRJSTATE'  , '프로젝트상태'    , NULL, 'SYCD_000001',   59, true),
+  ('PSTAT'     , 'PO승인여부'      , NULL, 'SYCD_000001',   67, true),
+  ('TAX'       , '부가세'          , NULL, 'SYCD_000001',   71, true),
+  ('UNIT'      , '단위'            , NULL, 'SYCD_000001',   74, true),
+  ('UPRO'      , '사용프로그램'    , NULL, 'SYCD_000001',   82, true),
+  ('WORK'      , '작업구분'        , NULL, 'SYCD_000001',   93, true),
+  ('WORKC'     , '근무형태'        , NULL, 'SYCD_000001',  102, true),
+  ('NATION'    , '국가'            , NULL, 'SYCD_000001',  106, true),
+  ('LANG'      , '언어'            , NULL, 'SYCD_000001',  128, true),
+  ('INVMOSEL'  , '견적서입금방법'  , NULL, 'SYCD_000001',  220, true),
+  ('INVTRANSEL', '번역가지급방법'  , NULL, 'SYCD_000001',  224, true),
+  ('POSI'      , '직책'            , NULL, 'SYCD_000001',  228, true)
 ON CONFLICT (code) DO NOTHING;
 
+-- ---------------------------------------------------------------------
+-- what each domain is for, and what reads it
+-- ---------------------------------------------------------------------
+--
+--   COIN
+--     Currency. The `currency` table below is what the FKs point at;
+--     this domain is the 코드관리 copy.
+--   FIELD
+--     프로젝트 분야. Four columns read it: customer.cus_field,
+--     translator.tran_field, translator.tran_unfield and
+--     project.prj_field2.
+--   FIELD2
+--     대분류(영업방식). Reference only -- no column references it, and nothing
+--     in the console reads it.
+--   GIVE
+--     지급기준. Reference only.
+--   ICTAX
+--     소득세율. Reference only -- translator.tran_ictax is free text, not a
+--     code.
+--   INVMO
+--     견적서 미수 여부. Reference only -- the invoice screens hold their own
+--     state values as text.
+--   INVRE
+--     견적서 발행 여부. Reference only.
+--   INVSEL
+--     견적서 발행내용. Reference only.
+--   PINMO
+--     PO 지급 여부. Reference only -- purchase_order.po_money_state is free
+--     text.
+--   PINVO
+--     PO 발행 여부. Reference only -- purchase_order.po_invoice_state is
+--     free text.
+--   PRJSTATE
+--     프로젝트 상태. REFERENCE ONLY, and it does NOT match what the console
+--     offers: project.prj_state is free text and its list lives in
+--     NeotmsProjectStates.ts / neotms.codes.ts (견적·진행·납품·보류·취소). This
+--     row is the legacy list, kept because the 코드관리 screen shows it.
+--   PSTAT
+--     PO 승인 여부. Reference only -- purchase_order.po_approved is a
+--     boolean, not a code.
+--   TAX
+--     부가세. Reference only -- the VAT columns hold numbers.
+--   UNIT
+--     단위. Three columns read it: job_detail_linguistic.unit_code,
+--     po_detail_linguistic.po_unit_code and
+--     translator_rate.tran_la_unit.
+--   UPRO
+--     사용 프로그램. Two columns read it: customer.cus_upro and
+--     translator.tran_upro.
+--   WORK
+--     작업 구분. Four columns read it: job.work_code,
+--     purchase_order.po_work_code, customer_rate.work_code and
+--     translator_rate.work_code.
+--   WORKC
+--     근무형태. One column reads it: translator.tran_work_con.
+--   NATION
+--     국가. Reference only -- the address columns are free text.
+--   LANG
+--     언어. Six columns read it -- the 출발어/도착어 pair on job, purchase_order
+--     and the two rate tables.
+--   INVMOSEL
+--     견적서 입금방법. Reference only.
+--   INVTRANSEL
+--     번역가 지급방법. Reference only.
+--   POSI
+--     직책. Reference only -- staff.mgr_position and
+--     customer_contact.cus_mgr_posi are free text.
+--
 
 -- ---------------------------------------------------------------------
--- 2b. 작업 -- service types
+-- COIN -- 화폐단위   (5 rows)
 -- ---------------------------------------------------------------------
--- DO NOT EDIT THE `code` VALUES IN THIS BLOCK WITHOUT EDITING
--- frontend/src/apis/neotms.codes.ts -> WORK_CODES TO MATCH.
---
--- These six strings are already hardcoded in the frontend as the options
--- of the 작업 종류 dropdown, and they are posted to the API verbatim. If
--- the two lists differ by one character, that dropdown offers a value the
--- foreign key rejects -- which is the bug this whole file is fixing,
--- reintroduced one row at a time.
---
--- The English names matter more than they look: purchase_order.po_lang
--- selects which label a generated PO renders, and a 감수 line item on an
--- English PO that says '감수' has not been rendered in English.
 INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
 VALUES
-  ('번역', '번역', 'Translation',    'WORK', 1, true),
-  ('감수', '감수', 'Review',         'WORK', 2, true),
-  ('편집', '편집', 'Editing',        'WORK', 3, true),
-  ('DTP',  'DTP',  'DTP',            'WORK', 4, true),
-  ('감리', '감리', 'Quality audit',  'WORK', 5, true),
-  ('기타', '기타', 'Other',          'WORK', 6, true)
+  ('COIN_000001', 'KRW', NULL, 'COIN',    3, true),
+  ('COIN_000002', 'USD', NULL, 'COIN',    4, true),
+  ('COIN_000003', 'EUR', NULL, 'COIN',    5, true),
+  ('COIN_000004', 'JPY', NULL, 'COIN',    6, true),
+  ('COIN_000005', 'GBP', NULL, 'COIN',    7, true)
 ON CONFLICT (code) DO NOTHING;
 
-
 -- ---------------------------------------------------------------------
--- 2c. 단위 -- billing units
+-- FIELD -- 프로젝트분야   (12 rows)
 -- ---------------------------------------------------------------------
--- DO NOT EDIT THE `code` VALUES IN THIS BLOCK WITHOUT EDITING
--- frontend/src/apis/neotms.codes.ts -> UNIT_CODES TO MATCH. Same reason as
--- 작업 above.
---
--- '매' is the Korean counter for a sheet/page of source text; the frontend
--- labels it '매(장)' while sending '매'. The label is display-only, so
--- only the `code` column has to agree.
 INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
 VALUES
-  ('단어', '단어', 'Word',      'UNIT', 1, true),
-  ('글자', '글자', 'Character', 'UNIT', 2, true),
-  ('매',   '매',   'Page',      'UNIT', 3, true),
-  ('시간', '시간', 'Hour',      'UNIT', 4, true),
-  ('건',   '건',   'Job',       'UNIT', 5, true)
+  ('FIELD_000001', 'IT/기술'    , NULL, 'FIELD',    9, true),
+  ('FIELD_000002', '법률/계약'  , NULL, 'FIELD',   10, true),
+  ('FIELD_000003', '의학/의료'  , NULL, 'FIELD',   11, true),
+  ('FIELD_000004', '관광/역사'  , NULL, 'FIELD',   12, true),
+  ('FIELD_000005', '인문/사회'  , NULL, 'FIELD',   13, true),
+  ('FIELD_000006', '자동차/기계', NULL, 'FIELD',   14, true),
+  ('FIELD_000007', '게임/영상'  , NULL, 'FIELD',   15, true),
+  ('FIELD_000008', '화장품/미용', NULL, 'FIELD',   16, true),
+  ('FIELD_000009', '교육'       , NULL, 'FIELD',   17, true),
+  ('FIELD_000010', '원자력/화학', NULL, 'FIELD',   18, true),
+  ('FIELD_000011', '문화/예술'  , NULL, 'FIELD',   19, true),
+  ('j1_14'       , '여행업'     , NULL, 'FIELD',   20, true)
 ON CONFLICT (code) DO NOTHING;
 
-
 -- ---------------------------------------------------------------------
--- 2d. 언어 -- languages
+-- FIELD2 -- 대분류(영업방식)   (9 rows)
 -- ---------------------------------------------------------------------
--- Eight columns FK here, and until now every one of them was fed by a
--- free-text <input> in the frontend: 작업 등록 and 발주 등록 asked the
--- user to type a language and then failed the insert whatever they typed,
--- because no value satisfied the foreign key. Those inputs become
--- dropdowns over this list.
---
--- Korean language names rather than ISO 639 codes ('ko', 'en'), for the
--- same reason the 작업 codes are Korean: these columns are populated by
--- the legacy data too, where they hold whatever SY_CODE held, and that was
--- not ISO. `code_eng_name` carries the English label for English POs.
---
--- Chinese is split simplified/traditional because the price differs and
--- because a translator qualified for one is not qualified for the other --
--- collapsing them into '중국어' would make translator_lang unable to
--- express the distinction at all.
 INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
 VALUES
-  ('한국어',        '한국어',        'Korean',               'LANG',  1, true),
-  ('영어',          '영어',          'English',              'LANG',  2, true),
-  ('일본어',        '일본어',        'Japanese',             'LANG',  3, true),
-  ('중국어(간체)',  '중국어(간체)',  'Chinese (Simplified)', 'LANG',  4, true),
-  ('중국어(번체)',  '중국어(번체)',  'Chinese (Traditional)','LANG',  5, true),
-  ('독일어',        '독일어',        'German',               'LANG',  6, true),
-  ('프랑스어',      '프랑스어',      'French',               'LANG',  7, true),
-  ('스페인어',      '스페인어',      'Spanish',              'LANG',  8, true),
-  ('러시아어',      '러시아어',      'Russian',              'LANG',  9, true),
-  ('포르투갈어',    '포르투갈어',    'Portuguese',           'LANG', 10, true),
-  ('이탈리아어',    '이탈리아어',    'Italian',              'LANG', 11, true),
-  ('베트남어',      '베트남어',      'Vietnamese',           'LANG', 12, true),
-  ('태국어',        '태국어',        'Thai',                 'LANG', 13, true),
-  ('인도네시아어',  '인도네시아어',  'Indonesian',           'LANG', 14, true),
-  ('몽골어',        '몽골어',        'Mongolian',            'LANG', 15, true),
-  ('아랍어',        '아랍어',        'Arabic',               'LANG', 16, true),
-  ('기타 언어',     '기타 언어',     'Other language',       'LANG', 17, true)
+  ('FIELD2_000001', '광고', NULL, 'FIELD2',   22, true),
+  ('FIELD2_000002', '입찰', NULL, 'FIELD2',   23, true),
+  ('FIELD2_000003', '번역', NULL, 'FIELD2',   24, true),
+  ('FIELD2_000004', '통역', NULL, 'FIELD2',   25, true),
+  ('FIELD2_000005', 'L10N', NULL, 'FIELD2',   26, true),
+  ('FIELD2_000006', 'IMC' , NULL, 'FIELD2',   27, true),
+  ('FIELD2_000007', 'MICE', NULL, 'FIELD2',   28, true),
+  ('FIELD2_000008', '여행', NULL, 'FIELD2',   29, true),
+  ('FIELD2_000009', '파견', NULL, 'FIELD2',   30, true)
 ON CONFLICT (code) DO NOTHING;
 
-
 -- ---------------------------------------------------------------------
--- 2e. 사용 프로그램 -- CAT tools
+-- GIVE -- 지급기준   (2 rows)
 -- ---------------------------------------------------------------------
--- 'UPRO' is legacy shorthand, and 002_tables.sql guessed at it wrongly:
--- it documented CUS_UPRO as a grade or tier selecting a default rate band.
--- It is not. It is which translation application the counterparty
--- primarily works in -- Trados, memoQ and so on. Section 3 below corrects
--- the comment on an already-created database; 002_tables.sql is corrected
--- too, for installations created after this.
---
--- The domain is seeded even though `customer.cus_upro` is no longer
--- written by the application. Two columns reference it and only one was
--- dropped from the UI:
---
---   * `translator.tran_upro` is the useful one, and now the only one a
---     screen writes. Which CAT tool a translator owns decides whether they
---     can take a job at all -- a Trados package handed to somebody running
---     OmegaT comes back unopened.
---   * `customer.cus_upro` keeps its column purely as the ETL's landing
---     place for legacy CUS_UPRO. Not every client sends translation work,
---     so asking every new client which CAT tool they use was a question
---     with no answer most of the time, and a required-looking box with no
---     answer is how a registration screen stops being used.
---
--- '사용 안 함' is a real answer for a translator, distinct from NULL: NULL
--- means nobody asked, '사용 안 함' means they were asked and work without
--- a CAT tool, which is a reason not to send them a 100-file package.
 INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
 VALUES
-  ('Trados',         'Trados',         'SDL / RWS Trados Studio', 'UPRO',  1, true),
-  ('memoQ',          'memoQ',          'memoQ',                   'UPRO',  2, true),
-  ('Phrase',         'Phrase',         'Phrase (Memsource)',      'UPRO',  3, true),
-  ('XTM',            'XTM',            'XTM Cloud',               'UPRO',  4, true),
-  ('Smartcat',       'Smartcat',       'Smartcat',                'UPRO',  5, true),
-  ('Wordfast',       'Wordfast',       'Wordfast',                'UPRO',  6, true),
-  ('OmegaT',         'OmegaT',         'OmegaT',                  'UPRO',  7, true),
-  ('CafeTran',       'CafeTran',       'CafeTran Espresso',       'UPRO',  8, true),
-  ('MS Office',      'MS Office',      'Microsoft Office only',   'UPRO',  9, true),
-  ('사용 안 함',     '사용 안 함',     'None',                    'UPRO', 10, true),
-  ('기타 프로그램',  '기타 프로그램',  'Other tool',              'UPRO', 11, true)
+  ('GIVE_000001', '2주(국내)'    , NULL, 'GIVE',   32, true),
+  ('GIVE_000002', '1달(해외거주)', NULL, 'GIVE',   33, true)
 ON CONFLICT (code) DO NOTHING;
 
-
 -- ---------------------------------------------------------------------
--- 3. correct the two UPRO column comments
+-- ICTAX -- 소득세율(Tax)   (5 rows)
 -- ---------------------------------------------------------------------
--- `COMMENT ON` overwrites and has no append form, so these restate the
--- whole comment. They are repeated here, rather than only fixed in
--- 002_tables.sql, because a database that has already been created never
--- re-reads 002 -- and a wrong comment on a security-adjacent-looking
--- column is worse than no comment: the next person to read it designs
--- against "grade/class selects the rate band" and builds a pricing rule
--- out of a field holding the string 'Trados'.
-COMMENT ON COLUMN customer.cus_upro IS
-  'Legacy CUS_UPRO. "UPRO" = 사용 프로그램: which translation (CAT) application this customer '
-  'primarily works in -- Trados, memoQ and so on. FK to sys_code(code), domain ''UPRO''. '
-  'NOT A GRADE OR RATE TIER; an earlier comment here said that and it was wrong. '
-  'RETAINED BUT NOT WRITTEN BY THE APPLICATION: the customer registration screen dropped this '
-  'field, because most clients of this company do not send translation work and so have no answer. '
-  'The column stays as the ETL''s landing place for legacy values. translator.tran_upro is the live '
-  'one.';
-
-COMMENT ON COLUMN translator.tran_upro IS
-  'Legacy TRAN_UPRO. "UPRO" = 사용 프로그램: which translation (CAT) application this translator '
-  'works in. FK to sys_code(code), domain ''UPRO''. Load-bearing for dispatch rather than for '
-  'pricing -- a Trados package sent to a translator who does not run Trados comes back unopened. '
-  'NULL means never asked; the code ''사용 안 함'' means asked, and works without one.';
-
-
--- ---------------------------------------------------------------------
--- 4. verify
--- ---------------------------------------------------------------------
--- Expected: FIELD 18, LANG 17, UPRO 11, WORK 6, UNIT 5, and 5 domain rows.
--- A domain showing 0 children means section 1 did not run before section
--- 2 -- apply the whole file in order.
-
--- ---------------------------------------------------------------------
--- 1b. 업무 구분 and 업무 분류
--- ---------------------------------------------------------------------
-
-
--- ---------------------------------------------------------------------
--- 1a. two new domain rows
--- ---------------------------------------------------------------------
--- `code_parent` NULL means the row IS a domain -- see 007_codes.sql. The
--- five it seeds hold ord_no 1..5, so these take 6 and 7.
---
--- The application reads these two by their literal codes
--- (NeotmsCodeDomain in NeotmsCode.dbops.ts, CODE_DOMAIN in
--- frontend/src/apis/neotms.codes.ts). Renaming either breaks the
--- dropdown that reads it.
 INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
 VALUES
-  ('JOBTYPE', '업무 구분', 'Service line',     NULL, 6, true),
-  ('JOBCAT',  '업무 분류', 'Service category', NULL, 7, true)
+  ('ICTAX_000001', '0'  , NULL, 'ICTAX',   35, true),
+  ('ICTAX_000002', '3.3', NULL, 'ICTAX',   36, true),
+  ('ICTAX_000003', '8.8', NULL, 'ICTAX',   37, true),
+  ('ICTAX_000004', '10' , NULL, 'ICTAX',   38, true),
+  ('ICTAX_000005', '-10', NULL, 'ICTAX',   39, true)
 ON CONFLICT (code) DO NOTHING;
 
-
 -- ---------------------------------------------------------------------
--- 1b. 업무 구분 -- the three service lines
+-- INVMO -- 견적서미수여부   (2 rows)
 -- ---------------------------------------------------------------------
--- These `code` values are ASCII while most child codes in 007 are
--- Korean, and that is not a deviation. The rule the asymmetry actually
--- follows is "the code is whatever the thing is called": 작업 종류 and
--- 분야 are Korean because legacy LKTMS already stores Korean strings in
--- those columns, while 사용 프로그램 is already ASCII in 007 (Trados,
--- memoQ, XTM, Phrase, DTP) because that is what those tools are called.
--- MICE and IMC are likewise ASCII in the business, and LINGUISTICS is
--- new data with no legacy value to match.
---
--- `code` is UNIQUE across the WHOLE table, not per domain -- a foreign
--- key needs a unique constraint on what it references, and making it
--- (code_parent, code) would mean mirroring code_parent into all
--- twenty-two referencing columns. None of these seven codes is in use,
--- so unlike 007's '기타 언어' none of them needs qualifying.
---
--- `code_name` is what the console shows. `codesToOptions` on the
--- frontend appends the code when the name differs from it, so the
--- dropdown reads '언어 및 통번역 (LINGUISTICS)'; MICE and IMC have
--- `code_name` equal to `code` and so render bare.
 INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
 VALUES
-  ('LINGUISTICS', '언어 및 통번역', 'Linguistics', 'JOBTYPE', 1, true),
-  ('MICE',        'MICE',           'MICE',        'JOBTYPE', 2, true),
-  ('IMC',         'IMC',            'IMC',         'JOBTYPE', 3, true)
+  ('INVMO_000001', '완수', NULL, 'INVMO',   41, true),
+  ('INVMO_000002', '미수', NULL, 'INVMO',   42, true)
 ON CONFLICT (code) DO NOTHING;
 
-
 -- ---------------------------------------------------------------------
--- 1c. 업무 분류 -- the four non-linguistic categories
+-- INVRE -- 견적서발행여부   (3 rows)
 -- ---------------------------------------------------------------------
--- ONE shared list, deliberately: any of the four is valid on a MICE job
--- and on an IMC job alike. There is no type-to-category allow-list
--- anywhere in the schema or in the application, because the business
--- does not have one -- an IMC engagement can be a 행사운영 and a MICE
--- engagement can be 온라인홍보.
---
--- A linguistics job has no category at all. That is an absence, not a
--- fifth category, so nothing is seeded for it.
 INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
 VALUES
-  ('online_marketing',          '온라인홍보',     'Online marketing',           'JOBCAT', 1, true),
-  ('offline_marketing',         '오프라인홍보',   'Offline marketing',          'JOBCAT', 2, true),
-  ('online_offline_marketing',  '온오프라인홍보', 'Online and offline marketing','JOBCAT', 3, true),
-  ('event_ceremony_management', '행사운영',       'Event and ceremony management','JOBCAT', 4, true)
+  ('INVRE_000001', '미발행', NULL, 'INVRE',   44, true),
+  ('INVRE_000002', '요청'  , NULL, 'INVRE',   45, true),
+  ('INVRE_000003', '발행'  , NULL, 'INVRE',   46, true)
 ON CONFLICT (code) DO NOTHING;
 
-COMMENT ON COLUMN sys_code.code_parent IS
-  'Parent code = the code domain this entry belongs to. NULL for a top-level domain row. '
-  'db/007_codes.sql seeds five domain rows -- FIELD, WORK, UNIT, LANG, UPRO -- and '
-  'db/011_job_types.sql adds two more -- JOBTYPE, JOBCAT. The application reads all seven by '
-  'those literal codes (NeotmsCodeDomain in NeotmsCode.dbops.ts). Renaming one of them breaks '
-  'every dropdown that reads it; adding an eighth is free, but nothing will query it until a '
-  'NeotmsCodeDomain entry exists too.';
-
 -- ---------------------------------------------------------------------
--- 1c. 프로젝트 분야 -- the coarse project field list
+-- INVSEL -- 견적서발행내용   (5 rows)
 -- ---------------------------------------------------------------------
-
-
--- ---------------------------------------------------------------------
--- 1. the PRJCAT domain row
--- ---------------------------------------------------------------------
--- `ord_no` 8. Existing domains occupy 1-5 (FIELD, WORK, UNIT, LANG, UPRO
--- from 007) and 6-7 (JOBTYPE, JOBCAT from 011), so this is the next free
--- slot and the 유지보수 tabs stay in the order they were added.
---
--- `code_name` is what the 유지보수 screen titles the tab with -- the
--- frontend's CODE_DOMAIN_LABELS is only a fallback for when this column is
--- empty (MaintenanceView.tsx). '프로젝트 분야' rather than '분야' because
--- FIELD is still called 분야 and still is one: a customer's 분야 and a
--- translator's 가능 분야 read that list too. Two tabs both titled 분야
--- would leave an administrator guessing which one feeds which screen.
 INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
 VALUES
-  ('PRJCAT', '프로젝트 분야', 'Project field', NULL, 8, true)
+  ('INVSEL_000001', '일반발행'  , NULL, 'INVSEL',   48, true),
+  ('INVSEL_000002', 'MAS발행'   , NULL, 'INVSEL',   49, true),
+  ('INVSEL_000003', '카드결제'  , NULL, 'INVSEL',   50, true),
+  ('INVSEL_000004', '현금영수증', NULL, 'INVSEL',   51, true),
+  ('INVSEL_000005', '계산서없음', NULL, 'INVSEL',   52, true)
 ON CONFLICT (code) DO NOTHING;
 
-
 -- ---------------------------------------------------------------------
--- 2. 프로젝트 분야 -- the coarse list
+-- PINMO -- PO지급여부   (2 rows)
 -- ---------------------------------------------------------------------
--- A STARTER SET, NOT A SPECIFICATION. Same standing as 007's 분야 block
--- and for the same reason: how this company groups its work is a business
--- decision, and nothing in the legacy schema records it (LKTMS's
--- PRJ_FIELD was nvarchar(20) free text, and SY_CODE has not been
--- profiled). These seven are a grouping OF THE EIGHTEEN already seeded
--- under FIELD, chosen so that section 3's backfill has somewhere to put
--- every existing value. An administrator is expected to open 유지보수 and
--- rewrite them.
---
--- The codes do not collide with any existing row, which is a requirement
--- and not a coincidence: `sys_code.code` is UNIQUE across the WHOLE table,
--- not per domain (see 007's header). So '의학·생명' and not '의학·제약',
--- which FIELD already holds; '일반' and not '일반·기타', likewise. Picking
--- a name a different domain already uses fails with 23505.
 INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
 VALUES
-  ('기술·공학',   '기술·공학',   'Technology / Engineering',  'PRJCAT', 1, true),
-  ('의학·생명',   '의학·생명',   'Medical / Life sciences',   'PRJCAT', 2, true),
-  ('법률·행정',   '법률·행정',   'Legal / Public affairs',    'PRJCAT', 3, true),
-  ('금융·경영',   '금융·경영',   'Finance / Business',        'PRJCAT', 4, true),
-  ('문화·미디어', '문화·미디어', 'Culture / Media',           'PRJCAT', 5, true),
-  ('학술·교육',   '학술·교육',   'Academic / Education',      'PRJCAT', 6, true),
-  ('일반',        '일반',        'General',                   'PRJCAT', 7, true)
+  ('PINMO_000001', '미지급', NULL, 'PINMO',   54, true),
+  ('PINMO_000002', '지급'  , NULL, 'PINMO',   55, true)
 ON CONFLICT (code) DO NOTHING;
 
+-- ---------------------------------------------------------------------
+-- PINVO -- PO발행여부   (2 rows)
+-- ---------------------------------------------------------------------
+INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
+VALUES
+  ('PINVO_000001', '미발행', NULL, 'PINVO',   57, true),
+  ('PINVO_000002', '발행'  , NULL, 'PINVO',   58, true)
+ON CONFLICT (code) DO NOTHING;
 
 -- ---------------------------------------------------------------------
--- 3. backfill -- the detailed value moves down, the coarse one is derived
+-- PRJSTATE -- 프로젝트상태   (7 rows)
 -- ---------------------------------------------------------------------
--- Every `prj_field` value in the database right now is a FIELD code, i.e.
--- a DETAILED field, because that was the only list the dropdown offered.
--- Leaving them where they are would mean the 분야 column holds values that
--- are no longer in its list -- the dropdown would render them as
--- '(등록되지 않은 값)' and the report's 분야별 breakdown would keep its
--- eighteen thin bars. So the value moves to the column it describes, and
--- the column it vacates gets the group that value belongs to.
+INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
+VALUES
+  ('PRJSTATE_000001', '보류'  , NULL, 'PRJSTATE',   60, true),
+  ('PRJSTATE_000002', '샘플'  , NULL, 'PRJSTATE',   61, true),
+  ('PRJSTATE_000003', '진행'  , NULL, 'PRJSTATE',   62, true),
+  ('PRJSTATE_000004', '취소'  , NULL, 'PRJSTATE',   63, true),
+  ('PRJSTATE_000005', '클레임', NULL, 'PRJSTATE',   64, true),
+  ('PRJSTATE_000006', '지연'  , NULL, 'PRJSTATE',   65, true),
+  ('PRJSTATE_000007', '완료'  , NULL, 'PRJSTATE',   66, true)
+ON CONFLICT (code) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- PSTAT -- PO승인여부   (3 rows)
+-- ---------------------------------------------------------------------
+INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
+VALUES
+  ('PSTAT_000001', '미승인', NULL, 'PSTAT',   68, true),
+  ('PSTAT_000002', '승인'  , NULL, 'PSTAT',   69, true),
+  ('PSTAT_000003', '취소'  , NULL, 'PSTAT',   70, true)
+ON CONFLICT (code) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- TAX -- 부가세   (2 rows)
+-- ---------------------------------------------------------------------
+INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
+VALUES
+  ('TAX_000001', '10'  , NULL, 'TAX',   72, true),
+  ('TAX_000002', '면세', NULL, 'TAX',   73, true)
+ON CONFLICT (code) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- UNIT -- 단위   (7 rows)
+-- ---------------------------------------------------------------------
+INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
+VALUES
+  ('UNIT_000001', '단어수'  , 'WORD'      , 'UNIT',   75, true),
+  ('UNIT_000002', '줄수'    , 'LINE'      , 'UNIT',   76, true),
+  ('UNIT_000003', '페이지수', 'PAGE'      , 'UNIT',   77, true),
+  ('UNIT_000004', '글자수'  , 'CHARACTERS', 'UNIT',   78, true),
+  ('UNIT_000005', '시간'    , 'TIME'      , 'UNIT',   79, true),
+  ('UNIT_000006', '기타'    , 'ETC'       , 'UNIT',   80, true),
+  ('UNIT_000007', '일'      , 'DAY'       , 'UNIT',   81, true)
+ON CONFLICT (code) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- UPRO -- 사용프로그램   (10 rows)
+-- ---------------------------------------------------------------------
+INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
+VALUES
+  ('UPRO_000001', 'Trados2014' , NULL, 'UPRO',   83, true),
+  ('UPRO_000002', 'Trados2007' , NULL, 'UPRO',   84, true),
+  ('UPRO_000003', 'Wordfast'   , NULL, 'UPRO',   85, true),
+  ('UPRO_000004', 'Passolo'    , NULL, 'UPRO',   86, true),
+  ('UPRO_000005', 'Memsource'  , NULL, 'UPRO',   87, true),
+  ('UPRO_000006', 'memoQ'      , NULL, 'UPRO',   88, true),
+  ('UPRO_000007', 'Photoshop'  , NULL, 'UPRO',   89, true),
+  ('UPRO_000008', 'Illustrator', NULL, 'UPRO',   90, true),
+  ('UPRO_000009', 'Indesign'   , NULL, 'UPRO',   91, true),
+  ('UPRO_000010', 'Idiom'      , NULL, 'UPRO',   92, true)
+ON CONFLICT (code) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- WORK -- 작업구분   (8 rows)
+-- ---------------------------------------------------------------------
+INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
+VALUES
+  ('WORK_000001', '감수'    , NULL, 'WORK',   94, true),
+  ('WORK_000002', '번역'    , NULL, 'WORK',   95, true),
+  ('WORK_000003', '영상'    , NULL, 'WORK',   96, true),
+  ('WORK_000004', '통역'    , NULL, 'WORK',   97, true),
+  ('WORK_000005', '편집'    , NULL, 'WORK',   98, true),
+  ('WORK_000006', '딕테이션', NULL, 'WORK',   99, true),
+  ('WORK_000007', '기타'    , NULL, 'WORK',  100, true),
+  ('WORK_000008', 'PE'      , NULL, 'WORK',  101, true)
+ON CONFLICT (code) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- WORKC -- 근무형태   (3 rows)
+-- ---------------------------------------------------------------------
+INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
+VALUES
+  ('WORKC_000001', '프리랜서', NULL, 'WORKC',  103, true),
+  ('WORKC_000002', '인하우스', NULL, 'WORKC',  104, true),
+  ('WORKC_000003', '번역업체', NULL, 'WORKC',  105, true)
+ON CONFLICT (code) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- NATION -- 국가   (21 rows)
+-- ---------------------------------------------------------------------
+INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
+VALUES
+  ('NATION_000001', '대한민국'      , NULL, 'NATION',  107, true),
+  ('NATION_000002', '미국'          , NULL, 'NATION',  108, true),
+  ('NATION_000003', '중국'          , NULL, 'NATION',  109, true),
+  ('NATION_000004', '일본'          , NULL, 'NATION',  110, true),
+  ('NATION_000005', '싱가포르'      , NULL, 'NATION',  111, true),
+  ('NATION_000006', '대만'          , NULL, 'NATION',  112, true),
+  ('NATION_000007', '러시아'        , NULL, 'NATION',  113, true),
+  ('NATION_000008', '프랑스'        , NULL, 'NATION',  114, true),
+  ('NATION_000009', '독일'          , NULL, 'NATION',  115, true),
+  ('NATION_000010', '영국'          , NULL, 'NATION',  116, true),
+  ('NATION_000011', '스페인'        , NULL, 'NATION',  117, true),
+  ('NATION_000012', '이탈리아'      , NULL, 'NATION',  118, true),
+  ('NATION_000013', '인도'          , NULL, 'NATION',  119, true),
+  ('NATION_000014', '인도네시아'    , NULL, 'NATION',  120, true),
+  ('NATION_000015', '베트남'        , NULL, 'NATION',  121, true),
+  ('NATION_000016', '터키'          , NULL, 'NATION',  122, true),
+  ('NATION_000017', '사우디아라비아', NULL, 'NATION',  123, true),
+  ('NATION_000018', '필리핀'        , NULL, 'NATION',  124, true),
+  ('NATION_000019', '태국'          , NULL, 'NATION',  125, true),
+  ('NATION_000020', '벨라루스'      , NULL, 'NATION',  126, true),
+  ('NATION_000021', '우크라이나'    , NULL, 'NATION',  127, true)
+ON CONFLICT (code) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- LANG -- 언어   (90 rows)
+-- ---------------------------------------------------------------------
+INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
+VALUES
+  ('LANG_000001', '한국어'        , 'KOR'    , 'LANG',  129, true),
+  ('LANG_000002', '영어'          , 'ENG'    , 'LANG',  130, true),
+  ('LANG_000003', '중국어'        , 'CHI'    , 'LANG',  131, true),
+  ('LANG_000004', '일본어'        , 'JPN'    , 'LANG',  132, true),
+  ('LANG_000005', '러시아어'      , 'RUS'    , 'LANG',  133, true),
+  ('LANG_000006', '스페인어'      , 'SPA'    , 'LANG',  134, true),
+  ('LANG_000007', '베트남어'      , 'VIE'    , 'LANG',  135, true),
+  ('LANG_000008', '프랑스어'      , 'FRE'    , 'LANG',  136, true),
+  ('LANG_000009', '독일어'        , 'GER'    , 'LANG',  137, true),
+  ('LANG_000010', '아랍어'        , 'ARA'    , 'LANG',  138, true),
+  ('LANG_000011', '포르투갈어'    , 'POR'    , 'LANG',  139, true),
+  ('LANG_000012', '인도네시아어'  , 'IND'    , 'LANG',  140, true),
+  ('LANG_000013', '몽골어'        , 'MON'    , 'LANG',  141, true),
+  ('LANG_000014', '네팔어'        , 'NEP'    , 'LANG',  142, true),
+  ('LANG_000015', '스리랑카어'    , 'SIN'    , 'LANG',  143, true),
+  ('LANG_000016', '필리핀어'      , 'TGL'    , 'LANG',  144, true),
+  ('LANG_000017', '태국어'        , 'THA'    , 'LANG',  145, true),
+  ('LANG_000018', '미얀마어'      , 'BUR'    , 'LANG',  146, true),
+  ('LANG_000019', '캄보디아어'    , 'KHM'    , 'LANG',  147, true),
+  ('LANG_000020', '이탈리아어'    , 'ITA'    , 'LANG',  148, true),
+  ('LANG_000021', '중국어(번체)'  , 'CHI-TC' , 'LANG',  149, true),
+  ('LANG_000022', '그리스어'      , 'GRE'    , 'LANG',  150, true),
+  ('LANG_000023', '네덜란드어'    , 'DUT'    , 'LANG',  151, true),
+  ('LANG_000024', '노르웨이어'    , 'NOR'    , 'LANG',  152, true),
+  ('LANG_000025', '덴마크어'      , 'DAN'    , 'LANG',  153, true),
+  ('LANG_000026', '라트비아어'    , 'LAV'    , 'LANG',  154, true),
+  ('LANG_000027', '라틴어'        , 'LAT'    , 'LANG',  155, true),
+  ('LANG_000028', '룩셈부르크어'  , 'LTZ'    , 'LANG',  156, true),
+  ('LANG_000029', '리투아니아어'  , 'LIT'    , 'LANG',  157, true),
+  ('LANG_000030', '마케도니아어'  , 'MKD'    , 'LANG',  158, true),
+  ('LANG_000031', '말레이시아어'  , 'MAY'    , 'LANG',  159, true),
+  ('LANG_000032', '방글라데시어'  , 'BEN'    , 'LANG',  160, true),
+  ('LANG_000033', '보스니아어'    , 'BOS'    , 'LANG',  161, true),
+  ('LANG_000034', '불가리아어'    , 'BUL'    , 'LANG',  162, true),
+  ('LANG_000035', '스와힐리어'    , 'SWA'    , 'LANG',  163, true),
+  ('LANG_000036', '스웨덴어'      , 'SWE'    , 'LANG',  164, true),
+  ('LANG_000037', '슬로바키아어'  , 'SLO'    , 'LANG',  165, true),
+  ('LANG_000038', '슬로베니아어'  , 'SLV'    , 'LANG',  166, true),
+  ('LANG_000039', '아르메니아어'  , 'ARM'    , 'LANG',  167, true),
+  ('LANG_000040', '아이슬란드어'  , 'ICE/ISL', 'LANG',  168, true),
+  ('LANG_000041', '아제르바이잔어', 'AZE'    , 'LANG',  169, true),
+  ('LANG_000042', '에스토니아어'  , 'EST'    , 'LANG',  170, true),
+  ('LANG_000043', '우즈베키스탄어', 'UZB'    , 'LANG',  171, true),
+  ('LANG_000044', '우크라이나어'  , 'UKR'    , 'LANG',  172, true),
+  ('LANG_000045', '조지아어'      , 'GEO'    , 'LANG',  173, true),
+  ('LANG_000046', '체코어'        , 'CZE'    , 'LANG',  174, true),
+  ('LANG_000047', '카자흐스탄어'  , 'KAZ'    , 'LANG',  175, true),
+  ('LANG_000048', '쿠르드어'      , 'KUR'    , 'LANG',  176, true),
+  ('LANG_000049', '크로아티아어'  , 'SCR'    , 'LANG',  177, true),
+  ('LANG_000050', '타밀어'        , 'TAM'    , 'LANG',  178, true),
+  ('LANG_000051', '터키어'        , 'TUR'    , 'LANG',  179, true),
+  ('LANG_000052', '텔루구어'      , 'TEL'    , 'LANG',  180, true),
+  ('LANG_000053', '파키스탄어'    , 'URD'    , 'LANG',  181, true),
+  ('LANG_000054', '페르시아어'    , 'PER'    , 'LANG',  182, true),
+  ('LANG_000055', '폴란드어'      , 'POL'    , 'LANG',  183, true),
+  ('LANG_000056', '핀란드어'      , 'FIN'    , 'LANG',  184, true),
+  ('LANG_000057', '헝가리어'      , 'HUN'    , 'LANG',  185, true),
+  ('LANG_000058', '히브리어'      , 'HEB'    , 'LANG',  186, true),
+  ('LANG_000059', '힌디어'        , 'HIN'    , 'LANG',  187, true),
+  ('LANG_000060', '루마니아어'    , 'RUM'    , 'LANG',  188, true),
+  ('LANG_000061', '라오스어'      , 'LAO'    , 'LANG',  189, true),
+  ('LANG_000062', '중국어(간번)'  , 'CHI-GC' , 'LANG',  190, true),
+  ('LANG_000063', '우르두어'      , 'URD'    , 'LANG',  191, true),
+  ('j1_1'       , '요르단어'      , 'JOR'    , 'LANG',  192, true),
+  ('LANG_000064', '싱할라어'      , 'SIN'    , 'LANG',  193, true),
+  ('j1_2'       , '데리자어'      , 'MAR'    , 'LANG',  194, true),
+  ('j1_3'       , '이집트어'      , 'EGY'    , 'LANG',  195, true),
+  ('LANG_000065', '바스크어'      , 'BAQ'    , 'LANG',  196, true),
+  ('LANG_000066', '파슈토어'      , 'PUS'    , 'LANG',  197, true),
+  ('j1_4'       , '벵골어'        , 'BEN'    , 'LANG',  198, true),
+  ('j1_5'       , '암하라어'      , 'AMH'    , 'LANG',  199, true),
+  ('LANG_000067', '다리어'        , 'PRS'    , 'LANG',  200, true),
+  ('LANG_000068', '몰타어'        , 'MLT'    , 'LANG',  201, true),
+  ('j1_6'       , '키르기즈어'    , 'KIR'    , 'LANG',  202, true),
+  ('j1_7'       , '테툼어'        , 'TET'    , 'LANG',  203, true),
+  ('LANG_000069', '아일랜드어'    , 'GLE'    , 'LANG',  205, true),
+  ('LANG_000070', '실헤티어'      , 'SYL'    , 'LANG',  206, true),
+  ('j1_9'       , '갈리시아어'    , 'GAL'    , 'LANG',  207, true),
+  ('LANG_000071', '미낭카바우어'  , 'MIN'    , 'LANG',  208, true),
+  ('LANG_000072', '돌루어'        , 'DHO'    , 'LANG',  209, true),
+  ('j1_10'      , '카탈루냐어'    , 'CAT'    , 'LANG',  210, true),
+  ('j1_11'      , '타지크어'      , 'TAJ'    , 'LANG',  211, true),
+  ('LANG_000073', '캄바어'        , 'KAM'    , 'LANG',  212, true),
+  ('LANG_000074', '키큐유어'      , 'KIK'    , 'LANG',  213, true),
+  ('j1_12'      , '투르크멘어'    , 'TUK'    , 'LANG',  214, true),
+  ('j1_13'      , '세르비아어'    , 'SRP'    , 'LANG',  215, true),
+  ('LANG_000079', '하우사어'      , 'HAU'    , 'LANG',  216, true),
+  ('LANG_000076', '몽어'          , 'HMO'    , 'LANG',  217, true),
+  ('LANG_000077', '벨라루스어'    , 'BEL'    , 'LANG',  218, true),
+  ('LANG_000078', '아프리칸스어'  , 'AFR'    , 'LANG',  219, true)
+ON CONFLICT (code) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- INVMOSEL -- 견적서입금방법   (3 rows)
+-- ---------------------------------------------------------------------
+INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
+VALUES
+  ('INVMOSEL_000001', '은행'    , NULL, 'INVMOSEL',  221, true),
+  ('INVMOSEL_000002', '카드입금', NULL, 'INVMOSEL',  222, true),
+  ('INVMOSEL_000003', 'Paypal'  , NULL, 'INVMOSEL',  223, true)
+ON CONFLICT (code) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- INVTRANSEL -- 번역가지급방법   (3 rows)
+-- ---------------------------------------------------------------------
+INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
+VALUES
+  ('INVTRANSEL_000001', '은행'    , NULL, 'INVTRANSEL',  225, true),
+  ('INVTRANSEL_000002', '카드입금', NULL, 'INVTRANSEL',  226, true),
+  ('INVTRANSEL_000003', 'Paypal'  , NULL, 'INVTRANSEL',  227, true)
+ON CONFLICT (code) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- POSI -- 직책   (5 rows)
+-- ---------------------------------------------------------------------
+INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
+VALUES
+  ('POSI_000001', '관리자'  , NULL, 'POSI',  229, true),
+  ('POSI_000002', 'PM'      , NULL, 'POSI',  230, true),
+  ('POSI_000003', '영업'    , NULL, 'POSI',  231, true),
+  ('POSI_000004', '영업/PM' , NULL, 'POSI',  232, true),
+  ('POSI_000005', '링귀스트', NULL, 'POSI',  233, true)
+ON CONFLICT (code) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- the three domains the CSV has no counterpart for
+-- ---------------------------------------------------------------------
+-- 업무 구분, 업무 분류 and 프로젝트 분야 are NEOTMS's own: legacy had no column for
+-- any of them, so sy_code.csv has nothing to transcribe. Their codes
+-- stay as the application already writes them -- LINGUISTICS / MICE /
+-- IMC in particular are pinned by four CHECK constraints in 001 and by
+-- the detail tables' composite foreign keys, so they are not free to
+-- change.
 --
--- Two UPDATEs rather than one, in this order, because the second reads
--- what the first wrote.
+-- 프로젝트 분야 (PRJCAT) is the COARSE list that project.prj_field reads and
+-- the reports' 분야별 dimension groups on. The CSV's FIELD is the
+-- detailed list, which project.prj_field2 reads. Keeping both means
+-- the reports' breakdown keeps its seven buckets; if the business
+-- would rather have one field list, delete PRJCAT here and point
+-- prj_field at FIELD.
 
--- 3a. the detailed value moves into 세부 분야, but only where that column
---     is free. A project with BOTH columns set already has two detailed
---     values (the only thing it could have had), and the second one is
---     the more specific statement of the two -- overwriting it would
---     destroy the only information `prj_field2` ever carried. In that case
---     `prj_field` is simply reclassified in place by 3b.
+INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
+VALUES
+  ('JOBTYPE'                  , '업무 구분'     , 'Service line'                 , NULL,    6, true),
+  ('JOBCAT'                   , '업무 분류'     , 'Service category'             , NULL,    7, true),
+  ('PRJCAT'                   , '프로젝트 분야' , 'Project field'                , NULL,    8, true),
+  ('online_marketing'         , '온라인홍보'    , 'Online marketing'             , 'JOBCAT',    1, true),
+  ('offline_marketing'        , '오프라인홍보'  , 'Offline marketing'            , 'JOBCAT',    2, true),
+  ('online_offline_marketing' , '온오프라인홍보', 'Online and offline marketing' , 'JOBCAT',    3, true),
+  ('event_ceremony_management', '행사운영'      , 'Event and ceremony management', 'JOBCAT',    4, true),
+  ('mice_export'              , '수출'          , 'Export'                       , 'JOBCAT',   11, true),
+  ('mice_training'            , '연수'          , 'Training'                     , 'JOBCAT',   12, true),
+  ('mice_event'               , '행사'          , 'Event'                        , 'JOBCAT',   13, true),
+  ('mice_promotion'           , '홍보'          , 'Promotion'                    , 'JOBCAT',   14, true),
+  ('mice_meeting'             , '회의'          , 'Meeting'                      , 'JOBCAT',   15, true),
+  ('LINGUISTICS'              , '언어 및 통번역', 'Linguistics'                  , 'JOBTYPE',    1, true),
+  ('MICE'                     , 'MICE'          , 'MICE'                         , 'JOBTYPE',    2, true),
+  ('IMC'                      , 'IMC'           , 'IMC'                          , 'JOBTYPE',    3, true),
+  ('기술·공학'                , '기술·공학'     , 'Technology / Engineering'     , 'PRJCAT',    1, true),
+  ('의학·생명'                , '의학·생명'     , 'Medical / Life sciences'      , 'PRJCAT',    2, true),
+  ('법률·행정'                , '법률·행정'     , 'Legal / Public affairs'       , 'PRJCAT',    3, true),
+  ('금융·경영'                , '금융·경영'     , 'Finance / Business'           , 'PRJCAT',    4, true),
+  ('문화·미디어'              , '문화·미디어'   , 'Culture / Media'              , 'PRJCAT',    5, true),
+  ('학술·교육'                , '학술·교육'     , 'Academic / Education'         , 'PRJCAT',    6, true),
+  ('일반'                     , '일반'          , 'General'                      , 'PRJCAT',    7, true),
+  ('PRJCAT_IMC'               , 'IMC'           , 'IMC'                          , 'PRJCAT',    8, true),
+  ('PRJCAT_MICE'              , 'MICE'          , 'MICE'                         , 'PRJCAT',    9, true)
+ON CONFLICT (code) DO NOTHING;
+
+-- ---------------------------------------------------------------------
+-- why PRJCAT carries an IMC row and a MICE row
+-- ---------------------------------------------------------------------
+-- These two are NEW here, and they are a fix rather than an addition.
+-- The IMC and MICE sheets find their projects with
+--
+--     p.prj_field IN (SELECT c.code FROM sys_code c
+--                      WHERE c.code_parent = 'PRJCAT' AND c.code_name = 'IMC')
+--
+-- NeotmsImcSheet.ts, NeotmsImcDashboard.ts, NeotmsMiceDashboard.ts
+-- and NeotmsBadges.ts all do -- so without a PRJCAT row NAMED 'IMC'
+-- those screens match no projects at all, and match nothing quietly:
+-- an empty sheet reads as "no IMC work" rather than as a missing row.
+--
+-- The old chain never seeded them. db/031_imc_forms.sql says so in as
+-- many words -- '프로젝트 분야 IMC 는 이미 PRJCAT 에 있다(dev 는 F4)' -- which is
+-- to say somebody typed the row into the development database by hand
+-- and gave it the code F4. A database built from the files alone would
+-- not have it, which is the kind of gap a squash is for.
+--
+-- The codes cannot be 'IMC' and 'MICE': sys_code.code is UNIQUE across
+-- the whole table and 업무 구분 already holds both. The screens match on
+-- code_name, so the opaque codes above are what they need.
+--
+-- '번역' is deliberately NOT added, though kindFieldCode() would look it
+-- up the same way. A PRJCAT row named 번역 becomes the DEFAULT 분야 of
+-- every new translation project, and quietly filling in a field the
+-- business has not chosen is worse than leaving it empty -- which is
+-- what the console already does when the lookup returns null. Add it
+-- here if the business decides it wants that default.
+
+-- ---------------------------------------------------------------------
+-- corrections made to sy_code.csv on the way in
+-- ---------------------------------------------------------------------
+--
+--   * dropped row j1_8
+--     no 코드명 at all, and parented to j1_7 (테툼어) rather than to a domain
+--     -- a child of a language, which the table has no meaning for
+--   * LANG_000067 (다리어): 약어 DAN -> PRS
+--     다리어 is 'prs'; 'DAN' is Danish, which 덴마크어 already holds
+--   * LANG_000042 (에스토니아어): 약어 BST -> EST
+--     에스토니아어 is ISO 639-2 'est'; 'BST' is not a language code
+--   * j1_4 (벵골어): 약어 벵골 -> BEN
+--     the column holds a Latin abbreviation everywhere else; 벵골어 is
+--     'ben'
+--   * j1_12 (투르크멘어): 약어 TUR -> TUK
+--     투르크멘어 is 'tuk'; 'TUR' is Turkish, which 터키어 already holds
+--   * the 22 domain rows are coded by their domain name, not <NAME>_000000
+--     the console filters the code list on code_parent, and
+--     NeotmsCodeDomain / CODE_DOMAIN name the domains WORKC / LANG /
+--     FIELD / UNIT / UPRO / WORK -- seeded as WORKC_000000 those
+--     dropdowns come up empty with nothing logged. Children keep their
+--     CSV codes; no foreign key from a business table points at a domain
+--     row
+--
+-- NOT corrected, because they are the business's own distinctions
+-- rather than slips: 파키스탄어 and 우르두어 both carry URD, 스리랑카어 and 싱할라어
+-- both carry SIN, and 방글라데시어 and 벵골어 both carry BEN. In each pair one
+-- entry is the country and the other the language; `code_eng_name` is
+-- a label, not a key, so nothing breaks and the two entries stay
+-- tellable apart by their codes.
 
 
 -- =====================================================================
 -- 2. currency
 -- =====================================================================
 
-
--- ---------------------------------------------------------------------
--- 1. the seven currencies the console can send, plus retired CNY
--- ---------------------------------------------------------------------
 -- `coin_code` is the natural key every FK points at, NOT `id`, so these
 -- strings are the load-bearing part of the row. ISO-4217 three-letter
--- codes, which is what `COIN_CODES` offers and what the legacy COIN_CODE
--- column held for the original five.
+-- codes, which is what the console's COIN_CODES list offers and what the
+-- legacy COIN_CODE column held for the original five.
 --
--- The column is varchar(20) with no length CHECK, deliberately (see the
--- comment on currency.coin_code in 002_tables.sql): legacy COINTB_MAIN is
--- nvarchar(20) and may contain non-ISO house codes that the ETL has not
--- been able to profile yet. Keeping the width means the ETL can load those
--- without a schema change; it does not mean this file should invent any.
+-- The column is varchar(20) with no length CHECK, deliberately -- see the
+-- comment on currency.coin_code in 001. Legacy COINTB_MAIN is nvarchar(20)
+-- and may hold non-ISO house codes the ETL has not profiled yet. Keeping
+-- the width means the ETL can load those without a schema change; it does
+-- not mean this file should invent any.
 --
--- `coin_name` is the Korean display name, per that column's comment. It is
--- not currently rendered anywhere -- the console shows the code and its
--- own label from `COIN_CODES` -- but it is what a report or an outgoing
--- document would join to, and leaving it NULL makes the row look like ETL
--- wreckage rather than a deliberate seed.
+-- `coin_name` is the Korean display name. It is not rendered anywhere
+-- today -- the console shows the code and its own label -- but it is what
+-- a report or an outgoing document would join to, and leaving it NULL
+-- makes the row look like ETL wreckage rather than a deliberate seed.
 --
 -- ON CONFLICT DO NOTHING and not DO UPDATE: if a row for 'USD' already
--- exists, it came from the ETL and carries the company's own wording.
--- Overwriting `coin_name` with the literal below would quietly relabel
+-- exists it came from the ETL and carries the company's own wording.
+-- Overwriting coin_name with the literal below would quietly relabel
 -- migrated data to match a guess made here, which is the one thing a
 -- re-runnable seed must never do.
 INSERT INTO currency (coin_code, coin_name, created_by)
 VALUES
-  ('KRW', '원',             'seed-010'),
-  ('USD', '미국 달러',      'seed-010'),
-  ('EUR', '유로',           'seed-010'),
-  ('JPY', '일본 엔',        'seed-010'),
-  ('CNH', '중국 위안(역외)', 'seed-010'),
-  ('GBP', '영국 파운드',    'seed-010'),
-  ('HKD', '홍콩 달러',      'seed-010'),
-  -- Retired, and seeded anyway -- see the header. Not offered by the
-  -- console and never quoted by the bank, but possibly a parent row.
-  ('CNY', '중국 위안',      'seed-010')
+  ('KRW', '원'             , 'neotms-seed'),
+  ('USD', '미국 달러'      , 'neotms-seed'),
+  ('EUR', '유로'           , 'neotms-seed'),
+  ('JPY', '일본 엔'        , 'neotms-seed'),
+  ('CNH', '중국 위안(역외)', 'neotms-seed'),
+  ('GBP', '영국 파운드'    , 'neotms-seed'),
+  ('HKD', '홍콩 달러'      , 'neotms-seed'),
+  -- Retired, and seeded anyway: not offered by the console and never quoted
+  -- by the bank, but possibly the parent row of a migrated legacy amount.
+  ('CNY', '중국 위안'      , 'neotms-seed')
 ON CONFLICT (coin_code) DO NOTHING;
 
--- The audit marker, matching 'lpx-bootstrap' in 006 and
--- 'self-registration' in 009. It means "this row was created by a seed
--- file, not by the ETL and not by a person", which is the thing worth
--- being able to query when the ETL later disagrees with it:
+
+-- =====================================================================
+-- 3. sys_menu -- the screens the permission system gates on
+-- =====================================================================
+
+-- One row per screen the console can hide. `menu_id` is the natural key
+-- the role grants in 003 point at, and it is also the string the frontend
+-- route guard matches, so these are not free-form labels -- see
+-- NeotmsMenus.ts, which must list exactly these.
 --
---   SELECT * FROM currency WHERE created_by = 'seed-010';
-COMMENT ON COLUMN currency.created_by IS
-  'Who created the row. ''seed-010'' marks a row inserted by '
-  'db/010_currency.sql rather than by the ETL or by a user -- these are the '
-  'seven currencies the console''s hardcoded COIN_CODES list can submit '
-  '(plus retired CNY, kept only as a possible parent row), seeded because '
-  'every *_coin / coin_code column is a restricting foreign key onto this '
-  'table and all five registration forms default to ''KRW''. '
-  'A NULL here on a currency row means the ETL loaded it from legacy '
-  'COINTB_MAIN.';
+-- menu_parent and menu_depth are left NULL / default on all of them: the
+-- console's navigation is flat. The columns exist because the legacy menu
+-- tree was not, and because a sub-screen that needs its own grant can be
+-- added under one of these without a schema change.
+--
+-- sys_menu has no created_by column, so these rows carry no seed marker --
+-- the menu list is not something the ETL or a user ever inserts into.
+INSERT INTO sys_menu (menu_id, menu_name, menu_url, ord_no)
+VALUES
+  ('PROJECT'         , '프로젝트'     , '/projects'         ,  1),
+  ('JOB'             , '작업'         , '/jobs'             ,  2),
+  ('PURCHASE_ORDER'  , '발주'         , '/purchase-orders'  ,  3),
+  ('CUSTOMER'        , '고객사'       , '/customers'        ,  4),
+  ('TRANSLATOR'      , '번역가'       , '/translators'      ,  5),
+  ('REPORT'          , '보고서'       , '/reports'          ,  6),
+  ('MAINTENANCE'     , '유지보수'     , '/maintenance'      ,  7),
+  ('STAFF'           , '사용자 관리'  , '/staff'            ,  8),
+  ('DASHBOARD_SALES' , '대시보드-영업', '/dashboard/sales'  ,  9),
+  ('DASHBOARD_PM'    , '대시보드-PM'  , '/dashboard/pm'     , 10),
+  ('PAYMENT'         , '결제'         , '/payment'          , 11),
+  ('WORKSPACE'       , '나의 업무'    , '/workspace'        , 12),
+  ('MY_INFO'         , '내 정보'      , '/me'               , 13)
+ON CONFLICT (menu_id) DO NOTHING;
 
 
 -- =====================================================================
--- 3. sys_menu -- the screens the permission system knows
+-- 4. sys_role -- the three roles a new database starts with
 -- =====================================================================
 
--- ---------------------------------------------------------------------
--- 1. sys_menu -- the six menus this application actually gates on
--- ---------------------------------------------------------------------
--- Legacy SY_MENU has 48 rows. NEOTMS's route table gates on six menu ids
--- (NeotmsMenus.ts), and those six are the ones seeded here, with the
--- labels and the order the sidebar already uses (frontend/src/shared/
--- permissions.ts -> NEOTMS_NAV).
+-- 시스템관리자 is the superuser: 003 grants it every permission there is,
+-- and staff_bootstrap_superuser() hands it to the first holder of LPX's
+-- lpx.admin.access authority who signs in. Do not delete that row.
 --
--- Seeding these is NOT optional, and not only for permissions: GET
--- /api/v0/me builds its menu list by reading `sys_menu` and looking each
--- row up in the caller's permission map (NeotmsProfileManager ->
--- MenuTreeOps). With `sys_menu` empty, a successfully signed-in
--- superuser gets `menus: []` and the console renders an empty sidebar --
--- a login that works and an application that appears to have no features.
+-- L10N and 대표자 are narrow roles, each added for one job: L10N runs
+-- 템플릿 프로젝트 생성 and the 청구 flow, 대표자 reads the reports and
+-- nothing else. Their grants are in 003 as well; what they may do is one
+-- short list each, which is the whole point of them.
 --
--- ON CONFLICT DO NOTHING, not DO UPDATE: once the ETL or an
--- administrator has edited a label, this file must not quietly reset it.
--- The id is the only part that matters to the code.
---
--- menu_depth is 1 and menu_parent is NULL for all six - this is a flat
--- bar, not a tree. The legacy tree structure arrives with the ETL.
-INSERT INTO sys_menu (menu_id, menu_name, menu_parent, menu_depth, menu_url, ord_no, active)
-VALUES
-  ('PROJECT',        '프로젝트', NULL, 1, '/projects',        1, true),
-  ('JOB',            '작업',     NULL, 1, '/jobs',            2, true),
-  ('PURCHASE_ORDER', '발주',     NULL, 1, '/purchase-orders', 3, true),
-  ('CUSTOMER',       '고객사',   NULL, 1, '/customers',       4, true),
-  ('TRANSLATOR',     '번역가',   NULL, 1, '/translators',     5, true),
-  ('REPORT',         '보고서',   NULL, 1, '/reports',         6, true)
-ON CONFLICT (menu_id) DO NOTHING;
-
-
--- ---------------------------------------------------------------------
--- 2. sys_role -- 시스템관리자, the NEOTMS superuser
--- ---------------------------------------------------------------------
--- `role_code` is `NEOTMS_SYSADMIN` rather than the obvious `SYSADMIN`,
--- and the ugliness is the point. Legacy SY_ROLE.ROLE_ID values have not
--- been profiled yet, and `role_code` is UNIQUE: if the legacy data
--- happens to contain a role called `SYSADMIN`, this file's upsert would
--- land on THAT row and section 3 below would then grant every right on
--- every menu to whichever staff already hold it. A prefixed code cannot
--- collide with a legacy value, so the ETL and this file cannot fight over
--- one row.
---
--- DO UPDATE rather than DO NOTHING here, unlike the menus above. This row
--- belongs to this file: re-running must reassert that the superuser role
--- exists, is named 시스템관리자 and is active, because an operator
--- re-running a bootstrap script is almost always an operator who has just
--- been locked out.
-
--- ---------------------------------------------------------------------
--- 3b. 유지보수
--- ---------------------------------------------------------------------
-
--- ---------------------------------------------------------------------
--- 1. sys_menu -- the two administrative menus
--- ---------------------------------------------------------------------
--- ord_no 7 and 8, continuing 006's 1..6, so these sort to the end of the
--- sidebar. That is deliberate placement, not laziness: the menus a person
--- uses every day should not move because two they touch once a month were
--- added.
---
--- menu_url matches frontend/src/shared/permissions.ts -> NEOTMS_NAV. The
--- application does not navigate by this column -- the router owns the
--- paths and the nav table is static -- but a migrated SY_MENU row carries
--- its legacy `.asp` path here, so leaving it blank on new rows would make
--- the column mean "legacy only" and the next person would have to read
--- two files to find out where /maintenance comes from.
---
--- menu_depth 1, menu_parent NULL: a flat bar, like the other six. The
--- legacy tree arrives with the ETL.
-INSERT INTO sys_menu (menu_id, menu_name, menu_parent, menu_depth, menu_url, ord_no, active)
-VALUES
-  ('MAINTENANCE', '유지보수',   NULL, 1, '/maintenance', 7, true),
-  ('STAFF',       '사용자 관리', NULL, 1, '/staff',       8, true)
-ON CONFLICT (menu_id) DO NOTHING;
-
-
--- ---------------------------------------------------------------------
--- 2. Re-grant the superuser role over the new menus
--- ---------------------------------------------------------------------
--- 006 explained why this is a function call and not literal grant rows:
--- `sys_menu` grows, and a superuser whose grants were written once has no
--- rights on anything added afterwards. This file is the first proof of
--- that -- without the line below, the bootstrap superuser can see 유지보수
--- in the sidebar (sys_menu has the row) and gets 403 from every request it
--- makes (the permission list does not).
---
--- Idempotent, and it re-asserts all five action flags on every menu that
--- exists when it runs.
-
--- ---------------------------------------------------------------------
--- 3c. The two dashboards
--- ---------------------------------------------------------------------
-
--- ---------------------------------------------------------------------
--- 1. sys_menu -- the two dashboards
--- ---------------------------------------------------------------------
--- ord_no 9 and 10, continuing 008's 7..8. The sidebar does NOT sort by
--- this column -- frontend/src/shared/permissions.ts -> NEOTMS_NAV owns the
--- order, and it puts 대시보드 first, because a dashboard that is not the
--- first thing a person sees after signing in is a dashboard they will not
--- open. ord_no stays monotonic anyway so that the legacy menu editor, and
--- anyone reading this table directly, sees rows in the order they were
--- added rather than a gap.
---
--- menu_url matches NEOTMS_NAV's paths, as in 008. The application does not
--- navigate by this column; it is here because a migrated SY_MENU row
--- carries its legacy `.asp` path in it, and leaving it blank on new rows
--- would make the column mean "legacy only".
---
--- menu_name has no parentheses. The client's label is 대시보드(영업) and
--- this is not it -- GET /api/v0/me returns these names, but the sidebar
--- renders NEOTMS_NAV's `label` instead (which is why permissions.ts can
--- carry a `hint` the server knows nothing about). What this column is for
--- is the 사용자 관리 screen's permission editor, where the names appear in
--- a list next to five checkboxes. A hyphen reads better there than nested
--- brackets, and the two rows still sort next to each other.
-INSERT INTO sys_menu (menu_id, menu_name, menu_parent, menu_depth, menu_url, ord_no, active)
-VALUES
-  ('DASHBOARD_SALES', '대시보드-영업', NULL, 1, '/dashboard/sales',  9, true),
-  ('DASHBOARD_PM',    '대시보드-PM',   NULL, 1, '/dashboard/pm',    10, true)
-ON CONFLICT (menu_id) DO NOTHING;
-
-
--- ---------------------------------------------------------------------
--- 2. Re-grant the superuser role over the new menus
--- ---------------------------------------------------------------------
--- As in 008, and for the reason 006 gives: grants written once do not
--- cover menus added afterwards. Without the line below the bootstrap
--- superuser sees both 대시보드 entries in the sidebar (sys_menu has the
--- rows) and gets 403 from both (the permission list does not).
---
--- This re-grants the superuser ONLY. Deciding which other roles hold which
--- dashboard is the point of splitting the menu in two, and it is done on
--- the 사용자 관리 screen rather than here -- a seed file that handed both
--- dashboards to every existing role would undo the split on the way in.
---
--- Idempotent, and it re-asserts all five action flags on all ten menus.
-
--- ---------------------------------------------------------------------
--- 3d. 결제
--- ---------------------------------------------------------------------
--- ---------------------------------------------------------------------
--- ord_no 11, continuing 013's 9..10.
---
--- WHY A MENU OF ITS OWN AND NOT PART OF PURCHASE_ORDER
---   Because the authority is different, and a single menu id cannot say
---   so. Issuing a PO is a PM's daily work; approving the money on it, and
---   recording that a translator has been paid, is not. Gated on
---   PURCHASE_ORDER, every PM who can raise a PO could approve their own --
---   which is not an approval gate, it is a formality.
---
---   A separate permission makes "who may approve" grantable on its own:
---   assignable, revocable and auditable by the same mechanism as
---   everything else, and changeable on the 사용자 관리 screen without a
---   deploy. That matters here specifically because who holds this
---   authority is still being decided.
---
---   The five action flags then carry the finer distinctions on their own:
---   `read` sees the 결제 screens and the printable documents, `update`
---   approves a PO and records a payment, `create` issues an invoice,
---   `delete` voids one.
---
--- menu_name has no parentheses, for the reason 013 gives: the 사용자 관리
--- permission editor lists these names next to five checkboxes, and nested
--- brackets read badly there.
-INSERT INTO sys_menu (menu_id, menu_name, menu_parent, menu_depth, menu_url, ord_no, active)
-VALUES
-  ('PAYMENT', '결제', NULL, 1, '/payment', 11, true)
-ON CONFLICT (menu_id) DO NOTHING;
-
-
--- ---------------------------------------------------------------------
--- 3e. 나의 업무
--- ---------------------------------------------------------------------
--- ord_no 12, continuing 11. The PM's own worksheet: every PO under a
--- project they have accepted, as a spreadsheet they can type into.
---
--- Its own menu and its own permission (NEOTMS_PERMISSION_WORKSPACE_READ)
--- rather than a second screen behind 대시보드-PM, for the reason the two
--- dashboards were split in the first place: a grant should name one
--- screen. This one is also not read-only -- its cells write through to
--- the job and PO rows underneath -- so folding it into a read permission
--- would make that permission mean two different things.
---
--- The WRITES are not gated here. Editing a default column goes through
--- the same /api/v0/jobs and /api/v0/purchase-orders endpoints the forms
--- use, so it needs the same JOB_UPDATE / PO_UPDATE the forms need. This
--- permission opens the sheet and the person's own custom columns.
-INSERT INTO sys_menu (menu_id, menu_name, menu_parent, menu_depth, menu_url, ord_no, active)
-VALUES
-  ('WORKSPACE', '나의 업무', NULL, 1, '/workspace', 12, true)
-ON CONFLICT (menu_id) DO NOTHING;
-
-
--- ---------------------------------------------------------------------
--- 3f. 내 정보
--- ---------------------------------------------------------------------
--- ord_no 13, continuing 12. The caller's own settings -- at present one
--- item, their Hiworks sign-in (db/013_hiworks_credentials.sql).
---
--- THE ONE MENU WITH NO PERMISSION, and the only one that should ever be.
--- Every other menu in this file gates company data, so a grant is the
--- right shape: somebody decides who may see it. This screen shows the
--- caller their own account settings, and a grant there could only mean
--- taking away somebody's access to their own password -- while a role
--- created next month would silently not have it, and the person holding
--- that role would find no way to store a credential and no message
--- explaining why.
---
--- So the routes are `anyStaff` (the tier /me/recent-searches already
--- uses) and the console shows the entry to every approved staff member
--- through an explicit any-staff gate rather than through a permission.
--- Nothing here needs sys_role_grant_all_permissions afterwards, because
--- nothing was granted.
---
--- The row exists anyway for two reasons: sys_menu is what somebody
--- reading the database sees, and the bootstrap test asserts that every
--- id in NeotmsMenu appears in this file -- a menu id with no row is the
--- silent failure 3e and db/006_workspace.sql warn about.
-INSERT INTO sys_menu (menu_id, menu_name, menu_parent, menu_depth, menu_url, ord_no, active)
-VALUES
-  ('MY_INFO', '내 정보', NULL, 1, '/me', 13, true)
-ON CONFLICT (menu_id) DO NOTHING;
-
-
--- ---------------------------------------------------------------------
-
-
--- =====================================================================
--- 4. sys_role -- NEOTMS_SYSADMIN, and its grants
--- =====================================================================
+-- DO UPDATE on 시스템관리자's label alone, because that row is not meant to
+-- be renamed in 유지보수 -- a superuser row nobody recognises is worse
+-- than one whose label is restored on every deploy. The other two are
+-- DO NOTHING: those labels are the business's to change.
 INSERT INTO sys_role (role_code, role_name, active, created_by)
-VALUES ('NEOTMS_SYSADMIN', '시스템관리자', true, 'neotms-bootstrap')
+VALUES ('NEOTMS_SYSADMIN', '시스템관리자', true, 'neotms-seed')
 ON CONFLICT (role_code) DO UPDATE
-   SET role_name  = EXCLUDED.role_name,
-       active     = true,
-       updated_at = now();
+   SET role_name = EXCLUDED.role_name, active = true;
 
--- A COLUMN comment, not a replacement for 002_tables.sql's comment on the
--- TABLE. `COMMENT ON` has no append form -- it only takes a literal and it
--- overwrites -- so restating the table comment here would copy a paragraph
--- out of 002 and then let the two drift. `sys_role.role_name` is the one
--- piece of this table 002 leaves uncommented, and it is the right place for
--- this anyway.
-COMMENT ON COLUMN sys_role.role_name IS
-  'Display label for the role. The row with role_code ''NEOTMS_SYSADMIN'' is labelled 시스템관리자 '
-  'and is created by db/006_bootstrap.sql: it is the application''s superuser (every menu, every '
-  'action) and the role handed to a holder of LPX''s lpx.admin.access authority on first sign-in, '
-  'by staff_bootstrap_superuser(). Do not delete that row, and do not narrow its grants expecting '
-  'them to stay narrowed -- re-running the bootstrap restores them.';
+INSERT INTO sys_role (role_code, role_name, active, created_by)
+VALUES
+  ('L10N', 'L10N',   true, 'neotms-seed'),
+  ('CEO',  '대표자', true, 'neotms-seed')
+ON CONFLICT (role_code) DO NOTHING;
 
 
--- ---------------------------------------------------------------------
--- 3. sys_role_grant_all_permissions() -- "this role may do everything"
--- ---------------------------------------------------------------------
--- A function rather than a flat INSERT, for one reason that only shows up
--- later: `sys_menu` will grow. Today it has the six rows above; after the
--- ETL loads legacy SY_MENU it has 48. A superuser role whose grants were
--- written once as literal rows would silently have no rights on the 42
--- new menus, and "no rights" is the failure mode with no error message --
--- the screens just refuse, with a message blaming the role.
---
--- So the grant is expressed as "every active menu, re-evaluated when
--- asked", and the operating instruction is one line:
---
---   SELECT sys_role_grant_all_permissions('NEOTMS_SYSADMIN');
---
--- Run it after any change to `sys_menu`, including the ETL. It is NOT a
--- trigger on sys_menu on purpose: a trigger would grant rights as a side
--- effect of loading a navigation row, and silently widening an
--- authorization matrix is the one behaviour this schema refuses to have.
+-- =====================================================================
+-- 5. project_template -- 템플릿 프로젝트 생성의 시작 목록
+-- =====================================================================
 
--- Grant the superuser role every permission this build knows. The function is
--- defined in 001 and reads the vocabulary out of the CHECK on sys_role_permission,
--- so this one call cannot fall behind the list the application compares against.
+-- 팀장님 2026-12-18: the 14 templates the old program had -- 6 weekly
+-- (Spotify, FedEx, Reddit, LEGO, Booking.com, Facebook) and 8 that are run
+-- on demand (Toppan 한영 1-2, Verkada, DoorDash, Toppan 영한 1-4).
 --
--- Menus are NOT granted here any more: sys_menu is navigation, and a screen is shown
--- when its read permission is held. There is nothing left that could disagree with
--- the permission set about whether a screen is reachable.
-SELECT sys_role_grant_all_permissions('NEOTMS_SYSADMIN') AS permissions_granted;
+-- THESE ROWS HOLD NAMES, NOT CODES, and that is deliberate rather than an
+-- oversight: customer_name, cus_mgr_name, lead_pm_name, sales_name and the
+-- translator in each PO line are matched BY NAME when the template is run,
+-- and field_name / task_type / src_lang / tgt_lang are resolved to codes by
+-- codeByName() in templateRun.ts. The reason is that the people and
+-- customers named here exist in production and not in a development
+-- database; storing ids would make the rows unloadable anywhere else, and
+-- the old program matched by name too. A name that cannot be found is
+-- reported on that line rather than silently dropped.
+--
+-- So the Korean below is NOT a code value and must stay spelled exactly as
+-- the matching sys_code.code_name above -- '단어수', not '단어'.
+--
+-- ON CONFLICT DO NOTHING: a template edited in the console is the user's,
+-- and re-running this file must not restore it to the shipped version. The
+-- WHERE clause is not optional -- tpl_key is unique through a PARTIAL index
+-- (ux_project_template_key, WHERE deleted = false, so a deleted template
+-- does not block its key from being used again), and ON CONFLICT has to
+-- name that same predicate to match the index.
+INSERT INTO project_template
+  (tpl_key, tpl_label, tpl_group, ord_no,
+   name_fmt,
+   customer_name, coin_code, cus_mgr_name, field_name,
+   task_type, src_lang, tgt_lang, job_unit_price, lead_pm_name, sales_name,
+   po_lines, created_by)
+VALUES
+  ('Spotify', 'Spotify', 'weekly', 1,
+   '{ymd}_Spotify 개',
+   'Welocalize', 'EUR', 'Cecile Leducq', 'IT/기술',
+   '번역', '영어', '한국어', NULL, '유재연', '김준희',
+   '[{"unit": null, "work": "번역", "price": null, "translator": "라이온-박우진"}, {"unit": null, "work": "감수", "price": null, "translator": "라이온-박우진"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-박우진"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-박우진"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-박우진"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-박우진"}, {"unit": "시간", "work": "감수", "price": "14000", "translator": "라이온-박우진"}]'::jsonb, 'neotms-seed'),
+  ('FedEx', 'FedEx', 'weekly', 2,
+   '{ymd}_FEDINT_{ym}_P0000_EN2KO',
+   'Welocalize', 'USD', 'Sara Bosa', 'IT/기술',
+   'PE', '영어', '한국어', NULL, '유재연', '김준희',
+   '[{"unit": null, "work": "PE", "price": null, "translator": "라이온-김지영"}]'::jsonb, 'neotms-seed'),
+  ('Reddit', 'Reddit', 'weekly', 3,
+   '{ymd}__Reddit_EN2KO',
+   'Moravia', 'USD', 'Marek Strahal', 'IT/기술',
+   '번역', '영어', '한국어', NULL, '유재연', '김준희',
+   '[{"unit": null, "work": "번역", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "감수", "price": null, "translator": "라이온-김지영"}]'::jsonb, 'neotms-seed'),
+  ('LEGO', 'LEGO', 'weekly', 4,
+   '{ymd}__LEGO_EN2KO',
+   'Moravia', 'USD', 'Simon Patra', 'IT/기술',
+   '번역', '영어', '한국어', NULL, '유재연', '김준희',
+   '[{"unit": null, "work": "번역", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "번역", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "번역", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "번역", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "감수", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "감수", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "감수", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "감수", "price": null, "translator": "라이온-김지영"}]'::jsonb, 'neotms-seed'),
+  ('Booking.com', 'Booking.com', 'weekly', 5,
+   '{ymd}_개 작업_Booking.com_EN2KO',
+   'Moravia', 'USD', 'Iveta Krejcirova', '관광/역사',
+   '번역', '영어', '한국어', NULL, '유재연', '김준희',
+   '[{"unit": null, "work": "번역", "price": null, "translator": "라이온-김경아"}, {"unit": null, "work": "번역", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "번역", "price": null, "translator": "라이온-김창석"}, {"unit": null, "work": "번역", "price": null, "translator": "라이온-박우진"}, {"unit": null, "work": "번역", "price": null, "translator": "라이온-이정민"}, {"unit": null, "work": "감수", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "감수", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "감수", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "감수", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-김지영"}]'::jsonb, 'neotms-seed'),
+  ('Facebook', 'Facebook', 'weekly', 6,
+   '{ymd}_Facebook 개',
+   'Facebook', 'USD', 'Julie Lee', 'IT/기술',
+   'PE', '영어', '한국어', 0.055000, '유재연', '김준희',
+   '[{"unit": null, "work": "PE", "price": null, "translator": "라이온-김경아"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-김지영"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-김창석"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-박우진"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-이정민"}, {"unit": null, "work": "PE", "price": null, "translator": "양혜원"}]'::jsonb, 'neotms-seed'),
+  ('Toppan_KO2EN_1', 'Toppan 한영 1', 'extra', 7,
+   '{ymd}_2026 XXXX KO_EN-US 1 1_MTPE_KO2EN',
+   'Toppan', 'USD', 'Chris Wong', '의학/의료',
+   'PE', '한국어', '영어', NULL, '유재연', '김준희',
+   '[{"unit": "시간", "work": "PE", "price": "14000", "translator": "라이온-김수연"}]'::jsonb, 'neotms-seed'),
+  ('Toppan_KO2EN_2', 'Toppan 한영 2', 'extra', 8,
+   '{ymd}_2026 XXXXX KO_EN-US 1 1_MTPE_KO2EN',
+   'Toppan', 'USD', 'Chris Wong', '의학/의료',
+   'PE', '한국어', '영어', NULL, '유재연', '김준희',
+   '[{"unit": "시간", "work": "PE", "price": "14000", "translator": "라이온-김수연"}]'::jsonb, 'neotms-seed'),
+  ('Verkada', 'Verkada (중단)', 'extra', 9,
+   '{ymd}_Verkada 개',
+   'Welocalize', 'USD', 'Sophie Han', 'IT/기술',
+   'PE', '영어', '한국어', NULL, '유재연', '김준희',
+   '[{"unit": null, "work": "번역", "price": null, "translator": "라이온-이정민"}, {"unit": null, "work": "감수", "price": null, "translator": "라이온-이정민"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-이정민"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-이정민"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-이정민"}, {"unit": null, "work": "PE", "price": null, "translator": "라이온-이정민"}, {"unit": "시간", "work": "감수", "price": "14000", "translator": "라이온-이정민"}]'::jsonb, 'neotms-seed'),
+  ('DoorDash', 'DoorDash (중단)', 'extra', 10,
+   '{ymd}_DD_{ym}_P0000_EN2KO',
+   'Welocalize', 'USD', 'Leandro Caselli', 'IT/기술',
+   'PE', '영어', '한국어', NULL, '유재연', '김준희',
+   '[{"unit": null, "work": "PE", "price": null, "translator": "라이온-김지영"}]'::jsonb, 'neotms-seed'),
+  ('Toppan_EN2KO_1', 'Toppan 영한 1 (중단)', 'extra', 11,
+   '{ymd}_2026 XX EN-US_KO 1 1_MTPE_EN2KO',
+   'Toppan', 'USD', 'Shiyun Liu', '의학/의료',
+   'PE', '영어', '한국어', NULL, '유재연', '김준희',
+   '[{"unit": null, "work": "PE", "price": null, "translator": "라이온-김지영"}]'::jsonb, 'neotms-seed'),
+  ('Toppan_EN2KO_2', 'Toppan 영한 2 (중단)', 'extra', 12,
+   '{ymd}_2026 XXX EN-US_KO 1 1_MTPE_EN2KO',
+   'Toppan', 'USD', 'Shiyun Liu', '의학/의료',
+   'PE', '영어', '한국어', NULL, '유재연', '김준희',
+   '[{"unit": null, "work": "PE", "price": null, "translator": "라이온-김지영"}]'::jsonb, 'neotms-seed'),
+  ('Toppan_EN2KO_3', 'Toppan 영한 3 (중단)', 'extra', 13,
+   '{ymd}_2026 XXXX EN-US_KO 1 1_MTPE_EN2KO',
+   'Toppan', 'USD', 'Shiyun Liu', '의학/의료',
+   'PE', '영어', '한국어', NULL, '유재연', '김준희',
+   '[{"unit": null, "work": "PE", "price": null, "translator": "라이온-김지영"}]'::jsonb, 'neotms-seed'),
+  ('Toppan_EN2KO_4', 'Toppan 영한 4 (중단)', 'extra', 14,
+   '{ymd}_2026 XXXXX EN-US_KO 1 1_MTPE_EN2KO',
+   'Toppan', 'USD', 'Shiyun Liu', '의학/의료',
+   'PE', '영어', '한국어', NULL, '유재연', '김준희',
+   '[{"unit": null, "work": "PE", "price": null, "translator": "라이온-김지영"}]'::jsonb, 'neotms-seed')
+ON CONFLICT (tpl_key) WHERE deleted = false DO NOTHING;
+
+
+-- =====================================================================
+-- 6. what this file should have left behind
+-- =====================================================================
+--
+--   SELECT coalesce(code_parent, '(root)') AS domain, count(*)
+--     FROM sys_code GROUP BY 1 ORDER BY 1;
+--   SELECT count(*) FROM currency;          -- 8
+--   SELECT count(*) FROM sys_menu;          -- 13
+--   SELECT count(*) FROM sys_role;          -- 3
+--   SELECT count(*) FROM project_template;  -- 14
+--
+-- Then run 003, which grants the permissions. Until it has, every role has
+-- an empty permission list and the console shows a signed-in user no
+-- screens at all -- which is the correct failure, not a bug to work around.

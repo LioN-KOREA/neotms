@@ -130,11 +130,18 @@ describe("IMC — 추가 PM 은 대표 PM 과 동등 (db/031)", () => {
     expect(read("lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops.ts")).toContain(":staff_id = ANY(j.job_pm_extra)");
     expect(read("lambdas/neotms/nodejs/neotms/workspace/NeotmsWorkspace.dbops.ts")).toContain(":pm_id = ANY(p.prj_pm_extra)");
   });
-  test("db/031 은 다시 실행해도 안전하다", () => {
-    const sql = read("db/031_imc_forms.sql");
-    expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS prj_pm_extra/);
-    expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS job_subtasks/);
-    expect(sql).toMatch(/ADD COLUMN IF NOT EXISTS po_subtask/);
+  test("세 칸이 스키마에 있고, 배열·JSON 쪽은 비어 있어도 NULL 이 아니다", () => {
+    /*
+     * db/031 이 세 칸을 ADD COLUMN IF NOT EXISTS 로 더했고 스쿼시가 001 로 접었다. 남겨야 할 것은
+     * 기본값이다 — `prj_pm_extra` 와 `job_subtasks` 가 NULL 이 될 수 있으면 `= ANY(...)` 와
+     * `jsonb_array_elements` 가 행을 조용히 빠뜨린다. 추가 PM 이 없는 프로젝트는 빈 배열이지
+     * "모르는 값"이 아니다.
+     */
+    const sql = read("db/001_schemas.sql");
+    expect(sql).toMatch(/prj_pm_extra\s+bigint\[\] NOT NULL DEFAULT '\{\}'::bigint\[\]/);
+    expect(sql).toMatch(/job_subtasks\s+jsonb NOT NULL DEFAULT '\[\]'::jsonb/);
+    // PO 쪽은 자유 텍스트 한 칸이라 비어 있는 것과 없는 것이 같은 뜻이다.
+    expect(sql).toMatch(/po_subtask\s+text,/);
   });
 });
 

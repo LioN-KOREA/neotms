@@ -11,7 +11,7 @@ import {
   quoteTotals,
 } from "../frontend/src/features/quotes/quoteModel";
 
-/* 견적서 (팀장님 2026-12-01, db/020_quote.sql). */
+/* 견적서 (팀장님 2026-12-01, db/001_schemas.sql). */
 const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
 const job = (o: Record<string, unknown>) =>
   ({
@@ -87,9 +87,9 @@ describe("quote model", () => {
 
 describe("quote wiring", () => {
   test("db/020 table and server routes", () => {
-    const sql = read("db/020_quote.sql");
-    expect(sql).toContain("CREATE TABLE IF NOT EXISTS quote (");
-    expect(sql).toContain("project_id  bigint NOT NULL REFERENCES project(id)");
+    const sql = read("db/001_schemas.sql");
+    expect(sql).toContain("CREATE TABLE quote (");
+    expect(sql).toMatch(/CREATE TABLE quote \([\s\S]*?project_id\s+bigint NOT NULL REFERENCES project\s*\(id\)/);
     const h = read("lambdas/neotms/nodejs/neotms/neotms.handler.ts");
     expect(h).toContain('{ path: `${PROJECTS}/:id/quotes`, method: "POST", handler: handleCreateQuote, permission: NEOTMS_PERMISSION_PROJECT_UPDATE }');
     expect(h).toContain('{ path: `${QUOTES}/:id`, method: "GET", handler: handleGetQuote, permission: NEOTMS_PERMISSION_PROJECT_READ }');
@@ -163,7 +163,7 @@ describe("부가세 포함 단가 (2026-12-02, db/023)", () => {
     expect(f).toContain("jobPriceSum: inclOn ? ksum : toDecimalInput(form.jobPriceSum)");
     expect(f).toContain("jobPriceVatIncl: full.jobPriceVatIncl");
     expect(f).toContain("{vatIncl ? '부가세 포함' : '공급가'}");
-    expect(read("db/023_job_vat_inclusive.sql")).toContain("ALTER TABLE job ADD COLUMN IF NOT EXISTS job_price_vat_incl boolean NOT NULL DEFAULT false");
+    expect(read("db/001_schemas.sql")).toMatch(/job_price_vat_incl\s+boolean NOT NULL DEFAULT false/);
     const ops = read("lambdas/neotms/nodejs/neotms/jobs/NeotmsJob.dbops.ts");
     expect(ops).toContain('{ column: "job_price_vat_incl", kind: "bool", read: (i) => i.jobPriceVatIncl }');
     expect(ops).toContain("${q}.job_price_vat_incl AS job_price_vat_incl,");

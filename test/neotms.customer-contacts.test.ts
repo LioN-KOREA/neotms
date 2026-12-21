@@ -14,8 +14,11 @@ const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
 const ctx = { actor: "pm", ip: "127.0.0.1" } as never;
 
 describe("customer contacts: server", () => {
-  test("db/021 adds the note column, re-runnable", () => {
-    expect(read("db/021_customer_contact_note.sql")).toContain("ALTER TABLE customer_contact ADD COLUMN IF NOT EXISTS cus_mgr_note text;");
+  test("the note column is on the contact, and is nullable", () => {
+    // Added by db/021, which the squash folded into 001. Nullable is the part worth keeping: every
+    // contact that predates the column reads as "no memo" rather than as an empty string somebody
+    // typed.
+    expect(read("db/001_schemas.sql")).toMatch(/CREATE TABLE customer_contact \([\s\S]*?cus_mgr_note\s+text,/);
   });
 
   test("name and email are required; the list rides on the customer update", () => {

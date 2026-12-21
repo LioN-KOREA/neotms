@@ -223,23 +223,17 @@ describe("only the assigned PM answers, and only once", () => {
 
 describe("the database refuses what the application cannot send", () => {
   const schema = repoFile("db", "001_schemas.sql");
-  const migration = repoFile("db", "005_project_acceptance.sql");
 
   test("the project column accepts exactly the three values", () => {
     // Without the CHECK a 2 stores silently, and every screen reads it as "rejected" or "accepted"
-    // depending on how it compares. The migration must carry the same constraint as the schema, or
-    // a migrated database is the one without it.
-    for (const sql of [schema, migration]) {
-      expect(sql).toMatch(/ck_project_acceptance_status[\s\S]{0,120}IN \(-1, 0, 1\)/);
-    }
+    // depending on how it compares.
+    expect(schema).toMatch(/ck_project_acceptance_status[\s\S]{0,120}IN \(-1, 0, 1\)/);
   });
 
   test("the record table refuses a 0 answer", () => {
     // 0 is the absence of an answer, so a row saying 0 would be a record of nothing having
     // happened - and it would make `count(*)` over this table a number nobody can interpret.
-    for (const sql of [schema, migration]) {
-      expect(sql).toMatch(/ck_project_acceptance_answer[\s\S]{0,120}IN \(-1, 1\)/);
-    }
+    expect(schema).toMatch(/ck_project_acceptance_answer[\s\S]{0,120}IN \(-1, 1\)/);
   });
 
   test("the record has no UNIQUE constraint, because the history is the point", () => {
@@ -249,20 +243,22 @@ describe("the database refuses what the application cannot send", () => {
      * just as wrong when a project comes back to its first PM - would collapse that into one and
      * lose exactly what the table exists to keep.
      */
-    const table = /CREATE TABLE IF NOT EXISTS project_acceptance[\s\S]*?\n\);/.exec(migration)?.[0];
+    const table = /CREATE TABLE project_acceptance[\s\S]*?\n\);/.exec(schema)?.[0];
     expect(table).toBeDefined();
     expect(table).not.toMatch(/UNIQUE/i);
   });
 
-  test("the migration does not backfill an acceptance nobody gave", () => {
+  test("nothing backfills an acceptance nobody gave", () => {
     /*
-     * Every existing project reads as unanswered after this applies, including ones delivered years
-     * ago. The alternative - `UPDATE project SET acceptance_status = 1` - asserts that somebody
-     * accepted them, with no row in project_acceptance to say who or when, so the claim could never
-     * be checked and would be false. This is the assertion that stops it being added later as a
-     * tidy-up.
+     * A new database starts with every project unanswered, and so did a migrated one. The
+     * alternative - `UPDATE project SET acceptance_status = 1` - asserts that somebody accepted
+     * them, with no row in project_acceptance to say who or when, so the claim could never be
+     * checked and would be false. This is the assertion that stops it being added later as a
+     * tidy-up, in the schema or in the seed.
      */
-    expect(migration).not.toMatch(/UPDATE\s+project\s+SET\s+acceptance_status/i);
+    for (const file of ["001_schemas.sql", "002_initial_seeding.sql"]) {
+      expect(repoFile("db", file)).not.toMatch(/UPDATE\s+project\s+SET\s+acceptance_status/i);
+    }
   });
 });
 

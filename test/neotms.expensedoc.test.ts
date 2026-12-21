@@ -158,7 +158,7 @@ describe("how the document is submitted", () => {
      * And they are two parameters, not one. The body was briefly posted as `pTitle`, which left
      * the document with no title - the only thing an approver sees in their queue.
      */
-    const hiworks = lambda("neotms", "handover", "HiworksClient.ts");
+    const hiworks = lambda("neotms", "hiworks", "HiworksClient.ts");
     expect(hiworks).toContain("pTitle=${encodeURIComponent(title)}");
     expect(hiworks).toContain("pContent=${encodeURIComponent(htmlContents)}");
     expect(hiworks).not.toContain("pTitle=${htmlContents}");

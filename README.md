@@ -200,11 +200,11 @@ to what LPX has registered — so the first deploy cannot know them:
 For `dev` this is already done: the committed defaults point at `http://localhost:5173`, because dev
 is driven from the Vite dev server rather than from the deployed console.
 
-Login still will not work after step 3 until the credential is in place (§5) and the schema has been
-applied **through `006_bootstrap.sql`** (§6.1) — until then the database has no staff rows and the
-guard has nobody to let in. `006` is where *logging in* starts working; the console is not fully
-functional until `010` — and in particular **nothing can be created until `010`** — with all four
-files in between failing silently rather than visibly (§6.2).
+Login still will not work after step 3 until the credential is in place (§5) and all three install
+files have been applied (§6) — until then the database has no staff rows and the guard has nobody to
+let in. `002` seeds the role and the menus and `003` grants them, which is where *logging in* starts
+working; **nothing can be created until `002`'s currencies are there** either, and that one fails on
+a field nobody touched, reporting a constraint name (§6.2).
 
 ---
 
@@ -332,37 +332,40 @@ because Supavisor routes on the tenant encoded in the username.
 
 | File | Contents |
 |---|---|
-| `001_schemas.sql` | **the whole structure.** Extensions, the five code sequences plus the invoice-code one, all 32 tables with their table and column comments, the constraints that cannot be written inline, the three functions the application calls by name, `fx_rate_latest`, and all 82 indexes |
-| `002_initial_seeding.sql` | **the rows the application will not run without.** The `sys_code` domains (분야, 세부 분야, 작업 종류, 단가 단위, 언어, 사용 프로그램, 업무 구분, 업무 분류), the eight currencies, the thirteen `sys_menu` rows, and the 시스템관리자 role granted over all of them |
-| `003_access_control.sql` | **only for a database that already has data.** Moves it from the legacy menu × action matrix (`sys_role_auth`) to named permissions (`sys_role_permission`), and derives who may be named as a 담당영업 or 담당PM (`staff_attribute`). A database built from `001` has the new shape already and must **not** be given this file. See §6.3 |
-| *(no SQL for the PO request mail)* | the PO request mail stores nothing in Postgres — its attachment tokens live in DynamoDB, created by CDK. See §6.4 |
-| `004_recent_searches.sql` | **only for a database that already has data.** Adds `staff_recent_search`, the five most recent search terms per person per list screen. Additive and re-runnable; apply it **before** the deploy, because the screens read it as soon as they load. A database built from `001` has the table already |
-| `005_project_acceptance.sql` | **only for a database that already has data.** Adds `project.acceptance_status` and the `project_acceptance` record — the PM's accept / reject on a project. Additive and re-runnable; apply it **before** the deploy, because every project list and detail selects the column. A database built from `001` has both already. See §6.5 |
-| `006_workspace.sql` | **only for a database that already has data.** Adds `workspace_column` and `workspace_cell` — the custom columns of 나의 업무 and the values in them — plus `NEOTMS_PERMISSION_WORKSPACE_READ` to the permission CHECK, the sidebar row, and a re-grant of the superuser. Additive and re-runnable; apply it **before** the deploy. A database built from `001` + `002` has all of it already. See §6.7 |
-| `007_workspace_styles.sql` | **only for a database that already has data.** Gives every column of 나의 업무 a row — including the fourteen the application ships — so position, width and colour can be stored per person, and adds `workspace_row_style`. Additive and re-runnable; apply it **before** the deploy, because the sheet selects the new columns on every read. See §6.7 |
-| `008_workspace_text.sql` | **only for a database that already has data.** Italic, underline, strikethrough and alignment on the three 나의 업무 style tables. Additive and re-runnable; apply it **before** the deploy, for the same reason as `007`. See §6.7 |
-| `010_attributes_and_scope.sql` | **only for a database that already has data.** Adds 경영지원부 / IMC 매니저 / MICE 매니저 to the attribute CHECK, and restates two comments now that row-level scope is not enforced. Touches no data. Additive and re-runnable |
-| `013_hiworks_credentials.sql` | **only for a database that already has data.** Adds `staff_hiworks_credential` — one person's own Hiworks sign-in, envelope-encrypted under a KMS CMK — and the 내 정보 sidebar row. **Adds no permission and ends with no re-grant**, unlike every other menu file: the screen shows the caller their own settings, so its routes are `anyStaff`. Additive and re-runnable; apply it **before** the deploy. A database built from `001` + `002` has all of it already. Needs a CMK for storing to be offered at all — production creates its own, and non-production must be given the shared one with `-c hiworksEncKeyArn=<arn>`. With no key the feature is simply absent and the mail dialogs keep asking for credentials, exactly as they did before. See §6.8 |
-| `014_mail_notices.sql` | **only for a database that already has data.** Widens the `staff_notice.kind` CHECK with `mail_sent` / `mail_failed`, so the queue worker can report the result of a PO request mail. Touches no data; additive and re-runnable. Apply it **before** the deploy — until the CHECK accepts them the worker's INSERT fails with `23514`, and it fails *after* the mail has gone out, so a successful send would be reported to nobody. A database built from `001` + `002` + `009` has the values already. See §6.9 |
+| `001_schemas.sql` | **the whole structure.** The two extensions and their schema, the seven sequences, all 65 tables with their table and column comments, the late foreign keys that cannot be written inline, the two views, the 27 functions, the three triggers, and all 118 indexes |
+| `002_initial_seeding.sql` | **the rows the application will not run without.** The 256 `sys_code` rows (22 domains from the production code list plus 업무 구분 / 업무 분류 / 프로젝트 분야), the eight currencies, the thirteen `sys_menu` rows, the three roles and the fourteen project templates |
+| `003_access_control.sql` | **who may do what.** The six permissions the L10N role holds, the one the CEO role holds, and `sys_role_grant_all_permissions('NEOTMS_SYSADMIN')` for the superuser |
+| `etl_taijia_cat_weights.sql` | **run after the LKTMS load, not with the install.** Gives one customer-account translator the CAT weights the console used to hard-code. It matches a translator by name, so there is nothing for it to find until the ETL has created that row |
 | `verify_search.sql` | **asserts the search plan and fails loudly** — not part of the install, run it afterwards. See below |
 
-These two replace the sixteen numbered migrations that used to build the schema a step
-at a time. Every one of them had been applied everywhere, so what they recorded was no
-longer a plan but history — spread across seventeen files, in which the final shape of a
-table could only be worked out by reading four of them in order.
+These three are the whole install. They replace a chain of fifty-six numbered
+migrations that built the schema a step at a time; every one of them had been applied
+everywhere, so what they recorded was no longer a plan but history — and the final shape
+of a table like `purchase_order` could only be worked out by reading nine files in order.
+They remain in git history, which is where a question about what the production data went
+through belongs. **Comments in `db/` and in the lambdas still cite them by number**
+(`db/031`, `db/053`); read those as pointers into that history, not as files to apply.
 
-**They build a new database; they do not migrate an existing one.** The data migrations
-those files carried — the two backfills, the `po_state` rename, the invoice regrouping
-and the 분야 reclassification — are deliberately not here, because on a fresh database
-they match nothing and an `UPDATE` that touches no rows reads as having run and been
-fine. They remain in git history, which is where a question about what happened to the
-production data belongs.
+**They build a new database; they do not migrate an existing one.** Every data migration
+those files carried — the backfills, the `po_state` rename, the invoice regrouping, the
+분야 reclassification, the two-digit job-group suffix — is deliberately not here, because
+on a fresh database it matches nothing, and an `UPDATE` that touches no rows reads as
+having run and been fine.
 
-The consolidation was checked by applying both chains to throwaway databases and diffing
-them: same columns, constraints, indexes, sequences, functions, views, table and column
-comments, and the same seeded rows. The only difference is the physical order of columns
-that used to be added by `ALTER` and are now declared in place — nothing in this
-application reads a column by position.
+`001` is **not re-runnable, on purpose**, and its header says so: a second run stops on
+`relation "currency" already exists`. `CREATE TABLE IF NOT EXISTS` would let the file be
+pointed at a database that already has a schema and report success while changing
+nothing. `002` and `003` are re-runnable by construction — `ON CONFLICT DO NOTHING`
+throughout — because they are the ones an interrupted install needs repeated.
+
+The consolidation was checked by building both chains into throwaway PostgreSQL databases
+and diffing a ten-section fingerprint of each: columns, constraints, indexes, sequences,
+functions, views, triggers, extensions and both kinds of comment. 882 columns, 312
+constraints, 218 indexes, 65 sequences, 2 views, 3 triggers and 410 comments matched
+exactly; the 38 differing lines are the comment texts that were deliberately rewritten,
+listed in §6.14. The seeded rows were counted on the rebuilt database too — 256
+`sys_code`, 8 currencies, 13 menus, 3 roles, 68 permission grants, 14 templates, zero
+orphaned code parents.
 
 Every file in `db/` is applicable **as-is**: plain DDL, no placeholders. That matters because the
 application's dbops modules write `:name` parameters (rewritten to `$1` by `toPositional` in
@@ -384,27 +387,16 @@ PGPASSWORD=$NEOTMS_DB_PASSWORD psql \
   -v ON_ERROR_STOP=1 -f db/001_schemas.sql
 ```
 
-Then `002`, which needs `001` to have completed. Pass `-v ON_ERROR_STOP=1` every time — without it
-`psql` reports a failed statement and carries on, so a half-applied schema looks like a successful
-run. Both files are `ON CONFLICT DO NOTHING` throughout and re-runnable by construction, so
-repeating an interrupted one is the correct response and does not need the half-done state unpicked
-first.
+Then `002`, which needs `001` to have completed, then `003`, which needs `002` (it grants to roles
+`002` seeds). Pass `-v ON_ERROR_STOP=1` every time — without it `psql` reports a failed statement and
+carries on, so a half-applied schema looks like a successful run.
 
-**`003_access_control.sql` and `004_recent_searches.sql` are not part of this sequence.** Both
-migrate a database that already holds data, and `001` builds what they produce.
+**None of the three has a transaction of its own**, deliberately. The Supabase SQL editor wraps what
+it is given in its own transaction and rejects a `BEGIN`; a test asserts the absence, so it cannot
+come back. On `psql` that means an interrupted `002` or `003` leaves the rows it had reached — which
+is exactly why both are re-runnable, and repeating one is the correct response to any doubt.
 
-`004` is the mild one: additive, re-runnable, nothing to read afterwards, and it must be applied
-**before** the matching deploy — the list screens ask for recent searches as soon as they load, and
-until the table exists that request answers `42P01`. The failure is confined to the suggestion list,
-but it is a console error on every list screen.
-
-**`003` is the one to read about first.** It migrates a database that already
-holds data, and `001` builds the shape it produces — so on a new database it is not merely
-unnecessary, it fails: its sections 2 and 3 read `sys_role_auth`, which `001` no longer creates. Give
-it only to an existing database, and read §6.3 before you do, because its last section is not
-reversible.
-
-Neither `001` nor `002` is optional, and stopping between them does not raise an error on apply: it
+None of the three is optional, and stopping between them does not raise an error on apply: it
 produces a specific, silent symptom later, listed in the table below.
 
 A note on failure messages, since none of them name the field that is wrong: a bad host is
@@ -413,14 +405,15 @@ endpoint simply hangs, because that endpoint is IPv6-only without the paid add-o
 
 ### 6.1 The first login, and the 시스템관리자 role
 
-`002`…`005` create a **correct and completely unusable** database. There are no `staff` rows, so the
+`001`…`003` create a **correct and completely unusable** database. There are no `staff` rows, so the
 guard cannot match any LPX identity to a NEOTMS person and every sign-in is refused with
 
 > This account is not registered as NEOTMS staff. Please contact an administrator.
 
 including the sign-in of the administrator who would have created the staff rows. NEOTMS has no route
-that writes one, because staff administration is itself behind the guard. `006_bootstrap.sql` is what
-breaks that circle, and it does two things.
+that writes one, because staff administration is itself behind the guard. The seed and the grants
+(`002` and `003`, which absorbed what `db/006_bootstrap.sql` used to do) are what break that circle,
+between them doing two things.
 
 **A default superuser role.** One `sys_role` row, `role_code = 'NEOTMS_SYSADMIN'`, labelled
 **시스템관리자**, granted every action on every active menu. The code is namespaced rather than the
@@ -535,110 +528,82 @@ SELECT sys_role_grant_all_menus('NEOTMS_SYSADMIN');
 
 Idempotent, returns the number of menus granted, and safe to run any time.
 
-### 6.2 `007`, `008`, `009`, `010`, `013`, `016` — the files whose absence is silent (and `011` / `012` / `014` / `015`, whose absence is not)
+### 6.2 What the seed actually puts there, and what is quietly broken without each part
 
-`006` gets one administrator in. These six are what the console assumes about the database once
-somebody is in, and they share a property worth stating before the detail: **skipping one produces no
-error anywhere a user or an operator would look.** The apply succeeds (they were never run), the
-deploy succeeds (CDK knows nothing about the database's contents), the Lambda starts, and the console
-loads. What changes is that one part of the UI is quietly inert, and in each case the natural reading
-of the symptom points away from the cause.
+The grants get one administrator in. The rest of `002` is what the console assumes about the database
+once somebody is in, and those parts share a property worth stating before the detail: **leaving one
+out produces no error anywhere a user or an operator would look.** The apply succeeds, the deploy
+succeeds (CDK knows nothing about the database's contents), the Lambda starts, and the console loads.
+What changes is that one part of the UI is quietly inert, and in each case the natural reading of the
+symptom points away from the cause.
 
-| File | The only source of | Symptom if skipped |
+The sub-headings below are named for what they seed. They were separate numbered files until the
+squash — `007_codes.sql`, `008_admin.sql` and the rest — and the text still names those files where
+the reasoning is about why a decision was taken at the time; all of it is one `INSERT` block per
+domain in `002` now.
+
+| Part | The only source of | Symptom if it is not there |
 |---|---|---|
-| `001_schemas.sql` | every table, index, sequence, function and view | nothing works. The API answers `42P01` on the first query of every screen |
-| `002_initial_seeding.sql` | the `sys_code` domains, the currencies, the menus and the one role | **the loud part is loud and the quiet part is quiet.** Without the currencies **every create in the system fails**, on a field nobody touched, reporting a constraint name. Without the menus every screen is unreachable *including for the superuser*, because the permission system is per menu. Without the codes every dropdown on the project, customer and translator forms is empty and `GET /api/v0/codes` answers `200 []` — a project still saves, so this one is only noticed by somebody looking for a 분야 that is not there |
+| `001_schemas.sql` | every table, index, sequence, function, view and trigger | nothing works. The API answers `42P01` on the first query of every screen |
+| `002` — the currencies | the eight `currency` rows | **every create in the system fails**, on a field nobody touched, reporting a constraint name |
+| `002` — the menus | the thirteen `sys_menu` rows | every screen is unreachable *including for the superuser*, because the permission system is per menu, and the sidebar is built from this table |
+| `002` — the codes | the 256 `sys_code` rows | every dropdown on the project, job, PO, customer and translator forms is empty and `GET /api/v0/codes` answers `200 []`. A project still saves, so this is only noticed by somebody looking for a 분야 that is not there. **A job does not**: `job_type` is a NOT NULL foreign key onto `sys_code`, so a missing JOBTYPE row is a save that fails naming `job_job_type_fkey` |
+| `002` — the roles | the three `sys_role` rows | nothing to grant to, so `003` grants nothing and every screen answers 403 for everybody |
+| `002` — the templates | the fourteen `project_template` rows | 템플릿으로 프로젝트 만들기 offers an empty list. Nothing else changes; every other way of creating a project still works |
+| `003_access_control.sql` | the 68 rows of `sys_role_permission` | every screen answers 403, for everybody. The deployed application asks `sys_role_permission` what a role may do; with no rows the answer is "nothing", and the message blames the role |
+| `etl_taijia_cat_weights.sql` | one translator's CAT discount weights | that account's purchase orders price at the schema default weights rather than the ones it was quoted on. **Run it after the LKTMS load** — before it there is no translator row to match |
 
-| `004_recent_searches.sql` | **on an existing database only** — `staff_recent_search` | every list screen logs a failed request for recent searches, and the search box offers no suggestions. Nothing else breaks: searching, filtering and every list still work, because the suggestion list is the only thing that reads this table |
-| `003_access_control.sql` | **on an existing database only** — the permission rows and the PM / 담당영업 attributes | every screen answers 403, for everybody. The deployed application asks `sys_role_permission` what a role may do; until this runs that table does not exist, so the answer is "nothing" and the message blames the role. The reverse mistake is louder and better: running it against a *new* database fails on apply, because `sys_role_auth` is not there to read |
-| `005_project_acceptance.sql` | **on an existing database only** — `project.acceptance_status` and `project_acceptance` | **the project screens stop working entirely**, which is worse than it sounds for a feature nobody has used yet: the column is in the SELECT list of every project read, so the list and the detail answer `42703` and render as an error. This is the one in this table whose symptom is bigger than its feature |
-| `006_workspace.sql` | **on an existing database only** — the two 나의 업무 tables and its permission | 나의 업무 is missing from the sidebar for everybody (nobody can hold a permission the CHECK refuses) and `GET /api/v0/workspace` answers 500 with `42P01`. Nothing else changes — no other screen reads either table — so unlike `005` the blast radius is exactly the feature |
-| `007_workspace_styles.sql` | **on an existing database only** — layout and style columns | 나의 업무 answers 500 with `42703` on every read, so the screen is an error page. Same blast radius as `006`: nothing else reads these tables |
-| `008_workspace_text.sql` | **on an existing database only** — the four text-style columns | the same `42703`, same blast radius |
-| `010_attributes_and_scope.sql` | **on an existing database only** — the three new attributes in the CHECK | granting 경영지원부, IMC 매니저 or MICE 매니저 on 사용자 관리 fails with `23514` and the screen reports a constraint name. Everything else works: an attribute nobody holds affects nothing |
-| `014_mail_notices.sql` | **on an existing database only** — the two mail notice kinds | **the mail goes out and nobody is told.** The queue worker sends the mail, then writes its result notification and fails with `23514` on the CHECK — so the sender sees a 202, never hears back, and the only record is a CloudWatch line. Nothing else breaks: no other screen reads these kinds |
-| `013_hiworks_credentials.sql` | **on an existing database only** — `staff_hiworks_credential` and the 내 정보 menu row | 내 정보 answers 500 with `42P01` the moment it is opened, so the screen is an error page. **Nothing else breaks, and that is the point of the design**: both mail endpoints fall back to credentials typed in the dialog, which is how they worked before this file existed. The same is true with the table present but `NEOTMS_HIWORKS_KMS_KEY_ID` unset — the screen then says storing is not configured instead of offering a form |
+`002` and `003` are `ON CONFLICT DO NOTHING` throughout, so re-applying either is harmless and
+applying one to a database that already has some of these rows adds only what is missing. `001` is
+not: see §6 for why that is deliberate.
 
-Both install files are `ON CONFLICT DO NOTHING` throughout, so re-applying either is harmless and
-applying `002` to a database that already has some of these rows adds only what is missing.
+**What used to be the loud half of this section is now unmissable.** Eleven of the fifty-six
+migrations added or moved a column the application selects by name — `job.job_type`,
+`job_detail_linguistic`, `po.po_approved`, `fx_rate_latest`, the thirteen pricing columns that moved
+off `job` and `purchase_order` — and forgetting one of those files meant four of the six business
+screens answering `42703` or `42P01` behind a blank page. There is nothing left to forget: `001`
+either applied or it did not.
 
-`013` is the one of these an operator is most likely to defer, because the screens it unlocks are
-the only part of the application nobody's day depends on. It is in this table anyway for the reason
-the others are: the symptom is a missing menu, and a missing menu is indistinguishable from a
-feature that was not deployed. The two dashboards also hold the two menu ids that are **granted per
-person** — a 영업담당자 holds `DASHBOARD_SALES`, a PM holds `DASHBOARD_PM`, and whoever runs the
-system holds both — which is assigned on 사용자 관리 after this file has been applied. `013` grants
-the bootstrap superuser only; it deliberately does not hand both dashboards to every existing role,
-because that would undo the split on the way in.
+**One consequence of those moves survives the squash and belongs to the ETL, not to this install.**
+The two linguistic detail tables are where the language pair and the per-unit pricing live:
+`job_slang`, `job_elang`, `job_volume`, `unit_code`, `job_price_sel`, `job_price`, `job_price_dis`
+and their PO counterparts are columns of `job_detail_linguistic` / `po_detail_linguistic`, not of
+`job` / `purchase_order`. **The external LKTMS ETL must write them there.** What it must NOT move is
+the money: `job_price_sum`, `job_price_ksum`, `po_price_sum` and `po_price_ksum` stay on the parent,
+because a KRW total means the same thing on all three 업무 구분 and the margin report, both list
+sorts and the project rollup all read it there.
 
-`011_job_types.sql` and `012_job_pricing.sql` belong to the same list by position and to none of it
-by behaviour, which is why they are called out separately rather than given rows above. **Their
-absence is the one that is loud.** The application selects `j.job_type` and joins
-`job_detail_linguistic`, so without `011` every job and purchase-order query — list, get, create,
-update, and every report — fails outright with `42703 column j.job_type does not exist` or `42P01
-relation "job_detail_linguistic" does not exist`. Without `012` the same queries fail the other way
-round, with `42703 column jdl.job_volume does not exist`: the join exists but the pricing columns
-are still on `job`, where the SELECT no longer looks for them. Four of the six business screens are
-blank with a 500 behind them either way. Nothing about that is subtle, and nothing about it points
-away from the cause; they are in this section because they are files an operator has to remember,
-not because they hide.
+Legacy non-linguistic work was recorded as a linguistics job with a dummy 한국어 → 한국어 pair, a
+volume of 1 and the whole fee as the unit price. Those rows load correctly as they are. Re-typing one
+to MICE or IMC through the console drops its linguistic detail row — the fabricated pair and the
+`1 단어수` go with it — while the total stays untouched on the parent, so the cleanup cannot
+introduce a transcription error into the one number the margin report reads.
 
-`014_fx_rates.sql` is loud in the same way and broader, because the thing it creates is read by more
-queries than any other object in `db/`. Every KRW figure in the system — the margin report, both
-dashboards, the project rollup, the job list and the purchase-order list — now goes through one
-shared SQL expression that joins `fx_rate_latest` (see `NeotmsMoney.ts`). So without `014`, **those
-are not degraded, they are down**: `42P01 relation "fx_rate_latest" does not exist`, on every one of
-them, including the screens that have nothing to do with foreign currency. There is no partial mode
-and nothing to misread.
-
-`015_payment.sql` is loud in the same way, and it is the reason it gets a row in the table above for
-one section only. Every purchase-order read selects `po.po_approved` and every invoice read selects
-`inv.updated_at`, so without `015` the PO list, the PO detail, the project detail and the job detail
-screens all fail with `42703 column po.po_approved does not exist` — the same shape as `011` and
-`012`, and the same consequence: **this file and the matching Lambda deploy together.** The two 결제
-menus themselves fail the `013` way, invisible and 403 to everybody including the bootstrap superuser
-— and they fail *together*, because both rail entries carry the one `PAYMENT` menu id. What
-hides is only §5's state rename, which is why that line is in the table and the rest of the file is
-here. Note also that `015` is the first file to **rename live data** rather than add or move columns:
-`po_state` is unconstrained text by design (see `project.prj_state`), so the rename cannot be caught
-by a constraint, and a value the application's vocabulary does not recognise still saves and still
-displays, marked unrecognised. A test pins the four-rung ladder — 미승인 → 진행 → 납품 → 완료, plus
-취소 — against both `NeotmsPoStates.ts` and the console's `PO_STATES`, so the two halves cannot drift
-apart again. **완료 means paid in full**; a partly-paid PO stays at 납품 with
-`po_money_state = '부분정산'`, so 부분정산 lives in one column instead of two that can disagree.
-
-The converse is the part that does hide, and it has now bitten twice. `011` **drops** `job_slang`,
-`job_elang`, `po_slang` and `po_elang`; `012` **drops** `job_volume`, `unit_code`, `job_price_sel`,
-`job_price`, `job_price_dis`, `po_volume`, `po_unit_code`, `po_price_sel` and `po_price` — thirteen
-columns in all, every one of them moved into `job_detail_linguistic` / `po_detail_linguistic` rather
-than deleted. So **the external LKTMS ETL must be changed to write the two linguistic detail tables**
-in the same deploy. An ETL still writing the old columns fails with `42703` on columns it has written
-for years. What it must NOT change is where it writes the money: `job_price_sum`, `job_price_ksum`,
-`po_price_sum` and `po_price_ksum` stay on `job` and `purchase_order`, because a KRW total means the
-same thing on all three 업무 구분 and the report, the list sorts and the project rollup all read it
-there.
-
-One ETL change `012` makes possible rather than necessary: legacy non-linguistic work was recorded
-as a linguistics job with a dummy 한국어 → 한국어 pair, a volume of 1 and the whole fee as the unit
-price. Those rows load correctly as they are. Re-typing one to MICE or IMC through the console drops
-its linguistic detail row — the fabricated pair and the `1 단어` go with it — while the total stays
-untouched on the parent, so the cleanup cannot introduce a transcription error into the one number
-the margin report reads.
+The two dashboards hold the two menu ids that are **granted per person** — a 영업담당자 holds
+`DASHBOARD_SALES`, a PM holds `DASHBOARD_PM`, and whoever runs the system holds both — assigned on
+사용자 관리 after `003` has been applied. `003` grants the bootstrap superuser only; it deliberately
+does not hand both dashboards to every role, because that would undo the split on the way in.
 
 > **The sections below are written against the migrations as they were applied**, and
-> name them by their old numbers. Those files are consolidated now — `001_schemas.sql`
-> and `002_initial_seeding.sql` carry everything they did — but the reasoning is why the
-> schema has the shape it has, and that has not changed. Read them for the argument, not
-> for a file to run.
+> name them by their old numbers. All fifty-six are consolidated now — `001_schemas.sql`,
+> `002_initial_seeding.sql` and `003_access_control.sql` carry everything they did — but
+> the reasoning is why the schema has the shape it has, and that has not changed. Read
+> them for the argument, not for a file to run. Where a count or a code value below
+> differs from what the database actually holds, the seed is right and the paragraph is
+> history: `002` was reseeded from the production code list (§6.14).
 
 #### `007_codes.sql` — the dropdowns
 
-`sys_code` is self-referencing: `code_parent` points at another row's `code`, so the five domain rows
-(`FIELD`, `WORK`, `UNIT`, `LANG`, `UPRO`, each with `code_parent` NULL) must exist before anything can
-belong to them. That is why the file has two INSERT sections and must be applied whole — a domain
-showing zero children means the second section ran without the first.
+`sys_code` is self-referencing: `code_parent` points at another row's `code`, so a domain row must
+exist before anything can belong to it. That is why the seed inserts the root, then the domains, then
+one block per domain, in that order and in one file — a domain showing zero children means a later
+block ran without an earlier one.
 
-Expected after applying: **FIELD 18, LANG 17, UPRO 11, WORK 6, UNIT 5**, plus the 5 domain rows. The
+> Counts in this sub-section are the ones `007_codes.sql` seeded. The current figures, from the
+> production code list, are **FIELD 12, LANG 90, UPRO 10, WORK 8, UNIT 7, WORKC 3** and twenty-two
+> domain rows, plus the three domains NEOTMS invented (JOBTYPE 3, JOBCAT 9, PRJCAT 9).
+
+Expected after `007_codes.sql`: **FIELD 18, LANG 17, UPRO 11, WORK 6, UNIT 5**, plus the 5 domain rows. The
 file's section 4 prints exactly that, and also prints the `WORK` and `UNIT` code lists, because those
 two must agree **by string** with `frontend/src/apis/neotms.codes.ts` — the console renders a stored
 `work_type` by looking it up in that constant, so a code that exists in the database and not in the
@@ -760,7 +725,7 @@ held with a 10-minute `staleTime` and refetched when the tab regains focus, so a
 on its own, and a button would invite somebody to press it repeatedly at a state only another person
 can change.
 
-#### `010_currency.sql` — the seed whose absence breaks every create
+#### The currencies — the seed whose absence breaks every create
 
 The same wall `007` tore down, standing one table over, and the most expensive of the four to skip.
 
@@ -1037,7 +1002,7 @@ offline against a throwaway database:
 docker run -d --name neotms-sqlcheck -e POSTGRES_PASSWORD=pw -p 55432:5432 \
   groonga/pgroonga:latest-alpine-17
 docker cp db neotms-sqlcheck:/db
-for f in 001_schemas 002_initial_seeding 005_project_acceptance 006_workspace 007_workspace_styles 008_workspace_text 009_pm_sheet 010_attributes_and_scope 011_job_target_pricing 012_pm_sheet_seen 013_hiworks_credentials 014_mail_notices; do
+for f in 001_schemas 002_initial_seeding 003_access_control; do
   docker exec -e PGPASSWORD=pw neotms-sqlcheck \
     psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 -f /db/$f.sql || echo "FAILED: $f"
 done
@@ -1045,6 +1010,10 @@ docker exec -e PGPASSWORD=pw neotms-sqlcheck \
   psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /db/verify_search.sql
 docker rm -f neotms-sqlcheck
 ```
+
+Re-run the loop a second time before removing the container, as the real install never will be: `002`
+and `003` must come back clean, and `001` must fail on `relation "currency" already exists`. Both
+outcomes are the intended ones (§6).
 
 This is not a formality either. Doing it found three defects that the unit tests could not see and
 that would each have stopped a real bootstrap dead: the unqualified operator classes described above,
@@ -1079,7 +1048,7 @@ and a pre-existing row holding a deliberately narrow role (expect that role and 
 **kept**, with only `active` repaired). The last one is the case a reviewer should insist on: it is
 the difference between a recovery path and a privilege escalation.
 
-**And once it is applied, insert a row.** `010_currency.sql` exists because every file in `db/`
+**And once it is applied, insert a row.** The currency seed exists because every file in `db/`
 applied cleanly, every test passed, and the first customer anybody tried to register failed on a
 foreign key — an empty lookup table is not a schema error, so nothing up to that point could have
 found it. The cheap check is one INSERT per registration form, with the values the console actually
@@ -1126,7 +1095,7 @@ Two landmines in this area, both of which fail **silently**:
   `Filter: ((name)::text ~~ '%삼성%'::text)` — and `(name)::text` is an expression, not the indexed
   column, so the rewrite has nothing to attach to. Measured on 30,000 rows with the index present
   and `ANALYZE`d. Every indexed column is therefore declared `text`, and a test parses
-  `db/002_tables.sql` and `db/003_indexes.sql` to assert it stays that way. The legacy schema is full
+  `db/001_schemas.sql` to assert it stays that way. The legacy schema is full
   of `nvarchar`, so "tidy this column up to match the old system" is a realistic, completely silent
   regression.
 - **`USING pgroonga (col)` with no operator class does not serve `LIKE`.** The default class answers
@@ -1580,11 +1549,11 @@ is not literally a colour has no business reaching the API.
 
 #### Before it works
 
-- **Apply `db/006_workspace.sql`, `db/007_workspace_styles.sql` and `db/008_workspace_text.sql`**
-  to an existing database, before the deploy.
-- **Grant 나의 업무 on 사용자 관리.** `NEOTMS_PERMISSION_WORKSPACE_READ` is deliberately not handed
-  out by `003`'s translation — 나의 업무 has no legacy counterpart, so there is no flag to translate
-  from, and any rule that file invented would be a new grant presented as a migration. Only the
+- **Nothing to apply.** The three tables and the permission name are `001`'s; they used to arrive as
+  `db/006_workspace.sql`, `db/007_workspace_styles.sql` and `db/008_workspace_text.sql`.
+- **Grant 나의 업무 on 사용자 관리.** `NEOTMS_PERMISSION_WORKSPACE_READ` is deliberately granted to
+  nobody by `003` — 나의 업무 is only useful to a PM, and the obvious broad grant would hand the
+  sheet to everybody who can read a project (§6.3). Only the
   superuser holds it until an administrator says otherwise.
 - **The editable columns need their own permissions.** `WORKSPACE_READ` opens the screen and the
   person's own columns; 출발어·도착어 need `JOB:update` and the four PO columns need `PO:update`.
@@ -2028,8 +1997,9 @@ Columns are named for their band (`cat_rep`, `cat_100`, `cat_95`, …) rather th
 **No translator is priced by their name any more (2026-12-20).** One was: `[거래처] Taijia` got a
 hard-coded `[10, 0, 30, 60, 60, 100, 100]` whenever nothing was stored, matched on a
 whitespace-stripped, lower-cased name. That was the **same mistake** as the default had been — one
-account's rates living in code — and `db/056_taijia_cat_weights.sql` moves the seven numbers into
-`translator_cat_tool`, on the row the code was actually hitting:
+account's rates living in code — and `db/etl_taijia_cat_weights.sql` moves the seven numbers into
+`translator_cat_tool`, on the row the code was actually hitting. **Run it after the LKTMS load**, not
+with the install: it matches on the translator's name, so before the ETL there is no row to find.
 
 ```sql
 WHERE regexp_replace(lower(t.tran_name), '[[:space:]]+', '', 'g') = '[거래처]taijia'
@@ -2156,70 +2126,89 @@ Removing a file deletes the row and **not** the S3 object, which is what `transl
 comment in db/001 calls for: a delete is one click, the object may be the only copy of a signed
 document, and versioning is enabled only on the retained bucket.
 
-### 6.3 `003_access_control.sql` — moving a live database to named permissions
+### 6.3 `003_access_control.sql` — the permission grants
 
-The only file in `db/` that changes an existing database rather than building a new one, and the
-only one with a step you cannot take back. It replaces the legacy matrix — `sys_role_auth`, 11
-menus × `role_1`…`role_5` — with a flat list of permission names in `sys_role_permission`, and
-derives `staff_attribute` so the application can start enforcing who may be named as a 담당영업 or a
-담당PM.
+What this file is now: three grants and nothing else. Six permissions to the **L10N** role, one to
+**CEO**, and `sys_role_grant_all_permissions('NEOTMS_SYSADMIN')` for the superuser — 68 rows of
+`sys_role_permission` between them. There is no DDL in it; the table, the vocabulary CHECK and the
+grant function are all `001`'s, because two definitions of `sys_role_permission` is how they come to
+disagree.
 
-**Who can do what does not change.** Two permissions had no flag of their own and are granted to
-exactly the people who could already perform the action: `PO_APPROVE` to whoever held the payment
-menu's update flag, because approving a purchase order *was* that grant, and `PROJECT_EMAIL` to
-whoever could open a project, because sending a handover mail was gated on nothing narrower. Both
-are deliberately broader than they should be — splitting them is why the permissions exist — and
-section 6 of the file has the two `DELETE`s to narrow them, commented out, for an administrator to
-run afterwards.
+**Two permissions are granted to nobody, on purpose**, and each is named in the file so that it
+reads as a decision rather than an oversight:
 
-**The `role_1`…`role_5` mapping is still unconfirmed** against the legacy ASP source. Where all five
-flags are set the translation is the same whatever they meant, and that is the case for the seeded
-시스템관리자 role. Where they are mixed, the result depends on the guess — so section 5b lists every
-such role, and that is the query to read before anyone relies on the result.
+* `PO_EMAIL` — there is no feature behind it. Granting it would hand out the ability to do nothing,
+  which then reads as a right somebody chose to give.
+* `WORKSPACE_READ` — 나의 업무 is only useful to a PM, and the obvious broad grant would hand the
+  sheet to everybody who can read a project. It is granted per role on 사용자 관리.
 
-Order of operations:
+The superuser's grant goes **through the function, never through a list**.
+`sys_role_grant_all_permissions` reads the vocabulary back out of `ck_sys_role_permission`, so the
+superuser cannot drift from the schema; a hand-typed list here could, and the symptom would be a
+screen refusing somebody whose role reads 시스템관리자 on the admin page — nothing errors and nothing
+logs.
 
-1. **Apply `003`.** Sections 1–4 are one transaction; if it refuses, nothing was applied.
-2. **Read section 5's output.** 5b is the one that matters (mixed-flag roles); 5a lists grants on
-   legacy ETL menus the application has no permission for, which is expected and is reported rather
-   than silently dropped; 5e must be empty.
-3. **Deploy the application.** Between steps 1 and 3 the deployed code is still reading
-   `sys_role_auth`, which is still there and still correct, so there is no window where the system
-   is broken.
-4. **Confirm people can sign in and use their screens.** Until step 5, rolling back is a deploy.
-5. **Only then, section 7's three `DROP`s.** Afterwards, rolling back is a restore from backup.
+`staff_attribute` is seeded **empty**. `NEOTMS_USER_ATTRIBUTE_SUPERUSER` overrides every permission
+check, and the first real one arrives through `staff_bootstrap_superuser()` on the first sign-in of
+a holder of LPX's `lpx.admin.access` authority — so the right comes from the account system, where
+it can be taken away again, rather than from a row somebody inserted here.
 
-It refuses to finish if the translation would leave active staff with nobody holding
-`STAFF_UPDATE` — the failure where the only screen that could restore access is the one nobody can
-open any more. A database with no staff rows yet is allowed through, because nobody can be locked out
-of it and `staff_bootstrap_superuser()` is the way in (§6.1).
+> **What this file used to be.** Until the squash, `003` migrated a live database off the legacy
+> menu × action matrix (`sys_role_auth`, 11 menus × `role_1`…`role_5`) onto named permissions, and
+> derived `staff_attribute` from every column that names a person. It was rehearsed against two real
+> PostgreSQL databases and it had a step that could not be taken back. None of that applies to a new
+> database — the translation matched no rows — so it is gone, along with the `role_1`…`role_5`
+> mapping that was never confirmed against the legacy ASP source. Git history has it if the question
+> of what happened to the production permissions ever comes up.
 
-Nobody is granted `NEOTMS_USER_ATTRIBUTE_SUPERUSER`: it overrides every permission check, and the
-rule is that it belongs to accounts carrying `lpx.admin.access`, which the database cannot see. The
-file ends with the `INSERT` to grant it by hand, to a person you have confirmed.
+### 6.14 The squash — what changed, and what to check it against
 
-That the migration grants it to nobody is safe only because holding `lpx.admin.access` *also* makes
-a caller a superuser, so **역할 관리** is reachable straight after this runs without any SQL. The two
-paths and the order they matter in are in §6.1's warning about blanking `bootstrapAuthorityId` —
-read it before you close that door, because closing it while nobody holds the attribute is the
-lockout this file spent four sections avoiding.
+`db/` held fifty-six numbered migrations plus `001`. They are now three install files, one ETL file
+and `verify_search.sql`. This section is the record of what the squash changed on purpose, because
+everything else was checked to be identical (§6).
 
-**Rehearsing it** needs the *old* shape, which the current `001` no longer builds — so take it from
-git history:
+**The schema is byte-for-byte the same database.** Both chains were built into throwaway PostgreSQL
+instances and diffed on a ten-section fingerprint. 882 columns, 312 constraints, 218 indexes, 65
+sequences, 2 views, 3 triggers, 3 extensions: **zero differing lines**. The 38 lines that do differ
+are 19 comment texts that were rewritten (a comment that named a migration as the place to look now
+names `001`, and five that described a column that does not exist were corrected against
+`information_schema`) and one CHECK that the generator re-rendered.
 
-```bash
-git show 9aa89fb:db/001_schemas.sql > /tmp/old001.sql
-git show 9aa89fb:db/002_initial_seeding.sql > /tmp/old002.sql
-```
+**`001` reads differently from a catalogue dump, deliberately.** `IN (...)` rather than
+`= ANY (ARRAY[...])`, `BETWEEN 0 AND 100` rather than the pair of comparisons, no `public.` prefix on
+the 118 index statements, and `extensions.` back on every PGroonga and trigram operator class —
+that last one is not cosmetic: a role without `extensions` on its `search_path` gets
+`operator class "pgroonga_text_regexp_ops_v2" does not exist` from the first index statement in the
+file, which reads as "PGroonga is broken" and mentions nothing about `search_path`. A test asserts
+the qualification.
 
-Apply those two to a throwaway database, load a copy of real rows if you have one, then apply
-`db/003_access_control.sql` and compare the result against a database built from the current `001`
-+ `002`. That comparison is how this file was checked: columns, constraints, indexes, sequences,
-functions, views, table and column comments and the seeded rows all match, which is the claim —
-`001` and `003` are two routes to one database, not two databases. It is also what caught the two
-table comments that still described the matrix after everything else had moved.
+**`002` was reseeded from the production code list.** The 209 child codes carry their LKTMS ids
+(`LANG_000042`, `WORKC_000001`) rather than Korean words, which is the change with the widest reach:
+`sys_code.code` is the value 28 foreign key columns store, so the console now sends an opaque code
+and displays the name beside it. Five corrections were applied to the list and are listed in the
+file's own header, with the three duplicate English abbreviations that were left alone and why.
 
----
+**The 22 domain rows are coded by their domain name, not by the list's `<NAME>_000000`.** This is the
+only place the seed departs from the list. The console filters the code list with
+`row.codeParent === domain` and `CODE_DOMAIN` names the domains `FIELD`, `WORK`, `WORKC`, `UNIT`,
+`LANG`, `UPRO` — seeded verbatim, those six dropdowns come up empty with nothing logged anywhere. It
+costs nothing the list was protecting: no foreign key from a business table points at a domain row,
+and every child keeps its id exactly.
+
+**Two `sys_code` rows were added that no migration ever seeded**: `PRJCAT_IMC` and `PRJCAT_MICE`.
+Four lambdas identify an IMC project with `prj_field IN (SELECT code FROM sys_code WHERE code_parent
+= 'PRJCAT' AND code_name = 'IMC')`, and no seed file ever created that row —
+`db/031_imc_forms.sql` said so in Korean, in a comment: the row had been typed into dev by hand. The
+codes cannot be `IMC` and `MICE`, which JOBTYPE already holds.
+
+**The seed marker changed from `seed-010` to `neotms-seed`.** It is what `created_by` carries on
+every seeded row, so "did this come from the install or from an administrator" stays answerable.
+Nothing in `lambdas/` or `frontend/src` reads either value.
+
+**`db/056_taijia_cat_weights.sql` became `db/etl_taijia_cat_weights.sql`.** It is an ETL-time data
+step, not schema: it matches a translator by name, and production has no translators until the LKTMS
+load has run. Naming it by what it does rather than by a number is what keeps it out of the install
+sequence.
 
 ## 7. Local development
 
@@ -2286,7 +2275,7 @@ no browser, so the properties most worth protecting here are not reachable by ex
   cannot be given yet. No type error, no runtime error, just the wrong screen. Likewise the two
   approval notices are asserted character-for-character, including a spacing difference between them
   that is intentional, because reflowing JSX is the sort of edit nobody re-reads.
-- **Lists in three files that have to stay equal.** The seed in `010_currency.sql`, the hardcoded
+- **Lists in three files that have to stay equal.** The currency seed in `002_initial_seeding.sql`, the hardcoded
   `COIN_CODES` in `frontend/src/apis/neotms.codes.ts` and `CURRENCY_CODES` in
   `lambdas/neotms/nodejs/neotms/NeotmsCurrency.ts` are a matched set with no endpoint between them to
   reconcile them, so tests parse all three and compare them in both directions (retired `CNY` being

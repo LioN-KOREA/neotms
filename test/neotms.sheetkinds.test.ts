@@ -131,7 +131,7 @@ describe("영업 업무 워크시트 (2026-12-03)", () => {
     expect(d).toContain("export const SalesSheetRowsOps");
     expect(d).toContain("AND p.prj_mgr_id = :staff_id");
     expect(d).toContain("OR p.prj_mgr_id = :staff_id");
-    const sql = readFileSync(path.join(__dirname, "../db/024_project_pay_and_sales_sheet.sql"), "utf8");
+    const sql = readFileSync(path.join(__dirname, "../db/001_schemas.sql"), "utf8");
     expect(sql).toContain("prj_pay_method IN ('세금계산서', '카드결제', '나라빌')");
     expect(sql).toContain("'sales_columns', 'sales_cf', 'sales_filters', 'sales_view'");
   });
@@ -151,7 +151,9 @@ describe("영업 시트 탭·완료 업무 (2026-12-03, db/025)", () => {
     expect(sheet).toContain("new Set(['전체 청구 요청', '일부 발행', '전체 발행'])");
     expect(sheet).toContain("topJobs.filter((r) => !inLabel.has(r.jobId) && archivePicked.includes(r.jobId))");
     expect(sheet).toContain("salesReady(r.jobState, r.billState)");
-    expect(src("db/025_archive_sheet_kind.sql")).toContain("ADD COLUMN IF NOT EXISTS sheet text NOT NULL DEFAULT 'pm'");
+    // DEFAULT 'pm' is the part worth keeping: every row that predates the 영업 sheet reads as a PM
+    // row through it, rather than as a row belonging to no sheet at all.
+    expect(src("db/001_schemas.sql")).toMatch(/sheet\s+text NOT NULL DEFAULT 'pm'::text/);
     const d = src("lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops.ts");
     expect(d).toContain("WHERE staff_id = :staff_id AND sheet = :sheet");
   });
@@ -285,22 +287,41 @@ describe("영업 시트 금액 고치기 (2026-12-04)", () => {
   });
 });
 
-describe("작업 진행상태 청구 단계 빼기 (db/046)", () => {
-  test("동기화 함수는 아무것도 바꾸지 않고, 옛 청구 상태는 '완료' 로", () => {
-    const sql = readFileSync(path.join(__dirname, "../db/046_job_state_no_billing.sql"), "utf8");
+describe("작업 진행상태 청구 단계 빼기", () => {
+  test("동기화 함수는 작업 진행상태를 건드리지 않는다", () => {
+    /*
+     * db/046 이 한 일은 둘이었다 — 동기화 함수에서 작업 진행상태를 쓰는 부분을 빼고, 이미
+     * '일부청구'·'전체청구' 로 적혀 있던 행을 '완료' 로 되돌리는 것. 뒤쪽은 되돌릴 행이 없는
+     * 새 데이터베이스에서 할 일이 없으므로 스쿼시가 지웠다. 남는 것은 함수가 작업 진행상태를
+     * 쓰지 않는다는 쪽이고, 그게 애초에 결함이었던 쪽이다.
+     */
+    const sql = readFileSync(path.join(__dirname, "../db/001_schemas.sql"), "utf8");
     expect(sql).toContain("CREATE OR REPLACE FUNCTION neotms_billing_sync_project(pid bigint, actor text DEFAULT NULL)");
-    expect(sql).not.toMatch(/UPDATE job SET job_state = want/);
-    expect(sql).toContain("UPDATE job SET job_state = '완료'");
-    expect(sql).toContain("WHERE job_state IN ('일부청구', '전체청구')");
+    const fn = /CREATE OR REPLACE FUNCTION neotms_billing_sync_project[\s\S]*?\n\$\w*\$;/.exec(sql)?.[0] ?? "";
+    expect(fn).toBeTruthy();
+    expect(fn).not.toMatch(/UPDATE job SET job_state/);
+    /*
+     * 그리고 빠진 두 상태는 고를 수도 없다. 주석을 지우고 본다 — 목록의 주석이 뺀 이유를 적으면서
+     * 두 값을 그대로 쓰고, 그 문장이 빠진 것을 "잊은 것"이 아니라 "결정"으로 읽히게 한다.
+     */
+    const codes = readFileSync(path.join(__dirname, "../frontend/src/apis/neotms.codes.ts"), "utf8");
+    const states = /export const JOB_STATES: readonly CodeOption\[\] = \[([\s\S]*?)\]/.exec(codes);
+    expect(states).not.toBeNull();
+    const picked = states![1]!.replace(/\/\/[^\n]*/g, " ");
+    for (const w of ["일부청구", "전체청구"]) expect(picked).not.toContain(w);
   });
 });
 
 describe("청구·정산 서버·DB (db/026)", () => {
-  const sql = readFileSync(path.join(__dirname, "../db/026_project_billing.sql"), "utf8");
+  const sql = readFileSync(path.join(__dirname, "../db/001_schemas.sql"), "utf8");
   test("상태 동기화 규칙과 '완료' → '납품'", () => {
-    expect(sql).toContain("CREATE TABLE IF NOT EXISTS project_billing");
+    expect(sql).toContain("CREATE TABLE project_billing");
     expect(sql).toContain("neotms_billing_sync_project");
-    expect(sql).toContain("UPDATE project SET prj_state = '납품' WHERE prj_state = '완료'");
+    /*
+     * db/026 의 백필(`UPDATE project SET prj_state = '납품' WHERE prj_state = '완료'`)은 고칠 행이
+     * 없으므로 스쿼시가 지웠다. 남는 것은 함수가 네 상태를 모두 다룬다는 쪽 — 옛 데이터에는
+     * 아직 들어 있고, prj_state 는 CHECK 가 없는 자유 텍스트라서 함수가 유일한 처리 지점이다.
+     */
     for (const w of ["'청구·정산'", "'종료'", "'일부청구'", "'전체청구'"]) expect(sql).toContain(w);
   });
   test("시트 상태 연동: 옛 '완료' 는 납품으로 (청구·정산·종료는 db/027 에서 진행 상태에서 빠짐)", () => {
@@ -344,8 +365,8 @@ describe("오류 보고 (db/047, 2026-12-15)", () => {
     expect(snap.errors.map((e) => e.text)).toEqual(["POST /api/v0/x → 500 boom"]);
   });
   test("권한·알림 종류·표", () => {
-    const sql = readFileSync(path.join(__dirname, "../db/047_error_report.sql"), "utf8");
-    expect(sql).toContain("CREATE TABLE IF NOT EXISTS error_report");
+    const sql = readFileSync(path.join(__dirname, "../db/001_schemas.sql"), "utf8");
+    expect(sql).toContain("CREATE TABLE error_report");
     expect(sql).toContain("'NEOTMS_PERMISSION_ERROR_REPORT_READ'");
     expect(sql).toContain("'error_report'");
   });

@@ -30,7 +30,7 @@ describe("billing attachments (db/030)", () => {
     expect(h).toContain("/:id/billing/uploads");
     expect(h).toContain("/:id/billing/file");
     expect(h).not.toContain("card-mail");
-    expect(read("db/030_billing_files.sql")).toContain("ADD COLUMN IF NOT EXISTS files jsonb");
+    expect(read("db/001_schemas.sql")).toMatch(/CREATE TABLE project_billing \([\s\S]*?files\s+jsonb NOT NULL DEFAULT '\[\]'::jsonb/);
     const tab = read("frontend/src/features/projects/ProjectBillingTab.tsx");
     expect(tab).toContain("CardFilesDrop");
     expect(tab).not.toContain("확인·메일송부");

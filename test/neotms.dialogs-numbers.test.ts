@@ -194,9 +194,9 @@ describe("타PM 시트 묶음 (2026-12-02)", () => {
   });
 });
 
-describe("셀 수정 기록 (2026-12-02, db/022)", () => {
+describe("셀 수정 기록 (2026-12-02)", () => {
   test("DB 파일과 서버 기록 지점", () => {
-    expect(read("db/022_pm_cell_history.sql")).toContain("CREATE TABLE IF NOT EXISTS pm_cell_history");
+    expect(read("db/001_schemas.sql")).toContain("CREATE TABLE pm_cell_history");
     const m = read("lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheetManager.ts");
     expect(m).toContain("await pgExecute(CellValueHistoryOps(owner, item.jobId, item.colKey, value, ctx.actor), client)");
     expect(m).toContain("RowValuesHistoryOps(owner, input.jobId");

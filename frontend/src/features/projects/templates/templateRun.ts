@@ -15,7 +15,14 @@ import { L10N_CORP_PREFIX } from '../corps'
 
 /** 시간 단가 PO 는 원화 고정 (팀장님 2026-12-18: 14,000원). */
 export const FIXED_PRICE_COIN = 'KRW'
-export const DEFAULT_PO_UNIT = '단어'
+/**
+ * 템플릿 PO 줄에 단위가 없을 때 쓰는 단위 — **코드가 아니라 이름이다**.
+ *
+ * `project_template` 은 사람·고객사와 마찬가지로 분야·작업구분·언어·단위를 **이름 글자**로
+ * 담고, 실행할 때 `codeByName()` 으로 코드를 찾는다. 그래서 이 값은 `sys_code.code_name` 과
+ * 글자까지 같아야 한다 — db/002_initial_seeding.sql 의 UNIT 블록은 '단어수'(UNIT_000001)다.
+ */
+export const DEFAULT_PO_UNIT = '단어수'
 export const L10N_FIELD_NAME = 'L10N'
 
 /* -------------------------------------------------------------------------- */

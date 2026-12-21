@@ -25,11 +25,20 @@ export interface MailSender {
   l10n?: boolean
 }
 
+/**
+ * 코드 → 사람이 읽는 이름.
+ *
+ * 메일에 나가는 글자는 **반드시 이것을 거친다**. `sys_code.code` 는 레거시 식별자(`UNIT_000001`)
+ * 이고 번역가에게 보낼 글자가 아니다 — 코드를 그대로 끼워 넣으면 '3,000 UNIT_000001' 이 나가고,
+ * 그건 조용히 틀리는 쪽이다(메일은 보내고 나서야 보인다).
+ */
 export interface MailNames {
   /** 언어 코드 → 영문 이름 (sys_code.code_eng_name). 없으면 코드 그대로. */
   langEng: (code: string) => string
   /** 업무 종류 코드 → 영문 이름. */
   workEng: (code: string) => string
+  /** 코드 → 한글 이름 (sys_code.code_name). 없으면 코드 그대로. */
+  nameKo: (domain: string, code: string) => string
 }
 
 export const FORMAT_FIELDS = ['originalFormats', 'workspaceFormats'] as const
@@ -132,7 +141,7 @@ export function requestMailSubject(lang: MailLang, f: MailFacts, names: MailName
 export function requestMailBody(lang: MailLang, template: string, f: MailFacts, names: MailNames): string {
   const pos = f.pos
   const s = f.sender
-  const lname = (code: string | null) => (code ? (lang === 'en' ? names.langEng(code) : code) : '?')
+  const lname = (code: string | null) => (code ? (lang === 'en' ? names.langEng(code) : names.nameKo('LANG', code)) : '?')
   const fields: Record<string, string> = {
     translator: esc(pos[0]?.poTranName?.trim() || ''),
     pmName: esc(lang === 'en' ? s.nameEng?.trim() || s.name?.trim() || '' : s.name?.trim() || ''),
@@ -140,7 +149,8 @@ export function requestMailBody(lang: MailLang, template: string, f: MailFacts, 
     volume: cell(pos, (p) => {
       const n = num(p.poVolume)
       if (n === '-' || lang === 'en') return n
-      return `${n} ${p.poUnitCode?.trim() || '단어'}`
+      const unit = p.poUnitCode?.trim()
+      return `${n} ${unit ? names.nameKo('UNIT', unit) : '단어수'}`
     }),
     deadline: cell(pos, (p) => (lang === 'en' ? deadlineEn(p.poEday, p.poEdayTime) : deadlineKo(p.poEday, p.poEdayTime))),
     originalFormats: `<span data-neotms-field="originalFormats">${esc(formatsText(lang, f.originalFormats))}</span>`,

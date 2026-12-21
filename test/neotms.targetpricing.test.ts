@@ -10,6 +10,7 @@ import {
   toCents,
   type TargetLine,
 } from "../frontend/src/features/jobs/targetPricing";
+import { UNIT_CODE_CHAR, UNIT_CODE_WORD } from "../frontend/src/apis/neotms.codes";
 
 const line = (over: Partial<TargetLine>): TargetLine => ({
   key: "k",
@@ -17,7 +18,7 @@ const line = (over: Partial<TargetLine>): TargetLine => ({
   pmId: null,
   pmName: null,
   rawVolume: "",
-  unit: "단어",
+  unit: UNIT_CODE_WORD,
   basis: "250",
   price: "",
   mode: "unit",
@@ -28,11 +29,17 @@ const line = (over: Partial<TargetLine>): TargetLine => ({
 
 describe("job targets: face volume and line totals", () => {
   it("offers the basis choices per unit", () => {
-    expect(basisOptions("단어").map((o) => o.value)).toEqual(["250", "200", "1"]);
-    expect(basisOptions("글자").map((o) => o.value)).toEqual(["800", "700", "600", "400", "1"]);
-    expect(basisOptions("시간").map((o) => o.value)).toEqual(["1"]);
-    expect(fitBasis("시간", "250")).toBe("1");
-    expect(fitBasis("단어", "200")).toBe("200");
+    /*
+     * By UNIT CODE, not by the Korean word. The column holds a `sys_code.code` and the name beside
+     * it is a label an operator may edit on 유지보수 - so `unit.includes('단어')` matched a label
+     * that happened to contain the word and missed one that did not. UNIT_CODE_WORD is 단어수 and
+     * UNIT_CODE_CHAR is 글자수; anything else falls through to the single choice.
+     */
+    expect(basisOptions(UNIT_CODE_WORD).map((o) => o.value)).toEqual(["250", "200", "1"]);
+    expect(basisOptions(UNIT_CODE_CHAR).map((o) => o.value)).toEqual(["800", "700", "600", "400", "1"]);
+    expect(basisOptions("UNIT_000005").map((o) => o.value)).toEqual(["1"]);
+    expect(fitBasis("UNIT_000005", "250")).toBe("1");
+    expect(fitBasis(UNIT_CODE_WORD, "200")).toBe("200");
   });
 
   it("face volume is volume / basis rounded to one decimal", () => {

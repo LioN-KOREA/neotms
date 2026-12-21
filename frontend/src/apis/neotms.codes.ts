@@ -177,34 +177,66 @@ export const COIN_CODES: readonly CodeOption[] = [
   opt('HKD', 'HKD 홍콩 달러'),
 ]
 
+/* -------------------------------------------------------------------------- */
+/* 코드값은 한글 이름이 아니다                                                    */
+/* -------------------------------------------------------------------------- */
 /**
- * 단가 기준 단위. **db/007_codes.sql 의 UNIT 블록과 값이 같아야 한다.**
+ * `sys_code.code` 는 **레거시 식별자**(`WORK_000002`·`UNIT_000001`)이고, 화면에 보이는 한글은
+ * `code_name` 이다. db/002_initial_seeding.sql 이 sy_code.csv 를 그대로 옮겨 넣는다.
  *
- * 이제 1차 출처는 `sys_code` 이고 이 목록은 서버가 그 도메인에 대해 아무 행도 주지 않을 때만
+ * 전에는 `code` 에도 한글 이름이 들어 있어서 `workCode === '번역'` 이 읽기 좋았고, 두 가지를
+ * 치렀다. `code` 는 **표 전체에서** UNIQUE 이므로 '기타' 는 DB 에 한 번만 있을 수 있었고(그래서
+ * 분야 목록이 '일반·기타' 를 지어내야 했다), 유지보수 화면에서 이름을 고치면 그 코드를 참조하는
+ * 모든 행을 함께 고쳐야 했다. 불투명한 코드값에는 둘 다 없다 — '번역' 을 '번역(일반)' 으로
+ * 바꿔도 아래 상수들은 그대로다.
+ *
+ * **아래 상수가 하는 일은 그 식별자에 이름을 붙이는 것뿐이다.** 화면 어디에도 날것의
+ * `'WORK_000002'` 를 적지 않는다.
+ */
+
+/** 번역 — 작업 구분(WORK)의 기본값. 작업·발주 등록 폼이 처음 고르는 값이다. */
+export const WORK_CODE_TRANSLATION = 'WORK_000002'
+/** 감수 — 나의 업무 시트가 감수자 칸에 넣을 PO 를 고르는 기준(서버 NeotmsWorkCodes.ts 와 같은 값). */
+export const WORK_CODE_REVIEW = 'WORK_000001'
+/** 기타 — 언어가 아닌 업무(MICE·IMC)의 작업 구분 기본값. */
+export const WORK_CODE_OTHER = 'WORK_000007'
+
+/** 단어수 — 단가 단위(UNIT)의 기본값. */
+export const UNIT_CODE_WORD = 'UNIT_000001'
+/** 글자수 — 단어수와 함께 '몇 단어/글자당 얼마' 기준 목록을 가지는 두 단위 중 하나. */
+export const UNIT_CODE_CHAR = 'UNIT_000004'
+
+/**
+ * 단가 기준 단위. **db/002_initial_seeding.sql 의 UNIT 블록과 값이 같아야 한다.**
+ *
+ * 1차 출처는 `sys_code` 이고 이 목록은 서버가 그 도메인에 대해 아무 행도 주지 않을 때만
  * 쓰인다(`codesToOptions`). 그래도 값을 맞춰 두어야 하는 이유는, 어긋나면 그 대비책이 저장할 수
  * 없는 값을 선택지로 내놓기 때문이다 — 고르면 23503 으로 거절된다.
  */
 export const UNIT_CODES: readonly CodeOption[] = [
-  opt('단어', '단어'),
-  opt('글자', '글자'),
-  opt('매', '매(장)'),
-  opt('시간', '시간'),
-  opt('건', '건'),
+  opt(UNIT_CODE_WORD, '단어수'),
+  opt('UNIT_000002', '줄수'),
+  opt('UNIT_000003', '페이지수'),
+  opt(UNIT_CODE_CHAR, '글자수'),
+  opt('UNIT_000005', '시간'),
+  opt('UNIT_000006', '기타'),
+  opt('UNIT_000007', '일'),
 ]
 
-/** 작업 종류. **db/007_codes.sql 의 WORK 블록과 값이 같아야 한다** — `UNIT_CODES` 주석 참고. */
+/** 작업 종류. **db/002_initial_seeding.sql 의 WORK 블록과 값이 같아야 한다** — `UNIT_CODES` 주석 참고. */
 export const WORK_CODES: readonly CodeOption[] = [
-  opt('번역', '번역'),
-  opt('감수', '감수'),
-  opt('PE', 'PE'),
-  opt('편집', '편집'),
-  opt('DTP', 'DTP'),
-  opt('감리', '감리'),
-  opt('기타', '기타'),
+  opt(WORK_CODE_REVIEW, '감수'),
+  opt(WORK_CODE_TRANSLATION, '번역'),
+  opt('WORK_000003', '영상'),
+  opt('WORK_000004', '통역'),
+  opt('WORK_000005', '편집'),
+  opt('WORK_000006', '딕테이션'),
+  opt(WORK_CODE_OTHER, '기타'),
+  opt('WORK_000008', 'PE'),
 ]
 
 /**
- * 근무형태. **db/053_translator_legacy_fields.sql 의 WORKC 블록과 값이 같아야 한다** —
+ * 근무형태. **db/002_initial_seeding.sql 의 WORKC 블록과 값이 같아야 한다** —
  * `UNIT_CODES` 주석 참고.
  *
  * 번역가가 **어떤 자격으로 일하는가**다. 이 번역가가 맡는 작업의 종류(`WORK_CODES`: 번역/감수/
@@ -215,7 +247,7 @@ export const WORK_CODES: readonly CodeOption[] = [
 export const WORKCON_CODES: readonly CodeOption[] = [
   /*
    * 코드값은 **레거시 코드 그대로** `WORKC_000001..3` 이다. 한글을 코드로 쓰면 안 된다 —
-   * `translator.tran_work_con` 은 `sys_code` 를 가리키는 외래키이고, db/053 이 넣는 코드값이
+   * `translator.tran_work_con` 은 `sys_code` 를 가리키는 외래키이고, db/002 가 넣는 코드값이
    * 이 세 글자다. 한글을 저장하면 외래키 위반으로 저장 자체가 막힌다. 보이는 글은 label 이다.
    */
   opt('WORKC_000001', '프리랜서'),
@@ -224,7 +256,7 @@ export const WORKCON_CODES: readonly CodeOption[] = [
 ]
 
 /**
- * 업무 구분. **db/011_job_types.sql 의 JOBTYPE 블록과 값이 같아야 한다** — `UNIT_CODES` 주석 참고.
+ * 업무 구분. **db/002_initial_seeding.sql 의 JOBTYPE 블록과 값이 같아야 한다** — `UNIT_CODES` 주석 참고.
  *
  * 다른 하드코딩 목록들보다 어긋났을 때의 피해가 크다. 업무 구분은 어느 상세 테이블에 출발어·도착어
  * 혹은 업무 분류를 넣을지 결정하는 값이고, `job.job_type` 은 NOT NULL 이다. 그래서 이 목록은

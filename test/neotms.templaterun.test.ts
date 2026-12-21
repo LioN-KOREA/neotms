@@ -26,13 +26,13 @@ const codes = [
   { id: "1", code: "L10N", codeName: "L10N", codeEngName: null, codeParent: "PRJCAT", ordNo: 1, active: true },
   { id: "2", code: "FIELD_000001", codeName: "IT/기술", codeEngName: null, codeParent: "FIELD", ordNo: 1, active: true },
   { id: "3", code: "FIELD_000004", codeName: "관광 / 역사", codeEngName: null, codeParent: "FIELD", ordNo: 4, active: true },
-  { id: "4", code: "번역", codeName: "번역", codeEngName: null, codeParent: "WORK", ordNo: 1, active: true },
-  { id: "5", code: "감수", codeName: "감수", codeEngName: null, codeParent: "WORK", ordNo: 2, active: true },
-  { id: "6", code: "PE", codeName: "PE", codeEngName: null, codeParent: "WORK", ordNo: 3, active: true },
-  { id: "7", code: "영어", codeName: "영어", codeEngName: null, codeParent: "LANG", ordNo: 1, active: true },
-  { id: "8", code: "한국어", codeName: "한국어", codeEngName: null, codeParent: "LANG", ordNo: 2, active: true },
-  { id: "9", code: "단어", codeName: "단어", codeEngName: null, codeParent: "UNIT", ordNo: 1, active: true },
-  { id: "10", code: "시간", codeName: "시간", codeEngName: null, codeParent: "UNIT", ordNo: 2, active: true },
+  { id: "4", code: "WORK_000002", codeName: "번역", codeEngName: null, codeParent: "WORK", ordNo: 1, active: true },
+  { id: "5", code: "WORK_000001", codeName: "감수", codeEngName: null, codeParent: "WORK", ordNo: 2, active: true },
+  { id: "6", code: "WORK_000008", codeName: "PE", codeEngName: null, codeParent: "WORK", ordNo: 3, active: true },
+  { id: "7", code: "LANG_000002", codeName: "영어", codeEngName: "ENG", codeParent: "LANG", ordNo: 1, active: true },
+  { id: "8", code: "LANG_000001", codeName: "한국어", codeEngName: "KOR", codeParent: "LANG", ordNo: 2, active: true },
+  { id: "9", code: "UNIT_000001", codeName: "단어수", codeEngName: "WORD", codeParent: "UNIT", ordNo: 1, active: true },
+  { id: "10", code: "UNIT_000005", codeName: "시간", codeEngName: "TIME", codeParent: "UNIT", ordNo: 2, active: true },
 ] as never;
 
 const staff = [
@@ -74,7 +74,7 @@ function fakeApi() {
   const api: TemplateApi = {
     searchCustomers: async (n) => ({ items: [{ id: "c1", cusName: "Welocalize Inc" }, { id: "c2", cusName: n === "Welocalize" ? "Welocalize" : "x" }] as never }),
     searchTranslators: async (n) => ({ items: [{ id: "tr1", tranName: n === "라이온-박우진" ? n : "다른이름" }, { id: "tr9", tranName: "라이온-박우진2" }] as never }),
-    translatorRates: async () => ({ items: [{ id: "r1", tranLaSeq: "1", workCode: "번역", slang: "영어", elang: "한국어", unit: "단어", coinCode: "EUR", cost: "0.1" }] as never }),
+    translatorRates: async () => ({ items: [{ id: "r1", tranLaSeq: "1", workCode: "WORK_000002", slang: "LANG_000002", elang: "LANG_000001", unit: "UNIT_000001", coinCode: "EUR", cost: "0.1" }] as never }),
     findProjects: async () => ({ items: projects as never }),
     createProject: async (input) => {
       log.push("project");
@@ -157,21 +157,21 @@ describe("이름으로 찾기", () => {
 });
 
 describe("'기본 조회' 단가", () => {
-  const rate = (o: object) => ({ id: "r", tranLaSeq: "1", workCode: "번역", slang: "영어", elang: "한국어", unit: "단어", coinCode: "USD", cost: "0.1", ...o }) as never;
+  const rate = (o: object) => ({ id: "r", tranLaSeq: "1", workCode: "WORK_000002", slang: "LANG_000002", elang: "LANG_000001", unit: "UNIT_000001", coinCode: "USD", cost: "0.1", ...o }) as never;
   test("작업·언어쌍이 같은 줄의 단가를 쓴다", () => {
-    expect(lookupRate([rate({})], { workCode: "번역", slang: "영어", elang: "한국어", unit: "단어", coin: "USD" })).toBe("0.1");
+    expect(lookupRate([rate({})], { workCode: "WORK_000002", slang: "LANG_000002", elang: "LANG_000001", unit: "UNIT_000001", coin: "USD" })).toBe("0.1");
   });
   test("작업이나 언어쌍이 다르면 못 찾는다 — 다른 줄의 단가를 끌어다 쓰지 않는다", () => {
-    expect(lookupRate([rate({ workCode: "감수" })], { workCode: "번역", slang: "영어", elang: "한국어", unit: "단어", coin: "USD" })).toBeNull();
-    expect(lookupRate([rate({ elang: "일본어" })], { workCode: "번역", slang: "영어", elang: "한국어", unit: "단어", coin: "USD" })).toBeNull();
+    expect(lookupRate([rate({ workCode: "WORK_000001" })], { workCode: "WORK_000002", slang: "LANG_000002", elang: "LANG_000001", unit: "UNIT_000001", coin: "USD" })).toBeNull();
+    expect(lookupRate([rate({ elang: "LANG_000003" })], { workCode: "WORK_000002", slang: "LANG_000002", elang: "LANG_000001", unit: "UNIT_000001", coin: "USD" })).toBeNull();
   });
   test("통화가 적혀 있는데 다르면 건너뛰고, 단위·통화까지 맞는 줄을 먼저 쓴다", () => {
-    const want = { workCode: "번역", slang: "영어", elang: "한국어", unit: "단어", coin: "USD" };
+    const want = { workCode: "WORK_000002", slang: "LANG_000002", elang: "LANG_000001", unit: "UNIT_000001", coin: "USD" };
     expect(lookupRate([rate({ coinCode: "EUR", cost: "9" })], want)).toBeNull();
     expect(lookupRate([rate({ unit: null, coinCode: null, cost: "1" }), rate({ cost: "0.2" })], want)).toBe("0.2");
   });
   test("단가가 비어 있는 줄은 단가가 아니다", () => {
-    expect(lookupRate([rate({ cost: "" }), rate({ cost: null })], { workCode: "번역", slang: "영어", elang: "한국어", unit: "단어", coin: "USD" })).toBeNull();
+    expect(lookupRate([rate({ cost: "" }), rate({ cost: null })], { workCode: "WORK_000002", slang: "LANG_000002", elang: "LANG_000001", unit: "UNIT_000001", coin: "USD" })).toBeNull();
   });
 });
 
@@ -217,8 +217,8 @@ describe("runTask — 순서와 중복", () => {
   test("고정 단가(시간 14,000)는 원화로, 나머지는 번역가 단가표에서 — 없으면 비우고 경고", async () => {
     const f = fakeApi();
     const r = await run(ctxOf(f.api));
-    expect(f.pos[0]!.input).toMatchObject({ poWorkCode: "번역", poUnitCode: "단어", poPrice: "0.1", poCoinCode: "EUR", poVolume: "0" });
-    expect(f.pos[1]!.input).toMatchObject({ poWorkCode: "감수", poUnitCode: "시간", poPrice: "14000", poCoinCode: "KRW" });
+    expect(f.pos[0]!.input).toMatchObject({ poWorkCode: "WORK_000002", poUnitCode: "UNIT_000001", poPrice: "0.1", poCoinCode: "EUR", poVolume: "0" });
+    expect(f.pos[1]!.input).toMatchObject({ poWorkCode: "WORK_000001", poUnitCode: "UNIT_000005", poPrice: "14000", poCoinCode: "KRW" });
     expect(r.warnings).toEqual([]);
     const f2 = fakeApi();
     f2.api.translatorRates = async () => ({ items: [] });

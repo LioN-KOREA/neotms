@@ -12,7 +12,10 @@ import {
   JOB_STATE_WAITING,
   JOB_STATES,
   JOB_TYPE_LINGUISTIC,
+  UNIT_CODE_WORD,
   unsetPlaceholder,
+  WORK_CODE_OTHER,
+  WORK_CODE_TRANSLATION,
 } from '@/apis/neotms.codes'
 import {
   ASSIGNABLE_ATTRIBUTES,
@@ -102,7 +105,7 @@ function totalOf(jobs: readonly JobRow[], key: 'jobPriceDis' | 'jobPriceSum' | '
 
 /** 기존 작업 한 건 → 언어별 설정 한 줄. 예전 작업(원래 물량·기준 없음)은 기준 1 — 물량이 곧 액면 물량이다. */
 function lineOf(job: JobRow): TargetLine {
-  const unit = job.unitCode ?? '단어'
+  const unit = job.unitCode ?? UNIT_CODE_WORD
   const basis = fitBasis(unit, job.jobBasis ? String(Number(job.jobBasis)) : '1')
   // 단어면 끝자리 .00 을 빼고 보인다 (팀장님 2026-11-30).
   const face = tidyWordVolume(job.jobVolume ?? '', unit)
@@ -182,7 +185,7 @@ const EMPTY_LINE: TargetLine = {
   pmId: null,
   pmName: null,
   rawVolume: '',
-  unit: '단어',
+  unit: UNIT_CODE_WORD,
   basis: '250',
   price: '',
   mode: 'unit',
@@ -311,13 +314,13 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
 
   const [form, setForm] = useState({
     jobName: job?.jobName ?? defaults?.jobName ?? '',
-    workCode: job?.workCode ?? defaults?.workCode ?? (startNonLing ? '기타' : '번역'),
+    workCode: job?.workCode ?? defaults?.workCode ?? (startNonLing ? WORK_CODE_OTHER : WORK_CODE_TRANSLATION),
     jobType: job?.jobType ?? startType,
     jobSlang: job?.jobSlang ?? defaults?.source ?? '',
     jobElang: job?.jobElang ?? '',
     jobCategory: job?.jobCategory ?? '',
     jobVolume: job?.jobVolume ?? '',
-    unitCode: job?.unitCode ?? '단어',
+    unitCode: job?.unitCode ?? UNIT_CODE_WORD,
     jobPrice: job?.jobPrice ?? '',
     jobPriceDis: groupList ? totalOf(groupList, 'jobPriceDis') : (job?.jobPriceDis ?? ''),
     coinCode: job?.coinCode ?? 'KRW',
@@ -484,7 +487,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
         lang,
         pmId: last?.pmId ?? mine?.id ?? null,
         pmName: last?.pmName ?? mine?.title ?? null,
-        unit: last?.unit ?? '단어',
+        unit: last?.unit ?? UNIT_CODE_WORD,
         basis: last?.basis ?? '250',
       }),
     ])
@@ -492,7 +495,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
 
   /**
    * 언어·PM 템플릿 적용 (팀장님 2026-11-26) — 출발어를 바꾸고, 도착어 줄은 템플릿 내용으로 **바꾼다**.
-   * 물량·단가는 담지 않으므로 새 줄은 빈 칸(단위·기준은 지금 첫 줄 것, 없으면 단어·250).
+   * 물량·단가는 담지 않으므로 새 줄은 빈 칸(단위·기준은 지금 첫 줄 것, 없으면 단어수·250).
    */
   const applyTemplate = (t: LangTemplate) => {
     const first = targets[0]
@@ -505,7 +508,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
           lang: x.lang,
           pmId: x.pmId,
           pmName: x.pmName,
-          unit: first?.unit ?? '단어',
+          unit: first?.unit ?? UNIT_CODE_WORD,
           basis: first?.basis ?? '250',
         }),
       ),
@@ -695,7 +698,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
     const ling = isLinguistic(value)
     setForm((prev) => ({
       ...prev,
-      workCode: ling ? (prev.workCode === '기타' ? '번역' : prev.workCode) : '기타',
+      workCode: ling ? (prev.workCode === WORK_CODE_OTHER ? WORK_CODE_TRANSLATION : prev.workCode) : WORK_CODE_OTHER,
       // 진행 상태를 손으로 바꾸지 않았다면 구분의 기본값을 따라간다 (QA-03): 번역 = 대기, IMC·MICE = 진행.
       jobState: job || stateTouched ? prev.jobState : ling ? JOB_STATE_WAITING : JOB_STATE_IN_PROGRESS,
     }))

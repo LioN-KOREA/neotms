@@ -383,7 +383,7 @@ describe("the list API", () => {
      * discarded every item, and `getHiworksEmailList` returned 500 for every request - with no
      * error anywhere saying why.
      */
-    const hiworks = lambda("neotms", "handover", "HiworksClient.ts");
+    const hiworks = lambda("neotms", "hiworks", "HiworksClient.ts");
     expect(hiworks).toContain('typeof fi.address_no === "number"');
     expect(hiworks).not.toContain('"address_no" in fi && typeof fi.no === "string"');
   });
@@ -394,7 +394,7 @@ describe("the list API", () => {
      * content and text_content guards were accepting any type - including an object, which would
      * then be concatenated into an outgoing mail as "[object Object]".
      */
-    const hiworks = lambda("neotms", "handover", "HiworksClient.ts");
+    const hiworks = lambda("neotms", "hiworks", "HiworksClient.ts");
     expect(hiworks).toContain('typeof resultData.data.message.content === "string"');
     expect(hiworks).toContain('typeof resultData.data.message.text_content === "string"');
   });

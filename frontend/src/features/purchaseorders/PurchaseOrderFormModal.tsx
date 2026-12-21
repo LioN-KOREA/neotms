@@ -21,7 +21,9 @@ import {
   JOB_TYPE_LINGUISTIC,
   MONEY_STATE_UNPAID,
   MONEY_STATES,
+  UNIT_CODE_WORD,
   unsetPlaceholder,
+  WORK_CODE_TRANSLATION,
 } from '@/apis/neotms.codes'
 import type {
   PurchaseOrderInput,
@@ -188,7 +190,7 @@ export function PurchaseOrderFormModal({
   const poTimes = myPrefs.data?.view?.poTimes ?? PO_TIMES
   const savedSdayTime = po?.poSdayTime?.slice(0, 5)
   const [form, setForm] = useState({
-    poWorkCode: po?.poWorkCode ?? draft?.poWorkCode ?? '번역',
+    poWorkCode: po?.poWorkCode ?? draft?.poWorkCode ?? WORK_CODE_TRANSLATION,
     poCatUse: po?.poCatUse ?? false,
     poCatWord: po?.poCatWord ?? '',
     poCatMid: po?.poCatMid ?? '',
@@ -201,7 +203,7 @@ export function PurchaseOrderFormModal({
     poElang: po?.poElang ?? draft?.poElang ?? '',
     poCategory: po?.poCategory ?? '',
     poVolume: po?.poVolume ?? draft?.poVolume ?? '',
-    poUnitCode: po?.poUnitCode ?? '단어',
+    poUnitCode: po?.poUnitCode ?? UNIT_CODE_WORD,
     poPrice: po?.poPrice ?? '',
     poCoinCode: po?.poCoinCode ?? 'KRW',
     /**
@@ -457,7 +459,7 @@ export function PurchaseOrderFormModal({
     const next = { ...prev, catWords: words }
     if (info) {
       next.poVolume = String(info.total)
-      next.poUnitCode = '단어'
+      next.poUnitCode = UNIT_CODE_WORD
       if (!sumEdited) next.poPriceSum = computeSum(next, true) ?? ''
     }
     return next

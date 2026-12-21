@@ -9,7 +9,7 @@
  *   담당PM 아래 한 글자 빠른 단추는 머리글 '커스텀' 에서 정한다(나만 적용).
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { CODE_DOMAIN } from '@/apis/neotms.codes'
+import { CODE_DOMAIN, UNIT_CODE_WORD } from '@/apis/neotms.codes'
 import { ASSIGNABLE_ATTRIBUTES } from '@/apis/neotms.types'
 import { useAssignableStaff, useCodeOptions } from '@/apis/queries/neotms.query'
 import { useMyPmPrefs, useSaveLangFav, type LangFav, type LangTemplate } from '@/apis/pmsheet.api'
@@ -445,7 +445,7 @@ export function TargetTable(props: {
   const people = staff.data?.items ?? []
   const presets = fav.pmPresets ?? []
   const [customOpen, setCustomOpen] = useState(false)
-  const [bulk, setBulkRaw] = useState({ raw: '', unit: '단어', basis: '250', price: '', face: '', faceManual: false })
+  const [bulk, setBulkRaw] = useState({ raw: '', unit: UNIT_CODE_WORD, basis: '250', price: '', face: '', faceManual: false })
   /** 모두적용 줄의 액면 물량은 물량·기준으로 자동 계산 — 직접 고치면 그 값을 쓴다 (팀장님 2026-11-25). */
   const setBulk = (next: typeof bulk) =>
     setBulkRaw(next.faceManual ? next : { ...next, face: faceVolume(next.raw, next.basis) ?? '' })

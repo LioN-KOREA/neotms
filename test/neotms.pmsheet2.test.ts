@@ -118,11 +118,14 @@ describe("changed cells (db/012)", () => {
     }
   });
 
-  it("db/012 only adds a table and a defaulted column", () => {
-    const sql = read("db", "012_pm_sheet_seen.sql");
-    expect(sql).toContain("CREATE TABLE IF NOT EXISTS pm_sheet_seen");
-    expect(sql).toContain("ADD COLUMN IF NOT EXISTS rehandover boolean NOT NULL DEFAULT false");
-    expect(sql).not.toMatch(/\bDROP\b|\bUPDATE\b|\bDELETE\b/);
+  it("the schema carries the seen table and the defaulted rehandover flag", () => {
+    // Both were added by a migration (db/012) that the squash folded into 001. What mattered then
+    // was that the migration was additive; what matters now is that the shape survived the fold -
+    // in particular the DEFAULT, because every handover row that predates the flag reads false
+    // through it rather than NULL.
+    const sql = read("db", "001_schemas.sql");
+    expect(sql).toContain("CREATE TABLE pm_sheet_seen");
+    expect(sql).toMatch(/rehandover\s+boolean NOT NULL DEFAULT false/);
   });
 });
 

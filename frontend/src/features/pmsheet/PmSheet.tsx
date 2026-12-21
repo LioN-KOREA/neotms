@@ -57,7 +57,7 @@ import {
 import { useUpdateJob, useUpdateProject, useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import type { PoAction } from '@/features/purchaseorders/poDraft'
 import { useCodeOptions } from '@/apis/queries/neotms.query'
-import { CODE_DOMAIN, JOB_STATES, PROJECT_STATE_DONE } from '@/apis/neotms.codes'
+import { CODE_DOMAIN, JOB_STATES, PROJECT_STATE_DONE, WORK_CODE_REVIEW, WORK_CODE_TRANSLATION } from '@/apis/neotms.codes'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { conditionalStyle } from './conditional'
 import {
@@ -939,7 +939,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             draft: {
               translatorId: null,
               translatorName: v(group === 'tr' ? 'translator' : 'reviewer') || null,
-              poWorkCode: group === 'tr' ? '번역' : '감수',
+              poWorkCode: group === 'tr' ? WORK_CODE_TRANSLATION : WORK_CODE_REVIEW,
               poVolume: v(`${group}Volume`).replace(/,/g, '') || null,
               poEday: /^\d{4}-\d{2}-\d{2}$/.test(v(`${group}Eday`)) ? v(`${group}Eday`) : null,
               poEdayTime: v(`${group}Time`) || null,
@@ -1304,7 +1304,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       draft: {
         translatorId: tid,
         translatorName: name || null,
-        poWorkCode: group === 'tr' ? '번역' : '감수',
+        poWorkCode: group === 'tr' ? WORK_CODE_TRANSLATION : WORK_CODE_REVIEW,
         poType: row.jobType,
         poSlang: row.slang,
         poElang: row.elang,

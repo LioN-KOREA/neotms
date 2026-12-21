@@ -464,7 +464,7 @@ describe("sheet: additional PO and picking among several POs (2026-12-03)", () =
   });
   test("[보기] lists the cell's POs next to 국문/영문 with a notice", () => {
     const m = read("features/pmsheet/SheetPoModal.tsx");
-    expect(m).toContain("(siblingsOf.group === 'rv') === (r.poWorkCode === '감수')");
+    expect(m).toContain("(siblingsOf.group === 'rv') === (r.poWorkCode === WORK_CODE_REVIEW)");
     expect(m).toContain("choices={siblings}");
     const v = read("features/payment/print/PoPrintModal.tsx");
     expect(v).toContain("const multi = list.length > 1 && !!onPick");

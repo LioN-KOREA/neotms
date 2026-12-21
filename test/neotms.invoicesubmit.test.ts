@@ -261,7 +261,7 @@ describe("인보이스 제출 메일·서버 규칙", () => {
     expect(read("frontend/src/shared/permissions.ts")).toContain("label: '인보이스 확인·제출'");
     expect(read("frontend/src/shared/permissions.ts")).toContain("label: '청구 요청'");
     expect(read("frontend/src/routes.tsx")).toContain("path: 'invoice-submissions'");
-    expect(read("db/029_invoice_submission.sql")).toContain("'invoice_check', 'invoice_submit', 'invoice_return', 'invoice_paid'");
+    for (const k of ["'invoice_check'", "'invoice_submit'", "'invoice_return'", "'invoice_paid'"]) expect(read("db/001_schemas.sql")).toContain(k);
     const handler = read("lambdas/neotms/nodejs/neotms/neotms.handler.ts");
     for (const p of ["`${INVOICE_SUBMISSIONS}/match`", "`${INVOICE_SUBMISSIONS}/uploads`", "`${INVOICE_SUBMISSIONS}/:id/file`"]) expect(handler).toContain(p);
     const card = read("frontend/src/features/invoices/InvoiceSubmissionCard.tsx");

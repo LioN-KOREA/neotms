@@ -73,37 +73,33 @@ describe("the Hiworks credential vault", () => {
      * `hiworks_credentials_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY` with staff_id as an
      * ordinary column. A transaction does not make one-row-per-person true; a key does.
      *
-     * Asserted in BOTH files, because they are two definitions of the same table - 001 builds it
-     * fresh, 013 adds it to a database that already has data - and a drift between them is a
-     * schema that depends on which path a deployment took.
+     * It used to be asserted in two files - 001 built the table fresh and db/013 added it to a
+     * database that already had data - and the pair could drift into a schema that depended on
+     * which path a deployment took. The squash left one definition.
      */
-    for (const file of ["001_schemas.sql", "013_hiworks_credentials.sql"]) {
-      const text = sql(file);
-      expect(text).toMatch(
-        /staff_id\s+bigint PRIMARY KEY REFERENCES staff \(id\) ON DELETE CASCADE/,
-      );
-      // And no surrogate key sneaking back in beside it.
-      expect(text).not.toMatch(/hiworks_credentials?_id/);
-    }
+    const text = sql("001_schemas.sql");
+    expect(text).toMatch(/staff_id\s+bigint PRIMARY KEY REFERENCES staff \(id\) ON DELETE CASCADE/);
+    // And no surrogate key sneaking back in beside it.
+    expect(text).not.toMatch(/hiworks_credentials?_id/);
   });
 
-  test("the two definitions of the table agree, column for column", () => {
+  test("the table is the nine columns and nothing else", () => {
     /*
-     * A fresh build and an upgraded database must have the same table. This compares the column
-     * lists rather than the whole statement, because 013 writes its CHECKs as separate ALTERs (so
-     * the file is re-runnable) while 001 writes them inline (there is nothing to re-run).
+     * This compared 001's definition against db/013's, which the squash removed. What is left is
+     * the shape itself: a rename or an extra column has to be deliberate here, and a tenth column
+     * appearing on a table that holds a wrapped data key is worth a failing test.
      */
     const columnsOf = (file: string) => {
-      const body = /CREATE TABLE IF NOT EXISTS staff_hiworks_credential \(([\s\S]*?)\n\);/.exec(
+      const body = /CREATE TABLE staff_hiworks_credential \(([\s\S]*?)\n\);/.exec(
         sql(file),
       )?.[1];
       expect(body).toBeDefined();
       const lines = (body ?? "").split("\n").map((line) => line.replace(/--[^\n]*/g, "").trim());
       /*
        * Everything before the first CONSTRAINT is a column. Cutting there rather than filtering
-       * CONSTRAINT lines out matters because 001 writes its CHECKs INLINE and one of them spans
-       * four lines - whose continuation lines are not column definitions and do not begin with
-       * the word, so a filter lets them through as columns named `AND` and `)`.
+       * CONSTRAINT lines out matters because the CHECKs are INLINE and one of them spans four
+       * lines - whose continuation lines are not column definitions and do not begin with the
+       * word, so a filter lets them through as columns named `AND` and `)`.
        */
       const firstConstraint = lines.findIndex((line) => line.startsWith("CONSTRAINT"));
       return lines
@@ -111,8 +107,6 @@ describe("the Hiworks credential vault", () => {
         .filter((line) => line.length > 0)
         .map((line) => line.replace(/,$/, "").split(/\s+/).slice(0, 2).join(" "));
     };
-    expect(columnsOf("013_hiworks_credentials.sql")).toEqual(columnsOf("001_schemas.sql"));
-    // And the shape itself, so a rename has to be deliberate in both places.
     expect(columnsOf("001_schemas.sql")).toEqual([
       "staff_id bigint",
       "hiworks_id_hint text",
@@ -393,22 +387,21 @@ describe("the Hiworks credential vault", () => {
     /*
      * The menu row exists so that somebody reading the database sees the screen and so that the
      * bootstrap test's "every NeotmsMenu id is seeded" assertion holds. What it deliberately does
-     * NOT come with is a permission or a re-grant call - unlike 006, 008 and 015, which all end
-     * with sys_role_grant_all_permissions because they added one.
+     * NOT come with is a permission of its own: every other menu in the seed is named by a
+     * NEOTMS_PERMISSION_*, and this one is reachable by anybody with an account.
      */
     expect(NeotmsMenu.MY_INFO).toBe("MY_INFO");
-    expect(sql("002_initial_seeding.sql")).toContain("('MY_INFO', '내 정보'");
-    expect(sql("013_hiworks_credentials.sql")).toContain("('MY_INFO', '내 정보'");
+    // `\s*,` because the seed block pads the columns so that the Korean labels line up.
+    expect(sql("002_initial_seeding.sql")).toMatch(/\('MY_INFO'\s*,\s*'내 정보'/);
     /*
-     * Comments stripped, because 013's header DISCUSSES the re-grant call it deliberately omits,
-     * and that paragraph is what makes the omission legible rather than looking forgotten. The
-     * assertion is about the statements.
+     * And no permission names it. Comments stripped, because 003's prose DISCUSSES which menus are
+     * granted to whom, and 내 정보 is named there as the one that needs nothing - which is what
+     * makes the omission legible rather than looking forgotten.
      */
-    const migration = sql("013_hiworks_credentials.sql")
+    const grants = sql("003_access_control.sql")
       .replace(/\/\*[\s\S]*?\*\//g, " ")
       .replace(/--[^\n]*/g, " ");
-    expect(migration).not.toContain("sys_role_grant_all_permissions");
-    expect(migration).not.toContain("sys_role_permission");
+    expect(grants).not.toContain("MY_INFO");
 
     const config = client("shared", "config.ts");
     expect(config).toContain("MY_INFO: 'MY_INFO'");

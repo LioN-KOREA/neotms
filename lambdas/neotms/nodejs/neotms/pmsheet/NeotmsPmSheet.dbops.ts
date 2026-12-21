@@ -26,11 +26,13 @@
 // ## Translator and reviewer
 //
 // The sheet shows a translator PO and a reviewer PO on the same line. The reviewer PO is the first
-// live PO of the job whose work code is '감수'; the translator PO is the first live PO that is not.
+// live PO of the job whose work code is 감수 (WORK_CODE_REVIEW); the translator PO is the first live
+// PO that is not.
 // "Live" = not deleted and not cancelled. A job with more POs than that shows the first of each
 // kind; the PO screen remains the place for the rest.
 
 import { PROJECT_STATE_ACTIVE, PROJECT_STATE_DONE, PROJECT_STATE_DONE_LEGACY, PROJECT_STATE_HOLD } from "../NeotmsProjectStates.js";
+import { WORK_CODE_REVIEW } from "../NeotmsWorkCodes.js";
 import { PM_STATES } from "./NeotmsPmSheet.schemas.js";
 import { param, readBool, readId, readInt, readText, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
 
@@ -409,8 +411,8 @@ export const PmSheetRowsOps = (staffId: string): SqlOps<PmSheetRow[]> => ({
       LEFT JOIN job_detail_linguistic jdl ON jdl.job_id = j.id
       ${LATEST_HANDOVER}
       ${PROJECT_ACCEPTED}
-      ${poLateral("tr", "po.po_work_code IS DISTINCT FROM '감수'")}
-      ${poLateral("rv", "po.po_work_code = '감수'")}
+      ${poLateral("tr", `po.po_work_code IS DISTINCT FROM '${WORK_CODE_REVIEW}'`)}
+      ${poLateral("rv", `po.po_work_code = '${WORK_CODE_REVIEW}'`)}
       LEFT JOIN pm_sheet_row r ON r.staff_id = :staff_id AND r.job_id = j.id
      WHERE j.deleted = false
        AND COALESCE(r.hidden, false) = false
@@ -466,8 +468,8 @@ export const SalesSheetRowsOps = (staffId: string): SqlOps<PmSheetRow[]> => ({
          WHERE b.project_id = p.id
       ) blx ON true
       LEFT JOIN job_detail_linguistic jdl ON jdl.job_id = j.id
-      ${poLateral("tr", "po.po_work_code IS DISTINCT FROM '감수'")}
-      ${poLateral("rv", "po.po_work_code = '감수'")}
+      ${poLateral("tr", `po.po_work_code IS DISTINCT FROM '${WORK_CODE_REVIEW}'`)}
+      ${poLateral("rv", `po.po_work_code = '${WORK_CODE_REVIEW}'`)}
       LEFT JOIN pm_sheet_row r ON r.staff_id = :staff_id AND r.job_id = j.id
      WHERE j.deleted = false
        AND COALESCE(r.hidden, false) = false
@@ -866,8 +868,8 @@ export const PendingHandoversOps = (staffId: string): SqlOps<(PmHandover & { row
       LEFT JOIN job_detail_linguistic jdl ON jdl.job_id = j.id
       LEFT JOIN staff fs ON fs.id = h.from_staff_id
       LEFT JOIN staff ts ON ts.id = h.to_staff_id
-      ${poLateral("tr", "po.po_work_code IS DISTINCT FROM '감수'")}
-      ${poLateral("rv", "po.po_work_code = '감수'")}
+      ${poLateral("tr", `po.po_work_code IS DISTINCT FROM '${WORK_CODE_REVIEW}'`)}
+      ${poLateral("rv", `po.po_work_code = '${WORK_CODE_REVIEW}'`)}
      WHERE h.to_staff_id = :staff_id
        AND h.status = 0
        AND h.id = (SELECT max(h2.id) FROM job_handover h2 WHERE h2.job_id = h.job_id)
@@ -1066,8 +1068,8 @@ export const SheetSnapshotRowsOps = (jobIds: readonly string[]): SqlOps<PmSheetR
       FROM job j
       JOIN project p ON p.id = j.project_id
       LEFT JOIN job_detail_linguistic jdl ON jdl.job_id = j.id
-      ${poLateral("tr", "po.po_work_code IS DISTINCT FROM '감수'")}
-      ${poLateral("rv", "po.po_work_code = '감수'")}
+      ${poLateral("tr", `po.po_work_code IS DISTINCT FROM '${WORK_CODE_REVIEW}'`)}
+      ${poLateral("rv", `po.po_work_code = '${WORK_CODE_REVIEW}'`)}
      WHERE j.id = ANY(:job_ids)
   `,
   parameters: [param("job_ids", [...jobIds], "idArray")],

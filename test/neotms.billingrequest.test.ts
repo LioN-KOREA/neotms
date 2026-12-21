@@ -143,14 +143,25 @@ describe("영업 시트 정산 칸 (2026-12-04 2차)", () => {
 });
 
 describe("db/027 · 라우트 · 화면", () => {
-  const sql = readFileSync(path.join(__dirname, "../db/027_billing_request.sql"), "utf8");
+  const sql = readFileSync(path.join(__dirname, "../db/001_schemas.sql"), "utf8");
   test("표·함수·진행상태 정리", () => {
-    expect(sql).toContain("CREATE TABLE IF NOT EXISTS billing_request");
-    expect(sql).toContain("ADD COLUMN IF NOT EXISTS request_id");
+    expect(sql).toContain("CREATE TABLE billing_request");
+    expect(sql).toMatch(/CREATE TABLE project_billing \([\s\S]*?request_id\s+bigint/);
     for (const f of ["neotms_project_bill_state", "neotms_project_settle_state", "neotms_project_settle_day", "neotms_project_sales_vat"]) expect(sql).toContain(f);
     for (const w of ["'일부 청구 요청'", "'전체 청구 요청'", "'일부 발행'", "'전체 발행'", "'일부 정산'", "'전체 정산'"]) expect(sql).toContain(w);
-    expect(sql).toContain("UPDATE project SET prj_state = '납품', updated_at = now() WHERE prj_state IN ('청구·정산', '종료')");
-    expect(sql).toContain("'billing_request', 'billing_issued', 'billing_reject'");
+    /*
+     * db/027 also RE-STATED the two retired 진행상태 as '납품'. A new database has no project to
+     * restate, so the squash dropped the UPDATE. `prj_state` is unconstrained text - deliberately,
+     * because the legacy data holds values nobody has profiled - so the only place the retirement
+     * is enforced is the picker, and that is where it is asserted.
+     */
+    const states = /export const PROJECT_STATES: readonly CodeOption\[\] = \[([\s\S]*?)\]/.exec(
+      readFileSync(path.join(__dirname, "../frontend/src/apis/neotms.codes.ts"), "utf8"),
+    );
+    expect(states).not.toBeNull();
+    expect(states![1]).not.toContain("청구·정산");
+    expect(states![1]).not.toContain("종료");
+    for (const k of ["'billing_request'", "'billing_issued'", "'billing_reject'"]) expect(sql).toContain(k);
   });
   test("라우트", () => {
     const h = readFileSync(path.join(__dirname, "../lambdas/neotms/nodejs/neotms/neotms.handler.ts"), "utf8");
@@ -266,12 +277,16 @@ describe("청구 및 정산 란·청구요청 목록 열 (팀장님 2026-12-07)"
 
 describe("작업 그룹 코드 두 자리·청구액 단추 (팀장님 2026-12-07)", () => {
   const read = (f: string) => readFileSync(path.join(__dirname, "..", f), "utf8");
-  test("db/028 — 새 코드에 무작위 두 자리, 옛 코드는 코드마다 같은 두 자리", () => {
-    const sql = read("db/028_job_group_suffix.sql");
+  test("새 코드에 무작위 두 자리", () => {
+    /*
+     * db/028 이 하던 일 가운데 새 데이터베이스에 남는 쪽. 옛 코드에 두 자리를 붙이던 백필
+     * (`WHERE job_group ~ '^[A-Z][0-9]+$'`) 은 고칠 행이 없으므로 스쿼시가 지웠다.
+     */
+    const sql = read("db/001_schemas.sql");
     expect(sql).toContain("nextval('job_group_seq')::text || neotms_job_group_suffix()");
-    expect(sql).toContain("WHERE job_group ~ '^[A-Z][0-9]+$'");
-    expect(sql).toContain("NOT LIKE '%db/028%'");
-    expect(sql).toContain("SELECT DISTINCT job_group AS code");
+    expect(sql).toContain("neotms_job_group_suffix");
+    // 회사 전체에서 하나인 번호. MINVALUE 가 빠지면 되감긴 뒤 이미 쓴 코드를 다시 낸다.
+    expect(sql).toMatch(/CREATE SEQUENCE IF NOT EXISTS job_group_seq[^;]*MINVALUE 6000/);
   });
   test("정렬 번호는 두 자리가 붙어도 읽는다", () => {
     expect(groupNumber("J6012a7")).toBe(6012);

@@ -1008,48 +1008,19 @@ describe("the LPX access authority", () => {
  * THE SCHEMA. Which of the two files carries it is not a fact worth asserting, and a
  * test that cared would break every time a statement moved between sections.
  */
-/*
- * 메뉴별 권한 (팀장님 2026-12-10). db/039 가 CHECK 를 넓혀 넣은 이름들 — 설치 파일(001·002)과 003 은
- * 운영 준비 때 IT 가 합칠 때까지 그대로 두므로, 그 파일들을 보는 시험은 이 이름들을 빼고 비교하고,
- * 대신 039 의 CHECK 가 NEOTMS_PERMISSIONS 전체와 같은지 따로 본다.
+/**
+ * The three files a new database is built from, comment-stripped.
+ *
+ * 003 is in here because the grants moved there in the squash: 001 declares the vocabulary and the
+ * grant function, 002 seeds the roles, 003 grants. A question about "the bootstrap" is a question
+ * about all three, and asking it of two of them would pass on the strength of what the third does.
  */
-const DB039_ADDED = [
-  "NEOTMS_PERMISSION_DASHBOARD_IMC_READ",
-  // db/043 (팀장님 2026-12-14) — 같은 방식으로 CHECK 를 넓힌 이름.
-  "NEOTMS_PERMISSION_DASHBOARD_MICE_READ",
-  "NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ",
-  "NEOTMS_PERMISSION_PAYMENT_PO_READ",
-  "NEOTMS_PERMISSION_PREPAYMENT_READ",
-  "NEOTMS_PERMISSION_BILLING_REQUEST_READ",
-  "NEOTMS_PERMISSION_SETTLEMENT_READ",
-  "NEOTMS_PERMISSION_ROLE_ADMIN",
-  "NEOTMS_PERMISSION_MY_INFO_READ",
-  // db/047 (팀장님 2026-12-15) — 운영관리 > 오류보고.
-  "NEOTMS_PERMISSION_ERROR_REPORT_READ",
-  // db/048 (팀장님 2026-12-16) — 결제 화면의 PO 승인.
-  "NEOTMS_PERMISSION_PAYMENT_PO_APPROVE",
-  // db/049 (팀장님 2026-12-17) — 업무 > 프로젝트 청구.
-  "NEOTMS_PERMISSION_PROJECT_BILLING_READ",
-  // db/050 (팀장님 2026-12-17) — 코드에 박혀 있던 규칙 7개를 세부 권한으로.
-  "NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST",
-  "NEOTMS_PERMISSION_PROJECT_BILLING_SECTION",
-  "NEOTMS_PERMISSION_WORKSPACE_PM_SHEET",
-  "NEOTMS_PERMISSION_WORKSPACE_SALES_SHEET",
-  "NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS",
-  "NEOTMS_PERMISSION_SETTLEMENT_DELETE",
-  "NEOTMS_PERMISSION_PREPAYMENT_WRITE",
-  // db/051 (팀장님 2026-12-17) — 속성으로 정하던 규칙 4개를 세부 권한으로.
-  "NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET",
-  "NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET",
-  "NEOTMS_PERMISSION_PO_FINANCE_VIEW",
-  "NEOTMS_PERMISSION_PM_OWN_VIEW",
-  // db/055 (팀장님 2026-12-18) — 템플릿 프로젝트 생성.
-  "NEOTMS_PERMISSION_PROJECT_TEMPLATE",
-];
-const PERMISSIONS_BEFORE_039 = () => [...NEOTMS_PERMISSIONS].filter((p) => !DB039_ADDED.includes(p)).sort();
-
 const sqlAll = () =>
-  sqlCode("001_schemas.sql") + "\n" + sqlCode("002_initial_seeding.sql");
+  sqlCode("001_schemas.sql") +
+  "\n" +
+  sqlCode("002_initial_seeding.sql") +
+  "\n" +
+  sqlCode("003_access_control.sql");
 
 const sqlCode = (file: string) =>
   sql(file)
@@ -1057,312 +1028,106 @@ const sqlCode = (file: string) =>
     .replace(/--[^\n]*/g, " ");
 
 /*
- * db/003_access_control.sql moves a database that already has data from the menu x action matrix
- * to named permissions. It was rehearsed against two real PostgreSQL databases - a migrated one
- * dumped and diffed against a fresh install, and a fixture set covering mixed flag patterns, an
- * inactive role, a legacy ETL menu and PMs named only on soft-deleted rows. These tests pin the
- * decisions that rehearsal cannot see from the outside: the ones where being wrong is silent.
+ * db/003_access_control.sql grants the permissions. It used to do much more - it was the file that
+ * moved a live database off the legacy menu x action matrix - and the squash removed that, because
+ * against a new database the translation matched no rows. What is left is the part a business
+ * decision changes, and these tests pin the decisions that are silent when they are wrong.
  */
-describe("the migration to named permissions", () => {
-  const MIGRATION = "003_access_control.sql";
+describe("the permission grants", () => {
+  const GRANTS = "003_access_control.sql";
 
-  /*
-   * The section banners, used to ask questions of one section rather than of the whole file.
-   * Asking the whole file would make "PO_APPROVE is granted from PAYMENT's flag 3" pass on the
-   * strength of the header paragraph that explains it, which is the opposite of a test.
-   */
-  const BANNERS = [
-    "-- 1. The new tables",
-    "-- 2. Translate",
-    "-- 3. Derive",
-    "-- 4. Refuse",
-    "-- 5. Verification",
-    "-- 6. OPTIONAL",
-    "-- 7. The point of no return",
-  ];
-
-  const section = (n: number): string => {
-    const raw = sql(MIGRATION);
-    for (const banner of BANNERS) {
-      expect(raw.split(banner).length - 1).toBe(1);
-    }
-    const start = raw.indexOf(BANNERS[n - 1]!);
-    const end = n < BANNERS.length ? raw.indexOf(BANNERS[n]!) : raw.length;
-    return raw.slice(start, end);
-  };
-
-  /** One section with its prose removed, so an assertion cannot be satisfied by a comment. */
-  const code = (n: number): string =>
-    section(n)
+  /** The file with its prose removed, so an assertion cannot be satisfied by a comment. */
+  const code = (): string =>
+    sql(GRANTS)
       .replace(/\/\*[\s\S]*?\*\//g, " ")
       .replace(/--[^\n]*/g, " ");
 
   const permissionsIn = (text: string): string[] =>
     [...new Set([...text.matchAll(/'(NEOTMS_PERMISSION_[A-Z_]+)'/g)].map((m) => m[1]!))].sort();
 
-  test("every permission is either granted by the translation or withheld on purpose", () => {
+  test("the superuser is granted by the function, never by a list", () => {
     /*
-     * The complete accounting, and the reason it is a test: adding a permission to
-     * NeotmsAuthorities.ts is a two-line change that silently does nothing to this file. A role
-     * that should have been given the new right simply does not get it, and the symptom is a
-     * screen refusing somebody whose role looks correct on the admin page.
-     *
-     * Two deliberate omissions, for two different reasons, and each has to be NAMED in the file
-     * so that it reads as a decision rather than an oversight - hence the prose assertion.
+     * `sys_role_grant_all_permissions` reads the vocabulary back out of ck_sys_role_permission, so
+     * the superuser's grant cannot drift from the schema. A hand-typed list here could, and the
+     * symptom would be a screen refusing somebody whose role reads "시스템관리자" on the admin page -
+     * nothing errors and nothing logs.
+     */
+    expect(code()).toContain("sys_role_grant_all_permissions('NEOTMS_SYSADMIN')");
+    const granted = permissionsIn(code());
+    // Only the narrow roles' permissions are written out by name.
+    expect(granted).toEqual(
+      [
+        "NEOTMS_PERMISSION_PO_APPROVE",
+        "NEOTMS_PERMISSION_PROJECT_BILLING_READ",
+        "NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST",
+        "NEOTMS_PERMISSION_PROJECT_BILLING_SECTION",
+        "NEOTMS_PERMISSION_PROJECT_TEMPLATE",
+        "NEOTMS_PERMISSION_REPORT_READ",
+      ].sort(),
+    );
+  });
+
+  test("the two permissions granted to nobody are named as decisions", () => {
+    /*
+     * Each has to be NAMED in the file so that it reads as a decision rather than an oversight.
      *
      *   * PO_EMAIL - there is no feature behind it, so granting it would hand out the ability to
      *     do nothing, which then reads as a right somebody chose to give.
-     *   * WORKSPACE_READ - 나의 업무 has no legacy counterpart, so there is no flag to translate
-     *     FROM. Any rule this file invented would be a new grant presented as a migration; the
-     *     permission is granted per role on 사용자 관리 instead.
+     *   * WORKSPACE_READ - 나의 업무 is only useful to a PM, and the obvious broad grant would hand
+     *     the sheet to everybody who can read a project. It is granted per role on 사용자 관리.
      */
-    const granted = permissionsIn(code(2));
-    const withheld = ["NEOTMS_PERMISSION_PO_EMAIL", "NEOTMS_PERMISSION_WORKSPACE_READ"];
-
-    expect(granted).toEqual(PERMISSIONS_BEFORE_039().filter((p) => !withheld.includes(p)));
-    for (const permission of withheld) {
-      expect(granted).not.toContain(permission);
-      expect(section(2)).toContain(permission);
+    const prose = sql(GRANTS);
+    for (const p of ["NEOTMS_PERMISSION_PO_EMAIL", "NEOTMS_PERMISSION_WORKSPACE_READ"]) {
+      expect(prose).toContain(p);
+      // named in the prose, and NOT inserted
+      expect(code()).not.toContain(p);
     }
   });
 
-  test("the two permissions that never had a flag go to whoever could already do the action", () => {
+  test("it creates nothing - the tables, the vocabulary and the functions are 001's", () => {
     /*
-     * These two are where a migration is most likely to change behaviour while looking like it
-     * preserved it. Neither existed as a grant, so there is no column to copy, and any choice is
-     * a decision:
-     *
-     *   * PO_APPROVE went to PAYMENT's flag 3, because approving a purchase order WAS that grant.
-     *   * PROJECT_EMAIL went to PROJECT's flag 1, because sending a handover mail was gated on
-     *     being able to open the project.
-     *
-     * Both are deliberately too broad, and that breadth is why the permissions were split out in
-     * the first place. Narrowing them is section 6's job, for an administrator, after the fact.
-     * What must not happen is this file quietly choosing a narrower rule and presenting the
-     * result as "nothing changed".
+     * Two definitions of sys_role_permission is how they come to disagree. The migration had to
+     * carry its own copy because it ran against a database that did not have 001's; this file does
+     * not, and must not reacquire one.
      */
-    /*
-     * `(?!INSERT INTO)` so the match cannot run from one statement into another. Without it the
-     * span starts at the big VALUES mapping and swallows everything up to the permission - and the
-     * mapping mentions both 'PAYMENT' and every flag, so the assertions below passed on a file
-     * where PO_APPROVE had been repointed at the wrong flag. A tempered match is the difference
-     * between testing this statement and testing the section.
-     */
-    const statementFor = (permission: string): string => {
-      const re = new RegExp(
-        `INSERT INTO sys_role_permission(?:(?!INSERT INTO).)*?` +
-          `'${permission}'(?:(?!INSERT INTO).)*?;`,
-        // dotAll, so `.` crosses newlines. Written this way rather than with a character
-        // class because a template literal drops the backslash in `\s`, which turns
-        // [\s\S] into [sS] -- a pattern that matches, just not what was meant.
-        "s",
-      );
-      const found = re.exec(code(2));
-      expect(found).not.toBeNull();
-      return found![0];
-    };
-
-    const approve = statementFor("NEOTMS_PERMISSION_PO_APPROVE");
-    expect(approve).toContain("'PAYMENT'");
-    expect(approve).toMatch(/a\.role_3/);
-    expect(approve).not.toMatch(/a\.role_[1245]/);
-
-    const email = statementFor("NEOTMS_PERMISSION_PROJECT_EMAIL");
-    expect(email).toContain("'PROJECT'");
-    expect(email).toMatch(/a\.role_1/);
-    expect(email).not.toMatch(/a\.role_[2345]/);
-
-    // And section 6 offers the narrowing without performing it. A DELETE that runs on paste is a
-    // migration that takes a capability away from people who had it this morning.
-    expect(code(6).trim()).toBe("");
-    expect(section(6)).toContain("DELETE FROM sys_role_permission");
+    expect(code()).not.toMatch(/\bCREATE\s+(TABLE|INDEX|FUNCTION|OR REPLACE FUNCTION)\b/i);
+    expect(code()).not.toMatch(/\bALTER\s+TABLE\b/i);
   });
 
-  test("the read-only menus do not acquire write permissions on the way across", () => {
-    /*
-     * REPORT and the two dashboards have one action in the route table; STAFF has read and update
-     * and has never had create or delete. A role holding flag 2 or 4 on those menus held a right
-     * the application never offered, so there is nothing to carry over - and inventing
-     * REPORT_CREATE here would put a permission in the admin screen that no route consults, which
-     * is worse than absent because it looks grantable.
-     */
-    const mapping = code(2);
-    for (const [menu, flags] of [
-      ["REPORT", ["1"]],
-      ["DASHBOARD_SALES", ["1"]],
-      ["DASHBOARD_PM", ["1"]],
-      ["STAFF", ["1", "3"]],
-    ] as const) {
-      const rows = [...mapping.matchAll(new RegExp(`\\('${menu}',\\s*(\\d)`, "g"))].map((m) => m[1]!);
-      expect(rows.sort()).toEqual([...flags]);
-    }
-
-    // Flag 5 maps to nothing anywhere: there is no export permission, and the five-flag mapping
-    // is unconfirmed, so a guess that invents a right is the one guess with a victim.
-    expect(mapping).not.toMatch(/,\s*5,\s*'NEOTMS_PERMISSION/);
-  });
-
-  test("the attributes are derived from every column that names a person", () => {
-    /*
-     * The server is about to start refusing a prj_pm_id that names somebody without the PM
-     * attribute. Derived from all four columns, every project and job that exists today still
-     * validates tomorrow; derived from fewer, the next edit of an old record fails on a field
-     * nobody touched, and the error names a constraint rather than a cause.
-     */
-    const derive = code(3);
-    expect(derive).toContain("p.prj_mgr_id");
-    expect(derive).toContain("prj_pm_id");
-    expect(derive).toContain("job_pm_id");
-    expect(derive).toContain("po_pm_id");
-
-    /*
-     * And soft-deleted rows are included, which is the counter-intuitive half. A cancelled project
-     * can be the only evidence that somebody was a PM; dropping it would take the attribute away
-     * from a person still doing the job, as a side effect of a project being cancelled.
-     */
-    expect(derive).not.toMatch(/NOT\s+p?\.?deleted/);
-
-    /*
-     * Nobody is given SUPERUSER. It overrides every permission check, and the rule is that it
-     * belongs to accounts holding lpx.admin.access - which the database cannot see. A migration
-     * that hands out an override nobody asked for is not recoverable by noticing.
-     */
-    expect(derive).not.toContain("NEOTMS_USER_ATTRIBUTE_SUPERUSER");
-    expect(section(3)).toContain("NEOTMS_USER_ATTRIBUTE_SUPERUSER");
-    for (const attribute of NEOTMS_USER_ATTRIBUTES) {
-      expect(sql(MIGRATION)).toContain(attribute);
+  test("nothing reads the legacy matrix any more", () => {
+    // sys_role_auth does not exist in this schema at all, so a surviving reference is a statement
+    // that silently selects nothing - or fails, depending on how it is written. Comment-stripped:
+    // 001's header NAMES the table, as one of the things the squash dropped.
+    for (const file of ["001_schemas.sql", "002_initial_seeding.sql", GRANTS]) {
+      expect(sqlCode(file)).not.toMatch(/sys_role_auth/);
     }
   });
 
-  test("it refuses to finish if it would leave nobody able to administer users", () => {
+  test("every grant is attributed, and re-running the file changes nothing", () => {
     /*
-     * The failure this exists for: the unconfirmed flag mapping is wrong in a way that drops
-     * STAFF_UPDATE, the application deploys, and the only screen that could restore anyone's
-     * access is the one nobody can now open. There is no way back from inside the application.
-     *
-     * Rehearsed both ways - it refused a database with one active staff member and no STAFF
-     * rights, and allowed a seeded database with no staff at all. That second branch matters:
-     * aborting there would block every staging database before its first ETL, where nobody can
-     * be locked out and staff_bootstrap_superuser() is the documented way in.
+     * The attribution is what separates "this build shipped it" from "an administrator gave it on
+     * 사용자 관리", which is the question asked when a role turns out to be able to do something
+     * surprising. The conflict clause is what makes a partial application recoverable - there is no
+     * transaction around this file, because the Supabase SQL editor supplies its own.
      */
-    const guard = code(4);
-    expect(guard).toContain("NEOTMS_PERMISSION_STAFF_UPDATE");
-    expect(guard).toMatch(/v_staff\s*=\s*0/);
-    expect(guard).toMatch(/RAISE EXCEPTION/);
-    expect(guard).toMatch(/s\.active/);
-    expect(guard).toMatch(/NOT s\.deleted/);
-
-    /*
-     * And the abort can only undo anything because sections 1 to 4 are one transaction. psql
-     * commits each statement on its own otherwise, so without this the refusal would leave new
-     * tables, translated grants and no administrator - the exact state being guarded against.
-     */
-    const raw = sql(MIGRATION);
-    const begin = raw.indexOf("\nBEGIN;");
-    const commit = raw.indexOf("\nCOMMIT;");
-    expect(begin).toBeGreaterThan(-1);
-    expect(commit).toBeGreaterThan(begin);
-    expect(commit).toBeLessThan(raw.indexOf(BANNERS[4]!));
+    const inserts = [...code().matchAll(/INSERT INTO sys_role_permission[\s\S]*?;/g)].map((m) => m[0]);
+    expect(inserts.length).toBeGreaterThanOrEqual(2);
+    for (const insert of inserts) {
+      expect(insert).toContain("'neotms-seed'");
+      expect(insert).toContain("ON CONFLICT (role_id, permission) DO NOTHING");
+    }
+    expect(code()).not.toMatch(/^\s*(BEGIN|COMMIT|ROLLBACK)\s*;/m);
   });
 
-  test("the destructive step cannot run by being pasted", () => {
+  test("staff_attribute is seeded empty, so nobody is a superuser by insertion", () => {
     /*
-     * Dropping sys_role_auth is the point of no return: until it happens, rolling the application
-     * back is a deploy, and afterwards it is a restore from backup. The file has to describe the
-     * step - an operator who cannot find it will improvise - without the step executing when
-     * somebody pastes the whole file, which is how every other file in db/ is applied.
+     * NEOTMS_USER_ATTRIBUTE_SUPERUSER overrides every permission check. The first real one arrives
+     * through staff_bootstrap_superuser() on the first sign-in of a holder of LPX's
+     * lpx.admin.access authority, so the right comes from the account system - where it can be
+     * taken away again - rather than from a row somebody inserted here.
      */
-    expect(code(7).trim()).toBe("");
-    for (const dropped of ["sys_role_auth", "sys_role_menu", "sys_role_grant_all_menus"]) {
-      expect(section(7)).toContain(`IF EXISTS ${dropped}`.replace("IF EXISTS ", "IF EXISTS "));
-      expect(section(7)).toContain(dropped);
-    }
-    // Nothing earlier may drop them either: sections 1-4 run on paste.
-    for (const n of [1, 2, 3, 4]) {
-      expect(code(n)).not.toMatch(/DROP TABLE/);
-    }
-  });
-
-  test("a migrated database documents the model it has, not the one it had", () => {
-    /*
-     * Caught by diffing a migrated database against a fresh one: everything matched except two
-     * table comments, which still said sys_menu was what permissions are granted on and that
-     * sys_role carried a menu x action matrix. `pg_dump` carries that text forward forever, so the
-     * stale description outlives the schema it described - and it sits in the place somebody
-     * reaching for \d sys_role looks first.
-     *
-     * The texts must be character-identical to the install files', because that identity is the
-     * whole claim: 001 and 003 are two routes to one database, not two databases.
-     */
-    const install = sql("001_schemas.sql") + "\n" + sql("002_initial_seeding.sql");
-
-    /** The comment that WINS for one table - the last statement, since each overwrites the last. */
-    const tableComment = (text: string, table: string): string | null => {
-      const re = new RegExp(
-        `^COMMENT ON TABLE\\s+${table}\\s+IS\\s*((?:'(?:[^']|'')*'\\s*)+);`,
-        "gm",
-      );
-      let winner: string | null = null;
-      for (const m of text.matchAll(re)) {
-        winner = [...m[1]!.matchAll(/'((?:[^']|'')*)'/g)].map((x) => x[1]!).join("");
-      }
-      return winner;
-    };
-
-    for (const table of ["sys_menu", "sys_role"]) {
-      const installed = tableComment(install, table);
-      expect(installed).not.toBeNull();
-      expect(tableComment(sql(MIGRATION), table)).toBe(installed);
-    }
-
-    /*
-     * And the install files say it once each. Three copies of the sys_menu comment used to be
-     * written as the menus were seeded in stages, and the one that survived was the stalest -
-     * it still cited db/006_bootstrap.sql and three other files the consolidation deleted.
-     */
-    expect(
-      (sql("002_initial_seeding.sql").match(/^COMMENT ON TABLE sys_menu/gm) ?? []).length,
-    ).toBe(0);
-  });
-
-  test("the new objects are created exactly as a fresh install creates them", () => {
-    /*
-     * Section 1 is 001's definitions again, with IF NOT EXISTS. They have to stay in step: a CHECK
-     * that differs by one name is a database that accepts a permission the application will never
-     * ask for, or refuses one it will - and the diff would only show up on whichever database was
-     * built the other way.
-     */
-    const created = code(1);
-    for (const object of [
-      "sys_role_permission",
-      "staff_attribute",
-      "ix_role_permission_role",
-      "ix_staff_attribute_staff",
-      "ix_staff_attribute_attr",
-      "neotms_known_permissions",
-      "sys_role_grant_all_permissions",
-    ]) {
-      expect(created).toContain(object);
-    }
-    // Re-runnable: a database that has already been moved can be given this file again.
-    expect((created.match(/CREATE TABLE IF NOT EXISTS/g) ?? []).length).toBe(2);
-    expect((created.match(/CREATE INDEX IF NOT EXISTS/g) ?? []).length).toBe(3);
-
-    // The CHECK is the same vocabulary the install file and the application use.
-    const check = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(created);
-    expect(check).not.toBeNull();
-    expect([...check![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual(PERMISSIONS_BEFORE_039());
-  });
-
-  test("every grant it writes is attributed, and re-running it changes nothing", () => {
-    /*
-     * `created_by` is how somebody looking at a surprising grant next year can tell whether a
-     * person gave it or this file inferred it. Rehearsed: applying the file twice leaves the same
-     * grants, which is what makes a run interrupted halfway recoverable by repeating it.
-     */
-    for (const n of [2, 3]) {
-      expect(code(n)).toContain("'neotms-003-migration'");
-      expect(code(n)).toMatch(/ON CONFLICT \([^)]*\) DO NOTHING/);
+    for (const file of ["002_initial_seeding.sql", GRANTS]) {
+      expect(sqlCode(file)).not.toMatch(/INSERT INTO staff_attribute/i);
     }
   });
 });
@@ -1392,24 +1157,25 @@ describe("the empty-database bootstrap", () => {
      * also what puts it under the editor-safety assertions further down.
      */
     const seeded = new Set(
-      [...sqlCode("002_initial_seeding.sql").matchAll(/^\s*\('([A-Z_]+)',/gm)].map((m) => m[1]),
+      // `\s*,` because the seed block pads the columns so that the Korean labels line up.
+      [...sqlCode("002_initial_seeding.sql").matchAll(/^\s*\('([A-Z_]+)'\s*,/gm)].map((m) => m[1]),
     );
     for (const menuId of Object.values(NeotmsMenu)) {
       expect([...seeded]).toContain(menuId);
     }
   });
 
-  test("008 re-grants the superuser role after adding menus", () => {
+  test("the superuser role is re-granted after the menus are seeded", () => {
     /*
-     * The half of 008 that is easy to leave out, and whose absence is worse than forgetting the
-     * INSERT. With the menu rows but no re-grant, the superuser SEES 유지보수 and 사용자 관리 in the
-     * sidebar - `sys_menu` has them, and the sidebar is built from `sys_menu` - and gets 403 from
-     * every request either screen makes, because `sys_role_auth` does not. A tab that exists and
-     * refuses reads as a broken feature; a tab that is missing at least reads as a missing feature.
+     * The half that is easy to leave out, and whose absence is worse than forgetting the INSERT.
+     * With the menu rows but no grant, the superuser SEES 유지보수 and 사용자 관리 in the sidebar -
+     * `sys_menu` has them, and the sidebar is built from `sys_menu` - and gets 403 from every
+     * request either screen makes. A tab that exists and refuses reads as a broken feature; a tab
+     * that is missing at least reads as a missing feature.
      *
-     * Pinned as a call rather than as literal grant rows for the reason 006 gives: `sys_menu` grows,
-     * and grants written once do not cover rows added later. The call is idempotent, so running it
-     * again is the correct response to any doubt.
+     * Pinned as a CALL rather than as literal grant rows: `sys_menu` grows, and grants written once
+     * do not cover rows added later. The call is idempotent, so running it again is the correct
+     * response to any doubt - which is also why 003 ends with it.
      */
     const code = sqlAll();
     expect(code).toMatch(/SELECT sys_role_grant_all_permissions\('NEOTMS_SYSADMIN'\)/);
@@ -1418,9 +1184,9 @@ describe("the empty-database bootstrap", () => {
     expect(code).not.toMatch(/^\s*(BEGIN|COMMIT|ROLLBACK)\s*;/m);
   });
 
-  test("013 seeds two dashboard menus, re-grants them, and grants nobody else", () => {
+  test("the two dashboards are separate menus, granted to nobody but the superuser", () => {
     /*
-     * The same three properties 008 is checked for, plus one that is specific to this file.
+     * The same three properties as above, plus one that is specific to these two menus.
      *
      * The two dashboards exist as separate menus **in order to be granted separately** - a PM holds
      * DASHBOARD_PM, a 영업담당자 holds DASHBOARD_SALES, and that assignment is made on the 사용자
@@ -1441,8 +1207,8 @@ describe("the empty-database bootstrap", () => {
     expect(code).toContain("'/dashboard/sales'");
     expect(code).toContain("'/dashboard/pm'");
 
-    // Exactly one grant call, and for NEOTMS_SYSADMIN. Grants written by 006 and 008 do not cover
-    // rows added here, so without this the superuser sees two tabs that both answer 403.
+    // Exactly one grant call, and for NEOTMS_SYSADMIN. Without it the superuser sees two tabs that
+    // both answer 403.
     const grants = [...code.matchAll(/sys_role_grant_all_permissions\('([A-Z_]+)'\)/g)].map((m) => m[1]);
     expect(grants).toEqual(["NEOTMS_SYSADMIN"]);
     /*
@@ -1451,11 +1217,13 @@ describe("the empty-database bootstrap", () => {
      * adding a menu later would silently leave that one row behind - which is the drift
      * `sys_role_grant_all_permissions` exists to make impossible.
      *
-     * Asked of the SEED file only. The one `INSERT INTO sys_role_auth` in this schema is
-     * inside `sys_role_grant_all_permissions` itself, in 001 - which is the point: the grant
-     * exists in exactly one place, and the seed calls it.
+     * Asked of the SEED and GRANT files. The legacy matrix table does not exist in this schema at
+     * all, so any INSERT into it would simply fail - the assertion is here so that it fails in a
+     * test rather than at bootstrap.
      */
-    expect(sqlCode("002_initial_seeding.sql")).not.toMatch(/INSERT INTO sys_role_auth\s*\(/);
+    for (const file of ["002_initial_seeding.sql", "003_access_control.sql"]) {
+      expect(sqlCode(file)).not.toMatch(/INSERT INTO sys_role_auth\s*\(/);
+    }
 
     expect(code).not.toMatch(/^\s*(BEGIN|COMMIT|ROLLBACK)\s*;/m);
   });
@@ -1504,13 +1272,17 @@ describe("the empty-database bootstrap", () => {
      * And the two vocabularies that do exist agree. The CHECK is what the database will store;
      * NEOTMS_PERMISSIONS is what the application compares against. A name in one and not the other
      * is either a grant that matches nothing or a permission the admin screen cannot give.
+     *
+     * ONE CHECK, which is the squash's doing and an improvement worth pinning: the vocabulary used
+     * to be re-created by every migration that introduced a permission, so "the current list" was
+     * whichever file came last and the test had to know which. `\(+` because the catalogue wraps
+     * the predicate in its own parentheses.
      */
-    const check = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlAll());
+    const check = /CHECK \(+permission IN \(([\s\S]*?)\)\)/.exec(sqlAll());
     expect(check).not.toBeNull();
-    expect([...check![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual(PERMISSIONS_BEFORE_039());
-    // 그 뒤에 더한 이름까지 — 마지막으로 CHECK 를 다시 만든 db/055 가 지금의 전체 목록이다.
-    const latest = /CHECK \(permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("055_project_template.sql"));
-    expect([...latest![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual([...NEOTMS_PERMISSIONS].sort());
+    expect([...check![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual([...NEOTMS_PERMISSIONS].sort());
+    // And exactly one, so a second copy cannot drift back in.
+    expect(sqlAll().match(/CHECK \(+permission IN \(/g)).toHaveLength(1);
   });
 
   test("the bootstrap authority is wired from the config into the function", () => {
@@ -1567,20 +1339,7 @@ describe("the empty-database bootstrap", () => {
      * psql-only (it needs `\set ON_ERROR_STOP on` to stop on a failed assertion) and its header says
      * so. Naming it means a second psql-only file cannot join it silently.
      */
-    const editorFiles = [
-      "001_schemas.sql",
-      "002_initial_seeding.sql",
-      // The migration is pasted into the same editor, by the same person, on the one occasion
-      // when a syntax error is most expensive: against live data, with the old tables still
-      // there and the application already deployed against the new ones.
-      "003_access_control.sql",
-      "004_recent_searches.sql",
-      "005_project_acceptance.sql",
-      "006_workspace.sql",
-      "007_workspace_styles.sql",
-      "008_workspace_text.sql",
-      "010_attributes_and_scope.sql",
-    ];
+    const editorFiles = ["001_schemas.sql", "002_initial_seeding.sql", "003_access_control.sql"];
     for (const file of editorFiles) {
       const code = sqlCode(file);
       expect(code).not.toMatch(/^\s*\\\w+/m);
@@ -2223,32 +1982,30 @@ describe("recent searches", () => {
 
   /** The quoted scope literals out of one SQL CHECK. */
   const scopesInCheck = (sql: string): string[] => {
-    const check = /CONSTRAINT ck_staff_recent_search_scope CHECK \(scope IN \(([\s\S]*?)\)\)/.exec(
+    // `\(+` because the catalogue wraps the predicate in its own parentheses.
+    const check = /CONSTRAINT ck_staff_recent_search_scope CHECK \(+scope IN \(([\s\S]*?)\)\)/.exec(
       sql,
     );
     expect(check).not.toBeNull();
     return [...check![1]!.matchAll(/'([a-z/-]+)'/g)].map((m) => m[1]!).sort();
   };
 
-  test("the scope list is the same in all four places it exists", () => {
+  test("the scope list is the same in all three places it exists", () => {
     /*
-     * A scope is written down four times: the request schema's picklist, the CHECK in
-     * 001_schemas.sql, the CHECK in 004_recent_searches.sql, and the string each screen passes to
-     * `useRecentSearch`. Four copies is three chances to drift, and each disagreement fails
-     * differently:
+     * A scope is written down three times: the request schema's picklist, the CHECK in
+     * 001_schemas.sql, and the string each screen passes to `useRecentSearch`. Three copies is two
+     * chances to drift, and each disagreement fails differently:
      *
      *   * A screen sending a scope the schema does not list gets a 400 on every search, which is
      *     at least loud.
      *   * A scope in the schema but not in the CHECK passes validation and dies at the database as
      *     a 23514 - a 500 for the user, naming a constraint.
-     *   * A scope in the CHECKs but in neither the schema nor a screen is dead weight that reads
+     *   * A scope in the CHECK but in neither the schema nor a screen is dead weight that reads
      *     like a screen somebody forgot to finish.
-     *   * 001 and 004 disagreeing means a migrated database and a fresh one accept different
-     *     scopes, which only shows up on whichever one was not tested.
      *
-     * The DDL duplication is unavoidable - 001 builds a new database and 004 migrates an existing
-     * one - so this is the test that keeps the two copies honest. It has already been checked
-     * against two real databases: the table 004 creates is byte-identical to 001's.
+     * It used to be four: db/004_recent_searches.sql carried a second copy of the CHECK, for
+     * migrating a database that already existed, and the fourth assertion was that the two agreed.
+     * The squash left one copy, which is one fewer chance to drift.
      */
     const schemaScopes = (() => {
       const block = /export const RECENT_SEARCH_SCOPES = \[([\s\S]*?)\] as const/.exec(
@@ -2260,7 +2017,8 @@ describe("recent searches", () => {
 
     expect(schemaScopes.length).toBe(7);
     expect(scopesInCheck(sql("001_schemas.sql"))).toEqual(schemaScopes);
-    expect(scopesInCheck(sql("004_recent_searches.sql"))).toEqual(schemaScopes);
+    // And one copy only, so a second cannot drift back in.
+    expect(sql("001_schemas.sql").match(/ck_staff_recent_search_scope CHECK/g)).toHaveLength(1);
 
     /*
      * And the screens. Every scope must be used by exactly one screen - a scope nothing passes is
@@ -3503,14 +3261,18 @@ describe("the currency seed", () => {
   });
 });
 
-describe("the 업무 구분 migration", () => {
+describe("the 업무 구분 split", () => {
   /**
-   * db/011_job_types.sql, comments stripped.
+   * The three install files, comments stripped.
    *
-   * Every assertion below is about a statement, and this file's prose deliberately names the things
-   * the statements must not do ("NOT TOUCHED ... purchase_order.po_lang", "the other direction was
+   * Every assertion below is about a statement, and the prose deliberately names the things the
+   * statements must not do ("NOT TOUCHED ... purchase_order.po_lang", "the other direction was
    * considered and rejected"). Asserting on the raw text would make those explanations fail the
    * tests that exist to protect what they explain.
+   *
+   * Written against db/011_job_types.sql, which the squash folded into 001 and 002. The design it
+   * pins is in the final schema now, so the assertions ask about the CREATE TABLE rather than
+   * about the ALTERs that used to reach the same shape.
    */
   const code = () => sqlAll();
 
@@ -3539,9 +3301,11 @@ describe("the 업무 구분 migration", () => {
       );
     }
     expect(code()).not.toMatch(/ALTER COLUMN (job_type|po_type) DROP DEFAULT/);
-    // And indexable in one predicate, partial to match the job/PO indexes 003 builds.
-    expect(code()).toContain("CREATE INDEX IF NOT EXISTS ix_job_type ON job (job_type)");
-    expect(code()).toContain("CREATE INDEX IF NOT EXISTS ix_po_type  ON purchase_order (po_type)");
+    // And indexable in one predicate, partial to match the other job/PO indexes.
+    expect(code()).toMatch(/CREATE INDEX ix_job_type ON job USING btree \(job_type\) WHERE \(NOT deleted\)/);
+    expect(code()).toMatch(
+      /CREATE INDEX ix_po_type ON purchase_order USING btree \(po_type\) WHERE \(NOT deleted\)/,
+    );
   });
 
   test("a MICE job cannot hold a language pair, as a key constraint", () => {
@@ -3558,20 +3322,20 @@ describe("the 업무 구분 migration", () => {
      * The UNIQUE on the parent is what the composite FK references; a plain FK on `job_id` would
      * permit the mismatch, and so would a CHECK on its own.
      */
-    expect(code()).toContain("ADD CONSTRAINT job_id_type_key UNIQUE (id, job_type)");
-    expect(code()).toContain("ADD CONSTRAINT po_id_type_key UNIQUE (id, po_type)");
-    expect(code()).toMatch(
-      /jdl_job_type_fkey FOREIGN KEY \(job_id, job_type\)\s+REFERENCES job \(id, job_type\)/,
-    );
-    expect(code()).toMatch(
-      /jdn_job_type_fkey FOREIGN KEY \(job_id, job_type\)\s+REFERENCES job \(id, job_type\)/,
-    );
-    expect(code()).toMatch(
-      /pdl_po_type_fkey FOREIGN KEY \(po_id, po_type\)\s+REFERENCES purchase_order \(id, po_type\)/,
-    );
-    expect(code()).toMatch(
-      /pdn_po_type_fkey FOREIGN KEY \(po_id, po_type\)\s+REFERENCES purchase_order \(id, po_type\)/,
-    );
+    expect(code()).toContain("CONSTRAINT job_id_type_key UNIQUE (id, job_type)");
+    expect(code()).toContain("CONSTRAINT po_id_type_key UNIQUE (id, po_type)");
+    for (const name of ["jdl", "jdn"]) {
+      expect(code()).toMatch(
+        new RegExp(`${name}_job_type_fkey FOREIGN KEY \\(job_id, job_type\\)\\s+REFERENCES job\\s*\\(id, job_type\\)`),
+      );
+    }
+    for (const name of ["pdl", "pdn"]) {
+      expect(code()).toMatch(
+        new RegExp(
+          `${name}_po_type_fkey FOREIGN KEY \\(po_id, po_type\\)\\s+REFERENCES purchase_order\\s*\\(id, po_type\\)`,
+        ),
+      );
+    }
 
     /*
      * And both halves of each CHECK pair. The non-linguistic side is `<> 'LINGUISTICS'` rather than
@@ -3579,30 +3343,37 @@ describe("the 업무 구분 migration", () => {
      * must be storable without a schema change. An allow-list here would reject it, from a
      * constraint nobody would think to look at.
      */
-    expect(code()).toContain("jdl_is_linguistic CHECK (job_type = 'LINGUISTICS')");
-    expect(code()).toContain("jdn_is_not_linguistic CHECK (job_type <> 'LINGUISTICS')");
-    expect(code()).toContain("pdl_is_linguistic CHECK (po_type = 'LINGUISTICS')");
-    expect(code()).toContain("pdn_is_not_linguistic CHECK (po_type <> 'LINGUISTICS')");
-    expect(code()).not.toMatch(/CHECK \((job|po)_type IN \(/);
+    expect(code()).toMatch(/jdl_is_linguistic CHECK \(+job_type = 'LINGUISTICS'/);
+    expect(code()).toMatch(/jdn_is_not_linguistic CHECK \(+job_type <> 'LINGUISTICS'/);
+    expect(code()).toMatch(/pdl_is_linguistic CHECK \(+po_type = 'LINGUISTICS'/);
+    expect(code()).toMatch(/pdn_is_not_linguistic CHECK \(+po_type <> 'LINGUISTICS'/);
+    expect(code()).not.toMatch(/CHECK \(+(job|po)_type IN \(/);
   });
 
-  test("nothing in 011 requires a detail row to exist", () => {
+  test("nothing requires a detail row to exist", () => {
     /*
-     * "Constraints forbid; they never require" - the rule this file's header states and the one
-     * worth a test, because the natural next edit is a NOT NULL on `job_slang` or a trigger that
-     * inserts a detail row for every job.
+     * "Constraints forbid; they never require" - the rule db/011's header stated and the one worth
+     * a test, because the natural next edit is a NOT NULL on `job_slang` or a trigger that inserts
+     * a detail row for every job.
      *
      * Jobs with both languages blank exist by the thousand. That is exactly why the report carries
      * '?' sentinels and why the console renders the language pickers with no `required`. A
      * constraint demanding a detail row, or a non-null language inside one, would make those
      * thousands of rows unsaveable - discovered one at a time, by whoever next edited one.
      */
-    expect(code()).toMatch(/job_slang text REFERENCES/);
-    expect(code()).toMatch(/job_category text REFERENCES/);
-    expect(code()).not.toMatch(/(job|po)_(slang|elang|category) text NOT NULL/);
-    // No trigger keeps a detail row in step with its parent either: the composite foreign
-    // key and the two CHECKs do that declaratively, which is why they are asserted above.
-    expect(code()).not.toMatch(/CREATE (OR REPLACE )?TRIGGER/i);
+    // `\s+` because the column lists are padded so that the types line up.
+    expect(code()).toMatch(/job_slang\s+text REFERENCES/);
+    expect(code()).toMatch(/job_category\s+text REFERENCES/);
+    expect(code()).not.toMatch(/(job|po)_(slang|elang|category)\s+text NOT NULL/);
+    /*
+     * No trigger keeps a detail row in step with its parent either: the composite foreign key and
+     * the two CHECKs do that declaratively, which is why they are asserted above. Asked of the
+     * detail tables by name - the schema does have three triggers, all on the 선결제 tables, and a
+     * blanket "no triggers" assertion would have become a claim about those instead.
+     */
+    expect(code()).not.toMatch(
+      /CREATE (OR REPLACE )?TRIGGER[^;]*ON (job_detail|po_detail)_(non_)?linguistic/i,
+    );
   });
 
   test("the detail rows are part of their parent, so they cascade", () => {
@@ -3622,37 +3393,39 @@ describe("the 업무 구분 migration", () => {
     ]) {
       expect(code()).toMatch(
         new RegExp(
-          `CREATE TABLE IF NOT EXISTS ${table!} \\(\\s+${key!}\\s+bigint PRIMARY KEY REFERENCES ${parent!} \\(id\\) ON DELETE CASCADE`,
+          `CREATE TABLE ${table!} \\(\\s+${key!}\\s+bigint PRIMARY KEY REFERENCES ${parent!} \\(id\\) ON DELETE CASCADE`,
         ),
       );
     }
     // On the composite FKs too, or a hard delete of a job would be blocked by the constraint that
     // was supposed to be about types.
-    expect(code().match(/REFERENCES (job|purchase_order) \(id, (job|po)_type\) ON DELETE CASCADE/g))
-      .toHaveLength(4);
+    expect(
+      code().match(/REFERENCES (job|purchase_order)\s*\(id, (job|po)_type\) ON DELETE CASCADE/g),
+    ).toHaveLength(4);
   });
 
-  test("every drop in the pinning block precedes every add", () => {
+  test("the UNIQUE a composite key references is declared before the key", () => {
     /*
-     * A defect this test was written for, which fails on the SECOND run of the file and not the
-     * first - the worst possible time to find out.
+     * This replaces a test about drop ordering inside db/011's re-runnable pinning block, which the
+     * squash removed along with the block: 001 is not re-runnable, so there is nothing to drop.
+     * What survives is the dependency the block existed to respect - the four composite foreign
+     * keys reference the two UNIQUE constraints, so a file that declares a key before the UNIQUE it
+     * points at stops on `there is no unique constraint matching given keys`.
      *
-     * The four composite foreign keys depend on the two UNIQUE constraints they reference. So a
-     * `DROP CONSTRAINT job_id_type_key` while `jdl_job_type_fkey` still exists fails with "cannot
-     * drop constraint ... because other objects depend on it". On a fresh database there is nothing
-     * to drop and the order is invisible; on a re-run it stops the file halfway, between the new
-     * tables and the backfill.
+     * Both are inline in the CREATE TABLE now, and `job` and `purchase_order` are created before
+     * their detail tables, so this is an assertion about statement order in the file.
      */
-    const lines = code().split("\n");
-    const lastDrop = lines.reduce(
-      (at, line, i) => (/DROP CONSTRAINT IF EXISTS (jdl|jdn|pdl|pdn)_/.test(line) ? i : at),
-      -1,
-    );
-    const firstUniqueDrop = lines.findIndex((line) =>
-      /DROP CONSTRAINT IF EXISTS (job|po)_id_type_key/.test(line),
-    );
-    expect(lastDrop).toBeGreaterThan(-1);
-    expect(firstUniqueDrop).toBeGreaterThan(lastDrop);
+    const schema = sqlCode("001_schemas.sql");
+    for (const [unique, keys] of [
+      ["CONSTRAINT job_id_type_key UNIQUE (id, job_type)", ["jdl_job_type_fkey", "jdn_job_type_fkey"]],
+      ["CONSTRAINT po_id_type_key UNIQUE (id, po_type)", ["pdl_po_type_fkey", "pdn_po_type_fkey"]],
+    ] as const) {
+      const at = schema.indexOf(unique);
+      expect(at).toBeGreaterThan(-1);
+      for (const key of keys) {
+        expect(schema.indexOf(key)).toBeGreaterThan(at);
+      }
+    }
   });
 
   test("the two new code domains are seeded with the codes the application reads by name", () => {
@@ -3670,7 +3443,7 @@ describe("the 업무 구분 migration", () => {
       expect(code()).toContain(domain);
     }
     for (const child of ["'LINGUISTICS'", "'MICE'", "'IMC'"]) {
-      expect(code()).toMatch(new RegExp(`${child},[^\\n]*'JOBTYPE'`));
+      expect(code()).toMatch(new RegExp(`${child}\\s*,[^\\n]*'JOBTYPE'`));
     }
     for (const child of [
       "'online_marketing'",
@@ -3678,7 +3451,7 @@ describe("the 업무 구분 migration", () => {
       "'online_offline_marketing'",
       "'event_ceremony_management'",
     ]) {
-      expect(code()).toMatch(new RegExp(`${child},[^\\n]*'JOBCAT'`));
+      expect(code()).toMatch(new RegExp(`${child}\\s*,[^\\n]*'JOBCAT'`));
     }
     // One shared category list, with no type-to-category allow-list anywhere: an IMC engagement can
     // be a 행사운영 and a MICE engagement can be 온라인홍보. A second JOBCAT-shaped domain per type
@@ -3700,7 +3473,7 @@ describe("the 업무 구분 migration", () => {
 });
 
 describe("the pricing-model split", () => {
-  /** db/012_job_pricing.sql, comments stripped - same reason as 011's. */
+  /** The three install files, comments stripped - same reason as the 업무 구분 block's. */
   const code = () => sqlAll();
 
   test("the derivation moves to the linguistic detail tables and nothing else does", () => {
@@ -3713,28 +3486,53 @@ describe("the pricing-model split", () => {
      * unit price - which produced a row indistinguishable from a one-word translation and counted
      * that fake pair in the 언어쌍별 report.
      *
-     * Asserted as the exact SET of added columns, not as nine separate presences, so a tenth has to
-     * be justified here. In particular `job_price_sum` appearing in this list would be the mistake
-     * this file exists to avoid.
+     * Asserted as the exact SET of columns, not as nine separate presences, so a tenth has to be
+     * justified here. In particular `job_price_sum` appearing in these tables would be the mistake
+     * db/012 existed to avoid.
+     *
+     * db/012 ADDed them, and the test asked about the ADD list; 001 declares them, so the test asks
+     * about the two CREATE TABLE statements. The set is the same either way, which is the point.
      */
-    const added = [...code().matchAll(/ADD COLUMN IF NOT EXISTS (\w+)/g)].map((m) => m[1]!);
-    expect([...added].sort()).toEqual([
+    const columnsOf = (table: string): string[] => {
+      const body = new RegExp(`CREATE TABLE ${table} \\(([\\s\\S]*?)\\n\\);`).exec(sqlCode("001_schemas.sql"));
+      expect(body).not.toBeNull();
+      return [...body![1]!.matchAll(/^\s{2}(\w+)\s+\S/gm)]
+        .map((m) => m[1]!)
+        .filter((c) => c !== "CONSTRAINT");
+    };
+    const derived = [
+      ...columnsOf("job_detail_linguistic").filter((c) => !["job_id", "job_type"].includes(c)),
+      ...columnsOf("po_detail_linguistic").filter((c) => !["po_id", "po_type"].includes(c)),
+    ];
+    expect([...derived].sort()).toEqual([
+      "job_basis",
+      "job_elang",
       "job_price",
       "job_price_dis",
+      "job_price_mode",
       "job_price_sel",
+      "job_raw_volume",
+      "job_slang",
       "job_volume",
+      "po_elang",
       "po_price",
       "po_price_sel",
+      "po_slang",
       "po_unit_code",
       "po_volume",
       "unit_code",
     ]);
 
-    // Onto the LINGUISTIC tables only. The non-linguistic tables gain nothing, because "total only"
-    // means there is no derivation to record - the two totals on the parent are the whole answer.
-    expect(code()).toMatch(/ALTER TABLE job_detail_linguistic\s+ADD COLUMN IF NOT EXISTS/);
-    expect(code()).toMatch(/ALTER TABLE po_detail_linguistic\s+ADD COLUMN IF NOT EXISTS/);
-    expect(code()).not.toMatch(/ALTER TABLE (job|po)_detail_non_linguistic\s+ADD COLUMN/);
+    /*
+     * Onto the LINGUISTIC tables only. The non-linguistic tables gain nothing, because "total only"
+     * means there is no derivation to record - the two totals on the parent are the whole answer.
+     * They hold the 업무 유형 and the category instead, and nothing about money.
+     */
+    for (const table of ["job_detail_non_linguistic", "po_detail_non_linguistic"]) {
+      expect(columnsOf(table)).not.toContain("job_price");
+      expect(columnsOf(table)).not.toContain("po_price");
+      expect(columnsOf(table).filter((c) => /price|volume|unit_code|basis/.test(c))).toEqual([]);
+    }
   });
 
   test("the four amount columns are not moved, and not mentioned as being moved", () => {
@@ -4850,12 +4648,13 @@ describe("the 분야 / 세부 분야 split", () => {
      * in both domains at once. A DELETE or an UPDATE of `code_parent` here would empty three other
      * dropdowns and leave their stored values rendering as '(등록되지 않은 값)'.
      */
-    expect(code()).toMatch(/'PRJCAT',[^\n]*NULL,\s*8/);
+    // `\s*,` because the seed block pads the columns so that the Korean labels line up.
+    expect(code()).toMatch(/'PRJCAT'\s*,[^\n]*NULL,\s*8/);
     expect(code()).not.toMatch(/DELETE\s+FROM\s+sys_code/i);
     expect(code()).not.toMatch(/UPDATE\s+sys_code/i);
     // Re-runnable, like every other seed in db/.
     // Guarded like every other sys_code insert; the count is asserted once, above.
-    expect(code()).toMatch(/'PRJCAT',[\s\S]{0,400}ON CONFLICT \(code\) DO NOTHING/);
+    expect(code()).toMatch(/'PRJCAT'\s*,[\s\S]{0,2000}ON CONFLICT \(code\) DO NOTHING/);
   });
 
   test("the two dropdowns read the two different domains", () => {
@@ -6510,8 +6309,8 @@ describe("the handover mail", () => {
       "utf8",
     );
     expect(appConfig).toContain('"lambdas/common"');
-    expect(() => lambdaSource("handover/HiworksClient.ts")).not.toThrow();
-    expect(tsCode("handover/NeotmsHandoverManager.ts")).toContain('from "./HiworksClient.js"');
+    expect(() => lambdaSource("hiworks/HiworksClient.ts")).not.toThrow();
+    expect(tsCode("handover/NeotmsHandoverManager.ts")).toContain('from "../hiworks/HiworksClient.js"');
   });
 });
 
@@ -6824,13 +6623,17 @@ describe("attributes, row scope and the navigation rail", () => {
      * not the CHECK fails at 23514 when an administrator grants it - on the 사용자 관리 screen,
      * naming a constraint. A name in the CHECK but not the code is a value nothing can produce
      * and nothing can label.
+     *
+     * One CHECK, in 001. db/010_attributes_and_scope.sql carried a second copy for a database that
+     * already existed, and this loop ran over both; the squash left one, so the last assertion is
+     * that a second has not come back.
      */
-    for (const file of ["001_schemas.sql", "010_attributes_and_scope.sql"]) {
-      const check = /CHECK \(attribute IN \(([\s\S]*?)\)\)/.exec(sql(file));
-      expect(check).not.toBeNull();
-      const listed = [...check![1]!.matchAll(/'(NEOTMS_USER_ATTRIBUTE_[A-Z_]+)'/g)].map((m) => m[1]!);
-      expect(listed.sort()).toEqual([...NEOTMS_USER_ATTRIBUTES].sort());
-    }
+    // `\(+` because the catalogue wraps the predicate in its own parentheses.
+    const check = /CHECK \(+attribute IN \(([\s\S]*?)\)\)/.exec(sql("001_schemas.sql"));
+    expect(check).not.toBeNull();
+    const listed = [...check![1]!.matchAll(/'(NEOTMS_USER_ATTRIBUTE_[A-Z_]+)'/g)].map((m) => m[1]!);
+    expect(listed.sort()).toEqual([...NEOTMS_USER_ATTRIBUTES].sort());
+    expect(sql("001_schemas.sql").match(/CHECK \(+attribute IN \(/g)).toHaveLength(1);
   });
 
   test("row-level scope is off, and off in one place", () => {

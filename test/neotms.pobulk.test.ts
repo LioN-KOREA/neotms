@@ -1,14 +1,16 @@
 // 번역 PO 일괄등록 시트 (팀장님 2026-12-17)
 import { BULK_COL, bulkSum, completeText, matchOption, readBulkPo, type BulkLookups } from "../frontend/src/features/purchaseorders/poBulkModel";
+import { UNIT_CODE_WORD, WORK_CODE_TRANSLATION } from "../frontend/src/apis/neotms.codes";
 
 const o = (label: string, value: string, alt: string[] = []) => ({ label, value, alt });
 const lk: BulkLookups = {
   jobs: [o("홍보물 번역 (JOB-1)", "job1", ["JOB-1"])],
   translators: [o("김번역", "t1", ["TRN-1"]), o("김감수", "t2", ["TRN-2"]), o("이중복", "t3"), o("이중복", "t4")],
-  works: [o("번역", "번역"), o("감수", "감수"), o("PE", "PE")],
+  // 이름은 라벨, 저장되는 값은 코드. 유지보수 화면에서 이름을 고쳐도 PO 는 같은 코드를 가리킨다.
+  works: [o("번역", WORK_CODE_TRANSLATION), o("감수", "WORK_000001"), o("PE", "WORK_000008")],
   types: [o("언어 및 통번역", "LINGUISTICS"), o("IMC", "IMC")],
   langs: [o("한국어", "ko"), o("영어", "en")],
-  units: [o("단어", "단어"), o("시간", "시간")],
+  units: [o("단어수", UNIT_CODE_WORD), o("시간", "UNIT_000005")],
   coins: [o("KRW 원", "KRW"), o("USD 달러", "USD")],
 };
 const row = (p: Record<number, string>) => ({ cells: Array.from({ length: 11 }, (_, i) => p[i] ?? "") });
@@ -26,7 +28,7 @@ describe("PO bulk sheet", () => {
   it("reads a row with defaults", () => {
     const { lines, bad } = readBulkPo([row({ [BULK_COL.job]: "JOB-1", [BULK_COL.translator]: "김번역", [BULK_COL.volume]: "100", [BULK_COL.price]: "10" })], lk);
     expect(bad.size).toBe(0);
-    expect(lines[0]).toMatchObject({ jobId: "job1", translatorId: "t1", workCode: "번역", unitCode: "단어", coin: "KRW", sum: "1000" });
+    expect(lines[0]).toMatchObject({ jobId: "job1", translatorId: "t1", workCode: WORK_CODE_TRANSLATION, unitCode: UNIT_CODE_WORD, coin: "KRW", sum: "1000" });
   });
   it("rejects an empty translator, ambiguous names and bad numbers; skips blank rows", () => {
     const base = { [BULK_COL.job]: "JOB-1" };

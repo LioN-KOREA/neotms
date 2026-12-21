@@ -217,12 +217,12 @@ describe("번역가 등록 창 — the fields the legacy form actually has", () 
     expect(codes).toContain("WORKC: WORKCON_CODES");
   });
 
-  test("the WORKC codes in the console match the ones db/053 seeds", () => {
+  test("the WORKC codes in the console match the ones the seed writes", () => {
     /*
      * `tran_work_con` is a foreign key to sys_code. A console offering a value the seed does not
      * contain produces a constraint violation naming a column the user has never heard of.
      */
-    const seed = read("db", "053_translator_legacy_fields.sql");
+    const seed = read("db", "002_initial_seeding.sql");
     const codes = read("frontend", "src", "apis", "neotms.codes.ts");
     const block = /export const WORKCON_CODES[\s\S]*?\n\]/.exec(codes)?.[0] ?? "";
     expect(block).toBeTruthy();
@@ -239,9 +239,18 @@ describe("번역가 등록 창 — the fields the legacy form actually has", () 
       ["WORKC_000003", "번역업체"],
     ]);
     for (const [code, label] of pairs) {
-      expect(seed).toContain(`('${code}',  '${label}',`);
+      // `\s*,` because the seed block pads the columns so that the Korean labels line up.
+      expect(seed).toMatch(new RegExp(`\\('${code}'\\s*,\\s*'${label}'\\s*,`));
     }
-    expect(seed).toContain("'WORKC'");
+    /*
+     * And parented onto the domain the console filters by. The CSV codes the domain row
+     * `WORKC_000000` and parents these three onto THAT; seeded verbatim, `CODE_DOMAIN.WORKC`
+     * matches nothing and 근무형태 comes up empty with no error anywhere. The seed renames the 22
+     * domain rows for exactly this reason - see its sys_code header.
+     */
+    for (const [code] of pairs) {
+      expect(seed).toMatch(new RegExp(`\\('${code}'[^\\n]*'WORKC'`));
+    }
   });
 
   test("계산방법 offers the two legacy values and still keeps an unknown one", () => {

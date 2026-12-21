@@ -222,8 +222,10 @@ describe("console and lambda can ship apart", () => {
   });
 });
 
-describe("db/056 — the Taijia weights move into the table", () => {
-  const sql = () => read("db", "056_taijia_cat_weights.sql");
+describe("the Taijia weights move into the table", () => {
+  // An ETL-time data step, not schema: it is named by what it does rather than by a number,
+  // because production has no translators to match until the LKTMS load has run.
+  const sql = () => read("db", "etl_taijia_cat_weights.sql");
 
   test("it seeds exactly the weights the code had", () => {
     /*
