@@ -70,7 +70,7 @@ export interface InvoiceSplit {
     unlinkedTranslator: number
     /** 아직 승인되지 않은 PO. */
     notInvoiceable: number
-    /** 이미 다른 인보이스에 올라간 PO — 두 번 청구될 뻔한 것들이다. */
+    /** (2026-12-21 부터 쓰지 않음 — 이미 인보이스가 있는 PO 도 담는다. 호환을 위해 필드만 남김.) */
     alreadyInvoiced: number
   }
 }
@@ -100,10 +100,7 @@ export function splitForInvoice(
       else skipped.noTranslator += 1
       continue
     }
-    if (row.invoiceTranslatorId) {
-      skipped.alreadyInvoiced += 1
-      continue
-    }
+    /* 이미 인보이스가 있는 PO 도 다시 담는다 — 같은 PO 를 여러 인보이스에 넣을 수 있다 (팀장님 2026-12-21, db/004). `alreadyInvoiced` 는 이제 늘 0 이다. */
     if (!options.assumeInvoiceable && !row.poApproved) {
       skipped.notInvoiceable += 1
       continue

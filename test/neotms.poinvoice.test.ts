@@ -77,9 +77,10 @@ describe("인보이스 발행 — splitting a selection", () => {
       po({ id: "a" }),
       po({ id: "b", invoiceTranslatorId: "inv-9" }),
     ]);
-    expect(skipped.alreadyInvoiced).toBe(1);
+    /* 팀장님 2026-12-21 (db/004): 이미 인보이스가 있는 PO 도 다시 담는다 — 같은 PO 를 여러 인보이스에 넣을 수 있다. */
+    expect(skipped.alreadyInvoiced).toBe(0);
     expect(groups).toHaveLength(1);
-    expect(groups[0]!.rows.map((r) => (r as { id: string }).id)).toEqual(["a"]);
+    expect(groups[0]!.rows.map((r) => (r as { id: string }).id)).toEqual(["a", "b"]);
   });
 
   test("a PO with no translator, or not yet approved, is left out", () => {
@@ -148,12 +149,9 @@ describe("인보이스 발행 — splitting a selection", () => {
     expect(splitForInvoice(stale).groups).toHaveLength(0);
     expect(splitForInvoice(stale, { assumeInvoiceable: true }).groups).toHaveLength(1);
 
-    /* It does NOT relax the other two rules: those are about the data, not about timing. */
-    expect(
-      splitForInvoice([po({ invoiceTranslatorId: "inv-1" }), po({ translatorId: null })], {
-        assumeInvoiceable: true,
-      }).groups,
-    ).toHaveLength(0);
+    /* It does NOT relax the translator rule (data, not timing). An already-invoiced PO is allowed since db/004. */
+    expect(splitForInvoice([po({ translatorId: null })], { assumeInvoiceable: true }).groups).toHaveLength(0);
+    expect(splitForInvoice([po({ invoiceTranslatorId: "inv-1" })], { assumeInvoiceable: true }).groups).toHaveLength(1);
   });
 });
 

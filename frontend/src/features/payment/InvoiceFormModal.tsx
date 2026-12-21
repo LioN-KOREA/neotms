@@ -8,8 +8,6 @@ import {
   codeOptions,
   COIN_CODES,
   INVOICE_STATES,
-  MONEY_STATE_UNPAID,
-  MONEY_STATES,
 } from '@/apis/neotms.codes'
 import type { InvoiceInput, InvoiceRow, PurchaseOrderRow } from '@/apis/neotms.types'
 import { Amount } from '@/shared/ui/Amount'
@@ -117,7 +115,6 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
     invTax: invoice?.invTax ?? '',
     invMoPday: toDateInputValue(invoice?.invMoPday),
     invState: invoice?.invState ?? '발행',
-    invMoState: invoice?.invMoState ?? MONEY_STATE_UNPAID,
     invMoGubun: invoice?.invMoGubun ?? '',
     invMoDay: toDateInputValue(invoice?.invMoDay),
     invMoSum: invoice?.invMoSum ?? '',
@@ -147,7 +144,8 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
    * 미청구 PO 전부**이고, 그 목록은 이 화면에서 아무 의미가 없다.
    */
   const addableQuery = usePurchaseOrders(
-    { limit: PO_PAGE, translatorId: translator?.id, uninvoiced: 'true' },
+    /* 이미 다른 인보이스에 올라간 PO 도 담을 수 있다 — 같은 PO 를 여러 인보이스에 넣는다 (팀장님 2026-12-21, db/004). 그래서 `uninvoiced` 로 거르지 않는다. */
+    { limit: PO_PAGE, translatorId: translator?.id },
     !!translator,
   )
   const currentQuery = usePurchaseOrders(
@@ -234,7 +232,6 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
       invTax: toDecimalInput(form.invTax),
       invMoPday: form.invMoPday || null,
       invState: form.invState.trim() || null,
-      invMoState: form.invMoState.trim() || null,
       invMoGubun: form.invMoGubun.trim() || null,
       invMoDay: form.invMoDay || null,
       invMoSum: toDecimalInput(form.invMoSum),
@@ -276,7 +273,7 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
       invSum: toDecimalInput(form.invSum) ?? null,
       invTax: toDecimalInput(form.invTax) ?? null,
       invMoPday: form.invMoPday || null,
-      invMoState: form.invMoState.trim() || null,
+      invMoState: invoice?.invMoState ?? null,
       invMoGubun: form.invMoGubun.trim() || null,
       invMoDay: form.invMoDay || null,
       invMoSum: toDecimalInput(form.invMoSum) ?? null,
@@ -451,26 +448,7 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
             ))}
           </select>
         </div>
-
-        <div className={ui.field}>
-          <label className={ui.label} htmlFor="inv-mo-state">
-            지급
-          </label>
-          <select id="inv-mo-state" className={ui.select} value={form.invMoState} onChange={(e) => set('invMoState', e.target.value)}>
-            <option value="">선택 없음</option>
-            {codeOptions(MONEY_STATES, form.invMoState).map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-          {/*
-           * 이 값은 인보이스 한 장의 지급 상태이고, PO 각각의 `po_money_state` 와 **별개다.**
-           * 한 인보이스에 묶인 PO들이 서로 다른 시점에 정산될 수 있으므로(그래서 두 칸이다),
-           * PO 쪽은 목록의 '정산' 에서 따로 적는다.
-           */}
-          <span className={ui.hint}>인보이스 전체의 지급 상태입니다. PO별 정산은 승인·정산 탭에서 적습니다.</span>
-        </div>
+        {/* 지급 상태는 고르지 않는다 — 인보이스에 묶인 PO 들의 정산 상태로 자동 정해진다 (팀장님 2026-12-21: 모두 정산완료 = 정산완료 · 하나라도 정산/부분정산 = 부분정산 · 아니면 미정산). */}
       </div>
 
       {/* ---------------------------------------------------------------- */}

@@ -153,7 +153,7 @@ const invoiceColumns = (q: string): string => `
   ${q}.inv_sum        AS inv_sum,
   ${q}.inv_tax        AS inv_tax,
   ${q}.inv_mo_pday    AS inv_mo_pday,
-  ${q}.inv_mo_state   AS inv_mo_state,
+  ${invMoneyStateSql(q)} AS inv_mo_state,
   ${q}.inv_mo_gubun   AS inv_mo_gubun,
   ${q}.inv_mo_day     AS inv_mo_day,
   ${q}.inv_mo_sum     AS inv_mo_sum,
@@ -161,12 +161,12 @@ const invoiceColumns = (q: string): string => `
   ${q}.inv_state      AS inv_state,
   ${q}.created_at     AS created_at,
   ${q}.updated_at     AS updated_at,
-  (SELECT count(*) FROM purchase_order po
-    WHERE po.invoice_translator_id = ${q}.id AND po.deleted = false) AS po_count,
-  (SELECT sum(po.po_price_sum) FROM purchase_order po
-    WHERE po.invoice_translator_id = ${q}.id AND po.deleted = false) AS po_sum,
-  (SELECT sum(po.po_price_ksum) FROM purchase_order po
-    WHERE po.invoice_translator_id = ${q}.id AND po.deleted = false) AS po_ksum,
+  (SELECT count(*) FROM invoice_po ip JOIN purchase_order po ON po.id = ip.po_id
+    WHERE ip.invoice_id = ${q}.id AND po.deleted = false) AS po_count,
+  (SELECT sum(po.po_price_sum) FROM invoice_po ip JOIN purchase_order po ON po.id = ip.po_id
+    WHERE ip.invoice_id = ${q}.id AND po.deleted = false) AS po_sum,
+  (SELECT sum(po.po_price_ksum) FROM invoice_po ip JOIN purchase_order po ON po.id = ip.po_id
+    WHERE ip.invoice_id = ${q}.id AND po.deleted = false) AS po_ksum,
   /*
    * Contact details for the printed LIST OF INVOICE.
    *
@@ -223,6 +223,30 @@ export const toInvoiceRow = (row: SqlRow): InvoiceRow => ({
 /* -------------------------------------------------------------------------- */
 
 /**
+ * An invoice's payment state, DERIVED from the POs on it (팀장님 2026-12-21, db/004 `invoice_po`):
+ *
+ *   - every PO fully settled                       -> 정산완료
+ *   - some PO settled or partly settled            -> 부분정산
+ *   - no PO settled or partly settled              -> 미정산
+ *
+ * A PO's own state is the source of truth for money (`po_money_state`), so the invoice never stores
+ * a competing answer: this is computed at read time, in both the SELECT list and the `moneyState`
+ * filter, so a PO being settled changes its invoices at once. An invoice with no PO (legacy) falls
+ * back to the stored `inv_mo_state`.
+ */
+export const invMoneyStateSql = (q: string): string => `COALESCE(
+    (SELECT CASE
+              WHEN count(*) = 0 THEN NULL
+              WHEN bool_and(COALESCE(po.po_money_state, '') = '정산완료') THEN '정산완료'
+              WHEN bool_or(COALESCE(po.po_money_state, '') IN ('정산완료', '부분정산')) THEN '부분정산'
+              ELSE '미정산'
+            END
+       FROM invoice_po ip
+       JOIN purchase_order po ON po.id = ip.po_id AND po.deleted = false
+      WHERE ip.invoice_id = ${q}.id),
+    ${q}.inv_mo_state)`;
+
+/**
  * `paid` sorts by the date the money actually moved, which is NULL for everything unpaid - so
  * `orderByClause` puts those last. That is the right way round for a payables screen read
  * newest-first, but it is worth knowing it is not the same list as "what is outstanding": use the
@@ -256,7 +280,7 @@ const INVOICE_FILTERS = {
   /** The invoice document's own lifecycle, `inv_state`. Not the PO's `po_state`. */
   invState: { column: "it.inv_state", kind: "text" },
   /** `inv_mo_state` - whether THIS DOCUMENT has been paid. Unconstrained legacy text. */
-  moneyState: { column: "it.inv_mo_state", kind: "text" },
+  moneyState: { column: invMoneyStateSql("it"), kind: "text" },
 } as const satisfies Record<string, FilterSpec>;
 
 export type InvoiceFilters = Partial<Record<keyof typeof INVOICE_FILTERS, string>> & {
@@ -299,9 +323,10 @@ const invoiceScopeClause = (caller: NeotmsCaller): SqlClause => {
         OR EXISTS (
              SELECT 1
                FROM purchase_order po
+               JOIN invoice_po ip ON ip.po_id = po.id
                JOIN job j ON j.id = po.job_id AND j.deleted = false
                JOIN project p ON p.id = j.project_id AND p.deleted = false
-              WHERE po.invoice_translator_id = it.id
+              WHERE ip.invoice_id = it.id
                 AND po.deleted = false
              ${po.fragment}
            )

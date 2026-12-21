@@ -81,8 +81,7 @@ class LinesRefused extends Error {
 /** The one sentence all four assignment refusals share. See `createInvoice`. */
 const LINES_REFUSED_MESSAGE =
   "선택한 발주 중 일부를 이 인보이스에 연결할 수 없습니다. " +
-  "해당 발주가 이 번역가의 것이 아니거나, 아직 납품되지 않았거나, " +
-  "이미 다른 인보이스에 포함되어 있을 수 있습니다.";
+  "해당 발주가 이 번역가의 것이 아니거나, 아직 승인되지 않았거나, 볼 수 있는 범위 밖일 수 있습니다.";
 
 function readFilters(request: RequestData): InvoiceFilters {
   const read = (key: string): string | undefined => {

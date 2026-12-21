@@ -504,11 +504,15 @@ const PO_FILTERS = {
   poCategory: { column: "pdn.po_category", kind: "text" },
   customerId: { column: "p.customer_id", kind: "id" },
   corpId: { column: "p.corp_id", kind: "id" },
-  /** Which invoice a PO is billed on. How the printed LIST OF INVOICE gets its lines. */
-  invoiceTranslatorId: { column: "po.invoice_translator_id", kind: "id" },
 } as const satisfies Record<string, FilterSpec>;
 
 export type PoFilters = Partial<Record<keyof typeof PO_FILTERS, string>> & {
+  /**
+   * Which invoice a PO is billed on - how the printed LIST OF INVOICE gets its lines. Not a
+   * `PO_FILTERS` entry since db/004: a PO can be on several invoices, so membership is read from
+   * `invoice_po` rather than from the single `invoice_translator_id` column.
+   */
+  invoiceTranslatorId?: string;
   dueFrom?: string;
   dueTo?: string;
   /** Settlement date range. The accounts screen's primary filter. */
@@ -596,6 +600,16 @@ const PO_FIELD_SEARCH: Record<string, string> = {
 export const fieldSearchClause = (field: string | undefined, term: string | undefined): SqlClause =>
   fieldSearchClauseFor(PO_FIELD_SEARCH, field, term);
 
+/** `AND EXISTS ...` - the PO is on the given invoice (db/004 `invoice_po`). See `PoFilters.invoiceTranslatorId`. */
+const onInvoiceClause = (invoiceId: string | undefined): SqlClause =>
+  invoiceId
+    ? {
+        fragment:
+          "AND EXISTS (SELECT 1 FROM invoice_po ip WHERE ip.po_id = po.id AND ip.invoice_id = :f_on_invoice)",
+        parameters: [param("f_on_invoice", invoiceId, "id")],
+      }
+    : EMPTY_CLAUSE;
+
 /** `AND po.invoice_translator_id IS NULL` when asked. See `PoFilters.uninvoiced`. */
 const uninvoicedClause = (value: string | undefined): SqlClause =>
   value === "true"
@@ -661,6 +675,7 @@ export const PoListOps: (
     approvedClause(filters.approved),
     moneyStatesClause(filters.moneyStates),
     uninvoicedClause(filters.uninvoiced),
+    onInvoiceClause(filters.invoiceTranslatorId),
   );
   const limit = limitClause(query);
   return {
@@ -974,24 +989,44 @@ export const PoInvoiceAssignOps: (
 ) => SqlOps<number> = (caller, invoiceId, invoiceCode, translatorId, poIds) => {
   const scope = scopeClauseForOne(caller, PO_SCOPE_COLUMNS);
   return {
+    /*
+     * db/004: a PO may be on SEVERAL invoices, so a PO already on another invoice is no longer
+     * refused. Membership goes into `invoice_po`; `invoice_translator_id` / `inv_code` keep the most
+     * recent invoice as a display copy. `ok` is the set that passes the four tests (translator,
+     * approved, not deleted, in scope); the count returned is the size of that set, so a short count
+     * still means "some PO was refused" and aborts the request.
+     */
     sql: `
-      UPDATE purchase_order po
-         SET invoice_translator_id = :invoice_id,
-             inv_code   = :invoice_code,
-             inv_dt     = now(),
-             updated_at = now()
-        FROM job j, project p
-       WHERE po.id = ANY(:po_ids)
-         AND po.deleted = false
-         AND po.translator_id = :translator_id
-         AND po.po_approved = true
-         AND (po.invoice_translator_id IS NULL OR po.invoice_translator_id = :invoice_id)
-         AND j.id = po.job_id
-         AND j.deleted = false
-         AND p.id = j.project_id
-         AND p.deleted = false
-      ${scope.fragment}
-      RETURNING po.id AS po_id
+      WITH ok AS (
+        SELECT po.id
+          FROM purchase_order po, job j, project p
+         WHERE po.id = ANY(:po_ids)
+           AND po.deleted = false
+           AND po.translator_id = :translator_id
+           AND po.po_approved = true
+           AND j.id = po.job_id
+           AND j.deleted = false
+           AND p.id = j.project_id
+           AND p.deleted = false
+        ${scope.fragment}
+      ),
+      linked AS (
+        INSERT INTO invoice_po (invoice_id, po_id)
+        SELECT :invoice_id, ok.id FROM ok
+        ON CONFLICT DO NOTHING
+        RETURNING po_id
+      ),
+      latest AS (
+        UPDATE purchase_order po
+           SET invoice_translator_id = :invoice_id,
+               inv_code   = :invoice_code,
+               inv_dt     = now(),
+               updated_at = now()
+          FROM ok
+         WHERE po.id = ok.id
+        RETURNING po.id
+      )
+      SELECT ok.id AS po_id FROM ok
     `,
     parameters: [
       // `ANY(array)` rather than an interpolated `IN` list: one placeholder whatever the length, so
@@ -1020,13 +1055,31 @@ export const PoInvoiceAssignOps: (
  * on this invoice in the first place.
  */
 export const PoInvoiceDetachOps = (invoiceId: string): SqlWriteOps => ({
+  /*
+   * db/004: remove this invoice's links, and for every PO whose display copy pointed at THIS invoice
+   * move the copy to the most recent OTHER invoice it is still on (or clear it). The subselects
+   * exclude `:invoice_id` because they still see the rows the DELETE removes.
+   */
   sql: `
-    UPDATE purchase_order
-       SET invoice_translator_id = NULL,
-           inv_code   = NULL,
-           inv_dt     = NULL,
+    WITH gone AS (
+      DELETE FROM invoice_po WHERE invoice_id = :invoice_id RETURNING po_id
+    )
+    UPDATE purchase_order po
+       SET invoice_translator_id = (
+             SELECT ip.invoice_id FROM invoice_po ip
+              WHERE ip.po_id = po.id AND ip.invoice_id <> :invoice_id
+              ORDER BY ip.created_at DESC, ip.invoice_id DESC LIMIT 1),
+           inv_code = (
+             SELECT it.inv_tran_code FROM invoice_po ip JOIN invoice_translator it ON it.id = ip.invoice_id
+              WHERE ip.po_id = po.id AND ip.invoice_id <> :invoice_id
+              ORDER BY ip.created_at DESC, ip.invoice_id DESC LIMIT 1),
+           inv_dt = (
+             SELECT ip.created_at FROM invoice_po ip
+              WHERE ip.po_id = po.id AND ip.invoice_id <> :invoice_id
+              ORDER BY ip.created_at DESC, ip.invoice_id DESC LIMIT 1),
            updated_at = now()
-     WHERE invoice_translator_id = :invoice_id
+     WHERE po.invoice_translator_id = :invoice_id
+       AND po.id IN (SELECT po_id FROM gone)
   `,
   parameters: [param("invoice_id", invoiceId, "id")],
 });
