@@ -239,6 +239,8 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
    * 제약은 의미가 있다 — 작업을 다른 프로젝트로 옮기는 것은 **매출을 다른 고객사로 옮기는**
    * 일이고, 그건 집계가 이미 나간 뒤에 조용히 할 수 있어서는 안 된다.
    */
+  // 프로젝트를 안 고르고 [저장] 을 누르면 띄우는 안내 (팀장님 2026-12-21)
+  const [needProject, setNeedProject] = useState<string | null>(null)
   const [project, setProject] = useState<PickerOption | null>(
     job
       ? { id: job.projectId, title: job.prjName || job.prjCode || job.projectId, subtitle: job.cusCodeName }
@@ -1289,8 +1291,17 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
           <button
             type="button"
             className={`${ui.btn} ${ui.btnPrimary}`}
-            onClick={() => void onSubmit()}
-            disabled={!canSave}
+            onClick={() => {
+              if (!project) {
+                setNeedProject('프로젝트를 먼저 조회해서 선택해 주세요.')
+                return
+              }
+              void onSubmit()
+            }}
+            // 프로젝트가 없을 때는 눌렀을 때 안내가 떠야 하므로 진짜 disabled 로 막지 않고 흐리게만 보인다.
+            disabled={!canSave && !!project}
+            aria-disabled={!canSave}
+            style={!canSave ? { opacity: 0.5, cursor: 'not-allowed' } : undefined}
           >
             {pending ? '저장 중…' : '저장'}
           </button>
@@ -1298,6 +1309,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
       }
     >
       <ErrorNotice error={createJob.error ?? updateJob.error} />
+      <ErrorNotice error={needProject} onDone={() => setNeedProject(null)} />
 
       {isGroup ? (
         <p className={ui.hint}>
