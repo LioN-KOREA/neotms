@@ -2503,6 +2503,17 @@
 .payActions > .payActionsBulk { grid-column: 2; display: grid; grid-template-columns: 1fr 1fr; gap: 6px; align-items: center; }
 .payBulkCol { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; }
 .payBulkCol > .btn { justify-content: center; white-space: nowrap; min-width: 0; padding-left: 4px; padding-right: 4px; }
+/* PO 승인·정산 화면 (팀장님 2026-12-21) — 네 칸 격자: 윗줄 [인보이스 발행(두 칸)] [조회] [다운로드], 아랫줄 [승인][미승인] [정산][미정산].
+   인보이스 발행 = 승인+미승인 폭, 조회 = 정산 폭, 다운로드 = 미정산 폭. 두 줄 모두 칸 사이 6px 로 같다. */
+.payActions > .payTopPo { grid-column: 2; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.payTopPo > .btn { height: var(--nt-ctl-h); justify-content: center; min-width: 0; }
+.payTopPo > .btnInvoice { grid-column: 1 / span 2; }
+.payTopPo > .btnPrimary { grid-column: 3; }
+.payTopPo > .btnPrimary ~ .btn { grid-column: 4; }
+.payActions > .payBulkPo { grid-column: 2; display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; align-items: center; }
+.payBulkPo > .payBulkCol { gap: 6px; }
+.payBulkPo > .payBulkCol:nth-child(1) { grid-column: 1 / span 2; }
+.payBulkPo > .payBulkCol:nth-child(2) { grid-column: 3 / span 2; }
 
 /* 보내는 계정 — 회색 비활성 입력칸 + 약간 띄운 [직접 입력] 버튼 (팀장님 2026-12-07, StoredAccount) */
 .storedAccount { display: flex; align-items: center; gap: 8px; }

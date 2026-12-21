@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
 import { useProfile, usePurchaseOrders } from '@/apis/queries/neotms.query'
 import {
@@ -201,12 +201,21 @@ function PoListTab() {
     const b = /^\d{4}-\d{2}-\d{2}$/.test(base) ? base : todayKst()
     return { from: dayOfThisMonthKst(first ? 1 : 16, b), to: dayOfThisMonthKst(first ? 15 : 'last', b) }
   }
+  /* 반달 단추를 누르면 짝(1일↔15일, 16일↔말일)을 두 칸 모두 잠깐 같은 색으로 — 업무 > PO 화면과 같다 (팀장님 2026-12-21). 새로 누를 때마다 시간을 다시 잰다. */
+  const [flash, setFlash] = useState<{ first: boolean } | null>(null)
+  useEffect(() => {
+    if (!flash) return
+    const t = window.setTimeout(() => setFlash(null), 800)
+    return () => window.clearTimeout(t)
+  }, [flash])
   const pairTo = (first: boolean) => (v: string) => {
+    setFlash({ first })
     const h = half(first, v)
     setDraft((p) => ({ ...p, to: h.to }))
     return h.from
   }
   const pairFrom = (first: boolean) => (v: string) => {
+    setFlash({ first })
     const h = half(first, v)
     setDraft((p) => ({ ...p, from: h.from }))
     return h.to
@@ -557,8 +566,8 @@ function PoListTab() {
           />
 
           <div className={ui.poDateRange}>
-            <DateField id="pay-from" label="날짜 범위" value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} quick={fromQuick} />
-            <DateField id="pay-to" label="까지" quietLabel value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} quick={toQuick} />
+            <DateField id="pay-from" label="날짜 범위" value={draft.from} onChange={(v) => setDraft((p) => ({ ...p, from: v }))} quick={fromQuick} flash={flash ? (flash.first ? '1일' : '16일') : null} />
+            <DateField id="pay-to" label="까지" quietLabel value={draft.to} onChange={(v) => setDraft((p) => ({ ...p, to: v }))} quick={toQuick} flash={flash ? (flash.first ? '15일' : '말일') : null} />
           </div>
 
           <div className={ui.filterField}>
@@ -626,7 +635,7 @@ function PoListTab() {
           <div className={ui.spacer} />
 
           <div className={ui.payActions}>
-            <div className={ui.payActionsTop}>
+            <div className={`${ui.payActionsTop} ${ui.payTopPo}`}>
               {/* [인보이스 발행] — 조회 왼쪽, 조회와 같은 높이·폭, 색칠 (팀장님 2026-12-18) */}
               {mayIssueInvoice ? (
                 <button type="button" className={`${ui.btn} ${ui.btnInvoice}`} disabled={busy} onClick={() => void onBulkInvoice()} title="고른 PO 로 번역가별 인보이스를 발행합니다">
@@ -648,7 +657,7 @@ function PoListTab() {
             </div>
             {/* 일괄 상태 변경 (팀장님 2026-12-17) — [인보이스 발행] 왼쪽, 승인·미승인은 조회 버튼 폭, 정산·미정산은 다운로드 버튼 폭 */}
             {mayWrite || maySettle ? (
-              <div className={ui.payActionsBulk}>
+              <div className={`${ui.payActionsBulk} ${ui.payBulkPo}`}>
                 <div className={ui.payBulkCol}>
                   {mayWrite ? (
                     <>
@@ -694,6 +703,7 @@ function PoListTab() {
                   />
                 </th>
                 <th>PO 코드</th>
+                <th>법인</th>
                 <th>담당PM</th>
                 <th>번역가</th>
                 <th>프로젝트명</th>
@@ -714,7 +724,7 @@ function PoListTab() {
                 error={posQuery.error}
                 isEmpty={rows.length === 0}
                 emptyText={noMoney ? '지급 상태(미정산·부분정산·정산완료)를 하나 이상 켜 주세요.' : pristine ? '마감일이 오늘 앞뒤 30일 안인 승인된 PO가 없습니다. 날짜 범위나 승인 여부를 바꿔 보세요.' : '조건에 맞는 PO가 없습니다.'}
-                colSpan={13}
+                colSpan={14}
               />
               {rows.map((row) => (
                 <tr key={row.id} className={sel.isSelected(row.id) ? ui.rowSelected : ''}>
@@ -722,6 +732,7 @@ function PoListTab() {
                     <input type="checkbox" aria-label={`${row.poCode} 선택`} checked={sel.isSelected(row.id)} onChange={() => sel.toggle(row.id)} />
                   </td>
                   <td className={ui.cellMono}>{row.poCode}</td>
+                  <td style={{ whiteSpace: 'nowrap' }}>{row.corpName || '-'}</td>
                   <td>{row.poPmName || '-'}</td>
                   <td>{row.poTranName ? row.poTranName : <span className={`${ui.badge} ${ui.badgeWarn}`}>미지정</span>}</td>
                   <td>

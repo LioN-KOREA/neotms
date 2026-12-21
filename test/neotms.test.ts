@@ -6447,10 +6447,22 @@ describe("approving purchase orders in bulk", () => {
     const source = payment();
     const thead = /<thead>([\s\S]*?)<\/thead>/.exec(source)?.[1] ?? "";
     expect(thead).not.toBe("");
-    expect((thead.match(/<th[\s/>]/g) ?? []).length).toBe(13);
-    expect(source).toContain("colSpan={13}");
+    expect((thead.match(/<th[\s/>]/g) ?? []).length).toBe(14);
+    expect(source).toContain("colSpan={14}");
     expect(source).toContain('aria-label="PO 전체 선택"');
     expect(source).toContain("el.indeterminate = sel.someSelected");
+  });
+
+  test("the payment screen: 법인 column after PO code, paired date flash, aligned button grid (팀장님 2026-12-21)", () => {
+    const source = payment();
+    const thead = /<thead>([\s\S]*?)<\/thead>/.exec(source)?.[1] ?? "";
+    expect(thead.indexOf("PO 코드")).toBeLessThan(thead.indexOf("<th>법인</th>"));
+    expect(thead.indexOf("<th>법인</th>")).toBeLessThan(thead.indexOf("담당PM"));
+    expect(source).toContain("row.corpName");
+    expect(source).toContain("flash={flash ? (flash.first ? '1일' : '16일') : null}");
+    expect(source).toContain("flash={flash ? (flash.first ? '15일' : '말일') : null}");
+    expect(source).toContain("ui.payTopPo");
+    expect(source).toContain("ui.payBulkPo");
   });
 
   test("the project screen shows the approval state it now lets you change", () => {

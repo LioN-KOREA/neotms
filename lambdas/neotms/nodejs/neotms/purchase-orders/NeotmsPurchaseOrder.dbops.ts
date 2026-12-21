@@ -107,6 +107,8 @@ export type PurchaseOrderRow = {
   jobName: string | null;
   prjCode: string | null;
   prjName: string | null;
+  /** 프로젝트의 법인 이름 (PO 승인·정산 화면 법인 열, 팀장님 2026-12-21). */
+  corpName: string | null;
   poName: string | null;
   poWorkCode: string | null;
   poCatUse: boolean;
@@ -303,7 +305,8 @@ const PO_PARENT_COLUMNS = `
   j.job_code      AS job_code,
   j.job_name      AS job_name,
   p.prj_code      AS prj_code,
-  p.prj_name      AS prj_name
+  p.prj_name      AS prj_name,
+  (SELECT co.corp_name FROM corp co WHERE co.id = p.corp_id) AS corp_name
 `;
 
 /**
@@ -360,6 +363,7 @@ export const toPurchaseOrderRow = (row: SqlRow): PurchaseOrderRow => ({
   jobName: readText(row, "job_name"),
   prjCode: readText(row, "prj_code"),
   prjName: readText(row, "prj_name"),
+  corpName: readText(row, "corp_name"),
   poName: readText(row, "po_name"),
   poWorkCode: readText(row, "po_work_code"),
   poCatUse: readBool(row, "po_cat_use") ?? false,

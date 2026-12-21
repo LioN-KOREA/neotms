@@ -1457,6 +1457,8 @@ export interface PurchaseOrderRow {
   jobName: string | null
   prjCode: string | null
   prjName: string | null
+  /** 프로젝트의 법인 이름 (PO 승인·정산 화면 법인 열). */
+  corpName?: string | null
   poName: string | null
   poWorkCode: string | null
   /** CAT 분석 사용 여부. */
