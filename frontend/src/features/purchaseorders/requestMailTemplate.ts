@@ -124,14 +124,20 @@ export interface MailFacts {
   logoUrl: string
 }
 
-const workKo = (pos: readonly PurchaseOrderRow[]) => uniq(pos.map((p) => p.poWorkCode?.trim() ?? '')).join('/') || '번역'
+/*
+ * 국문 제목의 작업 종류. 영문 제목(`workEng`)과 달리 **코드를 그대로 이어 붙이고 있었다** —
+ * 번역가에게 "…까지 WORK_000002 요청" 이라는 제목의 메일이 나갔다는 뜻이다. 위 `MailNames` 주석이
+ * 바로 그 사고를 막으려고 적혀 있는데 이 한 줄만 그 길을 비껴갔다.
+ */
+const workKo = (pos: readonly PurchaseOrderRow[], names: MailNames) =>
+  uniq(pos.map((p) => (p.poWorkCode?.trim() ? names.nameKo('WORK', p.poWorkCode.trim()) : ''))).join('/') || '번역'
 
 export function requestMailSubject(lang: MailLang, f: MailFacts, names: MailNames): string {
   const pos = f.pos
   const translator = pos[0]?.poTranName?.trim() || ''
   if (lang === 'ko') {
     const deadlines = uniq(pos.map((p) => deadlineKoShort(p.poEday, p.poEdayTime))).join(', ')
-    return `(라이온코리아) ${translator} 번역가님 - ${deadlines}까지 ${workKo(pos)} 요청 (${f.customer || '-'})`
+    return `(라이온코리아) ${translator} 번역가님 - ${deadlines}까지 ${workKo(pos, names)} 요청 (${f.customer || '-'})`
   }
   const work = uniq(pos.map((p) => (p.poWorkCode?.trim() ? names.workEng(p.poWorkCode.trim()) : ''))).join('/') || 'Translation'
   const pm = f.sender.nameEng?.trim() || f.sender.name?.trim() || ''

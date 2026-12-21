@@ -1,5 +1,5 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { useCodeNames, useProfile, useTranslators } from '@/apis/queries/neotms.query'
+import { useCodeNames, useCodeText, useProfile, useTranslators } from '@/apis/queries/neotms.query'
 import { useDeleteTranslator } from '@/apis/queries/neotms.mutation'
 import { CODE_DOMAIN, codeOptions, COIN_CODES } from '@/apis/neotms.codes'
 import type { TranslatorRow } from '@/apis/neotms.types'
@@ -72,6 +72,19 @@ export function TranslatorsView() {
    * 아니다 — 읽을 수 없는 경고는 없는 경고와 같다.
    */
   const fieldName = useCodeNames(CODE_DOMAIN.FIELD)
+
+  /*
+   * 나머지 코드 칸들 — 사용 프로그램(UPRO) · 근무형태(WORKC) · 지급 기준(GIVE).
+   *
+   * 이 칸들은 코드값을 **그대로 찍고 있었다.** 씨드가 `code='프리랜서'` 로 넣던 동안에는 그게
+   * 멀쩡해 보였고, 코드값을 `<DOMAIN>_0000NN` 으로 바로잡자(팀장님 2026-12-21) 목록에
+   * `UPRO_000003 · WORKC_000001` 이 나타났다. 고친 것은 씨드가 아니라 씨드가 가리고 있던
+   * 결함이다 — 자세한 것은 `codeText` 주석.
+   *
+   * 도메인별 훅을 세 번 부르지 않고 `useCodeText` 하나를 쓴다. 요청은 어차피 같은 하나이지만
+   * (`useCodes`), 행마다 세 개의 클로저가 255행짜리 목록을 각자 훑는 것은 다른 비용이다.
+   */
+  const codeName = useCodeText()
 
   const rows = useMemo(
     () => translatorsQuery.data?.pages.flatMap((p) => p.items) ?? [],
@@ -222,7 +235,7 @@ export function TranslatorsView() {
                 <th>코드</th>
                 <th>번역가명</th>
                 <th>연락처</th>
-                <th>사용 프로그램 · 조건</th>
+                <th>사용 프로그램 · 근무형태</th>
                 <th>가능 분야</th>
                 <th>불가 분야</th>
                 <th>정산</th>
@@ -260,7 +273,9 @@ export function TranslatorsView() {
                     {!row.tranEmail && !row.tranPhone ? '-' : null}
                   </td>
                   <td className={ui.cellMuted}>
-                    {[row.tranUpro, row.tranWorkCon].filter(Boolean).join(' · ') || '-'}
+                    {[codeName.name(row.tranUpro), codeName.name(row.tranWorkCon)]
+                      .filter(Boolean)
+                      .join(' · ') || '-'}
                   </td>
                   <td className={ui.cellClamp}>{fieldName(row.tranField) || '-'}</td>
                   {/*
@@ -278,8 +293,19 @@ export function TranslatorsView() {
                       '-'
                     )}
                   </td>
+                  {/*
+                   * 정산 칸은 셋을 이어 붙인다: 통화 · 지급 방법 · 지급 기준.
+                   *
+                   * 통화(`tranCoin`)와 지급 방법(`tranGive`)은 **이름으로 바꾸지 않는다.** 통화는
+                   * `sys_code` 가 아니라 `currency` 를 가리키고 `KRW` 가 곧 읽을 글자이며, 지급
+                   * 방법은 외래키 없는 자유 입력이라 '계좌이체' 가 곧 저장된 값이다. 지급 기준만
+                   * 코드값이므로 그것만 거친다 — 전부 `name()` 에 넣어도 못 찾은 값은 그대로
+                   * 돌아오지만, 그러면 "왜 이 셋만 다르게 다루는가" 가 코드에서 사라진다.
+                   */}
                   <td className={ui.cellMuted}>
-                    {[row.tranCoin, row.tranGive].filter(Boolean).join(' · ') || '-'}
+                    {[row.tranCoin, row.tranGive, codeName.name(row.tranGiveBasis)]
+                      .filter(Boolean)
+                      .join(' · ') || '-'}
                     {row.tranCatUse ? (
                       <div>
                         <span className={ui.badge}>CAT</span>

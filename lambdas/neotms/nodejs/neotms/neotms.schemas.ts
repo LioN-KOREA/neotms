@@ -230,7 +230,22 @@ export const TranslatorCreateSchema = v.object({
   /** The domain this translator will NOT take. */
   tranUnfield: settable(CodeSchema),
   tranCoin: settable(CodeSchema),
+  /**
+   * 지급 방법 -- HOW the money is sent: 계좌이체 / Paypal / anything typed in (팀장님 2026-12-17).
+   *
+   * Free text rather than `CodeSchema` on purpose: the column has no FK (db/001 says a wrong one
+   * would block the ETL), and the console's third choice is 직접입력.
+   */
   tranGive: settable(text(100)),
+  /**
+   * 지급기준 -- WHEN this translator is settled: 2주(국내) / 1달(해외거주), sys_code domain GIVE
+   * (db/005, 팀장님 2026-12-21).
+   *
+   * `CodeSchema`, unlike `tranGive` above, because this column DOES have an FK. A value that is not
+   * a seeded code is refused here with a field name rather than at the database with a 23503 whose
+   * message names a constraint instead of an input.
+   */
+  tranGiveBasis: settable(CodeSchema),
   /**
    * Withholding tax, as a percentage RATE: 0 / 3.3 / 8.8 / 10 / -10 in legacy, 3.3 on nearly every
    * row (legacy 사업소득세, confirmed against the form 2026-12-18, db/053).

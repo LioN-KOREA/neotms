@@ -402,6 +402,17 @@ export const CODE_DOMAIN = {
   JOBTYPE: 'JOBTYPE',
   /** 업무 분류. MICE·IMC 작업의 `job_category`·`po_category`. 두 구분이 같은 목록을 공유한다. */
   JOBCAT: 'JOBCAT',
+  /**
+   * 지급기준 — 번역가에게 **언제** 지급하는가. `translator.tran_give_basis` 만 읽는다.
+   *
+   * 지급 **방법**(`tran_give`: 계좌이체·Paypal)과 다른 질문이고, 두 칸은 함께 쓴다 —
+   * 팀장님 2026-12-21. 씨드의 두 값이 '2주(국내)'·'1달(해외거주)' 인 데서 보이듯 이것은
+   * 정산 주기이지 송금 수단이 아니다.
+   *
+   * 레거시 `TRANTB_MAIN` 에는 이 값을 담는 칼럼이 **없었다**. SY_CODE 에 GIVE 도메인만 있고
+   * 쓰는 칸이 없었으므로(002 의 'Reference only'), 옮겨 올 값도 없다 — 새로 쌓이는 값이다.
+   */
+  GIVE: 'GIVE',
 } as const
 
 export type CodeDomainId = (typeof CODE_DOMAIN)[keyof typeof CODE_DOMAIN]
@@ -425,6 +436,7 @@ export const CODE_DOMAIN_LABELS: Readonly<Record<CodeDomainId, string>> = {
   UPRO: '사용 프로그램',
   JOBTYPE: '업무 구분',
   JOBCAT: '업무 분류',
+  GIVE: '지급기준',
 }
 
 /** 서버가 그 도메인에 대해 아무 행도 주지 않았을 때 쓰는 대비책. 없는 도메인은 빈 목록이다. */
@@ -478,4 +490,91 @@ export function codesToOptions(
     })
   // 서버 쪽에서 이미 ord_no, code 순으로 정렬해서 보내므로 여기서 다시 정렬하지 않는다.
   return inDomain.length > 0 ? inDomain : (CODE_FALLBACKS[domain] ?? [])
+}
+
+/* -------------------------------------------------------------------------- */
+/* 코드 → 화면에 보이는 글자                                                     */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * 저장된 코드값을 사람이 읽는 이름으로 바꾸는 한 곳.
+ *
+ * ## 이것이 없으면 화면에 `LANG_000001` 이 찍힌다
+ *
+ * `sys_code.code` 는 **식별자**이고 `code_name` 이 **읽을 글자**다. 한동안 둘이 같았기 때문에
+ * (씨드가 `code='한국어'` 로 넣고 있었다) 코드를 그대로 찍는 화면이 멀쩡해 보였고, 코드값을
+ * `<DOMAIN>_0000NN` 로 바로잡자 그 화면들이 한꺼번에 코드를 드러냈다 — 목록·시트·발주서·견적서·
+ * 메일까지. 고친 것은 씨드가 아니라 **씨드가 가리고 있던 결함**이다.
+ *
+ * ## 도메인을 묻지 않는다
+ *
+ * `sys_code.code` 는 테이블 전체에서 UNIQUE 이므로(001 의 UNIQUE 제약) 코드 하나로 행이
+ * 정해진다. 도메인을 함께 받아 걸러내면 "코드는 맞는데 도메인이 달라서" 이름을 못 찾는 경우가
+ * 생기고, 그때 화면에 떨어지는 것은 빈 칸이 아니라 **코드값 그대로**다 — 막으려던 바로 그것이다.
+ *
+ * ## 못 찾으면 코드를 그대로 돌려준다
+ *
+ * 빈 글자가 아니다. 빈 칸은 "값이 없다" 로 읽히지만 실제로는 값이 **있고** 이름만 없는 상태이며,
+ * 그 둘을 섞으면 비어 보이는 칸을 고치려고 담당자가 값을 다시 넣는다. 코드가 보이면 못생겼지만
+ * 사실이고, 유지보수 화면에서 이름을 채우라는 신호가 된다.
+ */
+export interface CodeText {
+  /** 코드 → `code_name`. 못 찾으면 코드 그대로, 값이 없으면 빈 글자. */
+  name: (code: string | null | undefined) => string
+  /**
+   * 코드 → `code_eng_name`. 영문 이름이 없으면 한글 이름으로, 그것도 없으면 코드 그대로.
+   *
+   * 한글로 떨어뜨리는 것이 맞다 — 영문 발주서의 언어 칸이 비는 것보다 '한국어' 가 찍히는 쪽이
+   * 번역가에게 읽히고, 영문 이름은 `sys_code` 에서 채우면 다음 발행부터 반영된다.
+   */
+  eng: (code: string | null | undefined) => string
+  /**
+   * 출발어 → 도착어 한 칸. 둘 다 비면 빈 글자다.
+   *
+   * 한쪽만 있는 작업이 실제로 있으므로(도착어만 정해진 상태) 없는 쪽은 `missing` 으로 적는다.
+   */
+  pair: (
+    slang: string | null | undefined,
+    elang: string | null | undefined,
+    opts?: { readonly arrow?: string; readonly missing?: string; readonly eng?: boolean },
+  ) => string
+}
+
+/** 이름을 하나도 못 찾는 `CodeText` — 코드 목록이 아직 도착하지 않았을 때. */
+const EMPTY_ROWS: readonly CodeRow[] = []
+
+/**
+ * `CodeRow[]` 로 `CodeText` 를 만든다. 훅이 아니므로 리액트 밖에서도 쓴다 — 발주서·견적서·
+ * 메일 본문·PM 시트 모델이 전부 순수 함수이고, 그 안에서 이름이 필요하다.
+ *
+ * `Map` 을 한 번 만든다. 호출마다 `find` 를 돌면 PM 시트처럼 수백 행 × 여러 칸을 그리는 화면에서
+ * 목록 길이(255행)를 매번 훑게 된다.
+ */
+export function codeText(items: readonly CodeRow[] | undefined): CodeText {
+  const byCode = new Map<string, CodeRow>()
+  for (const row of items ?? EMPTY_ROWS) byCode.set(row.code, row)
+
+  const name: CodeText['name'] = (code) => {
+    const key = code?.trim()
+    if (!key) return ''
+    return byCode.get(key)?.codeName?.trim() || key
+  }
+  const eng: CodeText['eng'] = (code) => {
+    const key = code?.trim()
+    if (!key) return ''
+    const row = byCode.get(key)
+    return row?.codeEngName?.trim() || row?.codeName?.trim() || key
+  }
+  return {
+    name,
+    eng,
+    pair: (slang, elang, opts) => {
+      const label = opts?.eng ? eng : name
+      const s = label(slang)
+      const e = label(elang)
+      if (!s && !e) return ''
+      const missing = opts?.missing ?? '-'
+      return `${s || missing}${opts?.arrow ?? ' → '}${e || missing}`
+    },
+  }
 }

@@ -45,6 +45,10 @@
 --   section 1. Nothing else was changed: the sort order, the Y/N state
 --   and the Korean are the CSV's.
 --
+--   THE ONE STRUCTURAL CHANGE is that the twenty-two domain rows are
+--   seeded with code_parent = NULL instead of hanging off SYCD_000001,
+--   and SYCD_000001 is not seeded at all. Section 1 says why.
+--
 -- ---------------------------------------------------------------------
 -- RE-RUNNABLE
 -- ---------------------------------------------------------------------
@@ -63,42 +67,53 @@
 -- 1. sys_code -- the code tables
 -- =====================================================================
 
--- The root first, then the twenty-two domains, then one block per
--- domain. A domain row is its own parent's child: code_parent =
--- SYCD_000001, which is the one row with no parent at all.
-
+-- The twenty-two domains first, then one block per domain.
+--
+-- A DOMAIN ROW HAS code_parent = NULL. That is not a convention, it is
+-- the definition the application uses: 각종 코드 및 변수 관리 builds its
+-- tabs from `items.filter((row) => row.codeParent === null)` and files
+-- every code whose parent is not one of those under a 분류 없음 tab, and
+-- 001's own COMMENT on the column says "NULL for a top-level domain row".
+--
+-- THE CSV DOES NOT STORE THEM THAT WAY. In the live system the domains
+-- hang off a row called SYCD_000001 ('코드'), so loading the export
+-- verbatim leaves only SYCD_000001 with a NULL parent -- and then every
+-- 작업 종류, 단위, 사용 프로그램, 분야 and 근무형태 code lands in 분류
+-- 없음, because WORK and UNIT and the rest are no longer domains as far
+-- as the screen is concerned. The 2026-12-21 squash did exactly that.
+--
+-- SYCD_000001 is therefore NOT seeded. It exists to be the parent of the
+-- twenty-two, and with the twenty-two at the top level it would be an
+-- empty '코드' tab next to them. Nothing in lambdas/ or frontend/src
+-- reads it.
+--
 -- ---------------------------------------------------------------------
--- the root and the twenty-two domains
+-- the twenty-two domains
 -- ---------------------------------------------------------------------
 INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
 VALUES
-  ('SYCD_000001', '코드', NULL, NULL,    1, true)
-ON CONFLICT (code) DO NOTHING;
-
-INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
-VALUES
-  ('COIN'      , '화폐단위'        , NULL, 'SYCD_000001',    2, true),
-  ('FIELD'     , '프로젝트분야'    , NULL, 'SYCD_000001',    8, true),
-  ('FIELD2'    , '대분류(영업방식)', NULL, 'SYCD_000001',   21, true),
-  ('GIVE'      , '지급기준'        , NULL, 'SYCD_000001',   31, true),
-  ('ICTAX'     , '소득세율(Tax)'   , NULL, 'SYCD_000001',   34, true),
-  ('INVMO'     , '견적서미수여부'  , NULL, 'SYCD_000001',   40, true),
-  ('INVRE'     , '견적서발행여부'  , NULL, 'SYCD_000001',   43, true),
-  ('INVSEL'    , '견적서발행내용'  , NULL, 'SYCD_000001',   47, true),
-  ('PINMO'     , 'PO지급여부'      , NULL, 'SYCD_000001',   53, true),
-  ('PINVO'     , 'PO발행여부'      , NULL, 'SYCD_000001',   56, true),
-  ('PRJSTATE'  , '프로젝트상태'    , NULL, 'SYCD_000001',   59, true),
-  ('PSTAT'     , 'PO승인여부'      , NULL, 'SYCD_000001',   67, true),
-  ('TAX'       , '부가세'          , NULL, 'SYCD_000001',   71, true),
-  ('UNIT'      , '단위'            , NULL, 'SYCD_000001',   74, true),
-  ('UPRO'      , '사용프로그램'    , NULL, 'SYCD_000001',   82, true),
-  ('WORK'      , '작업구분'        , NULL, 'SYCD_000001',   93, true),
-  ('WORKC'     , '근무형태'        , NULL, 'SYCD_000001',  102, true),
-  ('NATION'    , '국가'            , NULL, 'SYCD_000001',  106, true),
-  ('LANG'      , '언어'            , NULL, 'SYCD_000001',  128, true),
-  ('INVMOSEL'  , '견적서입금방법'  , NULL, 'SYCD_000001',  220, true),
-  ('INVTRANSEL', '번역가지급방법'  , NULL, 'SYCD_000001',  224, true),
-  ('POSI'      , '직책'            , NULL, 'SYCD_000001',  228, true)
+  ('COIN'      , '화폐단위'        , NULL, NULL,   2, true),
+  ('FIELD'     , '프로젝트분야'    , NULL, NULL,   8, true),
+  ('FIELD2'    , '대분류(영업방식)', NULL, NULL,  21, true),
+  ('GIVE'      , '지급기준'        , NULL, NULL,  31, true),
+  ('ICTAX'     , '소득세율(Tax)'   , NULL, NULL,  34, true),
+  ('INVMO'     , '견적서미수여부'  , NULL, NULL,  40, true),
+  ('INVRE'     , '견적서발행여부'  , NULL, NULL,  43, true),
+  ('INVSEL'    , '견적서발행내용'  , NULL, NULL,  47, true),
+  ('PINMO'     , 'PO지급여부'      , NULL, NULL,  53, true),
+  ('PINVO'     , 'PO발행여부'      , NULL, NULL,  56, true),
+  ('PRJSTATE'  , '프로젝트상태'    , NULL, NULL,  59, true),
+  ('PSTAT'     , 'PO승인여부'      , NULL, NULL,  67, true),
+  ('TAX'       , '부가세'          , NULL, NULL,  71, true),
+  ('UNIT'      , '단위'            , NULL, NULL,  74, true),
+  ('UPRO'      , '사용프로그램'    , NULL, NULL,  82, true),
+  ('WORK'      , '작업구분'        , NULL, NULL,  93, true),
+  ('WORKC'     , '근무형태'        , NULL, NULL, 102, true),
+  ('NATION'    , '국가'            , NULL, NULL, 106, true),
+  ('LANG'      , '언어'            , NULL, NULL, 128, true),
+  ('INVMOSEL'  , '견적서입금방법'  , NULL, NULL, 220, true),
+  ('INVTRANSEL', '번역가지급방법'  , NULL, NULL, 224, true),
+  ('POSI'      , '직책'            , NULL, NULL, 228, true)
 ON CONFLICT (code) DO NOTHING;
 
 -- ---------------------------------------------------------------------

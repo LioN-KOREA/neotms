@@ -32,13 +32,26 @@ interface Props {
  *
  * ## 금액 입력란이 하나도 없다
  *
- * `tranUpro`(사용 프로그램)와 `tranIctax`(원천징수)는 이름이 숫자처럼 읽히지만 둘 다 문자열이다.
+ * `tranUpro`(사용 프로그램)와 `tranIctax`(소득세율)는 이름이 숫자처럼 읽히지만 둘 다 문자열이다.
  * `tranUpro` 는 `sys_code` 를 참조하는 코드값 — 한때 이 주석과 화면 라벨이 '등급' 이라고 적고
- * 있었고 그건 틀렸다 — 이고, 원천징수는 세율(`3.3`)인지 구분 코드인지 **운영 데이터를 확인하기
- * 전에는 알 수 없다**(db/002_tables.sql 의 COMMENT). 숫자 입력란으로 만들면 둘 중 하나는
- * 반드시 틀린다.
+ * 있었고 그건 틀렸다 — 이고, 소득세율은 세율이 맞지만(2026-12-18 레거시 폼 확인) 그래도 글자로
+ * 둔다: `-10` 이 있고, 다섯 값 어디에도 없는 레거시 값이 옮겨 와 있을 수 있다. 숫자 입력란으로
+ * 만들면 둘 중 하나는 반드시 틀린다.
  *
  * 계좌번호도 문자열이다 — 앞자리 0 과 하이픈이 의미를 가진다.
+ *
+ * ## 비슷한 이름의 칸이 셋이다
+ *
+ * 지급 방법(`tranGive`) · 지급 기준(`tranGiveBasis`) · 소득세율(`tranIctax`) 이 나란히 있고,
+ * 셋은 서로 다른 것을 저장한다:
+ *
+ * | 칸 | 묻는 것 | 저장되는 값 |
+ * |---|---|---|
+ * | 지급 방법 | 어떻게 보내는가 | 글자 (계좌이체 · Paypal · 직접입력) |
+ * | 지급 기준 | 언제 정산하는가 | `sys_code` GIVE 코드값 (db/005) |
+ * | 소득세율 | 세율 | 글자 (`3.3`) — ICTAX 코드가 **아니다** |
+ *
+ * 자동 입력은 지급 방법 → 소득세율 한 방향뿐이다. 지급 기준은 어느 쪽도 건드리지 않는다.
  *
  * ## 주민등록번호(`tranDup`)
  *
@@ -118,6 +131,7 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
     tranCatUse: translator?.tranCatUse ?? false,
     tranCoin: translator?.tranCoin ?? 'KRW',
     tranGive: translator?.tranGive ?? '',
+    tranGiveBasis: translator?.tranGiveBasis ?? '',
     tranIctax: translator?.tranIctax ?? '',
     tranBank: translator?.tranBank ?? '',
     tranAcc: translator?.tranAcc ?? '',
@@ -185,6 +199,7 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
           }),
       tranCoin: form.tranCoin.trim() || null,
       tranGive: form.tranGive.trim() || null,
+      tranGiveBasis: form.tranGiveBasis.trim() || null,
       tranIctax: form.tranIctax.trim() || null,
       tranBank: form.tranBank.trim() || null,
       tranAcc: form.tranAcc.trim() || null,
@@ -233,7 +248,7 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
               /* 0~100 밖의 가중치는 DB 의 CHECK 에 걸린다(db/054) — 저장을 눌러 보고 알 일이 아니다. */
               catWeightsBad
             }
-            title={form.tranIctax.trim().length === 0 ? '원천징수를 입력해야 저장할 수 있습니다' : undefined}
+            title={form.tranIctax.trim().length === 0 ? '소득세율을 입력해야 저장할 수 있습니다' : undefined}
           >
             {pending ? '저장 중…' : '저장'}
           </button>
@@ -447,7 +462,7 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
           <label className={ui.label} htmlFor="tran-give">
             지급 방법
           </label>
-          {/* 계좌이체·Paypal·직접입력 (팀장님 2026-12-17) — 계좌이체를 고르면 원천징수 3.3, Paypal 이면 0 이 자동으로 들어간다. */}
+          {/* 계좌이체·Paypal·직접입력 (팀장님 2026-12-17) — 계좌이체를 고르면 소득세율 3.3, Paypal 이면 0 이 자동으로 들어간다. 아래 지급 기준과 다른 칸이다. */}
           <select
             id="tran-give"
             className={ui.select}
@@ -484,7 +499,35 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
         </div>
 
         {/*
-         * 원천징수는 텍스트다 — **세율이 맞다**(2026-12-18 레거시 폼 확인).
+         * 지급기준 — **언제** 정산하는가 (팀장님 2026-12-21). 위의 지급 방법(**어떻게** 보내는가)
+         * 과 다른 질문이고, 두 칸을 함께 쓴다.
+         *
+         * 라벨이 거의 같아서 헷갈리기 쉬우므로 아래에 설명을 붙인다. 붙이지 않으면 담당자는 둘 중
+         * 하나가 예전 칸의 잔재라고 읽고 한쪽만 채운다.
+         *
+         * `placeholder` 를 주는 쪽이다 — 비워 둘 수 있어야 한다. 옮겨 온 번역가는 **전부** 이 칸이
+         * 비어 있고(레거시에 없던 칸이다, db/005), 비울 수 없게 만들면 전화번호만 고치려고 연
+         * 창이 저장되는 순간 아무 기준이나 붙는다.
+         *
+         * 소득세율 자동 입력은 지급 **방법**에만 달려 있다 — 여기를 고르는 것은 세율을 건드리지
+         * 않는다. 기준(2주/1달)과 세율은 서로 정해 주는 값이 아니다.
+         */}
+        <div className={ui.field}>
+          <label className={ui.label} htmlFor="tran-give-basis">
+            지급 기준
+          </label>
+          <CodeSelect
+            id="tran-give-basis"
+            domain={CODE_DOMAIN.GIVE}
+            value={form.tranGiveBasis}
+            onChange={(v) => set('tranGiveBasis', v)}
+            placeholder="선택 없음"
+            hint="정산 주기입니다. 송금 수단은 위의 지급 방법에서 고릅니다."
+          />
+        </div>
+
+        {/*
+         * 소득세율은 텍스트다 — **세율이 맞다**(2026-12-18 레거시 폼 확인).
          *
          * 여기 적혀 있던 "세율인지 소득 구분 코드인지 알 수 없다" 는 이제 답이 나왔다. 레거시
          * '사업소득세' 는 0 / 3.3 / 8.8 / 10 / -10 다섯 중 하나를 고르는 드롭다운이고, 표본
@@ -492,10 +535,19 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
          *
          * 그래도 칼럼과 입력은 텍스트로 둔다. 숫자 칸이면 `-10` 과 `3.3` 이 각각 다른 이유로
          * 깨지고, 다섯에 없는 값이 옮겨 와 있을 때 드롭다운만 있으면 그 값이 지워진다.
+         *
+         * ## 라벨만 '소득세율' 로 바꿨다 (팀장님 2026-12-21)
+         *
+         * `sys_code` 에 같은 이름의 ICTAX 도메인(ICTAX_000001..5, 이름이 곧 세율이다)이 있지만
+         * **이 칸은 그 코드를 저장하지 않는다.** 코드로 옮기는 것은 보류했다 — 지금 로직(계좌이체
+         * 3.3 / Paypal 0 자동 입력)이 세율 글자를 그대로 쓰고 있고, 코드로 바꾸면 그 자동 입력과
+         * 옮겨 온 값이 함께 움직여야 한다. ICTAX 코드를 은퇴시킬지는 따로 정하기로 했다.
+         *
+         * 그러니 `CodeSelect` 로 바꾸지 말 것. 라벨이 같다고 해서 같은 칸이 아니다.
          */}
         <div className={ui.field}>
           <label className={`${ui.label} ${ui.required}`} htmlFor="tran-ictax">
-            원천징수
+            소득세율
           </label>
           <input
             id="tran-ictax"
@@ -659,9 +711,9 @@ const ICTAX_RATES = ['0', '3.3', '8.8', '10', '-10'] as const
 /** 지급 방법 드롭다운 항목 (팀장님 2026-12-17) — 값은 그대로 translator.tran_give 에 글자로 저장한다. */
 const GIVE_CHOICES = ['계좌이체', 'Paypal'] as const
 const GIVE_CUSTOM = '직접입력'
-/** 계좌이체를 고르면 자동으로 들어가는 원천징수 (3.3%). */
+/** 계좌이체를 고르면 자동으로 들어가는 소득세율 (3.3%). */
 const BANK_TRANSFER_ICTAX = '3.3'
-/** Paypal 을 고르면 자동으로 들어가는 원천징수 (0 — 해외 지급, 팀장님 2026-12-17). */
+/** Paypal 을 고르면 자동으로 들어가는 소득세율 (0 — 해외 지급, 팀장님 2026-12-17). */
 const PAYPAL_ICTAX = '0'
 
 /** 저장된 글 → 드롭다운 상태: 빈 값 '', 계좌이체/Paypal(대소문자 무시), 그 밖은 '직접입력'. */

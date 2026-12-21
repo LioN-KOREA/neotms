@@ -6,8 +6,9 @@
  * - 번역가: 이름을 치면 번역가 목록에서 찾는다. 후보에는 이름 · 언어 · 이메일, 고르면 이름만.
  */
 import { useEffect, useMemo, useState } from 'react'
-import { useJobs, useProfile, useTranslators } from '@/apis/queries/neotms.query'
+import { useCodeText, useJobs, useProfile, useTranslators } from '@/apis/queries/neotms.query'
 import type { JobRow, TranslatorRow } from '@/apis/neotms.types'
+import type { CodeText } from '@/apis/neotms.codes'
 import type { PickerOption } from '@/shared/ui/RecordPicker'
 import { formatDate } from '@/shared/utils/format'
 import { SuggestPicker } from '@/shared/ui/SuggestPicker'
@@ -22,8 +23,8 @@ function useSettled(value: string, ms = 250): string {
   return settled
 }
 
-function jobPair(row: Pick<JobRow, 'jobSlang' | 'jobElang'>): string {
-  return [row.jobSlang, row.jobElang].filter(Boolean).join(' → ')
+function jobPair(row: Pick<JobRow, 'jobSlang' | 'jobElang'>, names: CodeText): string {
+  return names.pair(row.jobSlang, row.jobElang)
 }
 
 export function PoJobPicker(props: {
@@ -43,11 +44,17 @@ export function PoJobPicker(props: {
     scoped || q.length > 0,
   )
   const rows = useMemo(() => query.data?.pages.flatMap((p) => p.items) ?? [], [query.data])
+  const names = useCodeText()
   const options = useMemo(() => {
     const k = keyword.trim().toLowerCase()
+    /*
+     * 찾을 때도 **보이는 글자**로 찾는다. 코드값으로만 맞춰 보면 칸에 '영어' 라고 적은 담당자는
+     * 아무것도 못 찾는다 — 후보에 '영어' 라고 쓰여 있는데도 그렇다. 안내문이 "언어로 찾기" 라고
+     * 적혀 있으므로 더욱 그렇다. 코드도 함께 맞춰 본다(옮겨 온 값을 코드로 아는 사람이 있다).
+     */
     const hit = scoped && k
       ? rows.filter((r) =>
-          [r.jobName, r.jobCode, r.jobPmName, r.jobSlang, r.jobElang, r.workCode].some((t) => (t ?? '').toLowerCase().includes(k)),
+          [r.jobName, r.jobCode, r.jobPmName, r.jobSlang, r.jobElang, r.workCode, names.name(r.jobSlang), names.name(r.jobElang), names.name(r.workCode)].some((t) => (t ?? '').toLowerCase().includes(k)),
         )
       : rows
     const mine = hit.filter((r) => me && r.jobPmId === me)
@@ -57,8 +64,8 @@ export function PoJobPicker(props: {
       title: r.jobName || r.jobCode,
       subtitle: [
         mine.includes(r) ? `★ ${r.jobPmName ?? ''}` : (r.jobPmName ?? '담당PM 없음'),
-        jobPair(r) || '-',
-        r.workCode ?? '-',
+        jobPair(r, names) || '-',
+        names.name(r.workCode) || '-',
         // 작업 시작일 — yyyy-mm-dd(요일) (팀장님 2026-11-26).
         r.jobSday ? `시작 ${formatDate(r.jobSday)}` : '시작일 없음',
         scoped ? null : r.prjCode,
@@ -66,7 +73,7 @@ export function PoJobPicker(props: {
         .filter((x) => x !== null)
         .join(' / '),
     }))
-  }, [rows, keyword, scoped, me])
+  }, [rows, keyword, scoped, me, names])
 
   return (
     <SuggestPicker
@@ -86,11 +93,15 @@ export function PoJobPicker(props: {
   )
 }
 
-function translatorLangs(row: Pick<TranslatorRow, 'tranLangs'>): string {
+/**
+ * 번역가 단가표의 언어쌍. 서버가 `출발>도착` 을 쉼표로 이어 **코드값으로** 보내므로
+ * (`NeotmsTranslator.dbops.ts` 의 `tran_langs`) 여기서 이름으로 바꾼다.
+ */
+function translatorLangs(row: Pick<TranslatorRow, 'tranLangs'>, names: CodeText): string {
   return (row.tranLangs ?? '')
     .split(',')
     .filter(Boolean)
-    .map((p) => p.split('>').filter(Boolean).join('→'))
+    .map((p) => p.split('>').filter(Boolean).map((c) => names.name(c)).join('→'))
     .join(', ')
 }
 
@@ -102,14 +113,15 @@ export function PoTranslatorPicker(props: {
   const [keyword, setKeyword] = useState('')
   const q = useSettled(keyword.trim())
   const query = useTranslators({ limit: 20, q: q || undefined }, q.length > 0)
+  const names = useCodeText()
   const options = useMemo(
     () =>
       (query.data?.pages.flatMap((p) => p.items) ?? []).map((r) => ({
         id: r.id,
         title: r.tranName || r.tranCode,
-        subtitle: [translatorLangs(r) || '언어 미등록', r.tranEmail || '이메일 없음'].join(' · '),
+        subtitle: [translatorLangs(r, names) || '언어 미등록', r.tranEmail || '이메일 없음'].join(' · '),
       })),
-    [query.data],
+    [query.data, names],
   )
   return (
     <SuggestPicker

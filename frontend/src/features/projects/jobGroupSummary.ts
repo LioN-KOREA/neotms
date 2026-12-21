@@ -2,6 +2,7 @@
  * 프로젝트 상세 [그룹] 탭의 묶기·요약 (팀장님 2026-11-30). 화면 파일과 나눈 것은 시험에서 바로 부르기 위해서다.
  */
 import type { JobRow } from '../../apis/neotms.types'
+import type { CodeText } from '../../apis/neotms.codes'
 /** 인계 요약에 필요한 것만 — 브라우저 전용 모듈(pmsheet.api)을 끌어오지 않게(서버 쪽 타입 검사가 시험 파일을 함께 읽는다). */
 type PmHandover = { status: number }
 import { groupNumber } from '../../apis/jobGroupCode'
@@ -29,14 +30,21 @@ export function groupJobs(jobs: readonly JobRow[]): JobGroupLine[] {
 /** 같은 값은 한 번만, 빈 값은 빼고. */
 export const uniq = (values: readonly (string | null | undefined)[]): string[] => [...new Set(values.map((v) => (v ?? '').trim()).filter(Boolean))]
 
-/** 언어 페어 요약 — 출발어가 같으면 '한국어 → 영어, 인도네시아어'. */
-export function langSummary(jobs: readonly JobRow[]): string {
+/**
+ * 언어 페어 요약 — 출발어가 같으면 '한국어 → 영어, 인도네시아어'.
+ *
+ * **묶기 전에 이름으로 바꾼다.** 코드로 묶고 나중에 글자만 바꾸면 안 된다 — `LANG_000002` 와
+ * `LANG_000007` 이 한 출발어 아래 모이는 것까지는 같지만, 이름이 없는 코드가 섞였을 때 그 코드가
+ * 어느 줄에 들어갔는지가 달라진다. 보이는 글자를 기준으로 묶는 쪽이 화면과 일치한다.
+ */
+export function langSummary(jobs: readonly JobRow[], names: CodeText): string {
   const bySrc = new Map<string, string[]>()
   for (const j of jobs) {
     if (!j.jobSlang && !j.jobElang) continue
-    const src = j.jobSlang ?? ''
+    const src = names.name(j.jobSlang)
+    const tgt = names.name(j.jobElang)
     const list = bySrc.get(src) ?? []
-    if (j.jobElang && !list.includes(j.jobElang)) list.push(j.jobElang)
+    if (tgt && !list.includes(tgt)) list.push(tgt)
     bySrc.set(src, list)
   }
   return [...bySrc.entries()].map(([src, tgts]) => [src, tgts.join(', ')].filter(Boolean).join(' → ')).join(' / ')

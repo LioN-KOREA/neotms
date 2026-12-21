@@ -1,16 +1,28 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { groupJobs, handoverSummary, langSummary, stateSummary } from "../frontend/src/features/projects/jobGroupSummary";
+import { codeText } from "../frontend/src/apis/neotms.codes";
 
 /* 프로젝트 상세 작업 목록의 [그룹] 탭 (팀장님 2026-11-30). */
 const job = (o: Record<string, unknown>) =>
   ({ id: "x", jobCode: "J", jobGroup: null, jobSlang: null, jobElang: null, jobState: "진행", ...o }) as never;
 
 describe("group tab: grouping and summaries", () => {
+  /*
+   * 언어는 **코드값**으로 들고 있고 화면에 보이는 것은 이름이다 — 씨드가 코드값을
+   * `LANG_0000NN` 으로 넣으므로(팀장님 2026-12-21) 여기도 그렇게 적는다. 한글을 코드 자리에
+   * 적어 두면 이름으로 바꾸는 단계가 통과해도 티가 나지 않아, 이 시험이 지켜 주는 것이 없어진다.
+   */
+  const names = codeText([
+    { code: "LANG_000001", codeName: "한국어", codeParent: "LANG" },
+    { code: "LANG_000002", codeName: "영어", codeParent: "LANG" },
+    { code: "LANG_000004", codeName: "일본어", codeParent: "LANG" },
+    { code: "LANG_000007", codeName: "인도네시아어", codeParent: "LANG" },
+  ] as never);
   const jobs = [
-    job({ id: "1", jobGroup: "B10", jobSlang: "한국어", jobElang: "영어" }),
-    job({ id: "2", jobGroup: "B2", jobSlang: "한국어", jobElang: "일본어", jobState: "완료" }),
-    job({ id: "3", jobGroup: "B10", jobSlang: "한국어", jobElang: "인도네시아어" }),
+    job({ id: "1", jobGroup: "B10", jobSlang: "LANG_000001", jobElang: "LANG_000002" }),
+    job({ id: "2", jobGroup: "B2", jobSlang: "LANG_000001", jobElang: "LANG_000004", jobState: "완료" }),
+    job({ id: "3", jobGroup: "B10", jobSlang: "LANG_000001", jobElang: "LANG_000007" }),
     job({ id: "4", jobGroup: null }),
   ];
 
@@ -24,7 +36,7 @@ describe("group tab: grouping and summaries", () => {
 
   test("language pairs share the source; states and handovers are counted", () => {
     const b10 = groupJobs(jobs)[1]!.jobs;
-    expect(langSummary(b10)).toBe("한국어 → 영어, 인도네시아어");
+    expect(langSummary(b10, names)).toBe("한국어 → 영어, 인도네시아어");
     expect(stateSummary(jobs)).toBe("진행 3 · 완료 1");
     const ho = new Map([["1", { status: 1 }]]) as never;
     expect(handoverSummary(b10, ho)).toBe("인계 1 · 미 인계 1");

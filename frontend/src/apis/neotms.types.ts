@@ -801,10 +801,26 @@ export interface TranslatorRow {
   /** 불가 분야. `sys_code` 참조 코드값. */
   tranUnfield: string | null
   tranCoin: string | null
+  /**
+   * 지급 방법 — **어떻게** 보내는가. 계좌이체 / Paypal / 직접 적은 글 (팀장님 2026-12-17).
+   *
+   * 코드가 아니라 글자다. 컬럼에 외래키가 없고(db/001 의 COMMENT), 화면의 세 번째 선택지가
+   * 직접입력이다. 그래서 이 값만은 이름으로 바꾸지 않고 **그대로 보여 준다** — 바꿀 이름이 없다.
+   */
   tranGive: string | null
   /**
-   * 원천징수(ICTAX). 세율(`3.3`)인지 구분 코드인지 **아직 확인되지 않았다.** 그래서 서버도
-   * `text` 로 두었다(db/002_tables.sql 의 COMMENT). 숫자로 다루면 안 된다.
+   * 지급기준 — **언제** 정산하는가. `sys_code` 'GIVE' 도메인의 코드값 (db/005, 팀장님 2026-12-21).
+   *
+   * 지급 방법(`tranGive`)과 다른 질문이고 두 칸을 함께 쓴다. 레거시 `TRANTB_MAIN` 에는 이 칸이
+   * 없었으므로 옮겨 온 행은 전부 `null` 이다 — 비어 있는 것이 정상이고, 빠뜨린 것이 아니다.
+   */
+  tranGiveBasis: string | null
+  /**
+   * 원천징수(ICTAX). **세율이 맞다** — 0 / 3.3 / 8.8 / 10 / -10 (2026-12-18 레거시 폼 확인).
+   *
+   * 그래도 숫자로 다루면 안 된다. `-10` 이 있고, `nvarchar(20)` 이었던 레거시 컬럼에 다섯 중
+   * 어디에도 없는 값이 들어 있을 수 있다. 화면 라벨은 '소득세율' 이다(팀장님 2026-12-21) —
+   * `sys_code` 의 ICTAX 도메인과 같은 이름이지만 **이 칸은 그 코드를 저장하지 않는다.**
    */
   tranIctax: string | null
   tranBank: string | null
@@ -837,6 +853,7 @@ export interface TranslatorInput {
   tranUnfield?: string | null
   tranCoin?: string | null
   tranGive?: string | null
+  tranGiveBasis?: string | null
   tranIctax?: string | null
   tranBank?: string | null
   tranAcc?: string | null

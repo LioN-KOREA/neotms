@@ -400,8 +400,23 @@ describe("the dimensions", () => {
       );
     }
     const lang = flat(ReportBreakdownOps(scopedCaller, query({ groupBy: "langPair" })).sql);
-    expect(lang).toContain("COALESCE(NULLIF(jdl.job_slang, ''), '?')");
-    expect(lang).toContain("COALESCE(NULLIF(jdl.job_elang, ''), '?')");
+    /*
+     * The pair reads as NAMES, and the English one first.
+     *
+     * `jdl.job_slang` holds a sys_code CODE, so without these joins the dimension labels every bar
+     * `LANG_000001 > LANG_000002`. It read correctly only while the seed used the Korean name AS the
+     * code; correcting the codes to <DOMAIN>_0000NN (2026-12-21) exposed it. `code_eng_name` comes
+     * first because it holds exactly the short form the company says out loud - KOR, ENG, JPN.
+     *
+     * The code stays at the END of each chain, which is what keeps the '?' below meaning what the
+     * comment under it says: '?' is a BLANK language, never an unresolvable one. A retired code
+     * prints as the code and keeps its revenue on its own bar.
+     */
+    for (const alias of ["scsl", "scel"] as const) {
+      expect(lang).toContain(`LEFT JOIN sys_code ${alias} ON ${alias}.code = jdl.job_${alias === "scsl" ? "s" : "e"}lang`);
+    }
+    expect(lang).toContain("COALESCE(NULLIF(btrim(scsl.code_eng_name), ''), NULLIF(btrim(scsl.code_name), ''), NULLIF(jdl.job_slang, ''), '?')");
+    expect(lang).toContain("COALESCE(NULLIF(btrim(scel.code_eng_name), ''), NULLIF(btrim(scel.code_name), ''), NULLIF(jdl.job_elang, ''), '?')");
     /*
      * And the distinction that '?' only means what it says BECAUSE of this branch.
      *

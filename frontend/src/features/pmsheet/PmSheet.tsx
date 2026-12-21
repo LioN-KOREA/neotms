@@ -56,7 +56,7 @@ import {
 } from '@/apis/pmsheet.api'
 import { useUpdateJob, useUpdateProject, useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import type { PoAction } from '@/features/purchaseorders/poDraft'
-import { useCodeOptions } from '@/apis/queries/neotms.query'
+import { useCodeOptions, useCodeText } from '@/apis/queries/neotms.query'
 import { CODE_DOMAIN, JOB_STATES, PROJECT_STATE_DONE, WORK_CODE_REVIEW, WORK_CODE_TRANSLATION } from '@/apis/neotms.codes'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { conditionalStyle } from './conditional'
@@ -259,6 +259,17 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const navigate = useNavigate()
   const updateJob = useUpdateJob()
   const updatePo = useUpdatePurchaseOrder()
+  /*
+   * 코드 → 이름. 시트의 **언어** 칸과 **업무** 칸이 `sys_code` 코드값을 들고 있다.
+   *
+   * 이 시트가 이 앱에서 가장 많이 열리는 화면이고, 두 칸이 `LANG_000001→LANG_000002` 와
+   * `WORK_000002` 로 보이고 있었다. 거르기 목록과 정렬도 같은 글자를 쓰므로(`distinctValues`,
+   * `shownFor`) 한 객체를 모든 곳에 같이 넘긴다 — 한쪽만 이름이면 거르기 목록에 없는 값으로
+   * 걸러지게 된다.
+   *
+   * 두 칸을 다르게 다루는 이유는 `DisplayContext.names` 주석에 있다.
+   */
+  const names = useCodeText()
 
   /* ----------------------------------------------------------------------- */
   /* Preferences (optimistic local copy)                                     */
@@ -511,6 +522,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     filters,
     overrides,
     decimalsOf,
+    names,
     posOf: layout.posOf,
     freeRows,
     blankTail: BLANK_TAIL,
@@ -565,7 +577,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         next.delete(key)
         continue
       }
-      const server = cellValue(row, column, { columns, cells, merged: [], inGroup: false, rowNo: 0, overrides: new Map() }, null)
+      const server = cellValue(row, column, { columns, cells, merged: [], inGroup: false, rowNo: 0, overrides: new Map(), names }, null)
       if (server.raw === value) next.delete(key)
     }
     setEdits({ source: sheet.rows, values: next })
@@ -853,7 +865,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const slotRaw = (slot: string, key: string): string => {
     const r = rowById.get(slot)
     const col = columnOf(key)
-    if (r && col) return cellValue(r, col, { columns, cells, merged: [], inGroup: true, rowNo: 0, overrides }, null).raw
+    if (r && col) return cellValue(r, col, { columns, cells, merged: [], inGroup: true, rowNo: 0, overrides, names }, null).raw
     return freeAt(slot)?.values[key] ?? ''
   }
   /** 라벨 안의 납품 완료·홀딩/캔슬 행. */
@@ -1022,7 +1034,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     overrides.get(cellKey(jobId, appendKey(key))) ?? cells.get(cellKey(jobId, key))?.value ?? ''
 
   const currentRaw = (row: PmSheetRow, column: SheetColumn): string =>
-    cellValue(row, column, { columns, cells, merged: [], inGroup: false, rowNo: 0, overrides }, null).raw
+    cellValue(row, column, { columns, cells, merged: [], inGroup: false, rowNo: 0, overrides, names }, null).raw
 
   /** 사람이 적은 글자를 저장할 값으로. 실패면 이유. */
   const normalize = (column: SheetColumn, text: string): { ok: true; value: string } | { ok: false; reason: string } => {
@@ -1293,7 +1305,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   } | null>(null)
   /** 새 PO 창 — 시트에 보이는 값(번역가·분량·마감일·시간)과 작업 정보를 채운 채로. [발행] 과 [PO 추가 발행] 이 같이 쓴다. */
   const newPoAction = (row: PmSheetRow, group: PoGroup): PoAction => {
-    const val = (k: string) => fixedRaw(row, k, { merged: [], inGroup: false, rowNo: 0 }).trim()
+    const val = (k: string) => fixedRaw(row, k, { merged: [], inGroup: false, rowNo: 0, names }).trim()
     const name = val(group === 'tr' ? 'translator' : 'reviewer')
     const po = poOfGroup(row, group)
     const tid = sheetOverride(row, `${group}Tid`) ?? (po && name === (po.tranName ?? '').trim() ? po.translatorId : null)
@@ -1317,7 +1329,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const openPoFor = (row: PmSheetRow, group: PoGroup) => {
     const action = personAction(row, group)
     const po = poOfGroup(row, group)
-    const val = (k: string) => fixedRaw(row, k, { merged: [], inGroup: false, rowNo: 0 }).trim()
+    const val = (k: string) => fixedRaw(row, k, { merged: [], inGroup: false, rowNo: 0, names }).trim()
     const name = val(group === 'tr' ? 'translator' : 'reviewer')
     const tid = sheetOverride(row, `${group}Tid`) ?? null
     let poAction: PoAction
@@ -1459,7 +1471,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const jobItem = (row: PmSheetRow, handoverAt: string | null, rowStyle?: PmStyle): PmArchiveItem => {
       const merged = sheet.rows.filter((r) => r.mergedInto === row.jobId)
       alsoHide.push(...merged.map((m) => m.jobId))
-      const ctx = { columns: all, cells, merged, inGroup: false, rowNo: 0, overrides }
+      const ctx = { columns: all, cells, merged, inGroup: false, rowNo: 0, overrides, names }
       const out: Record<string, PmArchiveCell> = {}
       for (const column of all) {
         const base = cellValue(row, column, ctx, null).shown
@@ -2075,7 +2087,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       const row = rowById.get(cellAt.rowId)
       const column = columnOf(cellAt.colKey)
       if (!row || !column || !APPEND_KEYS.has(column.key)) return null
-      return cellValue(row, column, { columns, cells, merged: [], inGroup: false, rowNo: 0, overrides }, null).shown || null
+      return cellValue(row, column, { columns, cells, merged: [], inGroup: false, rowNo: 0, overrides, names }, null).shown || null
     },
     canStart: () => {
       if (!cellAt) return false
@@ -2770,7 +2782,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         }
       }
       const { row } = entry
-      const ctx = { columns, cells, merged: entry.merged, inGroup: entry.inGroup && entry.groupRole !== 'start', rowNo: entry.rowNo, overrides }
+      const ctx = { columns, cells, merged: entry.merged, inGroup: entry.inGroup && entry.groupRole !== 'start', rowNo: entry.rowNo, overrides, names }
       const doneRow = isClosedState(row.pmState, stateDefs)
       const read = (key: string) => {
         const col = columnOf(key) ?? FIXED_COLUMNS.map((s) => ({ key: s.key, label: s.label, width: s.width, spec: s, style: {} })).find((c) => c.key === key)
@@ -2913,7 +2925,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
               column.key === 'rowNo' && entry.merged.length > 0
                 ? {
                     text: 'M',
-                    title: `통합 행 — ${[row, ...entry.merged].map((r) => r.elang ?? '').filter(Boolean).join('·')} (누르면 통합 해제)`,
+                    title: `통합 행 — ${[row, ...entry.merged].map((r) => names.name(r.elang)).filter(Boolean).join('·')} (누르면 통합 해제)`,
                     onClick: () => void unmergeHeads([row.jobId]),
                   }
                 : undefined,
@@ -3252,6 +3264,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       filters: {},
       overrides,
       decimalsOf,
+      names,
       posOf: layout.posOf,
       freeRows,
       blankTail: BLANK_TAIL,
@@ -3402,7 +3415,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     }
     try {
       await merge()
-      onNotice(`${String(ordered.length)}개 행을 한 행으로 통합했습니다. (번역어: ${ordered.map((r) => r.elang ?? '').join('·')})`)
+      onNotice(`${String(ordered.length)}개 행을 한 행으로 통합했습니다. (번역어: ${ordered.map((r) => names.name(r.elang)).join('·')})`)
       pushHistory({
         label: '행 통합',
         undo: async () => {
@@ -3588,7 +3601,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const row = rowById.get(m.jobId)
     const column = columnOf(m.key)
     if (!row || !column) return null
-    const shown = cellValue(row, column, { columns, cells, merged: [], inGroup: false, rowNo: 0, overrides }, decimalsOf(row, column)).shown
+    const shown = cellValue(row, column, { columns, cells, merged: [], inGroup: false, rowNo: 0, overrides, names }, decimalsOf(row, column)).shown
     return shown === '' ? BLANK : shown
   }
 
@@ -3807,7 +3820,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
                 <span className={css.todayWhat}>{item.what}</span>
                 <span>{item.row.cusCodeName ?? ''}</span>
                 <span>{item.row.jobName ?? ''}</span>
-                <span>{[item.row.slang, item.row.elang].filter(Boolean).join('→')}</span>
+                <span>{names.pair(item.row.slang, item.row.elang, { arrow: '→', missing: '' })}</span>
                 <span className={css.small}>{item.row.prjCode}</span>
                 <span className={css.small}>{item.row.pmState ?? ''}</span>
               </button>
@@ -3883,7 +3896,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           x={filterPop.x}
           y={filterPop.y}
           label={columnOf(filterPop.key)?.label ?? ''}
-          values={distinctValues(sheet.rows.filter((r) => !r.mergedInto), columnOf(filterPop.key)!, columns, cells, overrides)}
+          values={distinctValues(sheet.rows.filter((r) => !r.mergedInto), columnOf(filterPop.key)!, columns, cells, overrides, names)}
           selected={filters[filterPop.key] ?? []}
           onApply={(vals) => {
             setFilters((f) => ({ ...f, [filterPop.key]: vals }))
@@ -3903,7 +3916,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           x={taskMenu.x}
           y={taskMenu.y}
           options={workOptions.map((o) => ({ value: o.value, label: o.label }))}
-          current={rowById.get(taskMenu.jobId) ? fixedRaw(rowById.get(taskMenu.jobId)!, 'task', { merged: [], inGroup: false, rowNo: 0 }) : ''}
+          current={rowById.get(taskMenu.jobId) ? fixedRaw(rowById.get(taskMenu.jobId)!, 'task', { merged: [], inGroup: false, rowNo: 0, names }) : ''}
           onClose={() => setTaskMenu(null)}
           onPick={(code) => {
             const row = rowById.get(taskMenu.jobId)
@@ -4058,7 +4071,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           onExcept={(value) => {
             const column = columnOf(colMenu.key)
             if (column) {
-              const all = distinctValues(sheet.rows.filter((r) => !r.mergedInto), column, columns, cells, overrides)
+              const all = distinctValues(sheet.rows.filter((r) => !r.mergedInto), column, columns, cells, overrides, names)
               const current = filters[colMenu.key]?.length ? filters[colMenu.key]! : all
               const next = current.filter((v) => v !== value)
               setFilters((f) => ({ ...f, [colMenu.key]: next.length > 0 ? next : ['\u0000'] }))

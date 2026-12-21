@@ -348,13 +348,28 @@ const BY_REVENUE = "revenue DESC, dim_label ASC";
  * in the non-linguistic bucket, which is the honest answer until someone gives it a dimension of
  * its own.
  *
- * Still no join to `sys_code` for the two codes themselves - resolving them to `code_name` would
- * cost two more joins to print the full Korean language names where the whole company says "KO >
- * EN".
+ * ## The two codes ARE resolved, and to the ENGLISH name
+ *
+ * This comment used to say the opposite - that two more joins were not worth it "to print the full
+ * Korean language names where the whole company says KO > EN". Both halves of that have turned out
+ * wrong. `jdl.job_slang` holds a sys_code CODE, so without the joins this dimension reads
+ * `LANG_000001 > LANG_000002`, which is not a language pair in anybody's language; and the short
+ * form the company actually says is sitting in `code_eng_name` (KOR, ENG, JPN), which is what the
+ * joins below reach for first.
+ *
+ * It read correctly for a while because the seed used the Korean name AS the code. Correcting the
+ * codes to <DOMAIN>_0000NN (2026-12-21) is what made the leak visible; the defect is older.
+ *
+ * The fallback chain is eng -> ko -> the code itself. A language with no English name prints
+ * '한국어' rather than nothing, and a retired code prints the code - the bar still exists and still
+ * carries its revenue, which is the point of a report.
  */
+const LANG_NAME = (alias: string, column: string) =>
+  `COALESCE(NULLIF(btrim(${alias}.code_eng_name), ''), NULLIF(btrim(${alias}.code_name), ''), NULLIF(${column}, ''), '?')`;
+
 const LANG_PAIR = `CASE WHEN j.job_type = '${JOB_TYPE_LINGUISTIC}'
-                  THEN COALESCE(NULLIF(jdl.job_slang, ''), '?') || ' > '
-                    || COALESCE(NULLIF(jdl.job_elang, ''), '?')
+                  THEN ${LANG_NAME("scsl", "jdl.job_slang")} || ' > '
+                    || ${LANG_NAME("scel", "jdl.job_elang")}
                   ELSE '(비언어)' END`;
 
 const REPORT_DIMENSIONS = {
@@ -447,7 +462,10 @@ const REPORT_DIMENSIONS = {
   langPair: {
     key: LANG_PAIR,
     label: LANG_PAIR,
-    join: "LEFT JOIN job_detail_linguistic jdl ON jdl.job_id = j.id",
+    join:
+      "LEFT JOIN job_detail_linguistic jdl ON jdl.job_id = j.id\n" +
+      "        LEFT JOIN sys_code scsl ON scsl.code = jdl.job_slang\n" +
+      "        LEFT JOIN sys_code scel ON scel.code = jdl.job_elang",
     pickBy: BY_REVENUE,
     displayBy: BY_REVENUE,
   },

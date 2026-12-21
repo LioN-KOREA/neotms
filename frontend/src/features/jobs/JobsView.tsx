@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useState, type FormEvent } from 'react'
 import { SubtaskTableRow } from '@/features/imc/SubtaskTableRow'
 import { Link } from 'react-router'
-import { useCodeNames, useJobs, useProfile } from '@/apis/queries/neotms.query'
+import { useCodeText, useJobs, useProfile } from '@/apis/queries/neotms.query'
 import { useDeleteJob } from '@/apis/queries/neotms.mutation'
 import { CODE_DOMAIN, isLinguistic } from '@/apis/neotms.codes'
 import type { JobRow } from '@/apis/neotms.types'
@@ -133,8 +133,15 @@ export function JobsView() {
   })
   const deleteJob = useDeleteJob()
 
-  /** 업무 분류 코드를 이름으로. 표의 한 칸에서 쓰므로 행마다 부르지 않고 여기서 한 번 받는다. */
-  const categoryName = useCodeNames(CODE_DOMAIN.JOBCAT)
+  /*
+   * 코드 → 이름. 표의 네 칸이 쓴다 — 업무 구분·업무 분류·언어쌍·단가 단위.
+   *
+   * 전에는 업무 분류만 이름으로 읽고 언어쌍과 단위는 코드를 그대로 찍었다. 씨드가 코드값을 한글로
+   * 쓰던 동안에는 티가 안 났지만 지금은 `LANG_000001` 과 `3,000 UNIT_000001` 이 된다.
+   *
+   * 행마다 부르지 않고 여기서 한 번 받는다.
+   */
+  const names = useCodeText()
 
   /**
    * 걸러내기 칸이 언어쌍을 물을지 업무 분류를 물을지.
@@ -445,7 +452,7 @@ export function JobsView() {
                    * 출발어·도착어 (팀장님 2026-12-01 — 예전 '언어 페어 · 업무 분류' 한 칸을 나눔, jobLangCells).
                    * 두 번 누르면 예전처럼 업무 구분·언어를 바꾸는 창(`JobTypeSwapModal`).
                    */}
-                  {jobLangCells(row, categoryName).map((text, i) => (
+                  {jobLangCells(row, names).map((text, i) => (
                     <InlinePickerCell
                       key={i}
                       editable={mayUpdate}
@@ -458,7 +465,7 @@ export function JobsView() {
                   ))}
                   {/* 물량·단가: 비언어 작업은 서버가 null 을 주므로 '-' (db/012_job_pricing.sql). */}
                   <td className={ui.cellMuted}>
-                    {row.jobVolume ? `${tidyNumber(row.jobVolume)} ${row.unitCode ?? ''}` : '-'}
+                    {row.jobVolume ? `${tidyNumber(row.jobVolume)} ${names.name(row.unitCode)}`.trim() : '-'}
                   </td>
                   <td className={ui.cellMuted}>
                     <Amount value={row.jobPrice} coinCode={row.coinCode} />

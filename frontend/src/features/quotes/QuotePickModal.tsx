@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { JobRow } from '@/apis/neotms.types'
-import { CODE_DOMAIN } from '@/apis/neotms.codes'
-import { useCodeNames } from '@/apis/queries/neotms.query'
+import type { CodeText } from '@/apis/neotms.codes'
+import { useCodeText } from '@/apis/queries/neotms.query'
 import { useDeleteQuote, useQuotes } from '@/apis/quote.api'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
 import { ErrorNotice } from '@/shared/ui/Feedback'
@@ -27,9 +27,12 @@ export function QuotePickModal(props: {
   onNotice: (message: string) => void
 }) {
   const quotes = useQuotes(props.projectId)
-  // 업무 분류는 내부 코드(mice_event)가 아니라 이름으로 (QA-10, 2026-12-17).
-  const categoryName = useCodeNames(CODE_DOMAIN.JOBCAT)
-  const langOf = (j: JobRow): string => langText(j, categoryName)
+  /*
+   * 업무 분류는 내부 코드가 아니라 이름으로 (QA-10, 2026-12-17). 언어와 단위도 같다 — 업무 분류만
+   * 거치고 언어쌍·단위는 코드를 그대로 찍고 있었으므로, 같은 표의 옆 칸끼리 다르게 읽혔다.
+   */
+  const names = useCodeText()
+  const langOf = (j: JobRow): string => langText(j, names)
   const remove = useDeleteQuote()
   const groups = groupJobs(props.jobs)
   const [tab, setTab] = useState<'jobs' | 'groups'>('jobs')
@@ -162,7 +165,7 @@ export function QuotePickModal(props: {
                         <td>{j.jobGroup || '-'}</td>
                         <td>{j.jobName || '-'}</td>
                         <td>{langOf(j)}</td>
-                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{volumeOf(j)}</td>
+                        <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{volumeOf(j, names)}</td>
                         <td style={{ whiteSpace: 'nowrap' }}>{periodOf(j)}</td>
                       </tr>
                     ))
@@ -189,7 +192,7 @@ export function QuotePickModal(props: {
                           <td>{lines(g.jobs.map((j) => j.jobCode), false)}</td>
                           <td>{lines(g.jobs.map((j) => j.jobName || '-'), true)}</td>
                           <td>{lines(g.jobs.map(langOf), true)}</td>
-                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{lines(g.jobs.map(volumeOf), false)}</td>
+                          <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>{lines(g.jobs.map((j) => volumeOf(j, names)), false)}</td>
                           <td style={{ whiteSpace: 'nowrap' }}>{lines(g.jobs.map(periodOf), true)}</td>
                         </tr>
                       )
@@ -220,11 +223,12 @@ export function QuotePickModal(props: {
   )
 }
 
-/** 언어 — 출발어 → 도착어, 비언어 작업은 업무 분류. */
-const langText = (j: JobRow, categoryName: (code: string | null | undefined) => string): string =>
-  j.jobSlang || j.jobElang ? `${j.jobSlang ?? '?'} → ${j.jobElang ?? '?'}` : j.jobCategory ? categoryName(j.jobCategory) || j.jobCategory : '-'
-/** 물량 — 세 자리 쉼표, 소수는 0 이 아닐 때만 + 단위. */
-const volumeOf = (j: JobRow): string => (j.jobVolume ? `${tidyNumber(j.jobVolume)} ${j.unitCode ?? ''}`.trim() : '-')
+/** 언어 — 출발어 → 도착어, 비언어 작업은 업무 분류. 셋 다 코드가 아니라 이름으로. */
+const langText = (j: JobRow, names: CodeText): string =>
+  j.jobSlang || j.jobElang ? names.pair(j.jobSlang, j.jobElang, { missing: '?' }) : names.name(j.jobCategory) || '-'
+/** 물량 — 세 자리 쉼표, 소수는 0 이 아닐 때만 + 단위(이름). */
+const volumeOf = (j: JobRow, names: CodeText): string =>
+  j.jobVolume ? `${tidyNumber(j.jobVolume)} ${names.name(j.unitCode)}`.trim() : '-'
 /** 시작일 → 마감일 — `12. 01(월) → 12. 05(금)`, 없는 쪽은 '-'. */
 const periodOf = (j: JobRow): string => (j.jobSday || j.jobEday ? `${formatDate(j.jobSday)} → ${formatDate(j.jobEday)}` : '-')
 

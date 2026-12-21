@@ -10,6 +10,7 @@
  *   - 서비스 항목 · 언어 · 마감일은 바로 윗줄과 같으면 칸을 합친다.
  */
 import type { CustomerContact, JobRow } from '../../apis/neotms.types'
+import { codeText, type CodeText } from '../../apis/neotms.codes'
 
 export interface QuoteLine {
   item: string
@@ -180,16 +181,41 @@ export interface QuoteSeed {
   jobs: readonly JobRow[]
   me: { name: string | null; position: string | null; phone: string | null; email: string | null } | null
   today: string
+  /**
+   * 코드 → 이름. 언어쌍·업무 분류 칸에 쓴다.
+   *
+   * ## 이 견적서는 **글자를 저장한다**
+   *
+   * `QuoteDoc.lines[].lang` 은 만들 때 한 번 계산되어 문서에 박히고, 그 뒤로 다시 계산되지
+   * 않는다(담당자가 고칠 수 있는 칸이기 때문이다). 그래서 코드값을 그대로 넣으면
+   * `LANG_000001 → LANG_000002` 가 **고객사에게 나간 문서 안에 남고**, 나중에 이 함수를 고쳐도
+   * 이미 만든 견적서는 낫지 않는다 — 다시 만드는 수밖에 없다.
+   *
+   * 다른 화면의 코드 칸은 그릴 때마다 새로 읽으므로 고치면 그 순간 나아지지만, 이 칸만은 그렇지
+   * 않다. 필수 필드로 둔 이유다.
+   */
+  names: CodeText
 }
 
 /** 작업 한 줄 — 물량·단가가 없고 합계만 있는 작업(비언어 등)은 금액을 그 합계로. */
-export function lineOfJob(j: JobRow, prjName: string | null): QuoteLine {
+export function lineOfJob(j: JobRow, prjName: string | null, names: CodeText): QuoteLine {
   const incl = !!j.jobPriceVatIncl && (j.coinCode || 'KRW') === 'KRW'
-  return incl ? { ...lineOfJobBase(j, prjName, true), vatIncl: true } : lineOfJobBase(j, prjName, false)
+  return incl
+    ? { ...lineOfJobBase(j, prjName, names, true), vatIncl: true }
+    : lineOfJobBase(j, prjName, names, false)
 }
 
-function lineOfJobBase(j: JobRow, prjName: string | null, incl: boolean): QuoteLine {
-  const lang = j.jobSlang || j.jobElang ? `${j.jobSlang ?? '?'} → ${j.jobElang ?? '?'}` : (j.jobCategory ?? '')
+function lineOfJobBase(j: JobRow, prjName: string | null, names: CodeText, incl: boolean): QuoteLine {
+  /*
+   * 서비스 항목 옆의 언어 칸 — 언어쌍이 있으면 그것, 없으면(MICE·IMC) 업무 분류.
+   *
+   * 셋 다 `sys_code` 코드값이므로 이름으로 바꾼다. `?` 는 한쪽만 정해진 작업에서 쓰던 표식 그대로
+   * 둔다 — 견적서에 빈 칸을 두는 것보다 "아직 안 정해졌다" 가 읽히는 쪽이 낫다.
+   */
+  const lang =
+    j.jobSlang || j.jobElang
+      ? names.pair(j.jobSlang, j.jobElang, { missing: '?' })
+      : names.name(j.jobCategory)
   const vol = num(j.jobVolume)
   const price = num(j.jobPrice)
   const plain = (n: number | null) => (n === null ? '' : String(round2(n)))
@@ -283,7 +309,7 @@ export function newQuoteDoc(seed: QuoteSeed): QuoteDoc {
     staffPhone: me?.phone?.trim() ?? '',
     staffEmail: me?.email?.trim() ?? '',
     coin: coins.size === 1 ? [...coins][0]! : 'KRW',
-    lines: jobs.map((j) => lineOfJob(j, seed.project.prjName)),
+    lines: jobs.map((j) => lineOfJob(j, seed.project.prjName, seed.names)),
     discountAuto: String(round2(jobs.reduce((s, j) => s + (num(j.jobPriceDis) ?? 0), 0))),
     discountInclAuto: String(round2(jobs.reduce((s, j) => s + (j.jobPriceVatIncl ? (num(j.jobPriceDis) ?? 0) : 0), 0))),
     overrides: {},
@@ -303,7 +329,12 @@ export function quoteTitle(doc: QuoteDoc): string {
 
 /** 저장해 둔 doc 을 읽을 때 빠진 칸을 채운다 (앞으로 칸이 늘어도 옛 견적서가 열리게). */
 export function normalizeDoc(raw: Partial<QuoteDoc> | null | undefined): QuoteDoc {
-  const base = newQuoteDoc({ project: { cusCodeName: null, cusMgrName: null, prjName: null }, jobs: [], me: null, today: '' })
+  /*
+   * `jobs` 가 비어 있으므로 줄이 하나도 만들어지지 않고, 따라서 `names` 는 쓰이지 않는다 —
+   * 빈 해석기를 넘긴다. 여기서 진짜 코드 목록을 요구하면 저장된 견적서를 여는 길에
+   * `useCodes` 가 끼어들게 되고, 이 함수는 리액트 밖에서도 불린다.
+   */
+  const base = newQuoteDoc({ project: { cusCodeName: null, cusMgrName: null, prjName: null }, jobs: [], me: null, today: '', names: codeText(undefined) })
   const r = raw ?? {}
   return {
     ...base,

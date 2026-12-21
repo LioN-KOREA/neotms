@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router'
-import { useProfile, usePurchaseOrders } from '@/apis/queries/neotms.query'
+import { useCodeText, useProfile, usePurchaseOrders } from '@/apis/queries/neotms.query'
 import { useApprovePurchaseOrder, useCreatePurchaseOrder, useDeletePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import { duplicatePurchaseOrderInput } from './poDuplicate'
 import { downloadPurchaseOrders } from '@/features/payment/print/downloadPos'
@@ -140,6 +140,12 @@ export function PurchaseOrdersView() {
   const approve = useApprovePurchaseOrder()
   const createPo = useCreatePurchaseOrder()
   const [downloading, setDownloading] = useState(false)
+  /*
+   * 코드 → 이름. 이 화면에서 쓰이는 데가 둘이다: 물량 칸의 단위와, [다운로드] 가 화면 밖에서
+   * 그리는 발주서. 뒤쪽은 `createRoot` 로 떼어낸 트리라서 훅을 쓸 수 없으므로 여기서 만들어
+   * 넘긴다(`downloadPurchaseOrders` 주석).
+   */
+  const names = useCodeText()
   /** [다운로드] — 고른 PO 를 PDF 로(여러 건은 zip) 받는다 (팀장님 2026-12-17). */
   const onDownload = async () => {
     if (sel.selected.length === 0) {
@@ -148,7 +154,7 @@ export function PurchaseOrdersView() {
     }
     setDownloading(true)
     try {
-      const name = await downloadPurchaseOrders(sel.selected)
+      const name = await downloadPurchaseOrders(sel.selected, names)
       setNotice(`PO ${String(sel.selected.length)}건을 내려받았습니다 — ${name}`)
     } catch (e) {
       setBulkError(e)
@@ -595,7 +601,7 @@ export function PurchaseOrdersView() {
                    */}
                   <td className={ui.cellMuted}>
                     {/* 단위가 단어면 끝자리 .00 을 뺀다 (팀장님 2026-11-30). */}
-                    {row.poVolume ? `${tidyNumber(row.poVolume)} ${row.poUnitCode ?? ''}` : '-'}
+                    {row.poVolume ? `${tidyNumber(row.poVolume)} ${names.name(row.poUnitCode)}`.trim() : '-'}
                   </td>
                   <td className={ui.cellMuted}>
                     <Amount value={row.poPrice} coinCode={row.poCoinCode} />

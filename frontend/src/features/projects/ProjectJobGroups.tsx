@@ -13,6 +13,7 @@
 import { Fragment, useMemo, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { JobRow } from '@/apis/neotms.types'
+import { useCodeText } from '@/apis/queries/neotms.query'
 import type { PmHandover } from '@/apis/pmsheet.api'
 import { Amount } from '@/shared/ui/Amount'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
@@ -49,6 +50,8 @@ export function ProjectJobGroups(props: {
   barEl: HTMLElement | null
 }) {
   const groups = useMemo(() => groupJobs(props.jobs), [props.jobs])
+  /* 언어쌍(그룹 줄의 요약과 작업 줄)과 단가 단위 — 셋 다 코드값이다. */
+  const names = useCodeText()
   const [open, setOpen] = useState<Set<string>>(new Set())
   const [pickedGroups, setPickedGroups] = useState<Set<string>>(new Set())
   const [pickedJobs, setPickedJobs] = useState<Set<string>>(new Set())
@@ -233,7 +236,7 @@ export function ProjectJobGroups(props: {
                     </td>
                     <td>{g.jobs.length}건</td>
                     <td>{uniq(g.jobs.map((j) => j.jobName)).join(', ') || '-'}</td>
-                    <td className={ui.cellMuted}>{langSummary(g.jobs) || '-'}</td>
+                    <td className={ui.cellMuted}>{langSummary(g.jobs, names) || '-'}</td>
                     <td>{uniq(g.jobs.map((j) => j.jobPmName)).join(', ') || '-'}</td>
                     <td>
                       <Amount value={revenue} kind="revenue" />
@@ -281,12 +284,12 @@ export function ProjectJobGroups(props: {
                             <td className={ui.cellMono}>└ {j.jobCode}</td>
                             <td />
                             <td>{j.jobName || '-'}</td>
-                            <td className={ui.cellMuted}>{[j.jobSlang, j.jobElang].filter(Boolean).join(' → ') || '-'}</td>
+                            <td className={ui.cellMuted}>{names.pair(j.jobSlang, j.jobElang) || '-'}</td>
                             <td>{j.jobPmName || '-'}</td>
                             <td>
                               <Amount value={krwToShow(j.jobPriceKrw, j.jobPriceKsum)} kind="revenue" />
                               <div className={ui.cellMuted}>
-                                {tidyNumber(j.jobVolume) || ''} {j.jobVolume ? (j.unitCode ?? '') : ''}
+                                {tidyNumber(j.jobVolume) || ''} {j.jobVolume ? names.name(j.unitCode) : ''}
                               </div>
                             </td>
                             <td>{po > 0 ? <span className={ui.badge}>{po}건</span> : <span className={`${ui.badge} ${ui.badgeWarn}`}>없음</span>}</td>

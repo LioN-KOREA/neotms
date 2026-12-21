@@ -9,6 +9,7 @@ import { asNumber, formatHour, formatNumber, formatSheetDate, isYmd, parseSheetD
 import { isCustomKey, type SheetColumn } from './sheetColumns'
 import { settleSheetText } from './settle'
 import type { LabelRole } from './labels'
+import type { CodeText } from '../../apis/neotms.codes'
 
 export interface CellValue {
   /** 저장된 값(편집할 때 보이는 값). 날짜 `YYYY-MM-DD`, 시각 `HH:MM`, 수식 `=...`. */
@@ -80,19 +81,35 @@ export interface DisplayContext {
   rowNo: number
   /** 칸마다 덮어쓸 값(저장 중인 값). 키는 `jobId|colKey`. */
   overrides: Map<string, string>
+  /**
+   * 코드 → 이름. 언어 칸과 업무 칸이 `sys_code` 코드값을 들고 있다.
+   *
+   * 두 칸을 **다르게** 다룬다. 언어 칸은 `fixedRaw` 가 처음부터 이름으로 만든다 — 합쳐진 글자라
+   * (`한국어→영어·일본어`) 저장되는 값도, 코드와 비교되는 값도 아니기 때문이다. 업무 칸은 반대로
+   * `fixedRaw` 가 **코드를 그대로** 돌려주고 `cellValue` 가 보일 때만 이름으로 바꾼다: 그 값이
+   * 업무 선택 메뉴의 '지금 고른 것'(`TaskMenu` 의 `current`)으로 쓰이고, 거기서는 코드끼리
+   * 맞춰 보기 때문이다. 이름을 넘기면 메뉴에서 현재 값에 표시가 사라진다.
+   *
+   * 거르기·정렬은 둘 다 `shown` 을 보므로(`shownFor`) 어느 쪽이든 이름으로 걸러지고 정렬된다.
+   */
+  names: CodeText
 }
 
-const langOf = (row: PmSheetRow, merged: readonly PmSheetRow[]): string => {
+/*
+ * 언어 칸. **코드가 아니라 이름으로 묶는다** — 이름으로 바꾼 뒤에 중복을 없애야 화면에 보이는
+ * 글자와 묶임이 일치한다.
+ */
+const langOf = (row: PmSheetRow, merged: readonly PmSheetRow[], names: CodeText): string => {
   const all = [row, ...merged]
-  const sources = [...new Set(all.map((r) => r.slang ?? ''))]
-  const targets = [...new Set(all.map((r) => r.elang ?? ''))].filter(Boolean)
+  const sources = [...new Set(all.map((r) => names.name(r.slang)))]
+  const targets = [...new Set(all.map((r) => names.name(r.elang)))].filter(Boolean)
   if (!row.slang && targets.length === 0) return ''
   if (sources.length === 1) return `${sources[0]}→${targets.join('·')}`
-  return all.map((r) => `${r.slang ?? ''}→${r.elang ?? ''}`).join(', ')
+  return all.map((r) => `${names.name(r.slang)}→${names.name(r.elang)}`).join(', ')
 }
 
 /** 기본 열의 저장된 값. */
-export function fixedRaw(row: PmSheetRow, key: string, ctx: Pick<DisplayContext, 'merged' | 'inGroup' | 'rowNo'>): string {
+export function fixedRaw(row: PmSheetRow, key: string, ctx: Pick<DisplayContext, 'merged' | 'inGroup' | 'rowNo' | 'names'>): string {
   switch (key) {
     case 'rowNo':
       return String(ctx.rowNo)
@@ -107,7 +124,7 @@ export function fixedRaw(row: PmSheetRow, key: string, ctx: Pick<DisplayContext,
     case 'prjMgrName':
       return row.prjMgrName ?? ''
     case 'lang':
-      return langOf(row, ctx.merged)
+      return langOf(row, ctx.merged, ctx.names)
     case 'task':
       // 직접 입력한 글자(시트에만)가 있으면 그것, 없으면 프로젝트 작업의 작업 종류 (팀장님 2026-11-26).
       return row.fields.task || row.workCode || ''
@@ -222,6 +239,17 @@ export function cellValue(
     return { raw, shown: raw, href: `/projects/${row.projectId}`, internal: true }
   }
 
+  /*
+   * 업무 칸 — 저장된 값은 작업 종류 코드(`WORK_000002`)이고 보이는 글자는 이름('번역')이다.
+   * `raw` 를 코드로 남기는 이유는 `DisplayContext.names` 주석에 있다.
+   *
+   * 시트에만 직접 적은 글(`row.fields.task`)은 코드가 아니므로 못 찾고 그대로 돌아온다 — 그게
+   * 맞는 동작이다.
+   */
+  if (column.key === 'task') {
+    return { raw, shown: ctx.names.name(raw) }
+  }
+
   if (isCustomKey(column.key) && isFormula(raw)) {
     if (visiting.has(column.key)) return { raw, shown: '#오류', tooltip: '수식이 자기 자신을 가리킵니다.' }
     visiting.add(column.key)
@@ -312,6 +340,8 @@ export function buildEntries(args: {
   filters: Filters
   overrides: Map<string, string>
   decimalsOf: (row: PmSheetRow, column: SheetColumn) => number | null | undefined
+  /** 코드 → 이름. `DisplayContext.names` 주석 참고. */
+  names: CodeText
   /** 작업 행의 자리 (freeRows.layoutPositions). 없으면 빈 줄 없이 받은 순서대로. */
   posOf?: Map<string, number>
   /** 글을 적은 빈 줄들. */
@@ -357,6 +387,7 @@ export function buildEntries(args: {
     inGroup: (groupInfo.get(row.jobId)?.inGroup ?? false) && groupInfo.get(row.jobId)?.role !== 'start',
     rowNo,
     overrides,
+    names: args.names,
   })
 
   // 행ID = 저장된 순서의 번호. 정렬·필터해도 같은 행은 같은 번호 — 말로 가리킬 수 있게.
@@ -504,10 +535,11 @@ export function distinctValues(
   columns: readonly SheetColumn[],
   cells: CellMap,
   overrides: Map<string, string>,
+  names: CodeText,
 ): string[] {
   const set = new Set<string>()
   rows.forEach((row, i) => {
-    const v = cellValue(row, column, { columns, cells, merged: [], inGroup: false, rowNo: i + 1, overrides }, null)
+    const v = cellValue(row, column, { columns, cells, merged: [], inGroup: false, rowNo: i + 1, overrides, names }, null)
     set.add(v.shown === '' ? BLANK : v.shown)
   })
   return [...set].sort((a, b) => (a === BLANK ? 1 : b === BLANK ? -1 : compareValues(a, b)))

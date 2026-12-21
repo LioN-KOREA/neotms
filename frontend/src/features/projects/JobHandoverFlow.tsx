@@ -18,7 +18,7 @@ import type { JobRow, JobUpdate } from '@/apis/neotms.types'
 import { HANDOVER_FORMATS, HANDOVER_LAYOUTS } from '@/apis/neotms.types'
 import { previewJobHandover, useSendJobHandover, type JobHandoverInput } from '@/apis/pmsheet.api'
 import { useUpdateJob } from '@/apis/queries/neotms.mutation'
-import { useCodeNames, useHiworksCredential, useJobs, useProfile } from '@/apis/queries/neotms.query'
+import { useCodeText, useHiworksCredential, useJobs, useProfile } from '@/apis/queries/neotms.query'
 import { groupNumber } from '@/apis/jobGroup.api'
 import { DETAIL_PAGE_SIZE } from '@/shared/config'
 import { CodeSelect } from '@/shared/ui/CodeSelect'
@@ -729,7 +729,8 @@ function GroupList(props: {
   setChecked: (next: Set<string>) => void
 }) {
   const { jobs, draft, checked, setChecked } = props
-  const workName = useCodeNames(CODE_DOMAIN.WORK)
+  /* 작업 종류·언어쌍 — 작업 종류만 이름으로 읽고 언어쌍은 코드를 그대로 찍고 있었다. */
+  const names = useCodeText()
   const [open, setOpen] = useState<Set<string>>(new Set())
   const groups = new Map<string, JobRow[]>()
   for (const j of jobs) {
@@ -783,8 +784,8 @@ function GroupList(props: {
               const ids = list.map((j) => j.id)
               const on = ids.filter((id) => checked.has(id)).length
               const full = on === ids.length && ids.length > 0
-              const src = uniq(drafts.map((d) => d.jobSlang))
-              const tgt = uniq(drafts.map((d) => d.jobElang))
+              const src = uniq(drafts.map((d) => names.name(d.jobSlang)))
+              const tgt = uniq(drafts.map((d) => names.name(d.jobElang)))
               const last = drafts.map(due).filter(Boolean).sort().pop()
               const expanded = open.has(key)
               const head = (
@@ -817,7 +818,7 @@ function GroupList(props: {
                     {list.length > 1 ? <span className={ui.hint}> 외 {list.length - 1}건</span> : null}
                     {on > 0 && !full ? <span className={ui.hint}> · {on}건 고름</span> : null}
                   </td>
-                  <td>{uniq(drafts.map((d) => workName(d.workCode))).join(', ') || '-'}</td>
+                  <td>{uniq(drafts.map((d) => names.name(d.workCode))).join(', ') || '-'}</td>
                   <td>{src.length || tgt.length ? `${src.join(', ') || '-'} → ${tgt.join(', ') || '-'}` : '-'}</td>
                   <td>{uniq(drafts.map((d) => d.pmName)).join(', ') || '-'}</td>
                   <td>{last ?? '-'}</td>
@@ -840,8 +841,8 @@ function GroupList(props: {
                         {d.jobName || '-'}
                         <div className={ui.hint} style={{ marginTop: 2, paddingLeft: 16 }}>{job.jobCode}</div>
                       </td>
-                      <td>{workName(d.workCode) || '-'}</td>
-                      <td>{isLinguistic(job.jobType) ? `${d.jobSlang || '-'} → ${d.jobElang || '-'}` : '-'}</td>
+                      <td>{names.name(d.workCode) || '-'}</td>
+                      <td>{isLinguistic(job.jobType) ? names.pair(d.jobSlang, d.jobElang) || '-' : '-'}</td>
                       <td>{d.pmName || '-'}</td>
                       <td>{due(d) || '-'}</td>
                     </tr>

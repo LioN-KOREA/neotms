@@ -753,8 +753,14 @@ export const JobSnapshotOps = (jobId: string): SqlOps<{ snapshot: Record<string,
              'prjName', p.prj_name,
              'jobCode', j.job_code,
              'jobName', j.job_name,
-             'workCode', j.work_code,
-             'lang', concat_ws('→', jdl.job_slang, jdl.job_elang),
+             -- The handover sheet prints this snapshot verbatim, so it stores the NAMES, not the
+             -- codes: 'WORK_000002' and 'LANG_000001→LANG_000002' are not words a PM can read, and
+             -- the snapshot is frozen at handover time, so a later fix would not reach old rows.
+             -- COALESCE keeps the code when the sys_code row is gone - unreadable beats empty.
+             'workCode', COALESCE(NULLIF(btrim(sc_w.code_name), ''), j.work_code),
+             'lang', concat_ws('→',
+                       COALESCE(NULLIF(btrim(sc_s.code_name), ''), jdl.job_slang),
+                       COALESCE(NULLIF(btrim(sc_e.code_name), ''), jdl.job_elang)),
              'jobVolume', jdl.job_volume,
              'jobEday', j.job_eday,
              'jobEdayTime', to_char(j.job_eday_time, 'HH24:MI'),
@@ -763,6 +769,9 @@ export const JobSnapshotOps = (jobId: string): SqlOps<{ snapshot: Record<string,
       FROM job j
       JOIN project p ON p.id = j.project_id AND p.deleted = false
       LEFT JOIN job_detail_linguistic jdl ON jdl.job_id = j.id
+      LEFT JOIN sys_code sc_w ON sc_w.code = j.work_code
+      LEFT JOIN sys_code sc_s ON sc_s.code = jdl.job_slang
+      LEFT JOIN sys_code sc_e ON sc_e.code = jdl.job_elang
      WHERE j.id = :job_id AND j.deleted = false
   `,
   parameters: [param("job_id", jobId, "id")],

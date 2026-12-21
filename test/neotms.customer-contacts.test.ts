@@ -111,12 +111,14 @@ describe("customer contacts: screens", () => {
 describe("customer contacts: quote and project form (2026-12-02)", () => {
   test("a new quote takes the project's contact: name + position, both numbers, email; else name only, else blank", async () => {
     const { newQuoteDoc, projectContact } = await import("../frontend/src/features/quotes/quoteModel");
+    // 이 시험은 고객사 담당자 칸만 본다 — 작업이 없으므로 코드 해석기는 쓰이지 않는다.
+    const { codeText } = await import("../frontend/src/apis/neotms.codes");
     const contacts = [
       { id: "5", name: "홍길동", dept: "마케팅", position: "과장", phone: "02-1", mobile: "010-2", email: "h@x.com", note: null },
       { id: "6", name: "김철수", dept: null, position: null, phone: null, mobile: "010-3", email: "k@x.com", note: null },
     ];
     const seed = (project: object) =>
-      newQuoteDoc({ project: { cusCodeName: "고객사", prjName: "P", cusMgrName: null, ...project }, contacts, jobs: [], me: null, today: "2026-12-02" });
+      newQuoteDoc({ project: { cusCodeName: "고객사", prjName: "P", cusMgrName: null, ...project }, contacts, jobs: [], me: null, today: "2026-12-02", names: codeText(undefined) });
     expect(seed({ cusMgrName: "다른이름", customerContactId: "5" })).toMatchObject({ customer: "홍길동 과장", customerPhone: "02-1 / 010-2", customerEmail: "h@x.com" });
     expect(seed({ cusMgrName: "김철수" })).toMatchObject({ customer: "김철수", customerPhone: "010-3", customerEmail: "k@x.com" });
     expect(seed({ cusMgrName: "모르는사람" })).toMatchObject({ customer: "모르는사람", customerPhone: "", customerEmail: "" });

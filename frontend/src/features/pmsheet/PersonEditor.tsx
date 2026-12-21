@@ -7,7 +7,7 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { createPortal } from 'react-dom'
-import { useTranslators } from '@/apis/queries/neotms.query'
+import { useCodeText, useTranslators } from '@/apis/queries/neotms.query'
 import { useTranslatorSuggestions } from '@/apis/pmsheet.api'
 import { formatDate } from '@/shared/utils/format'
 import css from './PmSheet.module.css'
@@ -46,15 +46,17 @@ export function PersonEditor(props: {
   const q = useSettled(typed)
   const search = useTranslators({ limit: 12, q: q || undefined }, edited && q.length > 0)
   const suggest = useTranslatorSuggestions(props.jobId)
+  const names = useCodeText()
 
   const found: Option[] = (search.data?.pages.flatMap((p) => p.items) ?? []).map((r) => ({
     id: r.id,
     title: r.tranName || r.tranCode,
     sub: [
+      /* 서버가 코드값으로 이어 보낸 언어쌍(`tran_langs`)을 이름으로 — `PoPickers` 의 같은 칸. */
       (r.tranLangs ?? '')
         .split(',')
         .filter(Boolean)
-        .map((p) => p.split('>').filter(Boolean).join('→'))
+        .map((pair) => pair.split('>').filter(Boolean).map((c) => names.name(c)).join('→'))
         .join(', ') || '언어 미등록',
       r.tranEmail || '',
     ]

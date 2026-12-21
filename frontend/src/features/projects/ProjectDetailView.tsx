@@ -16,6 +16,7 @@ import { isPoAction, type PoAction, type PoDraft } from '@/features/purchaseorde
 import {
   useCodeNames,
   useCodes,
+  useCodeText,
   useJobs,
   useProfile,
   useProject,
@@ -184,6 +185,14 @@ export function ProjectDetailView() {
   const updateProject = useUpdateProject()
   const [stateError, setStateError] = useState<unknown>(null)
   const subFieldName = useCodeNames(CODE_DOMAIN.FIELD)
+  /*
+   * 언어·단위는 도메인을 묻지 않는 쪽으로 읽는다. 작업 표의 언어쌍 칸과 물량 칸이 코드값을 그대로
+   * 찍고 있었고(`LANG_000001 → LANG_000002`, `3,000 UNIT_000001`), 위의 `workName`·`fieldName` 과
+   * 달리 두 도메인을 한 칸에서 쓰므로 훅을 더 늘리지 않는다 — `codeText` 주석.
+   *
+   * [다운로드] 가 화면 밖에 그리는 발주서도 이 객체를 받는다(떼어낸 트리라 훅을 쓸 수 없다).
+   */
+  const names = useCodeText()
 
   const [editingProject, setEditingProject] = useState(false)
   const [requestingBilling, setRequestingBilling] = useState(false)
@@ -1115,7 +1124,7 @@ export function ProjectDetailView() {
                           className={ui.cellMuted}
                           onOpen={() => setSwappingType(job)}
                         >
-                          {[job.jobSlang, job.jobElang].filter(Boolean).join(' → ') || '-'}
+                          {names.pair(job.jobSlang, job.jobElang) || '-'}
                         </InlinePickerCell>
                         <td>{workName(job.workCode) || '-'}</td>
                         {/*
@@ -1125,7 +1134,7 @@ export function ProjectDetailView() {
                          */}
                         <td className={ui.cellMuted}>
                           <div>
-                            {tidyNumber(job.jobVolume) || '-'} {job.unitCode ?? ''}
+                            {tidyNumber(job.jobVolume) || '-'} {names.name(job.unitCode)}
                           </div>
                           <div>
                             <Amount value={job.jobPrice} coinCode={job.coinCode} />
@@ -1298,7 +1307,7 @@ export function ProjectDetailView() {
             setQuotePick(null)
             setQuoteOpen({
               id: null,
-              seed: newQuoteDoc({ project, contacts: quoteCustomer.data?.contacts, jobs: picked, me: mailSig.data ?? null, today: todayKst() }),
+              seed: newQuoteDoc({ project, contacts: quoteCustomer.data?.contacts, jobs: picked, me: mailSig.data ?? null, today: todayKst(), names }),
             })
           }}
         />
@@ -1395,7 +1404,7 @@ export function ProjectDetailView() {
                   }
                   setPoDownloading(true)
                   try {
-                    const name = await downloadPurchaseOrders(poSel.selected)
+                    const name = await downloadPurchaseOrders(poSel.selected, names)
                     setNotice(`PO ${String(poSel.selected.length)}건을 내려받았습니다 — ${name}`)
                   } catch (e) {
                     setBulkError(e)

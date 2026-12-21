@@ -63,7 +63,13 @@ export type TranslatorRow = {
   tranField: string | null;
   tranUnfield: string | null;
   tranCoin: string | null;
+  /** 지급 방법 (how): 계좌이체 / Paypal / free text. Free text, no FK -- see db/001's comment. */
   tranGive: string | null;
+  /**
+   * 지급기준 (when): a sys_code code of domain GIVE -- 2주(국내) / 1달(해외거주). Added by db/005 and
+   * NOT legacy, so every migrated row is null. Distinct from tranGive, which is the channel.
+   */
+  tranGiveBasis: string | null;
   /** A string, not a number: the legacy column may hold a rate (3.3) or a classification code. */
   tranIctax: string | null;
   tranBank: string | null;
@@ -120,6 +126,7 @@ const translatorColumns = (q: string): string => `
   ${q}.tran_unfield  AS tran_unfield,
   ${q}.tran_coin     AS tran_coin,
   ${q}.tran_give     AS tran_give,
+  ${q}.tran_give_basis AS tran_give_basis,
   ${q}.tran_ictax    AS tran_ictax,
   ${q}.tran_bank     AS tran_bank,
   ${q}.tran_acc      AS tran_acc,
@@ -151,6 +158,7 @@ export const toTranslatorRow = (row: SqlRow): TranslatorRow => ({
   tranUnfield: readText(row, "tran_unfield"),
   tranCoin: readText(row, "tran_coin"),
   tranGive: readText(row, "tran_give"),
+  tranGiveBasis: readText(row, "tran_give_basis"),
   tranIctax: readText(row, "tran_ictax"),
   tranBank: readText(row, "tran_bank"),
   tranAcc: readText(row, "tran_acc"),
@@ -319,6 +327,7 @@ const TRANSLATOR_FIELDS: readonly FieldSpec<TranslatorUpdate>[] = [
   { column: "tran_unfield", kind: "text", read: (i) => i.tranUnfield },
   { column: "tran_coin", kind: "text", read: (i) => i.tranCoin },
   { column: "tran_give", kind: "text", read: (i) => i.tranGive },
+  { column: "tran_give_basis", kind: "text", read: (i) => i.tranGiveBasis },
   { column: "tran_ictax", kind: "text", read: (i) => i.tranIctax },
   { column: "tran_bank", kind: "text", read: (i) => i.tranBank },
   { column: "tran_acc", kind: "text", read: (i) => i.tranAcc },

@@ -333,13 +333,17 @@ because Supavisor routes on the tenant encoded in the username.
 | File | Contents |
 |---|---|
 | `001_schemas.sql` | **the whole structure.** The two extensions and their schema, the seven sequences, all 65 tables with their table and column comments, the late foreign keys that cannot be written inline, the two views, the 27 functions, the three triggers, and all 118 indexes |
-| `002_initial_seeding.sql` | **the rows the application will not run without.** The 256 `sys_code` rows (22 domains from the production code list plus 업무 구분 / 업무 분류 / 프로젝트 분야), the eight currencies, the thirteen `sys_menu` rows, the three roles and the fourteen project templates |
-| `003_access_control.sql` | **who may do what.** The six permissions the L10N role holds, the one the CEO role holds, and `sys_role_grant_all_permissions('NEOTMS_SYSADMIN')` for the superuser |
+| `002_initial_seeding.sql` | **the rows the application will not run without.** The 255 `sys_code` rows (22 domains from the production code list plus 업무 구분 / 업무 분류 / 프로젝트 분야 = 25 domains, and 230 codes under them), the eight currencies, the thirteen `sys_menu` rows, the eight roles and the fourteen project templates |
+| `003_access_control.sql` | **who may do what.** 255 grants in seven per-role blocks (PM 35, 영업담당자 31, 대표자 30, MICE 26, IMC 25, L10N 25, 경영지원부 22) plus `sys_role_grant_all_permissions('NEOTMS_SYSADMIN')` for the superuser's 61 |
+| `004_invoice_po.sql` | **a delta, not part of the base three.** Applied on top of `001` on 2026-12-21; adds the invoice/발주 columns the team asked for that day. Numbered rather than folded into `001` because `001` had already been applied everywhere by then |
+| `005_translator_give_basis.sql` | **a delta.** Adds `translator.tran_give_basis` (지급 기준 — the settlement term, 2주(국내) / 1달(해외거주)) with its foreign key onto `sys_code`. **Apply it before deploying the code that writes it**, or saving a translator fails on a column that does not exist. Legacy has no such column, so every migrated row is NULL, which is correct and not a gap |
+| `repair_code_domains.sql` | **not part of the install.** A one-off for a database built from the 2026-12-21 seed before the domain parenting was corrected — re-running `002` cannot fix it, because the seed is `ON CONFLICT DO NOTHING`. Idempotent; see §`007_codes.sql` |
 | `etl_taijia_cat_weights.sql` | **run after the LKTMS load, not with the install.** Gives one customer-account translator the CAT weights the console used to hard-code. It matches a translator by name, so there is nothing for it to find until the ETL has created that row |
 | `verify_search.sql` | **asserts the search plan and fails loudly** — not part of the install, run it afterwards. See below |
 
-These three are the whole install. They replace a chain of fifty-six numbered
-migrations that built the schema a step at a time; every one of them had been applied
+`001`–`003` are the whole install; `004` and `005` are deltas applied to databases that already had
+`001`, and a database built from scratch today needs all five, in order. They replace a chain of
+fifty-six numbered migrations that built the schema a step at a time; every one of them had been applied
 everywhere, so what they recorded was no longer a plan but history — and the final shape
 of a table like `purchase_order` could only be worked out by reading nine files in order.
 They remain in git history, which is where a question about what the production data went
@@ -388,15 +392,21 @@ PGPASSWORD=$NEOTMS_DB_PASSWORD psql \
 ```
 
 Then `002`, which needs `001` to have completed, then `003`, which needs `002` (it grants to roles
-`002` seeds). Pass `-v ON_ERROR_STOP=1` every time — without it `psql` reports a failed statement and
+`002` seeds), then the deltas `004` and `005` in order — both alter tables `001` created, and `005`'s
+foreign key needs the `sys_code` rows `002` seeds. Pass `-v ON_ERROR_STOP=1` every time — without it `psql` reports a failed statement and
 carries on, so a half-applied schema looks like a successful run.
 
-**None of the three has a transaction of its own**, deliberately. The Supabase SQL editor wraps what
-it is given in its own transaction and rejects a `BEGIN`; a test asserts the absence, so it cannot
-come back. On `psql` that means an interrupted `002` or `003` leaves the rows it had reached — which
-is exactly why both are re-runnable, and repeating one is the correct response to any doubt.
+**None of the base three has a transaction of its own**, deliberately. The Supabase SQL editor wraps
+what it is given in its own transaction and rejects a `BEGIN`; a test asserts the absence, so it
+cannot come back. On `psql` that means an interrupted `002` or `003` leaves the rows it had reached —
+which is exactly why both are re-runnable, and repeating one is the correct response to any doubt.
 
-None of the three is optional, and stopping between them does not raise an error on apply: it
+The deltas `004` and `005` **do** carry `BEGIN`/`COMMIT`, which is the opposite rule and deliberate
+too: each one adds a column and its constraint, and a half-applied pair is a column the code writes
+to with no foreign key behind it — worse than not having run. Run those two through `psql`, not the
+SQL editor; the test that forbids `BEGIN` covers only `001`–`003` for this reason.
+
+None of `001`–`003` is optional, and stopping between them does not raise an error on apply: it
 produces a specific, silent symptom later, listed in the table below.
 
 A note on failure messages, since none of them name the field that is wrong: a bad host is
@@ -557,9 +567,13 @@ domain in `002` now.
 | `002` — the roles | the eight `sys_role` rows | nothing to grant to, so `003` grants nothing and every screen answers 403 for everybody. A role whose code is *almost* right fails the same way and more quietly: the grant's `SELECT` matches no rows, so the role exists holding nothing |
 | `002` — the templates | the fourteen `project_template` rows | 템플릿으로 프로젝트 만들기 offers an empty list. Nothing else changes; every other way of creating a project still works |
 | `003_access_control.sql` | the 255 rows of `sys_role_permission` | every screen answers 403, for everybody. The deployed application asks `sys_role_permission` what a role may do; with no rows the answer is "nothing", and the message blames the role |
+| `004_invoice_po.sql` | the invoice/발주 columns added 2026-12-21 | the screens that write them fail on `42703`, naming a column the user has never heard of |
+| `005_translator_give_basis.sql` | `translator.tran_give_basis` | **saving any translator fails** — the write list includes the column unconditionally, so this is not limited to people who set 지급 기준. `42703` on a field the form does not name |
 | `etl_taijia_cat_weights.sql` | one translator's CAT discount weights | that account's purchase orders price at the schema default weights rather than the ones it was quoted on. **Run it after the LKTMS load** — before it there is no translator row to match |
 
-`002` and `003` are `ON CONFLICT DO NOTHING` throughout, so re-applying either is harmless and
+`004` and `005` are written `IF NOT EXISTS` / guarded by `pg_constraint` lookups throughout, so
+re-applying either is harmless as well. `002` and `003` are `ON CONFLICT DO NOTHING` throughout, so
+re-applying either is harmless and
 applying one to a database that already has some of these rows adds only what is missing. `001` is
 not: see §6 for why that is deliberate.
 
@@ -601,9 +615,28 @@ does not hand both dashboards to every role, because that would undo the split o
 #### `007_codes.sql` — the dropdowns
 
 `sys_code` is self-referencing: `code_parent` points at another row's `code`, so a domain row must
-exist before anything can belong to it. That is why the seed inserts the root, then the domains, then
-one block per domain, in that order and in one file — a domain showing zero children means a later
-block ran without an earlier one.
+exist before anything can belong to it. That is why the seed inserts the domains first, then one block
+per domain, in that order and in one file — a domain showing zero children means a later block ran
+without an earlier one.
+
+**A domain row is defined by `code_parent IS NULL`**, and that is a contract, not a convention.
+`MaintenanceView.tsx` builds the tabs of 각종 코드 및 변수 관리 from
+`items.filter((row) => row.codeParent === null)` and drops every code whose parent is not one of them
+into a 분류 없음 tab; `001`'s own `COMMENT` on the column says "NULL for a top-level domain row".
+
+> **The 2026-12-21 regression, because it is the shape of the next one.** The production export does
+> not store the domains that way — in the live system all twenty-two hang off a row called
+> `SYCD_000001` ('코드') — and the squash loaded it verbatim. The seed then had four rows with a NULL
+> parent (`SYCD_000001`, `JOBTYPE`, `JOBCAT`, `PRJCAT`), and **209 of the 255 codes landed in 분류
+> 없음**: WORK, UNIT, UPRO, FIELD and WORKC stopped being 분류 at all. Nothing else broke, which is
+> why nothing caught it — the dropdowns filter on `codeParent === <domain>` and every child's parent
+> was correct, so only the maintenance screen was wrong. The seed now parents the twenty-two to NULL
+> and does not insert `SYCD_000001`; a test in `neotms.test.ts` parses the seed and asserts both rules.
+>
+> **Re-running `002` does not repair a database that was built from the broken seed** — every
+> statement is `ON CONFLICT (code) DO NOTHING`, so the existing rows keep the parent they were
+> inserted with. `db/repair_code_domains.sql` is the one-off `UPDATE`/`DELETE` for that, and it is
+> idempotent; a database built from the current `002` does not need it.
 
 > Counts in this sub-section are the ones `007_codes.sql` seeded. The current figures, from the
 > production code list, are **FIELD 12, LANG 90, UPRO 10, WORK 8, UNIT 7, WORKC 3** and twenty-two
@@ -626,7 +659,10 @@ The file's section 3 also rewrites the `COMMENT ON COLUMN` of `customer.cus_upro
 `translator.tran_upro`, which is the one part of it that is not seeding. The old comments described
 those columns as a grade or rate tier. They are not: `UPRO` is 사용 프로그램, the CAT tool, and the
 column holds the string `Trados`. A wrong comment on a column that *looks* like it selects a rate
-band is worse than no comment — the next person designs a pricing rule on top of it. The comments are
+band is worse than no comment — the next person designs a pricing rule on top of it. (The comment
+said the column "holds the string `Trados`"; since the 2026-12-21 code rename it holds
+`UPRO_000003`, and 'Trados2014' is its `code_name` — see §"Codes are identifiers, names are what
+people read" below.) The comments are
 restated here rather than only fixed in `002_tables.sql`, because an existing database never re-reads
 `002`.
 
@@ -642,6 +678,51 @@ one `anyStaff` route, it reads whatever is in the table, and an empty table is a
 there is nothing for it to fail on. So a form with no 분야 options looks to the user like a field that
 is simply optional, and they save a project without one. The data is then wrong in a way no validation
 will ever flag.
+
+#### Codes are identifiers, names are what people read
+
+`sys_code.code` is the value every foreign key stores; `sys_code.code_name` is the text a person
+reads. Those two were the **same string** for most of this project's life, because the seed wrote the
+Korean name into the code column (`code = '한국어'`, `code_name = '한국어'`). Renaming the codes to
+`<DOMAIN>_0000NN` on 2026-12-21 — which is what the production code list actually uses, and what the
+유지보수 screen now shows — broke that coincidence, and with it **seventeen places that had been
+printing the stored value straight onto the screen**: the translator list, the job tables, the PM
+sheet, the purchase order sent to the translator, the quote sent to the customer, the 의뢰 mail
+subject, the handover mail the server composes, and the language-pair axis of the margin report.
+
+The rename did not cause those; it **exposed** them. The fix is one resolver, `codeText()` in
+`frontend/src/apis/neotms.codes.ts`, reached from React as `useCodeText()`:
+
+```ts
+const names = useCodeText()
+names.name('LANG_000001')                       // '한국어'
+names.eng('LANG_000001')                        // 'KOR'  — eng → ko → the code
+names.pair(job.jobSlang, job.jobElang)          // '한국어 → 영어'
+```
+
+Four things about it are deliberate and have tests of their own in `test/neotms.codelabels.test.ts`:
+
+- **It takes no domain.** `sys_code.code` is UNIQUE across the whole table, so the code alone
+  identifies the row. Requiring the caller to name the domain adds a way to *fail* to resolve, and
+  what lands on the screen when resolution fails is the code itself — the thing being prevented.
+- **An unresolved code resolves to the code, never to blank.** A blank cell reads as "no value", but
+  the value is there and only its name is missing; mixing the two gets a correct value overwritten by
+  somebody tidying up an apparently empty field.
+- **The print documents take it as a prop, not a hook.** `downloadPos.tsx` renders `PoPrintDoc` into
+  a detached `createRoot` tree to turn it into a PDF, and that tree has no `QueryClientProvider` — a
+  hook inside the document throws on the download path only, where nobody is looking.
+- **Keys and sort values keep the raw code.** `quoteModel.jobKey` decides "has this job changed since
+  the quote was issued" by comparing against stored data; the PM sheet's 업무 column feeds
+  `TaskMenu`'s "currently selected" check, which matches codes. Resolve those and renaming a code in
+  유지보수 marks every old quote as changed and empties the task menu's selection.
+
+Two places resolve in **SQL** rather than in the client, for reasons that do not generalise: the
+handover mail (`NeotmsHandover.dbops.ts`, `NeotmsJobHandover.ts`) because two queries feed one mail
+whose composer is a pure function with no database access, and `job_handover.snapshot`
+(`NeotmsPmSheet.dbops.ts`) because that JSON is **frozen at handover time** — a code stored there is a
+code forever, since no later fix reaches a row already written. Old snapshots do hold codes, so the
+first re-handover after this change marks workCode/lang as changed once; that is a one-time yellow
+highlight on the 인계 sheet and nothing more.
 
 #### `008_admin.sql` — the administrative menus, and why the grant is in the file
 
@@ -1008,7 +1089,7 @@ offline against a throwaway database:
 docker run -d --name neotms-sqlcheck -e POSTGRES_PASSWORD=pw -p 55432:5432 \
   groonga/pgroonga:latest-alpine-17
 docker cp db neotms-sqlcheck:/db
-for f in 001_schemas 002_initial_seeding 003_access_control; do
+for f in 001_schemas 002_initial_seeding 003_access_control 004_invoice_po 005_translator_give_basis; do
   docker exec -e PGPASSWORD=pw neotms-sqlcheck \
     psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 -f /db/$f.sql || echo "FAILED: $f"
 done

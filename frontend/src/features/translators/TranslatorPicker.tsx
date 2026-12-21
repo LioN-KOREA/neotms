@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
-import { useTranslators } from '@/apis/queries/neotms.query'
+import { useCodeText, useTranslators } from '@/apis/queries/neotms.query'
 import type { TranslatorRow } from '@/apis/neotms.types'
+import type { CodeText } from '@/apis/neotms.codes'
 import { RecordPicker, type PickerOption } from '@/shared/ui/RecordPicker'
 
 /**
@@ -10,11 +11,15 @@ import { RecordPicker, type PickerOption } from '@/shared/ui/RecordPicker'
  * 순간 그 값이 보여야 환율 칸을 채울 때 당황하지 않는다. 불가 분야까지 여기 넣지는 않는다 —
  * 길어지면 읽히지 않고, 그 정보는 번역가 목록 화면이 표로 보여 준다.
  */
-export function translatorOption(row: TranslatorRow): PickerOption {
+export function translatorOption(row: TranslatorRow, names: CodeText): PickerOption {
   return {
     id: row.id,
     title: row.tranName || row.tranCode,
-    subtitle: [row.tranCode, row.tranUpro, row.tranCoin].filter(Boolean).join(' · '),
+    /*
+     * 사용 프로그램은 `sys_code` 코드값이므로 이름으로 (`UPRO_000003` 이 아니라 'Trados2014').
+     * 정산 통화는 `currency` 를 가리키고 `KRW` 가 곧 읽을 글자이므로 그대로 둔다.
+     */
+    subtitle: [row.tranCode, names.name(row.tranUpro), row.tranCoin].filter(Boolean).join(' · '),
   }
 }
 
@@ -37,9 +42,10 @@ export function TranslatorPicker({ value, onChange, required = false, disabled =
     submitted.trim().length > 0 && !value,
   )
 
+  const names = useCodeText()
   const options = useMemo(
-    () => (translatorsQuery.data?.pages.flatMap((p) => p.items) ?? []).map(translatorOption),
-    [translatorsQuery.data],
+    () => (translatorsQuery.data?.pages.flatMap((p) => p.items) ?? []).map((r) => translatorOption(r, names)),
+    [translatorsQuery.data, names],
   )
 
   return (

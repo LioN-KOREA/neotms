@@ -7,8 +7,7 @@
 import { useMemo, useState } from 'react'
 import type { JobRow } from '@/apis/neotms.types'
 import { groupNumber, useApplyJobGroup } from '@/apis/jobGroup.api'
-import { useCodeNames } from '@/apis/queries/neotms.query'
-import { CODE_DOMAIN } from '@/apis/neotms.codes'
+import { useCodeText } from '@/apis/queries/neotms.query'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import ui from '@/shared/ui/ui.module.css'
@@ -20,7 +19,8 @@ export function JobGroupModal(props: {
   onNotice: (message: string) => void
 }) {
   const apply = useApplyJobGroup()
-  const workName = useCodeNames(CODE_DOMAIN.WORK)
+  /* 작업 종류와 언어쌍 — 둘 다 코드값이다. 언어쌍만 코드로 찍히고 있었다. */
+  const names = useCodeText()
   const [picked, setPicked] = useState<Set<string>>(new Set())
   const [last, setLast] = useState<string | null>(null)
   const rows = useMemo(
@@ -92,8 +92,8 @@ export function JobGroupModal(props: {
                 <td className={ui.cellMono}>{j.jobGroup ?? '-'}</td>
                 <td className={ui.cellMono}>{j.jobCode}</td>
                 <td>{j.jobName ?? '-'}</td>
-                <td>{workName(j.workCode) || '-'}</td>
-                <td>{[j.jobSlang, j.jobElang].filter(Boolean).join(' → ') || '-'}</td>
+                <td>{names.name(j.workCode) || '-'}</td>
+                <td>{names.pair(j.jobSlang, j.jobElang) || '-'}</td>
                 <td>{j.jobPmName ?? '-'}</td>
               </tr>
             ))}

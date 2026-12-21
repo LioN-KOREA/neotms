@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { PurchaseOrderRow } from '@/apis/neotms.types'
+import { useCodeText } from '@/apis/queries/neotms.query'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import { formatDate } from '@/shared/utils/format'
@@ -21,6 +22,8 @@ export function PoRequestPickModal(props: {
 }) {
   const [ids, setIds] = useState<ReadonlySet<string>>(() => new Set(props.initial))
   const [error, setError] = useState<string | null>(props.message ?? null)
+  /* 업무·언어 두 칸이 코드값이다. 메일에 나갈 PO 를 고르는 표이므로 더욱 읽혀야 한다. */
+  const names = useCodeText()
   const picked = props.pos.filter((p) => ids.has(p.id))
 
   const flip = (id: string) =>
@@ -78,8 +81,8 @@ export function PoRequestPickModal(props: {
                 <td>{po.poCode}</td>
                 <td>{po.jobName || po.jobCode || '-'}</td>
                 <td>{po.poTranName || '-'}</td>
-                <td>{po.poWorkCode || '-'}</td>
-                <td>{po.poSlang || po.poElang ? `${po.poSlang ?? '?'} → ${po.poElang ?? '?'}` : '-'}</td>
+                <td>{names.name(po.poWorkCode) || '-'}</td>
+                <td>{names.pair(po.poSlang, po.poElang, { missing: '?' }) || '-'}</td>
                 <td>{po.poEday ? `${formatDate(po.poEday)}${po.poEdayTime ? ` ${po.poEdayTime.slice(0, 5)}` : ''}` : '-'}</td>
                 <td>{po.poApproved ? '승인' : '미승인'}</td>
               </tr>

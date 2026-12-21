@@ -4719,6 +4719,47 @@ describe("the 분야 / 세부 분야 split", () => {
     expect(code()).toMatch(/'PRJCAT'\s*,[\s\S]{0,2000}ON CONFLICT \(code\) DO NOTHING/);
   });
 
+  test("every domain row has a NULL parent, and every code's parent is a domain", () => {
+    /*
+     * THE REGRESSION THIS EXISTS FOR, 2026-12-21: the squash loaded the production code export
+     * verbatim, and in the live system the twenty-two domains hang off a row called SYCD_000001
+     * ('코드'). So the seed had exactly four rows with a NULL parent - SYCD_000001, JOBTYPE, JOBCAT
+     * and PRJCAT - and 209 of the 255 codes landed in 각종 코드 및 변수 관리's 분류 없음 tab, with
+     * WORK, UNIT, UPRO, FIELD and WORKC no longer appearing as 분류 at all.
+     *
+     * Nothing caught it, because every OTHER thing kept working: the dropdowns filter on
+     * `codeParent === <domain>` and the children's parents were right, so only the maintenance
+     * screen was wrong. Hence this test, which asserts the screen's own two rules:
+     *
+     *   MaintenanceView.tsx  domains = items.filter((row) => row.codeParent === null)
+     *                        orphans = codes whose codeParent is not one of those
+     *   001's COMMENT        "NULL for a top-level domain row"
+     *
+     * Parsed out of the seed rather than asserted as a count, so that adding a domain or a code
+     * does not need this test edited - only breaking the shape does.
+     */
+    const rows = [
+      ...sqlCode("002_initial_seeding.sql").matchAll(
+        /\(\s*'([A-Za-z0-9_]+)'\s*,\s*'[^']*'\s*,\s*(?:NULL|'[^']*')\s*,\s*(NULL|'[A-Za-z0-9_]+')\s*,\s*-?\d+\s*,\s*(?:true|false)\s*\)/g,
+      ),
+    ].map((m) => ({ code: m[1]!, parent: m[2] === "NULL" ? null : m[2]!.slice(1, -1) }));
+    // Sanity: the seed really was parsed, not matched into an empty list by a changed shape.
+    expect(rows.length).toBeGreaterThan(240);
+    expect(new Set(rows.map((r) => r.code)).size).toBe(rows.length);
+
+    const domains = rows.filter((r) => r.parent === null).map((r) => r.code);
+    // The five the application names by constant must each BE a domain, not a child of one.
+    for (const d of ["FIELD", "WORK", "WORKC", "UNIT", "UPRO", "LANG", "JOBTYPE", "JOBCAT", "PRJCAT"]) {
+      expect(domains).toContain(d);
+    }
+    // And no code may point at a parent that is not one of them - that is the 분류 없음 tab.
+    const orphans = rows.filter((r) => r.parent !== null && !domains.includes(r.parent));
+    expect(orphans.map((r) => `${r.code} -> ${r.parent}`)).toEqual([]);
+    // The artificial root must not come back; it would be an empty '코드' tab beside the real ones.
+    expect(domains).not.toContain("SYCD_000001");
+    expect(rows.map((r) => r.code)).not.toContain("SYCD_000001");
+  });
+
   test("the two dropdowns read the two different domains", () => {
     /*
      * The three literals that have to agree: the domain row in 016, `NeotmsCodeDomain` (which is what
@@ -5504,9 +5545,17 @@ describe("date defaults, bulk operations and in-place editing", () => {
       ["projects", "ProjectDetailView.tsx"],
     ] as const) {
       const view = frontendCode("features", feature, file);
-      // 2026-11-25: 프로젝트 상세 shows the plain language pair (+ a 작업 종류 column) instead.
-      if (feature === "jobs") expect(view).toContain("jobLangCells(row, categoryName)"); // 2026-12-01: 출발어·도착어 두 칸
-      else expect(view).toContain("{[job.jobSlang, job.jobElang].filter(Boolean).join(' → ') || '-'}");
+      /*
+       * 2026-11-25: 프로젝트 상세 shows the plain language pair (+ a 작업 종류 column) instead.
+       *
+       * Both forms go through the shared resolver now (2026-12-21). Neither view may print
+       * `job.jobSlang` straight into a cell: those are sys_code codes, so the raw form renders
+       * `LANG_000001 → LANG_000002`. The negative assertion below is the one that holds the line -
+       * the positive one would still pass if someone added a second, raw cell beside it.
+       */
+      if (feature === "jobs") expect(view).toContain("jobLangCells(row, names)"); // 2026-12-01: 출발어·도착어 두 칸
+      else expect(view).toContain("{names.pair(job.jobSlang, job.jobElang) || '-'}");
+      expect(view).not.toMatch(/\[(row|job)\.jobSlang, (row|job)\.jobElang\]/);
       expect(view).toContain("<JobTypeSwapModal");
       // The cell only OPENS; the dialog owns the mutation. `InlinePickerCell` is that contract.
       expect(view).toMatch(/title="두 번 눌러 업무 구분(·언어)? 변경"/);

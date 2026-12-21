@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { PurchaseOrderRow } from '@/apis/neotms.types'
+import { useCodeText } from '@/apis/queries/neotms.query'
 import { PoRequestMailFlow } from '@/features/purchaseorders/PoRequestMailFlow'
 import { pdfFileName } from './exportPdf'
 import { PoPrintDoc } from './PoPrintDoc'
@@ -70,6 +71,8 @@ export function PoPrintModal({
    * 선택창·편집창을 닫으면 이 보기 창도 닫힌다(돌아오지 않는다).
    */
   const [mailing, setMailing] = useState(false)
+  /* 발주서에 찍히는 코드 칸(언어쌍·업무 분류·단위)의 이름. `PoPrintDoc` 의 `names` 주석 참고. */
+  const names = useCodeText()
   const list = choices ?? []
   const multi = list.length > 1 && !!onPick
   if (mailing) {
@@ -119,7 +122,7 @@ export function PoPrintModal({
         ...(onEdit ? [{ label: 'PO 수정', onClick: onEdit }] : []),
       ]}
     >
-      {(lang) => <PoPrintDoc po={po} lang={lang} />}
+      {(lang) => <PoPrintDoc po={po} lang={lang} names={names} />}
     </PrintDocModal>
   )
 }

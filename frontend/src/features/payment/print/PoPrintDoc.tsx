@@ -1,5 +1,5 @@
 import type { PurchaseOrderRow } from '@/apis/neotms.types'
-import { isLinguistic } from '@/apis/neotms.codes'
+import { isLinguistic, type CodeText } from '@/apis/neotms.codes'
 import { formatDateFull, formatTime } from '@/shared/utils/format'
 import { formatMoney, formatMoneyWithCoin } from '@/shared/utils/money'
 import { PRINT_LANG_ENG, type PrintLang } from './PrintDocModal'
@@ -58,10 +58,33 @@ const MIN_H_REMARKS = { minHeight: 150 }
 interface PoPrintDocProps {
   po: PurchaseOrderRow
   lang: PrintLang
+  /**
+   * 코드 → 이름. **prop 이지 훅이 아니다.**
+   *
+   * 안에서 `useCodeText()` 를 부르면 PDF 다운로드가 깨진다 — `downloadPos.tsx` 가 이 컴포넌트를
+   * `createRoot` 로 만든 **떼어낸 트리**에 그리고(화면 밖에서 PDF 로 뜨기 위해), 그 트리에는
+   * `QueryClientProvider` 가 없다. 훅이면 거기서 "No QueryClient set" 으로 터지고, 터지는 자리는
+   * 화면이 아니라 다운로드 버튼이다.
+   *
+   * 필수 prop 으로 둔 것도 일부러다. 선택이면 안 넘긴 자리가 조용히 코드값을 인쇄한다.
+   */
+  names: CodeText
 }
 
-export function PoPrintDoc({ po, lang }: PoPrintDocProps) {
+export function PoPrintDoc({ po, lang, names }: PoPrintDocProps) {
   const eng = lang === PRINT_LANG_ENG
+
+  /*
+   * 발주서에 찍히는 코드 칸 — 언어쌍 · 업무 분류 · 물량 단위.
+   *
+   * 셋 다 `sys_code.code` 를 그대로 인쇄하고 있었다. 씨드가 코드값을 한글 이름으로 쓰던 동안에는
+   * 멀쩡해 보였고, 코드값을 `<DOMAIN>_0000NN` 로 바로잡자 번역가에게 나가는 종이에
+   * `LANG_000001 > LANG_000002` 와 `UNIT_000001` 이 찍히게 되었다.
+   *
+   * 영문 서식은 `code_eng_name` 을 먼저 쓴다 — 영문 발주서에 '한국어' 가 찍히면 해외 번역가가
+   * 읽을 수 없다. 영문 이름이 비어 있으면 한글로 떨어진다(`codeText` 의 `eng` 주석).
+   */
+  const label = eng ? names.eng : names.name
 
   /* 강조색 세 자리. 위 주석 참고. */
   const accentText = eng ? doc.txtCyan : doc.txtOragne
@@ -100,8 +123,8 @@ export function PoPrintDoc({ po, lang }: PoPrintDocProps) {
             </th>
             <td className={doc.borderbottom}>
               {linguistic
-                ? `${text(po.poSlang)} > ${text(po.poElang)}`
-                : text(po.poCategory)}
+                ? names.pair(po.poSlang, po.poElang, { arrow: ' > ', missing: '?', eng })
+                : label(po.poCategory)}
             </td>
             <td className={doc.borderbottom}>{text(po.prjCode)}</td>
           </tr>
@@ -162,10 +185,14 @@ export function PoPrintDoc({ po, lang }: PoPrintDocProps) {
         <thead>
           <tr>
             {/*
-              * 첫 열의 머리글은 **단위 코드 그 자체**다(`{unit}`). 영문 템플릿에 `WORD` 가 박혀
-              * 있는 것은 그 샘플의 단위가 WORD 였기 때문이고, 글자·페이지·시간 단위 발주도 있다.
+              * 첫 열의 머리글은 **그 발주의 단위**다. 영문 템플릿에 `WORD` 가 박혀 있는 것은 그
+              * 샘플의 단위가 WORD 였기 때문이고, 글자·페이지·시간 단위 발주도 있다.
+              *
+              * 코드가 아니라 이름을 찍는다. 전에는 `po.poUnitCode` 를 그대로 넣고 있었고 그때는
+              * 코드값이 곧 '단어수' 였지만, 지금은 `UNIT_000001` 이다 — 그 글자가 금액표의
+              * 머리글로 나가면 번역가는 무엇에 대한 단가인지 읽을 수 없다.
               */}
-            <th className={doc.ta_right}>{text(po.poUnitCode) || 'VOLUME'}</th>
+            <th className={doc.ta_right}>{label(po.poUnitCode) || 'VOLUME'}</th>
             <th className={doc.ta_right}>RATE</th>
             <th className={doc.ta_right}>SUB TOTAL</th>
             <th className={doc.ta_right}>TAX{po.poTax ? `(${formatMoney(po.poTax)}%)` : ''}</th>

@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
 import { WORKSPACE_PAGE_SIZE } from '@/shared/config'
 import {
@@ -36,7 +37,7 @@ import {
   fetchTranslatorFiles,
   fetchTranslatorRates,
 } from '../neotms.api'
-import { codeOptions, codesToOptions, type CodeDomainId, type CodeOption } from '../neotms.codes'
+import { codeOptions, codesToOptions, codeText, type CodeDomainId, type CodeOption, type CodeText } from '../neotms.codes'
 import type {
   AssignableAttribute,
   DashboardRole,
@@ -275,6 +276,23 @@ export function useCodeNames(domain: CodeDomainId): (code: string | null | undef
     const row = items?.find((r) => r.codeParent === domain && r.code === value)
     return row?.codeName?.trim() || value
   }
+}
+
+/**
+ * 코드 → 화면에 보이는 글자. 도메인을 묻지 않는 쪽이다 — `codeText` 주석 참고.
+ *
+ * `useCodeNames` 와 나눠 두는 이유는 **호출 횟수**다. 한 화면이 언어·단위·작업 종류·업무 분류를
+ * 모두 그리는 일이 흔한데(작업 표, PM 시트, 발주서), 도메인별 훅이면 같은 화면에서 네 번 부르고
+ * 네 개의 클로저를 행마다 돌린다. 이쪽은 한 번 불러 `Map` 하나를 만든다.
+ *
+ * `useMemo` 로 감싼 것은 `Map` 때문이 아니라 **참조가 바뀌면 안 되기** 때문이다. 이 객체는
+ * 그대로 순수 함수(견적서 줄·PM 시트 칸)에 내려가고, 그 결과가 다른 `useMemo` 의 의존성에
+ * 들어간다 — 렌더마다 새 객체면 그 계산이 매번 다시 돈다.
+ */
+export function useCodeText(): CodeText {
+  const codesQuery = useCodes()
+  const items = codesQuery.data?.items
+  return useMemo(() => codeText(items), [items])
 }
 
 /* -------------------------------------------------------------------------- */

@@ -34,6 +34,10 @@ export type HandoverJob = {
   jobName: string | null;
   /** The job type. Decides whether this job carries a language pair - `isLinguistic` reads it. */
   jobType: string | null;
+  /**
+   * The SOURCE LANGUAGE'S NAME, already resolved - '한국어', not 'LANG_000001'. Same for jobElang.
+   * The query below does the lookup; see the note above it for why it is there and not here.
+   */
   jobSlang: string | null;
   jobElang: string | null;
   /** This job's PM. The mail's PM cell is these names collected. */
@@ -54,6 +58,21 @@ export type HandoverJob = {
  * detail screen. If the mail listed languages in some other order, anyone comparing the two would
  * suspect something had gone missing.
  */
+/*
+ * The language pair comes out of this query as the NAME, not the code.
+ *
+ * `job_detail_linguistic.job_slang` holds a sys_code code (`LANG_000001`), and the handover mail
+ * prints what this query returns straight into the body - so until the join below existed, the mail
+ * that goes out over Hiworks read `LANG_000001 -> LANG_000002`. It looked right for as long as the
+ * seed used the Korean name AS the code; correcting the codes to <DOMAIN>_0000NN exposed it.
+ *
+ * Resolved HERE rather than in the composer because two queries feed the same mail (this one and
+ * `HandedJobsOps` in NeotmsJobHandover.ts) and the composer is a pure function with no database of
+ * its own. Doing it in SQL means neither call site can forget.
+ *
+ * COALESCE falls back to the code: a language whose sys_code row was deleted still prints something,
+ * and something unreadable is better than an empty language cell on a handover mail.
+ */
 export const HandoverJobsOps: (projectId: string) => SqlOps<HandoverJob[]> = (projectId) => ({
   sql: `
     SELECT
@@ -62,10 +81,12 @@ export const HandoverJobsOps: (projectId: string) => SqlOps<HandoverJob[]> = (pr
       j.job_pm_name   AS job_pm_name,
       j.job_eday      AS job_eday,
       j.job_eday_time AS job_eday_time,
-      jdl.job_slang   AS job_slang,
-      jdl.job_elang   AS job_elang
+      COALESCE(NULLIF(btrim(sc_s.code_name), ''), jdl.job_slang) AS job_slang,
+      COALESCE(NULLIF(btrim(sc_e.code_name), ''), jdl.job_elang) AS job_elang
       FROM job j
       LEFT JOIN job_detail_linguistic jdl ON jdl.job_id = j.id
+      LEFT JOIN sys_code sc_s ON sc_s.code = jdl.job_slang
+      LEFT JOIN sys_code sc_e ON sc_e.code = jdl.job_elang
      WHERE j.project_id = :project_id
        AND j.deleted = false
      ORDER BY j.id

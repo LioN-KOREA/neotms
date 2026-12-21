@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useUpdateJob } from '@/apis/queries/neotms.mutation'
-import { CODE_DOMAIN, isLinguistic, unsetPlaceholder } from '@/apis/neotms.codes'
+import { useCodeText } from '@/apis/queries/neotms.query'
+import { CODE_DOMAIN, isLinguistic, unsetPlaceholder, type CodeText } from '@/apis/neotms.codes'
 import type { JobRow, JobUpdate } from '@/apis/neotms.types'
 import { CodeSelect } from '@/shared/ui/CodeSelect'
 import { LangCombo } from '@/shared/ui/LangCombo'
@@ -19,12 +20,20 @@ import ui from '@/shared/ui/ui.module.css'
  */
 export function jobTypeSummary(
   job: Pick<JobRow, 'jobType' | 'jobSlang' | 'jobElang' | 'jobCategory'>,
-  categoryName: (code: string | null | undefined) => string,
+  names: CodeText,
 ): string {
+  /*
+   * 넷 다 `sys_code` 코드값이므로 넷 다 이름으로 읽는다. 전에는 업무 분류만 거치고 언어쌍과 업무
+   * 구분은 코드를 그대로 찍었는데, 같은 한 칸 안에서 그렇게 갈리면 "분류는 한글인데 언어는
+   * 영문코드" 로 보인다.
+   *
+   * 업무 구분(`jobType`)의 코드값은 `LINGUISTICS`·`MICE`·`IMC` 라서 지금은 이름과 거의 같지만,
+   * 그래도 거친다 — 유지보수 화면에서 네 번째 구분이 추가되면 그 값은 이름이 따로 있다.
+   */
   if (isLinguistic(job.jobType)) {
-    return [job.jobSlang, job.jobElang].filter(Boolean).join(' → ') || '-'
+    return names.pair(job.jobSlang, job.jobElang) || '-'
   }
-  return [job.jobType, categoryName(job.jobCategory)].filter(Boolean).join(' · ') || '-'
+  return [names.name(job.jobType), names.name(job.jobCategory)].filter(Boolean).join(' · ') || '-'
 }
 
 /**
@@ -33,10 +42,10 @@ export function jobTypeSummary(
  */
 export function jobLangCells(
   job: Pick<JobRow, 'jobType' | 'jobSlang' | 'jobElang' | 'jobCategory'>,
-  categoryName: (code: string | null | undefined) => string,
+  names: CodeText,
 ): [string, string] {
-  if (isLinguistic(job.jobType)) return [job.jobSlang || '-', job.jobElang || '-']
-  return [jobTypeSummary(job, categoryName), '-']
+  if (isLinguistic(job.jobType)) return [names.name(job.jobSlang) || '-', names.name(job.jobElang) || '-']
+  return [jobTypeSummary(job, names), '-']
 }
 
 interface Props {
@@ -77,6 +86,8 @@ interface Props {
  */
 export function JobTypeSwapModal({ job, onClose, onSaved }: Props) {
   const updateJob = useUpdateJob()
+  /* 안내문에 찍히는 업무 분류의 이름. 코드값(`JOBCAT_000005`)을 그대로 보여 주면 읽을 수 없다. */
+  const names = useCodeText()
 
   const [type, setType] = useState(job.jobType ?? '')
   const [slang, setSlang] = useState(job.jobSlang ?? '')
@@ -248,7 +259,7 @@ export function JobTypeSwapModal({ job, onClose, onSaved }: Props) {
       {/* 반대 방향. 지워지는 것이 분류 한 칸이므로 경고의 무게가 다르다. */}
       {typeChanged && !wasLinguistic && linguistic && job.jobCategory ? (
         <InfoNotice>
-          업무 분류 <strong>{job.jobCategory}</strong> 는 비언어 작업에만 있는 값이므로 함께
+          업무 분류 <strong>{names.name(job.jobCategory)}</strong> 는 비언어 작업에만 있는 값이므로 함께
           지워집니다.
         </InfoNotice>
       ) : null}

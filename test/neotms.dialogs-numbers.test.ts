@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { lineOfJob } from "../frontend/src/features/quotes/quoteModel";
+import { codeText } from "../frontend/src/apis/neotms.codes";
 import { trimZeroFraction } from "../frontend/src/shared/utils/inputText";
 import { formatKrAddress } from "../frontend/src/shared/utils/address";
 
@@ -64,7 +65,7 @@ describe("견적서 2026-12-02", () => {
     ({ id: "1", jobCode: "J1", jobName: "대본", jobSlang: "한국어", jobElang: "영어", jobCategory: null, jobVolume: "12.0", jobPrice: "500000.00", jobPriceDis: null, jobPriceSum: "500000", jobEday: "2026-12-05", coinCode: "KRW", ...o }) as never;
 
   test("고정가격: 페이지 = 액면 물량, 단가 비움, 금액 = 고정가격", () => {
-    expect(lineOfJob(job({ jobPriceMode: "fixed" }), null)).toMatchObject({ volume: "12", price: "", amount: "500000" });
+    expect(lineOfJob(job({ jobPriceMode: "fixed" }), null, codeText(undefined))).toMatchObject({ volume: "12", price: "", amount: "500000" });
   });
 
   test("작업 선택창: 시작일 → 마감일 한 번, 그룹 탭 열 구성, 상세 '관리' 열과 줄 단추", () => {

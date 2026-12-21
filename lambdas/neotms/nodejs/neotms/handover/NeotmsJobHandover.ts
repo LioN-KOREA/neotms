@@ -55,10 +55,12 @@ export const PickedHandoverJobsOps = (projectId: string, jobIds: string[]): SqlO
       s.mgr_email     AS pm_email,
       j.job_eday      AS job_eday,
       j.job_eday_time AS job_eday_time,
-      jdl.job_slang   AS job_slang,
-      jdl.job_elang   AS job_elang
+      COALESCE(NULLIF(btrim(sc_s.code_name), ''), jdl.job_slang) AS job_slang,
+      COALESCE(NULLIF(btrim(sc_e.code_name), ''), jdl.job_elang) AS job_elang
       FROM job j
       LEFT JOIN job_detail_linguistic jdl ON jdl.job_id = j.id
+      LEFT JOIN sys_code sc_s ON sc_s.code = jdl.job_slang
+      LEFT JOIN sys_code sc_e ON sc_e.code = jdl.job_elang
       LEFT JOIN staff s ON s.id = j.job_pm_id
      WHERE j.project_id = :project_id
        AND j.id = ANY(:job_ids)
