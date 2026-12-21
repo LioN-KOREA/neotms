@@ -190,6 +190,12 @@ export interface RunContext {
   staff: readonly StaffRow[]
   /** 실행 창에서 고른 총괄 PM (직원 id). 템플릿의 이름보다 우선. */
   leadPmId: string | null
+  /**
+   * 템플릿에 적힌 직원 이름을 못 찾았을 때 실행 창에서 대신 고른 직원 (팀장님 2026-12-21).
+   * 키는 `norm(이름)`, 값은 직원 id — 담당영업은 '' 이면 '비워 두고 진행'.
+   */
+  fixLead?: ReadonlyMap<string, string>
+  fixSales?: ReadonlyMap<string, string>
   /** 번역가·고객사 조회를 한 번씩만 하려고 담아 둔다. */
   cache: { customers: Map<string, CustomerRow | null>; translators: Map<string, TranslatorRow | null>; rates: Map<string, TranslatorRateRow[]> }
 }
@@ -233,6 +239,9 @@ export interface TemplateCheck {
   leadPmId: string | null
   salesId: string | null
   translatorIds: (string | null)[]
+  /** 직원 목록에서 못 찾아 사람이 골라 줘야 하는 이름 — 이게 있으면 오류·경고 대신 고르는 창을 띄운다. */
+  missingLead: string | null
+  missingSales: string | null
 }
 
 export async function checkTemplate(ctx: RunContext, t: ProjectTemplate): Promise<TemplateCheck> {
@@ -240,10 +249,14 @@ export async function checkTemplate(ctx: RunContext, t: ProjectTemplate): Promis
   const warnings: string[] = []
   const customer = await customerByName(ctx, t.customerName)
   if (!customer) errors.push(`고객사 '${t.customerName}' 을(를) 찾지 못했습니다.`)
-  const lead = ctx.leadPmId ?? staffByName(ctx.staff, t.leadPmName)?.id ?? null
+  const lead = ctx.leadPmId ?? staffByName(ctx.staff, t.leadPmName)?.id ?? ctx.fixLead?.get(norm(t.leadPmName)) ?? null
+  const missingLead = lead ? null : (t.leadPmName ?? '')
   if (!lead) errors.push(`총괄 PM '${t.leadPmName ?? ''}' 을(를) 찾지 못했습니다. 실행 창에서 직접 골라 주세요.`)
-  const sales = t.salesName ? (staffByName(ctx.staff, t.salesName)?.id ?? null) : null
-  if (t.salesName && !sales) warnings.push(`담당영업 '${t.salesName}' 을(를) 찾지 못해 비워 둡니다.`)
+  const salesFound = t.salesName ? (staffByName(ctx.staff, t.salesName)?.id ?? null) : null
+  const salesFix = t.salesName ? ctx.fixSales?.get(norm(t.salesName)) : undefined
+  const sales = salesFound ?? (salesFix || null)
+  const missingSales = t.salesName && !salesFound && salesFix === undefined ? t.salesName : null
+  if (t.salesName && !sales && salesFix === undefined) warnings.push(`담당영업 '${t.salesName}' 을(를) 찾지 못해 비워 둡니다.`)
   if (!codeByName(ctx.codes, 'WORK', t.taskType)) errors.push(`작업구분 '${t.taskType}' 코드를 찾지 못했습니다.`)
   if (!codeByName(ctx.codes, 'LANG', t.srcLang)) errors.push(`출발어 '${t.srcLang}' 코드를 찾지 못했습니다.`)
   if (!codeByName(ctx.codes, 'LANG', t.tgtLang)) errors.push(`도착어 '${t.tgtLang}' 코드를 찾지 못했습니다.`)
@@ -259,7 +272,7 @@ export async function checkTemplate(ctx: RunContext, t: ProjectTemplate): Promis
     if (!codeByName(ctx.codes, 'UNIT', line.unit ?? DEFAULT_PO_UNIT)) errors.push(`PO 단위 '${line.unit ?? DEFAULT_PO_UNIT}' 코드를 찾지 못했습니다.`)
   }
   for (const n of missing) errors.push(`번역가 '${n}' 을(를) 찾지 못했습니다.`)
-  return { ok: errors.length === 0, errors: [...new Set(errors)], warnings, customerId: customer?.id ?? null, leadPmId: lead, salesId: sales, translatorIds }
+  return { ok: errors.length === 0, errors: [...new Set(errors)], warnings, customerId: customer?.id ?? null, leadPmId: lead, salesId: sales, translatorIds, missingLead, missingSales }
 }
 
 /* -------------------------------------------------------------------------- */

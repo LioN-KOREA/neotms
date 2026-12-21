@@ -154,6 +154,26 @@ describe("이름으로 찾기", () => {
     // 실행 창에서 고른 총괄 PM 이 있으면 통과.
     expect((await checkTemplate(ctxOf(api, { staff: [] as never, leadPmId: "99" }), tpl())).errors.join(" ")).not.toContain("총괄 PM");
   });
+  test("못 찾은 이름은 고르는 창용으로 알려 주고, 고른 직원이 있으면 통과한다 (팀장님 2026-12-21)", async () => {
+    const { api } = fakeApi();
+    const none = await checkTemplate(ctxOf(api, { staff: [] as never }), tpl());
+    expect(none.missingLead).toBe("유재연");
+    expect(none.missingSales).toBe("김준희");
+    const fixed = await checkTemplate(
+      ctxOf(api, { staff: [] as never, fixLead: new Map([["유재연", "7"]]), fixSales: new Map([["김준희", "8"]]) }),
+      tpl(),
+    );
+    expect(fixed.leadPmId).toBe("7");
+    expect(fixed.salesId).toBe("8");
+    expect(fixed.missingLead).toBeNull();
+    expect(fixed.missingSales).toBeNull();
+    expect(fixed.warnings.join(" ")).not.toContain("담당영업");
+    // 담당영업을 '비워 두고 진행'(빈 값)으로 고르면 경고 없이 비운다.
+    const skip = await checkTemplate(ctxOf(api, { staff: [] as never, leadPmId: "9", fixSales: new Map([["김준희", ""]]) }), tpl());
+    expect(skip.salesId).toBeNull();
+    expect(skip.missingSales).toBeNull();
+    expect(skip.warnings.join(" ")).not.toContain("담당영업");
+  });
 });
 
 describe("'기본 조회' 단가", () => {

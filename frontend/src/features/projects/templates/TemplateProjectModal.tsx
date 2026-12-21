@@ -14,7 +14,7 @@ import { Link } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { approvePurchaseOrder, createJob, createProject, createPurchaseOrder, fetchCustomers, fetchJobs, fetchProjects, fetchPurchaseOrders, fetchTranslatorRates, fetchTranslators } from '@/apis/neotms.api'
 import { useCodes, useStaff } from '@/apis/queries/neotms.query'
-import { useProjectTemplates, type ProjectTemplate } from '@/apis/projectTemplate.api'
+import { projectTemplateKeys, updateProjectTemplate, useProjectTemplates, type ProjectTemplate } from '@/apis/projectTemplate.api'
 import { downloadBlob } from '@/features/quotes/quoteXlsx'
 import { DateField } from '@/shared/ui/DateField'
 import { ErrorNotice } from '@/shared/ui/Feedback'
@@ -23,7 +23,7 @@ import ui from '@/shared/ui/ui.module.css'
 import { todayKst } from '@/shared/utils/format'
 import { TemplateEditorModal } from './TemplateEditorModal'
 import { buildTemplateResultXlsx, statusLabel } from './templateResultXlsx'
-import { checkTemplate, newCache, newTaskResult, nextWorkday, projectNameOf, runTask, WEEKDAY_KO, weekdayOf, workdaysFrom, type RunContext, type TaskResult, type TemplateApi, type TemplateCheck } from './templateRun'
+import { checkTemplate, newCache, norm, newTaskResult, nextWorkday, projectNameOf, runTask, WEEKDAY_KO, weekdayOf, workdaysFrom, type RunContext, type TaskResult, type TemplateApi, type TemplateCheck } from './templateRun'
 
 const API: TemplateApi = {
   searchCustomers: (name) => fetchCustomers({ q: name, limit: 50 }),
@@ -42,6 +42,80 @@ const dayLabel = (d: string) => `${d.slice(5)}(${WEEKDAY_KO[weekdayOf(d)]})`
 const chip = (bg: string, fg: string): React.CSSProperties => ({ display: 'inline-block', padding: '1px 7px', borderRadius: 10, fontSize: 11, background: bg, color: fg, marginRight: 4 })
 const taskKey = (date: string, id: string) => `${date}|${id}`
 
+/** 템플릿에 적힌 직원 이름을 못 찾았을 때 — 누구로 할지 고르게 한다 (팀장님 2026-12-21). */
+interface FixAsk {
+  leads: string[]
+  sales: string[]
+}
+const SKIP = '__skip__'
+
+function StaffFixModal({ ask, staff, onCancel, onSubmit }: { ask: FixAsk; staff: readonly { id: string; name: string }[]; onCancel: () => void; onSubmit: (lead: Map<string, string>, sales: Map<string, string>, saveTemplate: boolean) => void }) {
+  const [lead, setLead] = useState<Record<string, string>>({})
+  const [sales, setSales] = useState<Record<string, string>>({})
+  const [save, setSave] = useState(false)
+  const ready = ask.leads.every((n) => lead[n])
+  const options = staff.map((st) => (
+    <option key={st.id} value={st.id}>
+      {st.name}
+    </option>
+  ))
+  return (
+    <Modal
+      title="직원을 찾지 못했습니다"
+      width={520}
+      onClose={onCancel}
+      footer={
+        <>
+          <button type="button" className={ui.btn} onClick={onCancel}>
+            그냥 넘어가기
+          </button>
+          <button
+            type="button"
+            className={`${ui.btn} ${ui.btnPrimary}`}
+            disabled={!ready}
+            onClick={() =>
+              onSubmit(
+                new Map(ask.leads.map((n) => [norm(n), lead[n]!])),
+                new Map(ask.sales.map((n) => [norm(n), (sales[n] ?? SKIP) === SKIP ? '' : sales[n]!])),
+                save,
+              )
+            }
+          >
+            확인
+          </button>
+        </>
+      }
+    >
+      <p className={ui.hint}>템플릿에 적힌 이름이 직원 목록에 없습니다. 대신 쓸 직원을 골라 주세요.</p>
+      {ask.leads.map((n) => (
+        <div key={`l-${n}`} className={ui.field} style={{ marginTop: 10 }}>
+          <label className={ui.label} htmlFor={`fx-l-${n}`}>
+            총괄 PM '{n}' →
+          </label>
+          <select id={`fx-l-${n}`} className={ui.select} value={lead[n] ?? ''} onChange={(e) => setLead({ ...lead, [n]: e.target.value })}>
+            <option value="">직원 선택</option>
+            {options}
+          </select>
+        </div>
+      ))}
+      {ask.sales.map((n) => (
+        <div key={`s-${n}`} className={ui.field} style={{ marginTop: 10 }}>
+          <label className={ui.label} htmlFor={`fx-s-${n}`}>
+            담당영업 '{n}' →
+          </label>
+          <select id={`fx-s-${n}`} className={ui.select} value={sales[n] ?? SKIP} onChange={(e) => setSales({ ...sales, [n]: e.target.value })}>
+            <option value={SKIP}>비워 두고 진행</option>
+            {options}
+          </select>
+        </div>
+      ))}
+      <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', marginTop: 14, fontSize: 12 }}>
+        <input type="checkbox" checked={save} onChange={(e) => setSave(e.target.checked)} /> 이번에 고른 템플릿에도 이 이름을 저장 (다음부터 묻지 않음)
+      </label>
+    </Modal>
+  )
+}
+
 export function TemplateProjectModal({ onClose }: { onClose: () => void }) {
   const qc = useQueryClient()
   const templates = useProjectTemplates()
@@ -58,6 +132,9 @@ export function TemplateProjectModal({ onClose }: { onClose: () => void }) {
   const [checks, setChecks] = useState<Map<string, TemplateCheck>>(new Map())
   const [existing, setExisting] = useState<Map<string, boolean>>(new Map())
   const [checking, setChecking] = useState(false)
+  const [fixLead, setFixLead] = useState<Map<string, string>>(new Map())
+  const [fixSales, setFixSales] = useState<Map<string, string>>(new Map())
+  const [fixAsk, setFixAsk] = useState<FixAsk | null>(null)
   const [results, setResults] = useState<TaskResult[]>([])
   const [running, setRunning] = useState(false)
   const ctxRef = useRef<RunContext | null>(null)
@@ -68,7 +145,7 @@ export function TemplateProjectModal({ onClose }: { onClose: () => void }) {
   const days = useMemo(() => workdaysFrom(start, count), [start, count])
   const tasks = days.flatMap((d) => chosen.map((t) => ({ date: d, t })))
 
-  const makeCtx = (): RunContext => ({ api: API, codes: codes ?? [], staff: staff ?? [], leadPmId: leadPmId || null, cache: newCache() })
+  const makeCtx = (fl: Map<string, string> = fixLead, fs: Map<string, string> = fixSales): RunContext => ({ api: API, codes: codes ?? [], staff: staff ?? [], leadPmId: leadPmId || null, fixLead: fl, fixSales: fs, cache: newCache() })
 
   const toggle = (id: string) =>
     setPicked(() => {
@@ -78,11 +155,11 @@ export function TemplateProjectModal({ onClose }: { onClose: () => void }) {
       return next
     })
 
-  const goConfirm = async () => {
+  const goConfirm = async (fl: Map<string, string> = fixLead, fs: Map<string, string> = fixSales, noAsk = false) => {
     setError(null)
     setChecking(true)
     try {
-      const ctx = makeCtx()
+      const ctx = makeCtx(fl, fs)
       ctxRef.current = ctx
       const nextChecks = new Map<string, TemplateCheck>()
       for (const t of chosen) nextChecks.set(t.id, await checkTemplate(ctx, t))
@@ -92,6 +169,13 @@ export function TemplateProjectModal({ onClose }: { onClose: () => void }) {
         const found = await API.findProjects(name)
         nextExisting.set(taskKey(date, t.id), found.items.some((p) => (p.prjName ?? '').trim() === name))
       }
+      const uniq = (xs: (string | null)[]) => [...new Map(xs.filter((x): x is string => !!x).map((x) => [norm(x), x])).values()]
+      const leads = uniq([...nextChecks.values()].map((c) => c.missingLead))
+      const sales = uniq([...nextChecks.values()].map((c) => c.missingSales))
+      if (!noAsk && (leads.length > 0 || sales.length > 0)) {
+        setFixAsk({ leads, sales })
+        return
+      }
       setChecks(nextChecks)
       setExisting(nextExisting)
       setStep(3)
@@ -100,6 +184,30 @@ export function TemplateProjectModal({ onClose }: { onClose: () => void }) {
     } finally {
       setChecking(false)
     }
+  }
+
+  /** 고르는 창에서 [확인] — 고른 직원으로 다시 확인하고, 체크했으면 이번에 고른 템플릿의 이름도 고쳐 저장한다. */
+  const applyFix = async (fl: Map<string, string>, fs: Map<string, string>, saveTemplate: boolean) => {
+    setFixAsk(null)
+    setFixLead(fl)
+    setFixSales(fs)
+    if (saveTemplate) {
+      try {
+        const nameOf = (id: string) => (staff ?? []).find((x) => x.id === id)?.name ?? null
+        for (const t of chosen) {
+          const lid = fl.get(norm(t.leadPmName))
+          const sid = t.salesName ? fs.get(norm(t.salesName)) : undefined
+          const patch: { leadPmName?: string | null; salesName?: string | null } = {}
+          if (lid) patch.leadPmName = nameOf(lid)
+          if (sid !== undefined) patch.salesName = sid ? nameOf(sid) : null
+          if (Object.keys(patch).length > 0) await updateProjectTemplate(t.id, patch)
+        }
+        await qc.invalidateQueries({ queryKey: projectTemplateKeys.all })
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e))
+      }
+    }
+    await goConfirm(fl, fs, true)
   }
 
   /** ids 가 있으면 그 줄만(다시 시도), 없으면 전부. */
@@ -357,6 +465,28 @@ export function TemplateProjectModal({ onClose }: { onClose: () => void }) {
           </div>
         ) : null}
       </Modal>
+      {fixAsk ? (
+        <StaffFixModal
+          ask={fixAsk}
+          staff={staff ?? []}
+          onCancel={() => {
+            setFixAsk(null)
+            void goConfirm(fixLead, fixSales, true)
+          }}
+          onSubmit={(fl, fs, sv) => void applyFix(fl, fs, sv)}
+        />
+      ) : null}
+      {fixAsk ? (
+        <StaffFixModal
+          ask={fixAsk}
+          staff={staff ?? []}
+          onCancel={() => {
+            setFixAsk(null)
+            void goConfirm(fixLead, fixSales, true)
+          }}
+          onSubmit={(fl, fs, sv) => void applyFix(fl, fs, sv)}
+        />
+      ) : null}
       {editor ? <TemplateEditorModal onClose={() => setEditor(false)} /> : null}
     </>
   )
