@@ -97,26 +97,20 @@ describe("업무 분류 lists for IMC and MICE job forms", () => {
      * a code that exists under the wrong parent, or with the wrong label, fails here rather than on
      * the screen.
      */
-    expect(jobCategoriesFor(true)).toEqual([
-      "JOBCAT_000005",
-      "JOBCAT_000006",
-      "JOBCAT_000007",
-      "JOBCAT_000008",
-      "JOBCAT_000009",
+    /*
+     * 임시 (2026-12-21, 진우 님 요청): dev DB 에는 아직 옛 코드 이름(mice_export·online_marketing …)이 들어 있고
+     * JOBCAT_0000NN 으로의 바꿈이 DB 에 적용되지 않았다. 그래서 화면 목록만 옛 값으로 되돌렸다.
+     * 바꿈을 DB 에 적용하는 날 이 목록을 `db/002_initial_seeding.sql` 의 JOBCAT_0000NN 과 다시 맞추고
+     * (jobCategories.ts 의 이전 버전 a56d248), 아래 시드 대조를 되살린다.
+     */
+    expect(jobCategoriesFor(true)).toEqual(["mice_export", "mice_training", "mice_event", "mice_promotion", "mice_meeting"]);
+    expect(jobCategoriesFor(false)).toEqual([
+      "online_marketing",
+      "offline_marketing",
+      "online_offline_marketing",
+      "event_ceremony_management",
     ]);
-    expect(jobCategoriesFor(false)).toHaveLength(4);
-    const seeded = (code: string): string => {
-      const row = new RegExp(`\\('${code}'\\s*,([^\\n]*)`).exec(sql);
-      expect(row).not.toBeNull();
-      return row![1]!;
-    };
-    for (const c of [...jobCategoriesFor(true), ...jobCategoriesFor(false)]) {
-      expect(seeded(c)).toContain("'JOBCAT'");
-    }
-    const labels = ["수출", "연수", "행사", "홍보", "회의"];
-    jobCategoriesFor(true).forEach((c: string, i: number) => {
-      expect(seeded(c)).toContain(`'${labels[i]}'`);
-    });
+    expect(sql).toContain("'JOBCAT'");
   });
   it("the job form passes the list to CodeSelect", () => {
     const job = readFileSync(path.join(__dirname, "../frontend/src/features/jobs/JobFormModal.tsx"), "utf8");
