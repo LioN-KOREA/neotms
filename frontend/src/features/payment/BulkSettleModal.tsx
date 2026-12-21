@@ -1,8 +1,9 @@
 /**
  * 선택한 PO 한꺼번에 정산완료 (팀장님 2026-12-03) — 지급일을 고르고 무엇이 바뀌는지 알려 준다.
  *
- * 바뀌는 것: 지급 상태 → 정산완료, 지급일 → 고른 날(기본 오늘), 지급액 → 각 PO 의 총액(PO 통화 그대로),
- * PO 진행 상태 → 완료. 승인 안 된 PO·이미 정산완료인 PO·취소된 PO 는 건너뛴다(건수를 알려 준다).
+ * 바뀌는 것: 지급일(기본 오늘)·지급액(기본 각 PO 의 총액, PO 통화 그대로). 지급액이 총액에 못 미치면 부분정산,
+ * 아니면 정산완료. PO 가 여럿이면 [PO별 지급일·지급액 따로 정하기] 를 펴서 하나씩 정할 수 있다 (팀장님 2026-12-21).
+ * 승인 안 된 PO·이미 정산완료인 PO·취소된 PO 는 건너뛴다(건수를 알려 준다).
  *
  * ## 정산과 함께 인보이스도 발행 (팀장님 2026-12-16)
  *
@@ -11,22 +12,41 @@
  * 몇 장이고 누구 앞으로인지를 체크하기 **전에** 보여 준다.
  */
 import { useState } from 'react'
+import type { PurchaseOrderRow } from '@/apis/neotms.types'
 import { Modal } from '@/shared/ui/Modal'
-import { DateTextInput } from '@/shared/ui/DateField'
+import { DateField } from '@/shared/ui/DateField'
+import { NumberInput } from '@/shared/ui/NumberInput'
 import { todayKst } from '@/shared/utils/format'
+import { formatMoneyWithCoin } from '@/shared/utils/money'
 import ui from '@/shared/ui/ui.module.css'
+import { MONEY_STATE_PARTIAL } from '@/apis/neotms.codes'
 import { describeSkipped, type InvoiceSplit } from './poInvoiceGroups'
+import { isValidSettlePrice, settleItemFor, type SettleItem } from './poSettleInput'
 
 export function BulkSettleModal(props: {
   count: number
+  /** 정산할 PO — 지급액 기본값(총액)과 PO별 설정 표에 쓴다 (팀장님 2026-12-21). */
+  targets: readonly PurchaseOrderRow[]
   skipped: { unapproved: number; paid: number }
   /** 정산할 PO 를 번역가별로 나눈 것. 발행 권한이 없으면 null 이고 선택지도 나오지 않는다. */
   invoicePreview?: InvoiceSplit | null
   onClose: () => void
-  onConfirm: (day: string, alsoInvoice: boolean) => void
+  onConfirm: (day: string, alsoInvoice: boolean, items: SettleItem[]) => void
 }) {
   const [day, setDay] = useState(todayKst())
   const [alsoInvoice, setAlsoInvoice] = useState(false)
+  /*
+   * PO 별로 고친 값만 담는다. 고치지 않은 PO 는 기본값을 따른다 — 위 지급일을 바꾸면 고치지 않은 PO 의
+   * 지급일도 따라 바뀌고, 지급액은 그 PO 의 총액이다 (팀장님 2026-12-21).
+   */
+  const [overrides, setOverrides] = useState<Record<string, { day?: string; price?: string }>>({})
+  const [open, setOpen] = useState(false)
+  const setOverride = (id: string, patch: { day?: string; price?: string }) =>
+    setOverrides((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }))
+  const items = props.targets.map((row) => settleItemFor(row, day, overrides[row.id]))
+  const single = props.targets.length === 1
+  const partialN = items.filter((i) => i.state === MONEY_STATE_PARTIAL).length
+  const allValid = items.length > 0 && items.every((i) => !!i.day && isValidSettlePrice(i.price))
   const preview = props.invoicePreview ?? null
   const groups = preview?.groups ?? []
   /*
@@ -45,31 +65,78 @@ export function BulkSettleModal(props: {
     <Modal
       title="선택한 PO 정산"
       onClose={props.onClose}
-      width={460}
+      width={open ? 600 : 460}
       footer={
         <>
           <button type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={props.onClose}>
             취소
           </button>
-          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} disabled={!day} onClick={() => props.onConfirm(day, alsoInvoice && groups.length > 0)}>
-            {alsoInvoice && groups.length > 0 ? '정산하고 인보이스 발행' : '정산완료로 바꾸기'}
+          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} disabled={!day || !allValid} onClick={() => props.onConfirm(day, alsoInvoice && groups.length > 0, items)}>
+            {alsoInvoice && groups.length > 0 ? '정산하고 인보이스 발행' : partialN === items.length ? '부분정산으로 바꾸기' : '정산하기'}
           </button>
         </>
       }
     >
       <p style={{ margin: '0 0 12px' }}>
-        선택한 PO <b>{props.count}건</b>을 <b>정산완료</b>로 바꿉니다.
+        선택한 PO <b>{props.count}건</b>을 <b>정산</b>합니다. 지급액이 총액에 못 미치면 <b>부분정산</b>이 됩니다.
       </p>
-      <div className={ui.field} style={{ marginBottom: 12 }}>
-        <label className={ui.label} htmlFor="bulk-settle-day">
-          지급일
-        </label>
-        <DateTextInput id="bulk-settle-day" value={day} onChange={setDay} autoFocus />
+      <div style={{ marginBottom: 12 }}>
+        <DateField id="bulk-settle-day" label="지급일" value={day} onChange={setDay} noButtons />
       </div>
+      {single ? (
+        <div className={ui.field} style={{ marginBottom: 12 }}>
+          <label className={ui.label} htmlFor="bulk-settle-price">
+            지급액 ({props.targets[0]!.poCoinCode?.trim() || 'KRW'})
+          </label>
+          <NumberInput
+            id="bulk-settle-price"
+            value={items[0]!.price}
+            onValueChange={(v) => setOverride(props.targets[0]!.id, { price: v })}
+          />
+          <span className={ui.hint}>
+            총액 {formatMoneyWithCoin(props.targets[0]!.poPriceSum, props.targets[0]!.poCoinCode?.trim() || 'KRW')}
+            {items[0]!.state === MONEY_STATE_PARTIAL ? ' — 총액보다 적어 부분정산으로 저장됩니다.' : ''}
+          </span>
+        </div>
+      ) : (
+        <div style={{ marginBottom: 12 }}>
+          <button type="button" className={`${ui.btn} ${ui.btnSm}`} aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+            {open ? '▾' : '▸'} PO별 지급일·지급액 따로 정하기
+            {partialN > 0 ? ` (부분정산 ${String(partialN)}건)` : ''}
+          </button>
+          {open ? (
+            <div style={{ marginTop: 8, maxHeight: 320, overflowY: 'auto', display: 'grid', gap: 8 }}>
+              {props.targets.map((row, i) => {
+                const it = items[i]!
+                return (
+                  <div key={row.id} style={{ display: 'grid', gridTemplateColumns: '110px 1fr 1fr', gap: 8, alignItems: 'end' }}>
+                    <div style={{ fontSize: 12, lineHeight: 1.4, wordBreak: 'break-all' }}>
+                      <b>{row.poCode}</b>
+                      <br />
+                      <span className={ui.cellMuted}>{row.poTranName || '번역가 미지정'}</span>
+                    </div>
+                    <DateField id={`bulk-settle-day-${row.id}`} label={`${row.poCode} 지급일`} noLabel noButtons value={it.day} onChange={(v) => setOverride(row.id, { day: v })} />
+                    <div>
+                      <NumberInput
+                        aria-label={`${row.poCode} 지급액`}
+                        value={it.price}
+                        onValueChange={(v) => setOverride(row.id, { price: v })}
+                      />
+                      <span className={ui.hint}>
+                        총액 {formatMoneyWithCoin(row.poPriceSum, row.poCoinCode?.trim() || 'KRW')}
+                        {it.state === MONEY_STATE_PARTIAL ? ' · 부분정산' : ''}
+                      </span>
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          ) : null}
+        </div>
+      )}
       <div className={`${ui.alert} ${ui.alertInfo}`} role="note" style={{ lineHeight: 1.6 }}>
         함께 바뀌는 것
-        <br />· <b>지급액</b> — 각 PO 의 총액을 그 PO 의 통화 그대로 채웁니다 (USD PO 는 USD 금액).
-        <br />· <b>PO 진행 상태</b> — '완료'로 바뀝니다.
+        <br />· <b>지급액</b> — 기본은 각 PO 의 총액을 그 PO 의 통화 그대로 채웁니다 (USD PO 는 USD 금액). 총액보다 적게 적으면 그 PO 는 부분정산입니다.
         {skippedText.length > 0 ? (
           <>
             <br />· 건너뜀: {skippedText.join(', ')}

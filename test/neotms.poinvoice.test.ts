@@ -247,7 +247,7 @@ describe("정산 + 발행 — a failed settlement is not invoiced", () => {
   test("the view invoices only what settled, and only after settling", () => {
     const view = code(client("features", "payment", "PoPaymentView.tsx"));
     /* Failed settlements are filtered out of the set that gets invoiced. */
-    expect(view).toContain("targets.filter((row) => !result.failedItems.includes(row))");
+    expect(view).toContain("targets.filter((row) => !result.failedItems.includes(row) && (byId.get(row.id)?.state ?? MONEY_STATE_PAID) === MONEY_STATE_PAID)");
     /* And the issue step runs after the settle loop, never before it. */
     const settle = /const runBulkSettle = async[\s\S]*?\n  \}/.exec(view)?.[0] ?? "";
     expect(settle).toBeTruthy();
