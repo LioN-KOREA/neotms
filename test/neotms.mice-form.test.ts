@@ -85,14 +85,38 @@ describe("MICE job form follows the IMC job form", () => {
   });
 });
 
-describe("업무 분류 lists for IMC and MICE job forms (db/040)", () => {
+describe("업무 분류 lists for IMC and MICE job forms", () => {
   const { jobCategoriesFor } = require("../frontend/src/features/jobs/jobCategories");
   const sql = readFileSync(path.join(__dirname, "../db/002_initial_seeding.sql"), "utf8");
   it("MICE shows 수출·연수·행사·홍보·회의, IMC keeps the old four", () => {
-    expect(jobCategoriesFor(true)).toEqual(["mice_export", "mice_training", "mice_event", "mice_promotion", "mice_meeting"]);
+    /*
+     * CODES, not names. The two used to be the same string (`mice_export`), and the 2026-12-21 code
+     * tidy-up made them different - so this list and the seed can now disagree, and the symptom is
+     * an EMPTY 업무 분류 dropdown with nothing logged. Each code is checked against the seed, and
+     * each is checked to sit in JOBCAT and to carry the Korean label the form is meant to show -
+     * a code that exists under the wrong parent, or with the wrong label, fails here rather than on
+     * the screen.
+     */
+    expect(jobCategoriesFor(true)).toEqual([
+      "JOBCAT_000005",
+      "JOBCAT_000006",
+      "JOBCAT_000007",
+      "JOBCAT_000008",
+      "JOBCAT_000009",
+    ]);
     expect(jobCategoriesFor(false)).toHaveLength(4);
-    for (const c of jobCategoriesFor(true)) expect(sql).toContain(`'${c}'`);
-    for (const n of ["수출", "연수", "행사", "홍보", "회의"]) expect(sql).toContain(`'${n}'`);
+    const seeded = (code: string): string => {
+      const row = new RegExp(`\\('${code}'\\s*,([^\\n]*)`).exec(sql);
+      expect(row).not.toBeNull();
+      return row![1]!;
+    };
+    for (const c of [...jobCategoriesFor(true), ...jobCategoriesFor(false)]) {
+      expect(seeded(c)).toContain("'JOBCAT'");
+    }
+    const labels = ["수출", "연수", "행사", "홍보", "회의"];
+    jobCategoriesFor(true).forEach((c: string, i: number) => {
+      expect(seeded(c)).toContain(`'${labels[i]}'`);
+    });
   });
   it("the job form passes the list to CodeSelect", () => {
     const job = readFileSync(path.join(__dirname, "../frontend/src/features/jobs/JobFormModal.tsx"), "utf8");

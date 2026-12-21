@@ -555,27 +555,27 @@ VALUES
   ('JOBTYPE'                  , '업무 구분'     , 'Service line'                 , NULL,    6, true),
   ('JOBCAT'                   , '업무 분류'     , 'Service category'             , NULL,    7, true),
   ('PRJCAT'                   , '프로젝트 분야' , 'Project field'                , NULL,    8, true),
-  ('online_marketing'         , '온라인홍보'    , 'Online marketing'             , 'JOBCAT',    1, true),
-  ('offline_marketing'        , '오프라인홍보'  , 'Offline marketing'            , 'JOBCAT',    2, true),
-  ('online_offline_marketing' , '온오프라인홍보', 'Online and offline marketing' , 'JOBCAT',    3, true),
-  ('event_ceremony_management', '행사운영'      , 'Event and ceremony management', 'JOBCAT',    4, true),
-  ('mice_export'              , '수출'          , 'Export'                       , 'JOBCAT',   11, true),
-  ('mice_training'            , '연수'          , 'Training'                     , 'JOBCAT',   12, true),
-  ('mice_event'               , '행사'          , 'Event'                        , 'JOBCAT',   13, true),
-  ('mice_promotion'           , '홍보'          , 'Promotion'                    , 'JOBCAT',   14, true),
-  ('mice_meeting'             , '회의'          , 'Meeting'                      , 'JOBCAT',   15, true),
-  ('LINGUISTICS'              , '언어 및 통번역', 'Linguistics'                  , 'JOBTYPE',    1, true),
-  ('MICE'                     , 'MICE'          , 'MICE'                         , 'JOBTYPE',    2, true),
-  ('IMC'                      , 'IMC'           , 'IMC'                          , 'JOBTYPE',    3, true),
-  ('기술·공학'                , '기술·공학'     , 'Technology / Engineering'     , 'PRJCAT',    1, true),
-  ('의학·생명'                , '의학·생명'     , 'Medical / Life sciences'      , 'PRJCAT',    2, true),
-  ('법률·행정'                , '법률·행정'     , 'Legal / Public affairs'       , 'PRJCAT',    3, true),
-  ('금융·경영'                , '금융·경영'     , 'Finance / Business'           , 'PRJCAT',    4, true),
-  ('문화·미디어'              , '문화·미디어'   , 'Culture / Media'              , 'PRJCAT',    5, true),
-  ('학술·교육'                , '학술·교육'     , 'Academic / Education'         , 'PRJCAT',    6, true),
-  ('일반'                     , '일반'          , 'General'                      , 'PRJCAT',    7, true),
-  ('PRJCAT_IMC'               , 'IMC'           , 'IMC'                          , 'PRJCAT',    8, true),
-  ('PRJCAT_MICE'              , 'MICE'          , 'MICE'                         , 'PRJCAT',    9, true)
+  ('JOBCAT_000001', '온라인홍보'    , 'Online marketing'             , 'JOBCAT',     1, true),
+  ('JOBCAT_000002', '오프라인홍보'  , 'Offline marketing'            , 'JOBCAT',     2, true),
+  ('JOBCAT_000003', '온오프라인홍보', 'Online and offline marketing' , 'JOBCAT',     3, true),
+  ('JOBCAT_000004', '행사운영'      , 'Event and ceremony management', 'JOBCAT',     4, true),
+  ('JOBCAT_000005', '수출'          , 'Export'                       , 'JOBCAT',    11, true),
+  ('JOBCAT_000006', '연수'          , 'Training'                     , 'JOBCAT',    12, true),
+  ('JOBCAT_000007', '행사'          , 'Event'                        , 'JOBCAT',    13, true),
+  ('JOBCAT_000008', '홍보'          , 'Promotion'                    , 'JOBCAT',    14, true),
+  ('JOBCAT_000009', '회의'          , 'Meeting'                      , 'JOBCAT',    15, true),
+  ('LINGUISTICS'  , '언어 및 통번역', 'Linguistics'                  , 'JOBTYPE',    1, true),
+  ('MICE'         , 'MICE'          , 'MICE'                         , 'JOBTYPE',    2, true),
+  ('IMC'          , 'IMC'           , 'IMC'                          , 'JOBTYPE',    3, true),
+  ('PRJCAT_000001', '기술·공학'     , 'Technology / Engineering'     , 'PRJCAT',     1, true),
+  ('PRJCAT_000002', '의학·생명'     , 'Medical / Life sciences'      , 'PRJCAT',     2, true),
+  ('PRJCAT_000003', '법률·행정'     , 'Legal / Public affairs'       , 'PRJCAT',     3, true),
+  ('PRJCAT_000004', '금융·경영'     , 'Finance / Business'           , 'PRJCAT',     4, true),
+  ('PRJCAT_000005', '문화·미디어'   , 'Culture / Media'              , 'PRJCAT',     5, true),
+  ('PRJCAT_000006', '학술·교육'     , 'Academic / Education'         , 'PRJCAT',     6, true),
+  ('PRJCAT_000007', '일반'          , 'General'                      , 'PRJCAT',     7, true),
+  ('PRJCAT_000008', 'IMC'           , 'IMC'                          , 'PRJCAT',     8, true),
+  ('PRJCAT_000009', 'MICE'          , 'MICE'                         , 'PRJCAT',     9, true)
 ON CONFLICT (code) DO NOTHING;
 
 -- ---------------------------------------------------------------------
@@ -716,7 +716,7 @@ ON CONFLICT (menu_id) DO NOTHING;
 
 
 -- =====================================================================
--- 4. sys_role -- the three roles a new database starts with
+-- 4. sys_role -- the eight roles a new database starts with
 -- =====================================================================
 
 -- 시스템관리자 is the superuser: 003 grants it every permission there is,
@@ -728,9 +728,44 @@ ON CONFLICT (menu_id) DO NOTHING;
 -- nothing else. Their grants are in 003 as well; what they may do is one
 -- short list each, which is the whole point of them.
 --
+-- SALES_MGR and PRJ_MGR are BARE, and must stay bare. Unlike every other
+-- role here their codes are READ BY THE APPLICATION, in five places and on
+-- both sides of the wire:
+--
+--   lambdas/.../pmsheet/NeotmsSheetAccess.ts      PM_ROLE, SALES_ROLE
+--   lambdas/.../pmsheet/NeotmsPmSheet.dbops.ts    the sheet's PM list
+--   lambdas/.../staff/NeotmsAssignable.dbops.ts   담당영업 eligibility
+--   frontend/src/shared/sheetKinds.ts             which worksheets appear
+--   frontend/src/apis/billing.api.ts              who may raise 청구 요청
+--
+-- A prefixed NEOTMS_PRJ_MGR would be a role that EXISTS and matches none
+-- of them: the PM worksheet, the 영업 worksheet, 담당영업 eligibility and
+-- 청구 요청 would each find nobody, with nothing logged anywhere. That is
+-- why these two do not follow 시스템관리자's namespacing -- and why the
+-- three that follow DO, since nothing reads them by code.
+--
+-- 경영지원부 / IMC / MICE have NEOTMS_ codes because nothing reads them by
+-- code -- but note that dev does not hold them under these codes at all.
+-- They were created by hand in 사용자 관리, so dev has them as ROLE_ plus 32
+-- hex digits, which is what newRoleCode() mints: random per database, and
+-- meaningless in a fresh install. These three names are the seed's, and
+-- 003 grants against them.
+--
+-- The three also have same-named staff ATTRIBUTES
+-- (NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT / _IMC / _MICE). That is not a
+-- duplicate: a person holds ONE role and ANY NUMBER of attributes, and the
+-- two axes answer different questions -- the role says what screens they
+-- may open (003), the attribute says which work is theirs (담당영업, 담당PM,
+-- and the 선결제·인보이스 rules). staff_attribute is seeded empty.
+--
+-- 경영지원부 is spelled 경지부 in dev. The seed ships the long form because
+-- it is the one the screens and the IT notices use; the label is editable
+-- in 유지보수 either way, and no grant depends on it now that 003 grants by
+-- code. (db/050 used to match on the NAME, accepting both spellings.)
+--
 -- DO UPDATE on 시스템관리자's label alone, because that row is not meant to
 -- be renamed in 유지보수 -- a superuser row nobody recognises is worse
--- than one whose label is restored on every deploy. The other two are
+-- than one whose label is restored on every deploy. The rest are
 -- DO NOTHING: those labels are the business's to change.
 INSERT INTO sys_role (role_code, role_name, active, created_by)
 VALUES ('NEOTMS_SYSADMIN', '시스템관리자', true, 'neotms-seed')
@@ -739,8 +774,13 @@ ON CONFLICT (role_code) DO UPDATE
 
 INSERT INTO sys_role (role_code, role_name, active, created_by)
 VALUES
-  ('L10N', 'L10N',   true, 'neotms-seed'),
-  ('CEO',  '대표자', true, 'neotms-seed')
+  ('L10N'          , 'L10N'               , true, 'neotms-seed'),
+  ('CEO'           , '대표자'             , true, 'neotms-seed'),
+  ('SALES_MGR'     , '영업담당자'         , true, 'neotms-seed'),
+  ('PRJ_MGR'       , '프로젝트 매니저(PM)', true, 'neotms-seed'),
+  ('NEOTMS_HRMGMT' , '경영지원부'         , true, 'neotms-seed'),
+  ('NEOTMS_IMC'    , 'IMC'                , true, 'neotms-seed'),
+  ('NEOTMS_MICE'   , 'MICE'               , true, 'neotms-seed')
 ON CONFLICT (role_code) DO NOTHING;
 
 

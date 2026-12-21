@@ -353,11 +353,13 @@ export const unsetPlaceholder = (isEdit: boolean, current: string | null | undef
 /**
  * `sys_code` 의 도메인 코드. 서버의 `NeotmsCodeDomain` 과 같은 문자열이어야 한다.
  *
- * 도메인 코드는 모두 ASCII 이고 자식 코드는 대부분 한국어다. 의도된 비대칭이고, 이유는 쓰임이
- * 다르기 때문이다 — 도메인 코드는 이렇게 상수와 비교되는 식별자이고, 자식 코드는 `job.work_code`
- * 에 실제로 저장되는 값이자 레거시 데이터에 이미 한국어로 들어 있는 값이다. 규칙은 "그 값이 실제로
- * 불리는 이름을 쓴다" 이므로 `JOBTYPE`·`JOBCAT` 의 자식 코드들(`MICE`, `online_marketing`)처럼
- * ASCII 인 자식 코드도 있다 — `UPRO` 의 `Trados`, `memoQ` 와 같은 경우다.
+ * 도메인 코드는 모두 ASCII 이고, 자식 코드는 `<도메인>_0000NN` 이다(팀장님 2026-12-21: 한국어
+ * 코드는 쓰지 않는다). 둘을 가르는 것은 쓰임이다 — 도메인 코드는 이렇게 상수와 비교되는 식별자이고,
+ * 자식 코드는 `job.work_code` 처럼 실제로 저장되는 값이라 라벨과 따로 놀 수 있어야 한다.
+ *
+ * 예외는 `JOBTYPE` 의 세 자식(`LINGUISTICS`·`MICE`·`IMC`) 하나뿐이고, 이유는 스키마가 그 값을
+ * 직접 적고 있기 때문이다 — `job.job_type`·`purchase_order.po_type` 의 DEFAULT 이자 상세 테이블
+ * 네 곳의 CHECK 에 박혀 있어서, 이름을 바꾸면 작업 등록이 `job_job_type_fkey` 로 막힌다.
  */
 export const CODE_DOMAIN = {
   /**

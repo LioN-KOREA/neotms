@@ -25,6 +25,26 @@
 --   what the last statement of this file does.
 --
 -- ---------------------------------------------------------------------
+-- WHERE THESE GRANTS CAME FROM
+-- ---------------------------------------------------------------------
+--   They are the live dev database as it stood on 2026-12-21, exported as
+--   role.csv + role_permissions.csv and written out per role below. Every
+--   one of the 255 rows was checked against 001's vocabulary first; none
+--   was unknown, and no permission in the vocabulary is granted to nobody.
+--
+--   So this file is now a RECORD of decisions taken on 사용자 관리 over
+--   2026-11 and 2026-12, not a design. Where a role's list looks uneven --
+--   IMC has PO_EMAIL and MICE does not, 대표자 has no MY_INFO_READ -- that
+--   is the history, and the per-role notes say so rather than tidying it.
+--
+--   THREE ROLE CODES WERE NOT TAKEN FROM THE EXPORT. 경영지원부, IMC and
+--   MICE were created by hand in 사용자 관리, so dev holds them under codes
+--   newRoleCode() minted -- ROLE_ plus 32 hex digits, random per database
+--   and meaningless anywhere else. 002 gives them NEOTMS_HRMGMT,
+--   NEOTMS_IMC and NEOTMS_MICE, and the grants below follow 002. Nothing
+--   in lambdas/ or frontend/src reads any of the three by code.
+--
+-- ---------------------------------------------------------------------
 -- NOBODY GETS THE SUPERUSER ATTRIBUTE
 -- ---------------------------------------------------------------------
 --   NEOTMS_USER_ATTRIBUTE_SUPERUSER overrides every permission check, and
@@ -57,12 +77,249 @@
 -- =====================================================================
 
 -- =====================================================================
--- 1. L10N -- 템플릿 프로젝트 생성 and the 청구 flow
+-- 1. 영업담당자 -- sells the work and owns the commercial side
 -- =====================================================================
+-- The full operating set for 고객사 / 번역가 / 프로젝트 / 작업 / 발주, plus the
+-- three things that are this role's alone: 대시보드-영업, the 영업 업무
+-- 워크시트, and 청구 요청.
 --
--- A narrow role, and narrow on purpose: these six rights are what one job
--- needs, and listing them is cheaper than reasoning about what a broader
--- role would also have picked up.
+-- What it does NOT get is the delivery-finance half -- 인보이스, 정산 and
+-- 결제 are 경영지원부's and PM's. 선결제 is the exception: 영업 takes the
+-- money in, so it reads AND writes there.
+--
+-- 31 permissions.
+
+INSERT INTO sys_role_permission (role_id, permission, created_by)
+SELECT r.id, p.permission, 'neotms-seed'
+  FROM sys_role r,
+       (VALUES
+          ('NEOTMS_PERMISSION_PROJECT_READ'),
+          ('NEOTMS_PERMISSION_PROJECT_CREATE'),
+          ('NEOTMS_PERMISSION_PROJECT_UPDATE'),
+          ('NEOTMS_PERMISSION_PROJECT_DELETE'),
+          ('NEOTMS_PERMISSION_PROJECT_EMAIL'),
+          ('NEOTMS_PERMISSION_JOB_READ'),
+          ('NEOTMS_PERMISSION_JOB_CREATE'),
+          ('NEOTMS_PERMISSION_JOB_UPDATE'),
+          ('NEOTMS_PERMISSION_JOB_DELETE'),
+          ('NEOTMS_PERMISSION_PO_READ'),
+          ('NEOTMS_PERMISSION_PO_CREATE'),
+          ('NEOTMS_PERMISSION_PO_UPDATE'),
+          ('NEOTMS_PERMISSION_PO_DELETE'),
+          ('NEOTMS_PERMISSION_PO_APPROVE'),
+          ('NEOTMS_PERMISSION_PO_EMAIL'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_READ'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_CREATE'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_UPDATE'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_DELETE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_READ'),
+          ('NEOTMS_PERMISSION_CUSTOMER_CREATE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_UPDATE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_DELETE'),
+          ('NEOTMS_PERMISSION_DASHBOARD_SALES_READ'),
+          ('NEOTMS_PERMISSION_WORKSPACE_READ'),
+          ('NEOTMS_PERMISSION_PREPAYMENT_READ'),
+          ('NEOTMS_PERMISSION_MY_INFO_READ'),
+          ('NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST'),
+          ('NEOTMS_PERMISSION_PROJECT_BILLING_SECTION'),
+          ('NEOTMS_PERMISSION_WORKSPACE_SALES_SHEET'),
+          ('NEOTMS_PERMISSION_PREPAYMENT_WRITE')
+       ) AS p(permission)
+ WHERE r.role_code = 'SALES_MGR'
+ON CONFLICT (role_id, permission) DO NOTHING;
+
+-- =====================================================================
+-- 2. 프로젝트 매니저(PM) -- runs delivery
+-- =====================================================================
+-- The same operating set as 영업담당자, swapping the sales screens for the
+-- delivery ones: the PM 업무 워크시트, PM_OWN_VIEW (the sheet reads as
+-- "mine" rather than as everybody's), 인보이스 end to end, and 결제's
+-- 발주 승인.
+--
+-- PM IS THE ONE ROLE WITHOUT PROJECT_BILLING_SECTION, and that is the rule
+-- db/050 wrote down on 2026-12-17: every role except PM sees the 청구 확인
+-- 정산 확인 칸 on 프로젝트 상세. Do not "fix" its absence here.
+--
+-- 35 permissions.
+
+INSERT INTO sys_role_permission (role_id, permission, created_by)
+SELECT r.id, p.permission, 'neotms-seed'
+  FROM sys_role r,
+       (VALUES
+          ('NEOTMS_PERMISSION_PROJECT_READ'),
+          ('NEOTMS_PERMISSION_PROJECT_CREATE'),
+          ('NEOTMS_PERMISSION_PROJECT_UPDATE'),
+          ('NEOTMS_PERMISSION_PROJECT_DELETE'),
+          ('NEOTMS_PERMISSION_PROJECT_EMAIL'),
+          ('NEOTMS_PERMISSION_JOB_READ'),
+          ('NEOTMS_PERMISSION_JOB_CREATE'),
+          ('NEOTMS_PERMISSION_JOB_UPDATE'),
+          ('NEOTMS_PERMISSION_JOB_DELETE'),
+          ('NEOTMS_PERMISSION_PO_READ'),
+          ('NEOTMS_PERMISSION_PO_CREATE'),
+          ('NEOTMS_PERMISSION_PO_UPDATE'),
+          ('NEOTMS_PERMISSION_PO_DELETE'),
+          ('NEOTMS_PERMISSION_PO_APPROVE'),
+          ('NEOTMS_PERMISSION_PAYMENT_PO_APPROVE'),
+          ('NEOTMS_PERMISSION_PO_EMAIL'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_READ'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_CREATE'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_UPDATE'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_DELETE'),
+          ('NEOTMS_PERMISSION_INVOICE_READ'),
+          ('NEOTMS_PERMISSION_INVOICE_CREATE'),
+          ('NEOTMS_PERMISSION_INVOICE_UPDATE'),
+          ('NEOTMS_PERMISSION_INVOICE_DELETE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_READ'),
+          ('NEOTMS_PERMISSION_CUSTOMER_CREATE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_UPDATE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_DELETE'),
+          ('NEOTMS_PERMISSION_DASHBOARD_PM_READ'),
+          ('NEOTMS_PERMISSION_WORKSPACE_READ'),
+          ('NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ'),
+          ('NEOTMS_PERMISSION_PAYMENT_PO_READ'),
+          ('NEOTMS_PERMISSION_MY_INFO_READ'),
+          ('NEOTMS_PERMISSION_WORKSPACE_PM_SHEET'),
+          ('NEOTMS_PERMISSION_PM_OWN_VIEW')
+       ) AS p(permission)
+ WHERE r.role_code = 'PRJ_MGR'
+ON CONFLICT (role_id, permission) DO NOTHING;
+
+-- =====================================================================
+-- 3. 경영지원부 -- the money
+-- =====================================================================
+-- Narrow on the operating screens and deep on the financial ones. It holds
+-- no 고객사 and no 번역가 rights at all, and only JOB_READ / PO_READ -- but
+-- it is the only role besides 시스템관리자 with 제출된 인보이스 지급 처리,
+-- 정산 삭제 and PO_FINANCE_VIEW (발주 원가).
+--
+-- BILLING_REQUEST_READ is the other end of 영업·IMC·MICE·L10N's
+-- PROJECT_BILLING_REQUEST: they raise a 청구 요청, this role reads it.
+--
+-- 22 permissions.
+
+INSERT INTO sys_role_permission (role_id, permission, created_by)
+SELECT r.id, p.permission, 'neotms-seed'
+  FROM sys_role r,
+       (VALUES
+          ('NEOTMS_PERMISSION_PROJECT_READ'),
+          ('NEOTMS_PERMISSION_PROJECT_CREATE'),
+          ('NEOTMS_PERMISSION_PROJECT_UPDATE'),
+          ('NEOTMS_PERMISSION_PROJECT_DELETE'),
+          ('NEOTMS_PERMISSION_JOB_READ'),
+          ('NEOTMS_PERMISSION_PO_READ'),
+          ('NEOTMS_PERMISSION_PAYMENT_PO_APPROVE'),
+          ('NEOTMS_PERMISSION_INVOICE_READ'),
+          ('NEOTMS_PERMISSION_INVOICE_CREATE'),
+          ('NEOTMS_PERMISSION_INVOICE_UPDATE'),
+          ('NEOTMS_PERMISSION_INVOICE_DELETE'),
+          ('NEOTMS_PERMISSION_REPORT_READ'),
+          ('NEOTMS_PERMISSION_PAYMENT_PO_READ'),
+          ('NEOTMS_PERMISSION_PREPAYMENT_READ'),
+          ('NEOTMS_PERMISSION_BILLING_REQUEST_READ'),
+          ('NEOTMS_PERMISSION_SETTLEMENT_READ'),
+          ('NEOTMS_PERMISSION_MY_INFO_READ'),
+          ('NEOTMS_PERMISSION_PROJECT_BILLING_SECTION'),
+          ('NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS'),
+          ('NEOTMS_PERMISSION_SETTLEMENT_DELETE'),
+          ('NEOTMS_PERMISSION_PREPAYMENT_WRITE'),
+          ('NEOTMS_PERMISSION_PO_FINANCE_VIEW')
+       ) AS p(permission)
+ WHERE r.role_code = 'NEOTMS_HRMGMT'
+ON CONFLICT (role_id, permission) DO NOTHING;
+
+-- =====================================================================
+-- 4. IMC -- the IMC 사업부
+-- =====================================================================
+-- A 사업부 role: the operating set, its own 대시보드-IMC and IMC 업무
+-- 워크시트, and 청구 요청. Settlement and invoicing stay out.
+--
+-- 25 permissions.
+
+INSERT INTO sys_role_permission (role_id, permission, created_by)
+SELECT r.id, p.permission, 'neotms-seed'
+  FROM sys_role r,
+       (VALUES
+          ('NEOTMS_PERMISSION_PROJECT_READ'),
+          ('NEOTMS_PERMISSION_PROJECT_CREATE'),
+          ('NEOTMS_PERMISSION_PROJECT_UPDATE'),
+          ('NEOTMS_PERMISSION_PROJECT_DELETE'),
+          ('NEOTMS_PERMISSION_JOB_READ'),
+          ('NEOTMS_PERMISSION_JOB_CREATE'),
+          ('NEOTMS_PERMISSION_JOB_UPDATE'),
+          ('NEOTMS_PERMISSION_JOB_DELETE'),
+          ('NEOTMS_PERMISSION_PO_READ'),
+          ('NEOTMS_PERMISSION_PO_CREATE'),
+          ('NEOTMS_PERMISSION_PO_UPDATE'),
+          ('NEOTMS_PERMISSION_PO_DELETE'),
+          ('NEOTMS_PERMISSION_PO_APPROVE'),
+          ('NEOTMS_PERMISSION_PO_EMAIL'),
+          ('NEOTMS_PERMISSION_CUSTOMER_READ'),
+          ('NEOTMS_PERMISSION_CUSTOMER_CREATE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_UPDATE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_DELETE'),
+          ('NEOTMS_PERMISSION_WORKSPACE_READ'),
+          ('NEOTMS_PERMISSION_DASHBOARD_IMC_READ'),
+          ('NEOTMS_PERMISSION_MY_INFO_READ'),
+          ('NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST'),
+          ('NEOTMS_PERMISSION_PROJECT_BILLING_SECTION'),
+          ('NEOTMS_PERMISSION_PREPAYMENT_WRITE'),
+          ('NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET')
+       ) AS p(permission)
+ WHERE r.role_code = 'NEOTMS_IMC'
+ON CONFLICT (role_id, permission) DO NOTHING;
+
+-- =====================================================================
+-- 5. MICE -- the MICE 사업부
+-- =====================================================================
+-- The mirror of IMC, pointed at 대시보드-MICE and the MICE 업무 워크시트.
+-- The two differ in a handful of rows only because they were granted by
+-- hand, one screen at a time -- MICE has the 번역가 rights IMC does not,
+-- and IMC has PO_EMAIL. Neither asymmetry is load-bearing.
+--
+-- 26 permissions.
+
+INSERT INTO sys_role_permission (role_id, permission, created_by)
+SELECT r.id, p.permission, 'neotms-seed'
+  FROM sys_role r,
+       (VALUES
+          ('NEOTMS_PERMISSION_PROJECT_READ'),
+          ('NEOTMS_PERMISSION_PROJECT_CREATE'),
+          ('NEOTMS_PERMISSION_PROJECT_UPDATE'),
+          ('NEOTMS_PERMISSION_PROJECT_DELETE'),
+          ('NEOTMS_PERMISSION_JOB_READ'),
+          ('NEOTMS_PERMISSION_JOB_CREATE'),
+          ('NEOTMS_PERMISSION_JOB_UPDATE'),
+          ('NEOTMS_PERMISSION_JOB_DELETE'),
+          ('NEOTMS_PERMISSION_PO_READ'),
+          ('NEOTMS_PERMISSION_PO_CREATE'),
+          ('NEOTMS_PERMISSION_PO_UPDATE'),
+          ('NEOTMS_PERMISSION_PO_DELETE'),
+          ('NEOTMS_PERMISSION_PO_APPROVE'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_READ'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_CREATE'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_UPDATE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_READ'),
+          ('NEOTMS_PERMISSION_CUSTOMER_CREATE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_UPDATE'),
+          ('NEOTMS_PERMISSION_WORKSPACE_READ'),
+          ('NEOTMS_PERMISSION_DASHBOARD_MICE_READ'),
+          ('NEOTMS_PERMISSION_MY_INFO_READ'),
+          ('NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST'),
+          ('NEOTMS_PERMISSION_PROJECT_BILLING_SECTION'),
+          ('NEOTMS_PERMISSION_PREPAYMENT_WRITE'),
+          ('NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET')
+       ) AS p(permission)
+ WHERE r.role_code = 'NEOTMS_MICE'
+ON CONFLICT (role_id, permission) DO NOTHING;
+
+-- =====================================================================
+-- 6. L10N -- 템플릿 프로젝트 생성 and the 청구 flow
+-- =====================================================================
+-- This role started as six permissions and is now twenty-five: it was
+-- widened in 사용자 관리 through 2026-12 as it took on ordinary project
+-- work alongside the template runs. The original six are still the reason
+-- it exists --
 --
 --   PROJECT_TEMPLATE          run and edit 템플릿 프로젝트 생성
 --   PO_APPROVE                the templates auto-approve the POs they
@@ -72,37 +329,97 @@
 --   PROJECT_BILLING_REQUEST   send a 청구 요청 to 경영지원부
 --   REPORT_READ               the reports, which is how the numbers the
 --                             청구 requests are checked against are read
+--
+-- -- and PROJECT_BILLING_READ is still only ever granted to this role.
+--
+-- 25 permissions.
 
 INSERT INTO sys_role_permission (role_id, permission, created_by)
 SELECT r.id, p.permission, 'neotms-seed'
   FROM sys_role r,
        (VALUES
-          ('NEOTMS_PERMISSION_PROJECT_TEMPLATE'),
+          ('NEOTMS_PERMISSION_PROJECT_READ'),
+          ('NEOTMS_PERMISSION_PROJECT_CREATE'),
+          ('NEOTMS_PERMISSION_PROJECT_UPDATE'),
+          ('NEOTMS_PERMISSION_PROJECT_DELETE'),
+          ('NEOTMS_PERMISSION_JOB_READ'),
+          ('NEOTMS_PERMISSION_JOB_CREATE'),
+          ('NEOTMS_PERMISSION_JOB_UPDATE'),
+          ('NEOTMS_PERMISSION_JOB_DELETE'),
+          ('NEOTMS_PERMISSION_PO_READ'),
+          ('NEOTMS_PERMISSION_PO_CREATE'),
+          ('NEOTMS_PERMISSION_PO_UPDATE'),
+          ('NEOTMS_PERMISSION_PO_DELETE'),
           ('NEOTMS_PERMISSION_PO_APPROVE'),
-          ('NEOTMS_PERMISSION_PROJECT_BILLING_SECTION'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_READ'),
+          ('NEOTMS_PERMISSION_CUSTOMER_READ'),
+          ('NEOTMS_PERMISSION_CUSTOMER_CREATE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_UPDATE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_DELETE'),
+          ('NEOTMS_PERMISSION_REPORT_READ'),
+          ('NEOTMS_PERMISSION_DASHBOARD_PM_READ'),
+          ('NEOTMS_PERMISSION_MY_INFO_READ'),
           ('NEOTMS_PERMISSION_PROJECT_BILLING_READ'),
           ('NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST'),
-          ('NEOTMS_PERMISSION_REPORT_READ')
+          ('NEOTMS_PERMISSION_PROJECT_BILLING_SECTION'),
+          ('NEOTMS_PERMISSION_PROJECT_TEMPLATE')
        ) AS p(permission)
  WHERE r.role_code = 'L10N'
 ON CONFLICT (role_id, permission) DO NOTHING;
 
 -- =====================================================================
--- 2. 대표자 -- the reports, and nothing else
+-- 7. 대표자 -- reads the business, and can act on it
 -- =====================================================================
+-- This was one permission (REPORT_READ) when the role was added in
+-- 2026-12-18 and is now thirty, including PROJECT_DELETE, CUSTOMER_DELETE
+-- and TRANSLATOR_DELETE. It is a 대표자's account rather than a read-only
+-- reporting account, so the label is doing less work than it looks like.
 --
--- One permission, which is the whole role. 보고서 is read-only and
--- aggregate, so it is the one screen that can be handed out without also
--- handing out the ability to change what it reports on.
+-- It is also the only role with every 대시보드 (영업, PM, IMC, MICE) and
+-- the only one besides 시스템관리자 that reads 정산 without being able to
+-- delete it. It has no MY_INFO_READ, which every other role has.
+--
+-- 30 permissions.
 
 INSERT INTO sys_role_permission (role_id, permission, created_by)
-SELECT r.id, 'NEOTMS_PERMISSION_REPORT_READ', 'neotms-seed'
-  FROM sys_role r
+SELECT r.id, p.permission, 'neotms-seed'
+  FROM sys_role r,
+       (VALUES
+          ('NEOTMS_PERMISSION_PROJECT_READ'),
+          ('NEOTMS_PERMISSION_PROJECT_CREATE'),
+          ('NEOTMS_PERMISSION_PROJECT_UPDATE'),
+          ('NEOTMS_PERMISSION_PROJECT_DELETE'),
+          ('NEOTMS_PERMISSION_PROJECT_EMAIL'),
+          ('NEOTMS_PERMISSION_JOB_READ'),
+          ('NEOTMS_PERMISSION_PO_READ'),
+          ('NEOTMS_PERMISSION_PAYMENT_PO_APPROVE'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_READ'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_CREATE'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_UPDATE'),
+          ('NEOTMS_PERMISSION_TRANSLATOR_DELETE'),
+          ('NEOTMS_PERMISSION_INVOICE_READ'),
+          ('NEOTMS_PERMISSION_INVOICE_CREATE'),
+          ('NEOTMS_PERMISSION_INVOICE_UPDATE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_READ'),
+          ('NEOTMS_PERMISSION_CUSTOMER_CREATE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_UPDATE'),
+          ('NEOTMS_PERMISSION_CUSTOMER_DELETE'),
+          ('NEOTMS_PERMISSION_REPORT_READ'),
+          ('NEOTMS_PERMISSION_DASHBOARD_SALES_READ'),
+          ('NEOTMS_PERMISSION_DASHBOARD_PM_READ'),
+          ('NEOTMS_PERMISSION_WORKSPACE_READ'),
+          ('NEOTMS_PERMISSION_DASHBOARD_IMC_READ'),
+          ('NEOTMS_PERMISSION_DASHBOARD_MICE_READ'),
+          ('NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ'),
+          ('NEOTMS_PERMISSION_PAYMENT_PO_READ'),
+          ('NEOTMS_PERMISSION_PREPAYMENT_READ'),
+          ('NEOTMS_PERMISSION_BILLING_REQUEST_READ'),
+          ('NEOTMS_PERMISSION_SETTLEMENT_READ')
+       ) AS p(permission)
  WHERE r.role_code = 'CEO'
 ON CONFLICT (role_id, permission) DO NOTHING;
-
 -- =====================================================================
--- 3. 시스템관리자 -- every permission this build knows
+-- 8. 시스템관리자 -- every permission this build knows
 -- =====================================================================
 --
 -- The function reads the vocabulary out of ck_sys_role_permission rather
@@ -113,39 +430,50 @@ ON CONFLICT (role_id, permission) DO NOTHING;
 -- It RETURNS the role's resulting permission count, which is worth
 -- reading: if it is not the number of permissions in 001's CHECK, 001 and
 -- this file were applied from different versions.
+--
+-- The export has 61 rows for this role and 001's CHECK lists 61 names, so
+-- the function reproduces dev exactly; it is used instead of a literal
+-- list because a list would have to be edited again on the next build.
 
 SELECT sys_role_grant_all_permissions('NEOTMS_SYSADMIN') AS superuser_permissions;
 
 -- =====================================================================
--- 4. What is deliberately granted to NOBODY
+-- 9. What is deliberately granted to NOBODY
 -- =====================================================================
 --
--- NEOTMS_PERMISSION_PO_EMAIL has no feature behind it yet. Granting it
--- would be granting the ability to do nothing -- and it would then look,
--- to the next reader of 사용자 관리, like a right somebody deliberately
--- handed out.
+-- Nothing, now. Every one of the 61 permissions in 001's CHECK is held by
+-- at least one role above.
 --
--- NEOTMS_PERMISSION_WORKSPACE_READ is withheld for a different reason:
--- 나의 업무 is only useful to somebody who is a PM, and the obvious
--- broad grant (everybody who can read a project) would hand the sheet to
--- people for whom it is an empty screen with a 열 관리 button. It is a
--- right an administrator gives per role, on 사용자 관리.
+-- This section used to withhold two of them, and both reasons expired:
 --
--- Both are in the vocabulary and both are held by 시스템관리자, because
--- section 3 grants the whole vocabulary. That is the superuser's
--- definition and not an exception made for these two.
+--   PO_EMAIL          was "no feature behind it yet". 영업담당자, PM and
+--                     IMC now hold it.
+--   WORKSPACE_READ    was withheld because 나의 업무 was only useful to a
+--                     PM. There are now four worksheets (PM, 영업, IMC,
+--                     MICE) and five roles hold the menu right.
+--
+-- The note is kept rather than deleted because "granted to nobody" is a
+-- claim somebody will want to re-check, and the answer is no longer yes.
+--
+-- What IS still seeded empty is staff_attribute -- see the header.
 
 -- =====================================================================
--- 5. What this file should have left behind
+-- 10. What this file should have left behind
 -- =====================================================================
 --
 --   SELECT r.role_code, count(*)
 --     FROM sys_role_permission p JOIN sys_role r ON r.id = p.role_id
 --    GROUP BY r.role_code ORDER BY 1;
 --
---     CEO               1
---     L10N              6
---     NEOTMS_SYSADMIN  <every permission in 001's CHECK>
+--     CEO               30
+--     L10N              25
+--     NEOTMS_HRMGMT     22
+--     NEOTMS_IMC        25
+--     NEOTMS_MICE       26
+--     NEOTMS_SYSADMIN  <every permission in 001's CHECK, 61 at this build>
+--     PRJ_MGR           35
+--     SALES_MGR         31
+--
+--   255 rows in all, which is the row count of role_permissions.csv.
 --
 --   SELECT count(*) FROM staff_attribute;   -- 0, see the header
-

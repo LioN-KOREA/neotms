@@ -425,8 +425,14 @@ It is a **real role with real rows**, not a flag the code special-cases. There i
 anywhere in `hasPermission`, which keeps the property this rewrite exists for: one server-side source
 for every permission decision, auditable with a `SELECT`.
 
-`NEOTMS_SYSADMIN` and the codes the ETL carried over from legacy are the only `role_code` values that
-mean anything. A role created on the **역할 관리** screen gets a minted one — `ROLE_` plus a UUID, from
+`NEOTMS_SYSADMIN`, `PRJ_MGR`, `SALES_MGR` and the codes the ETL carried over from legacy are the only
+`role_code` values that mean anything. `PRJ_MGR` and `SALES_MGR` are read in five places —
+`NeotmsSheetAccess.ts`, `NeotmsPmSheet.dbops.ts`, `NeotmsAssignable.dbops.ts`,
+`frontend/src/shared/sheetKinds.ts` and `frontend/src/apis/billing.api.ts` — so unlike
+`NEOTMS_SYSADMIN` they are **not** namespaced: the application wants these exact strings, and a
+prefixed near-miss is a role that exists and matches nothing, with nothing logged. The other three
+roles `002` seeds (`NEOTMS_HRMGMT`, `NEOTMS_IMC`, `NEOTMS_MICE`) are read by nobody, so they keep the
+prefix; dev holds those three under minted codes instead, because they were created on the screen. A role created on the **역할 관리** screen gets a minted one — `ROLE_` plus a UUID, from
 `newRoleCode()` — because the column is a surrogate key and the box that used to ask an administrator
 to invent one asked them to follow rules they had no reason to know, *permanently*: a Korean label is
 refused by the shape rule, and nothing in this system can rename a code once it is stored. What an
@@ -548,9 +554,9 @@ domain in `002` now.
 | `002` — the currencies | the eight `currency` rows | **every create in the system fails**, on a field nobody touched, reporting a constraint name |
 | `002` — the menus | the thirteen `sys_menu` rows | every screen is unreachable *including for the superuser*, because the permission system is per menu, and the sidebar is built from this table |
 | `002` — the codes | the 256 `sys_code` rows | every dropdown on the project, job, PO, customer and translator forms is empty and `GET /api/v0/codes` answers `200 []`. A project still saves, so this is only noticed by somebody looking for a 분야 that is not there. **A job does not**: `job_type` is a NOT NULL foreign key onto `sys_code`, so a missing JOBTYPE row is a save that fails naming `job_job_type_fkey` |
-| `002` — the roles | the three `sys_role` rows | nothing to grant to, so `003` grants nothing and every screen answers 403 for everybody |
+| `002` — the roles | the eight `sys_role` rows | nothing to grant to, so `003` grants nothing and every screen answers 403 for everybody. A role whose code is *almost* right fails the same way and more quietly: the grant's `SELECT` matches no rows, so the role exists holding nothing |
 | `002` — the templates | the fourteen `project_template` rows | 템플릿으로 프로젝트 만들기 offers an empty list. Nothing else changes; every other way of creating a project still works |
-| `003_access_control.sql` | the 68 rows of `sys_role_permission` | every screen answers 403, for everybody. The deployed application asks `sys_role_permission` what a role may do; with no rows the answer is "nothing", and the message blames the role |
+| `003_access_control.sql` | the 255 rows of `sys_role_permission` | every screen answers 403, for everybody. The deployed application asks `sys_role_permission` what a role may do; with no rows the answer is "nothing", and the message blames the role |
 | `etl_taijia_cat_weights.sql` | one translator's CAT discount weights | that account's purchase orders price at the schema default weights rather than the ones it was quoted on. **Run it after the LKTMS load** — before it there is no translator row to match |
 
 `002` and `003` are `ON CONFLICT DO NOTHING` throughout, so re-applying either is harmless and
@@ -2128,19 +2134,53 @@ document, and versioning is enabled only on the retained bucket.
 
 ### 6.3 `003_access_control.sql` — the permission grants
 
-What this file is now: three grants and nothing else. Six permissions to the **L10N** role, one to
-**CEO**, and `sys_role_grant_all_permissions('NEOTMS_SYSADMIN')` for the superuser — 68 rows of
+What this file is now: seven grant blocks, one per named role, plus
+`sys_role_grant_all_permissions('NEOTMS_SYSADMIN')` for the superuser — **255 rows** of
 `sys_role_permission` between them. There is no DDL in it; the table, the vocabulary CHECK and the
 grant function are all `001`'s, because two definitions of `sys_role_permission` is how they come to
 disagree.
 
-**Two permissions are granted to nobody, on purpose**, and each is named in the file so that it
-reads as a decision rather than an oversight:
+| role | code | permissions |
+|---|---|---|
+| 시스템관리자 | `NEOTMS_SYSADMIN` | 61 — the whole vocabulary, via the function |
+| 프로젝트 매니저(PM) | `PRJ_MGR` | 35 |
+| 영업담당자 | `SALES_MGR` | 31 |
+| 대표자 | `CEO` | 30 |
+| MICE | `NEOTMS_MICE` | 26 |
+| IMC | `NEOTMS_IMC` | 25 |
+| L10N | `L10N` | 25 |
+| 경영지원부 | `NEOTMS_HRMGMT` | 22 |
 
-* `PO_EMAIL` — there is no feature behind it. Granting it would hand out the ability to do nothing,
-  which then reads as a right somebody chose to give.
-* `WORKSPACE_READ` — 나의 업무 is only useful to a PM, and the obvious broad grant would hand the
-  sheet to everybody who can read a project. It is granted per role on 사용자 관리.
+**These grants are a record, not a design.** They are the live dev database as it stood on
+2026-12-21, exported as `role.csv` + `role_permissions.csv` and written out per role. Every one of
+the 255 rows was checked against `001`'s vocabulary — none unknown, and none of the 61 names left
+ungranted. Where a role's list is uneven (IMC has `PO_EMAIL` and MICE does not; 대표자 has no
+`MY_INFO_READ`) that is the history of 사용자 관리 over 2026-11 and 2026-12, and the per-role notes
+in the file say so rather than tidying it.
+
+**Three role codes were not taken from the export.** 경영지원부, IMC and MICE were created by hand in
+사용자 관리, so dev holds them under codes `newRoleCode()` minted — `ROLE_` plus 32 hex digits, random
+per database and meaningless anywhere else. `002` gives them `NEOTMS_HRMGMT`, `NEOTMS_IMC` and
+`NEOTMS_MICE`, and the grants follow `002`. Nothing in `lambdas/` or `frontend/src` reads any of the
+three by code.
+
+**Two role codes must stay bare.** `PRJ_MGR` and `SALES_MGR` are read by the application in five
+places — `NeotmsSheetAccess.ts`, `NeotmsPmSheet.dbops.ts`, `NeotmsAssignable.dbops.ts`,
+`frontend/src/shared/sheetKinds.ts` and `frontend/src/apis/billing.api.ts`. A prefixed
+`NEOTMS_PRJ_MGR` would be a role that exists and matches none of them: the PM worksheet, the 영업
+worksheet, 담당영업 eligibility and 청구 요청 would each find nobody, with nothing logged.
+
+**`PRJ_MGR` is the one role without `PROJECT_BILLING_SECTION`**, which is `db/050`'s rule from
+2026-12-17: every role *except* PM sees the 청구 확인·정산 확인 칸 on 프로젝트 상세. It reads like an
+omission in the block with the most permissions, so it is the likeliest grant to be "fixed" by
+mistake; a test pins it.
+
+**Nothing is granted to nobody any more.** `003` used to withhold two permissions on purpose and
+name both. Both reasons expired — `PO_EMAIL` has a feature behind it now, and 나의 업무 grew from one
+worksheet to four — and the export grants both. What is left is eight permissions held by
+시스템관리자 **alone**, all administrative (`MAINTENANCE_*`, `STAFF_READ`/`UPDATE`, `ROLE_ADMIN`,
+`ERROR_REPORT_READ`); a ninth name joining them means a business permission was added to `001` and
+never granted to a role that does business.
 
 The superuser's grant goes **through the function, never through a list**.
 `sys_role_grant_all_permissions` reads the vocabulary back out of `ck_sys_role_permission`, so the
@@ -2195,11 +2235,13 @@ only place the seed departs from the list. The console filters the code list wit
 costs nothing the list was protecting: no foreign key from a business table points at a domain row,
 and every child keeps its id exactly.
 
-**Two `sys_code` rows were added that no migration ever seeded**: `PRJCAT_IMC` and `PRJCAT_MICE`.
-Four lambdas identify an IMC project with `prj_field IN (SELECT code FROM sys_code WHERE code_parent
-= 'PRJCAT' AND code_name = 'IMC')`, and no seed file ever created that row —
-`db/031_imc_forms.sql` said so in Korean, in a comment: the row had been typed into dev by hand. The
-codes cannot be `IMC` and `MICE`, which JOBTYPE already holds.
+**Two `sys_code` rows were added that no migration ever seeded**: the PRJCAT rows NAMED `IMC` and
+`MICE` (`PRJCAT_000008` and `PRJCAT_000009`). Four lambdas identify an IMC project with `prj_field IN
+(SELECT code FROM sys_code WHERE code_parent = 'PRJCAT' AND code_name = 'IMC')`, and no seed file
+ever created that row — `db/031_imc_forms.sql` said so in Korean, in a comment: the row had been
+typed into dev by hand. What those four lambdas match on is the **name**, so the codes are free; they
+cannot be `IMC` and `MICE` in any case, which JOBTYPE already holds and `sys_code.code` is unique
+across the whole table.
 
 **The seed marker changed from `seed-010` to `neotms-seed`.** It is what `created_by` carries on
 every seeded row, so "did this come from the install or from an administrator" stays answerable.
