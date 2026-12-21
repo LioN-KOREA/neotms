@@ -1051,37 +1051,94 @@ describe("the permission grants", () => {
      * the superuser's grant cannot drift from the schema. A hand-typed list here could, and the
      * symptom would be a screen refusing somebody whose role reads "시스템관리자" on the admin page -
      * nothing errors and nothing logs.
+     *
+     * The other seven roles ARE written out by name - 255 rows, exported from the live database on
+     * 2026-12-21 - so this can no longer be "the file contains no permission literals". What it
+     * pins instead is that NEOTMS_SYSADMIN never appears as the target of one of those blocks.
      */
     expect(code()).toContain("sys_role_grant_all_permissions('NEOTMS_SYSADMIN')");
-    const granted = permissionsIn(code());
-    // Only the narrow roles' permissions are written out by name.
-    expect(granted).toEqual(
+    expect(code()).not.toMatch(/role_code\s*=\s*'NEOTMS_SYSADMIN'/);
+  });
+
+  test("every role granted to is a role 002 seeds", () => {
+    /*
+     * The failure this catches happened: five roles were added to 002 with NEOTMS_ codes, two of
+     * which (NEOTMS_PRJ_MGR, NEOTMS_SALES_MGR) were near-misses of the codes the application reads
+     * (PRJ_MGR, SALES_MGR). A grant against a role_code that no row has inserts NOTHING - the
+     * SELECT simply matches no rows - so the role exists, holds no permissions, and every screen
+     * 403s with nothing logged.
+     */
+    const seeded = new Set(
+      [...sql("002_initial_seeding.sql").matchAll(/\('([A-Z][A-Z0-9_]*)'\s*,\s*'[^']*'\s*,\s*true,\s*'neotms-seed'\)/g)].map(
+        (m) => m[1]!,
+      ),
+    );
+    expect(seeded.size).toBeGreaterThanOrEqual(7);
+    const targets = [...code().matchAll(/role_code\s*=\s*'([A-Z][A-Z0-9_]*)'/g)].map((m) => m[1]!);
+    expect(targets.length).toBeGreaterThanOrEqual(7);
+    for (const t of targets) expect([...seeded]).toContain(t);
+  });
+
+  test("the only permissions no named role holds are the administrative ones", () => {
+    /*
+     * This replaces an older test that named PO_EMAIL and WORKSPACE_READ as the two permissions
+     * deliberately granted to nobody. Both reasons expired - PO_EMAIL has a feature behind it now,
+     * and 나의 업무 grew from one worksheet to four - and the 2026-12-21 export grants both.
+     *
+     * What is worth pinning is the leftover set. 시스템관리자 is granted by the function, so a
+     * permission that appears in 001's CHECK and in no block below is held by the superuser ALONE -
+     * which on 사용자 관리 is indistinguishable from a right somebody chose to withhold. These
+     * eight are that set, and every one of them is administrative: 유지보수, 사용자 관리, 역할
+     * 관리 and the error report. A NINTH name appearing here is the thing to look at - it means a
+     * business permission was added to 001 and never granted to a role that does business.
+     */
+    const schema = sql("001_schemas.sql");
+    const open = schema.indexOf("CONSTRAINT ck_sys_role_permission CHECK ((permission IN (");
+    expect(open).toBeGreaterThan(-1);
+    // Bounded to the CHECK itself: 001 names permissions in function bodies too.
+    const close = schema.indexOf("))", schema.indexOf("'NEOTMS_PERMISSION", open));
+    const vocab = [
+      ...new Set([...schema.slice(open, close).matchAll(/'(NEOTMS_PERMISSION_[A-Z_0-9]+)'/g)].map((m) => m[1]!)),
+    ];
+    expect(vocab.length).toBe(61);
+
+    const granted = new Set(permissionsIn(code()));
+    expect([...granted].every((p) => vocab.includes(p))).toBe(true);
+    expect(vocab.filter((p) => !granted.has(p)).sort()).toEqual(
       [
-        "NEOTMS_PERMISSION_PO_APPROVE",
-        "NEOTMS_PERMISSION_PROJECT_BILLING_READ",
-        "NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST",
-        "NEOTMS_PERMISSION_PROJECT_BILLING_SECTION",
-        "NEOTMS_PERMISSION_PROJECT_TEMPLATE",
-        "NEOTMS_PERMISSION_REPORT_READ",
+        "NEOTMS_PERMISSION_ERROR_REPORT_READ",
+        "NEOTMS_PERMISSION_MAINTENANCE_CREATE",
+        "NEOTMS_PERMISSION_MAINTENANCE_DELETE",
+        "NEOTMS_PERMISSION_MAINTENANCE_READ",
+        "NEOTMS_PERMISSION_MAINTENANCE_UPDATE",
+        "NEOTMS_PERMISSION_ROLE_ADMIN",
+        "NEOTMS_PERMISSION_STAFF_READ",
+        "NEOTMS_PERMISSION_STAFF_UPDATE",
       ].sort(),
     );
   });
 
-  test("the two permissions granted to nobody are named as decisions", () => {
+  test("PM is the one role without the 청구·정산 section", () => {
     /*
-     * Each has to be NAMED in the file so that it reads as a decision rather than an oversight.
-     *
-     *   * PO_EMAIL - there is no feature behind it, so granting it would hand out the ability to
-     *     do nothing, which then reads as a right somebody chose to give.
-     *   * WORKSPACE_READ - 나의 업무 is only useful to a PM, and the obvious broad grant would hand
-     *     the sheet to everybody who can read a project. It is granted per role on 사용자 관리.
+     * db/050 wrote this down on 2026-12-17: every role EXCEPT PM sees the 청구 확인·정산 확인 칸 on
+     * 프로젝트 상세. It reads like an omission in PM's block - the role with the most permissions of
+     * the seven, missing one its juniors have - so it is the single likeliest grant to be "fixed"
+     * by somebody tidying up. Pinned here so that fixing it fails a test instead of changing who
+     * sees a customer's billing.
      */
-    const prose = sql(GRANTS);
-    for (const p of ["NEOTMS_PERMISSION_PO_EMAIL", "NEOTMS_PERMISSION_WORKSPACE_READ"]) {
-      expect(prose).toContain(p);
-      // named in the prose, and NOT inserted
-      expect(code()).not.toContain(p);
-    }
+    // Split on the block terminator first: a non-greedy match from `(VALUES` would start at the
+    // FIRST block in the file and swallow every block before PM's.
+    const blocks = code()
+      .split("(VALUES")
+      .slice(1)
+      .map((b) => b.split(";")[0]!);
+    const pm = blocks.filter((b) => /role_code\s*=\s*'PRJ_MGR'/.test(b));
+    expect(pm).toHaveLength(1);
+    expect(pm[0]!).not.toContain("NEOTMS_PERMISSION_PROJECT_BILLING_SECTION");
+    // the block really is PM's and really does list permissions
+    expect(pm[0]!).toContain("NEOTMS_PERMISSION_WORKSPACE_PM_SHEET");
+    // and it is not that nobody has it
+    expect(permissionsIn(code())).toContain("NEOTMS_PERMISSION_PROJECT_BILLING_SECTION");
   });
 
   test("it creates nothing - the tables, the vocabulary and the functions are 001's", () => {
@@ -3435,9 +3492,14 @@ describe("the 업무 구분 split", () => {
      * renamed seed row is not an empty dropdown: it is a job that cannot be created at all, with
      * `job_job_type_fkey` named in the error instead of a field.
      *
-     * The three 업무 구분 codes are ASCII while most child codes in 007 are Korean. That is not a
-     * deviation from the rule - the rule is "the code is whatever the thing is called", and 007 is
-     * already ASCII for 사용 프로그램 (Trados, memoQ, XTM, Phrase, DTP) for the same reason.
+     * The three 업무 구분 codes stay ASCII words while the JOBCAT children next to them are
+     * `JOBCAT_0000NN` (팀장님 2026-12-21: no Korean codes, and one shape for the rest). They are the
+     * exception on purpose, and the reason is in the paragraph above: these three are the only code
+     * values the SCHEMA itself names - `job.job_type` and `purchase_order.po_type` are
+     * `NOT NULL DEFAULT 'LINGUISTICS'`, and the four detail tables carry
+     * `CHECK (job_type = 'LINGUISTICS')` / `<> 'LINGUISTICS'`. Renaming them makes the column
+     * default point at a row that does not exist, and the symptom is not a cosmetic one: every job
+     * insert fails with `job_job_type_fkey`.
      */
     for (const domain of ["'JOBTYPE'", "'JOBCAT'"]) {
       expect(code()).toContain(domain);
@@ -3446,10 +3508,10 @@ describe("the 업무 구분 split", () => {
       expect(code()).toMatch(new RegExp(`${child}\\s*,[^\\n]*'JOBTYPE'`));
     }
     for (const child of [
-      "'online_marketing'",
-      "'offline_marketing'",
-      "'online_offline_marketing'",
-      "'event_ceremony_management'",
+      "'JOBCAT_000001'",
+      "'JOBCAT_000002'",
+      "'JOBCAT_000003'",
+      "'JOBCAT_000004'",
     ]) {
       expect(code()).toMatch(new RegExp(`${child}\\s*,[^\\n]*'JOBCAT'`));
     }

@@ -180,7 +180,7 @@ describe("the filters reach the table the column is actually in", () => {
   test("a job filtered by language or category predicates on the detail alias", () => {
     const filters: JobFilters = {
       jobType: "MICE",
-      jobCategory: "event_ceremony_management",
+      jobCategory: "JOBCAT_000004",
       slang: "한국어",
       elang: "영어",
     };
@@ -198,7 +198,7 @@ describe("the filters reach the table the column is actually in", () => {
   test("a PO filtered by language or category predicates on the detail alias", () => {
     const filters: PoFilters = {
       poType: "IMC",
-      poCategory: "online_marketing",
+      poCategory: "JOBCAT_000001",
       slang: "한국어",
       elang: "영어",
     };
@@ -227,7 +227,7 @@ describe("the writes put each column in its own table", () => {
         projectId: "3",
         jobName: "MICE 행사 운영",
         jobType: "MICE",
-        jobCategory: "event_ceremony_management",
+        jobCategory: "JOBCAT_000004",
         jobSlang: "한국어",
         jobElang: "영어",
       } as Parameters<typeof JobCreateOps>[0],
@@ -238,7 +238,7 @@ describe("the writes put each column in its own table", () => {
       "7",
       {
         jobType: "MICE",
-        jobCategory: "event_ceremony_management",
+        jobCategory: "JOBCAT_000004",
         jobSlang: "한국어",
         jobElang: "영어",
       },
@@ -269,7 +269,7 @@ describe("the writes put each column in its own table", () => {
         poType: "LINGUISTICS",
         poSlang: "한국어",
         poElang: "영어",
-        poCategory: "online_marketing",
+        poCategory: "JOBCAT_000001",
       } as Parameters<typeof PoCreateOps>[0],
       "3",
       ctx,
@@ -277,7 +277,7 @@ describe("the writes put each column in its own table", () => {
     const update = PoUpdateOps(
       caller,
       "9",
-      { poType: "LINGUISTICS", poSlang: "한국어", poElang: "영어", poCategory: "online_marketing" },
+      { poType: "LINGUISTICS", poSlang: "한국어", poElang: "영어", poCategory: "JOBCAT_000001" },
       ctx,
     );
 
@@ -320,7 +320,7 @@ describe("the detail upsert", () => {
   });
 
   test("a MICE job's category goes to the other table, and no language column appears", () => {
-    const ops = JobDetailUpsertOps("7", "MICE", { jobCategory: "event_ceremony_management" });
+    const ops = JobDetailUpsertOps("7", "MICE", { jobCategory: "JOBCAT_000004" });
     expect(ops).not.toBeNull();
     const s = flat(ops!.sql);
     expect(s).toContain("INSERT INTO job_detail_non_linguistic (job_id, job_type, job_category)");
@@ -338,7 +338,7 @@ describe("the detail upsert", () => {
     expect(ops).toBeNull();
 
     const crossed = JobDetailUpsertOps("7", JOB_TYPE_LINGUISTIC, {
-      jobCategory: "online_marketing",
+      jobCategory: "JOBCAT_000001",
     });
     expect(crossed).toBeNull();
   });
@@ -380,7 +380,7 @@ describe("the detail upsert", () => {
     );
     expect(flat(linguistic!.sql)).toContain("ON CONFLICT (po_id) DO UPDATE");
 
-    const nonLinguistic = PoDetailUpsertOps("9", "IMC", { poCategory: "online_marketing" });
+    const nonLinguistic = PoDetailUpsertOps("9", "IMC", { poCategory: "JOBCAT_000001" });
     expect(flat(nonLinguistic!.sql)).toContain(
       "INSERT INTO po_detail_non_linguistic (po_id, po_type, po_category)",
     );
@@ -696,7 +696,7 @@ describe("the pricing derivation is read and written through the detail tables",
      * follows - and the row it would have gone in is forbidden by db/011's CHECK anyway.
      */
     const ops = JobDetailUpsertOps("7", "MICE", {
-      jobCategory: "event_ceremony_management",
+      jobCategory: "JOBCAT_000004",
       jobVolume: "1.00",
       jobPrice: "5000000.00",
     } as Parameters<typeof JobDetailUpsertOps>[2]);

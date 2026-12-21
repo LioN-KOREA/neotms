@@ -383,25 +383,38 @@ describe("the Hiworks credential vault", () => {
     expect(routes.join(" ")).not.toContain("MY_INFO");
   });
 
-  test("내 정보 is a menu with no permission, seeded, and mirrored on the client", () => {
+  test("내 정보 is seeded, gated on MY_INFO_READ, and mirrored on the client", () => {
     /*
      * The menu row exists so that somebody reading the database sees the screen and so that the
-     * bootstrap test's "every NeotmsMenu id is seeded" assertion holds. What it deliberately does
-     * NOT come with is a permission of its own: every other menu in the seed is named by a
-     * NEOTMS_PERMISSION_*, and this one is reachable by anybody with an account.
+     * bootstrap test's "every NeotmsMenu id is seeded" assertion holds.
+     *
+     * THIS TEST USED TO ASSERT THE OPPOSITE - that no permission names 내 정보, because the screen
+     * was reachable by anybody with an account (`NEOTMS_NAV_ANY_STAFF`, and `anyStaff` on the three
+     * server routes). db/039 on 2026-12-10 put the MENU behind NEOTMS_PERMISSION_MY_INFO_READ and
+     * pre-granted it to every role; routes.tsx and shared/permissions.ts both say so. 003 had not
+     * caught up until the 2026-12-21 export, which is why the old assertion still passed.
+     *
+     * The save paths inside the screen are still anyStaff. What is gated is getting to it.
      */
     expect(NeotmsMenu.MY_INFO).toBe("MY_INFO");
     // `\s*,` because the seed block pads the columns so that the Korean labels line up.
     expect(sql("002_initial_seeding.sql")).toMatch(/\('MY_INFO'\s*,\s*'내 정보'/);
-    /*
-     * And no permission names it. Comments stripped, because 003's prose DISCUSSES which menus are
-     * granted to whom, and 내 정보 is named there as the one that needs nothing - which is what
-     * makes the omission legible rather than looking forgotten.
-     */
+
     const grants = sql("003_access_control.sql")
       .replace(/\/\*[\s\S]*?\*\//g, " ")
       .replace(/--[^\n]*/g, " ");
-    expect(grants).not.toContain("MY_INFO");
+    /*
+     * Granted, and granted widely - "pre-granted to every role" is the documented intent, so a
+     * count of one or two would mean the export caught a half-finished pass.
+     *
+     * SEVEN of the eight roles hold it, but only SIX name it here: 시스템관리자 is granted by
+     * sys_role_grant_all_permissions(), which takes no list. The eighth is 대표자, and that one is
+     * a gap rather than a decision - the role was created on 2026-12-18, after db/039's pass, and
+     * never picked it up, so a 대표자 cannot open their own 내 정보.
+     */
+    const held = grants.split("NEOTMS_PERMISSION_MY_INFO_READ").length - 1;
+    expect(held).toBe(6);
+    expect(grants).toContain("sys_role_grant_all_permissions('NEOTMS_SYSADMIN')");
 
     const config = client("shared", "config.ts");
     expect(config).toContain("MY_INFO: 'MY_INFO'");
