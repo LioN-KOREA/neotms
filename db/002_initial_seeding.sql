@@ -590,7 +590,8 @@ VALUES
   ('PRJCAT_000006', '학술·교육'     , 'Academic / Education'         , 'PRJCAT',     6, true),
   ('PRJCAT_000007', '일반'          , 'General'                      , 'PRJCAT',     7, true),
   ('PRJCAT_000008', 'IMC'           , 'IMC'                          , 'PRJCAT',     8, true),
-  ('PRJCAT_000009', 'MICE'          , 'MICE'                         , 'PRJCAT',     9, true)
+  ('PRJCAT_000009', 'MICE'          , 'MICE'                         , 'PRJCAT',     9, true),
+  ('PRJCAT_000010', 'L10N'          , 'L10N'                         , 'PRJCAT',    10, true)
 ON CONFLICT (code) DO NOTHING;
 
 -- ---------------------------------------------------------------------
