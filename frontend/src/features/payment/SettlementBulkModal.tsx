@@ -11,11 +11,12 @@
  *   * 정산액 — 치는 동안부터 세 자리 쉼표 (NumberInput, 속으로는 쉼표 없는 숫자).
  *   * PRCODE 추천 — PRCODE 가 비고 거래처명·정산액이 있으면, 그 업체 프로젝트 가운데 매출액 또는 남은 정산 잔액이
  *     정산액과 같은 것을 서버에서 찾아 A 칸에 추천으로 띄운다. A 칸을 누르면 바로 목록, 골라야 들어간다.
+ *   * 통화 (2026-12-21) — 정산액 오른쪽 잠긴 칸(F). 고르는 칸이 아니라, PRCODE 의 고객사·거래처명의 업체 통화가 저절로 채워진다 (서버 /settlements/coins).
  *   * 끌어서 복사 — 고른 칸 오른쪽 아래 초록 손잡이를 끌면 같은 값을 그대로 복사 (실행취소 됨).
  */
 import { useEffect, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { bulkSettlements, settlementKeys, suggestSettlementCodes, type BulkInputRow, type BulkRowResult, type SuggestPick } from '@/apis/settlement.api'
+import { bulkSettlements, settlementCoins, settlementKeys, suggestSettlementCodes, type BulkInputRow, type BulkRowResult, type SuggestPick } from '@/apis/settlement.api'
 import { NumberInput } from '@/shared/ui/NumberInput'
 import { askConfirm } from '@/shared/ui/dialogs'
 import { ErrorNotice } from '@/shared/ui/Feedback'
@@ -30,9 +31,15 @@ import { revealCell, sheetScrollPad } from '@/shared/ui/sheetReveal'
 import { useSheetRowMenu } from '@/shared/ui/useSheetRowMenu'
 
 const START_ROWS = 30
-const LETTERS = ['A', 'B', 'C', 'D', 'E'] as const
+const LETTERS = ['A', 'B', 'C', 'D', 'E', 'F'] as const
 const LAST_COL = SETTLE_COLUMNS.length - 1
 const cellId = (r: number, c: number) => `stl-cell-${String(r)}-${String(c)}`
+/** 통화 칸 열쇠 — PRCODE|거래처명. 둘 다 비면 null (그 줄은 통화 칸이 빈다). */
+const coinKey = (cells: Cells): string | null => {
+  const code = (cells[COL.code] ?? '').trim()
+  const name = (cells[COL.customer] ?? '').trim()
+  return code || name ? `${code}|${name}` : null
+}
 const won = (v: string | number) => `${Number(v).toLocaleString('ko-KR', { maximumFractionDigits: 3 })}원`
 
 type Mark = { tone: 'ok' | 'bad'; text: string }
@@ -117,6 +124,35 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
     }, 400)
     return () => clearTimeout(t)
   }, [wantSig])
+  /** 통화 칸 — 열쇠(PRCODE|거래처명)마다 업체 통화. 값이 null 이면 못 찾은 줄. */
+  const [coins, setCoins] = useState<Record<string, string | null>>({})
+  const wantCoins = [...new Set(grid.map(coinKey).filter((k): k is string => k !== null && !(k in coins)))]
+  const wantCoinSig = wantCoins.join('\n')
+  useEffect(() => {
+    if (!wantCoinSig) return
+    const keys = wantCoinSig.split('\n')
+    const t = setTimeout(() => {
+      settlementCoins(
+        keys.map((k) => {
+          const [prjCode, customerName] = k.split('|') as [string, string]
+          return { prjCode, customerName }
+        }),
+      )
+        .then((res) => {
+          const got: Record<string, string | null> = {}
+          keys.forEach((k, i) => (got[k] = res.rows.find((x) => x.index === i)?.coin ?? null))
+          setCoins((p) => ({ ...p, ...got }))
+        })
+        .catch(() => undefined) // 통화 칸은 덤 — 실패해도 시트는 그대로 쓴다 (검사 결과에 통화가 나온다).
+    }, 400)
+    return () => clearTimeout(t)
+  }, [wantCoinSig])
+  /** 줄의 통화 글자 — 줄이 비면 '', 알아보는 중이면 '', 못 찾으면 '-'. */
+  const coinText = (cells: Cells): string => {
+    const k = coinKey(cells)
+    if (k === null || !(k in coins)) return ''
+    return coins[k] ?? '-'
+  }
   const picksOf = (r: number): SuggestPick[] => {
     const k = grid[r] ? suggestKey(grid[r]) : null
     return k ? (picks[k] ?? []) : []
@@ -320,7 +356,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
           엑셀·구글 시트에서 <b>PRCODE · 거래처명 · 정산 유형 · 정산일 · 정산액</b> 다섯 열을 복사해 <b>A1 칸</b>을 누르고 <b>Ctrl+V</b> 하세요 (다른 칸에서 붙이면 그 칸부터 채웁니다). 머리글 줄은 같이 붙여도 됩니다.
           <b>PRCODE 는 없어도 됩니다</b> — 그러면 거래처명의 업체 정산으로 들어갑니다(프로젝트 정산상태는 바뀌지 않음). 정산 유형은 카드결제·계좌송금 (카드·송금·이체 같은 말도 알아봅니다),
           정산일은 1207·12/7·12.07·2026-12-07 같은 어떤 날짜 모양이든 되고, 칸을 떠나면 12/07(월) 모양으로 바뀝니다. <b>정산액은 부가세 포함가</b>입니다.
-          <b>해외 업체(업체 통화가 원화가 아닌 곳)는 정산액을 그 업체 통화로</b> 넣습니다 — 검사 결과에 통화와 원화 환산이 보입니다.
+          <b>통화 칸(F)은 업체 통화로 저절로 채워지고 바꿀 수 없습니다.</b> 해외 업체는 정산액을 그 업체 통화로 넣습니다 — 검사 결과에 원화 환산이 보입니다.
           PRCODE 를 비워 두고 거래처명·정산액을 쓰면, 매출액이나 정산 잔액이 맞는 프로젝트를 찾아 <b>A 칸에 추천</b>합니다 — A 칸을 누르면 목록이 뜹니다.
         </p>
         {/* 엑셀 창처럼 (팀장님 2026-12-07): 이름 칸·격자선·열 문자·행 번호, 고른 칸 초록 테두리. 아무 칸에서나 Ctrl+V. */}
@@ -350,6 +386,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
                 <col style={{ width: '17%' }} />
                 <col style={{ width: '12%' }} />
                 <col style={{ width: '14%' }} />
+                <col style={{ width: 64 }} />
                 <col />
               </colgroup>
               <thead>
@@ -361,6 +398,10 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
                       <span className={sh.name}>{name}</span>
                     </th>
                   ))}
+                  <th className={sh.colHead} title="업체 통화로 자동 — 바꿀 수 없습니다">
+                    <span className={sh.letter}>{LETTERS[5]}</span>
+                    <span className={sh.name}>통화</span>
+                  </th>
                   <th className={sh.colHead}>
                     <span className={sh.letter}>&nbsp;</span>
                     <span className={sh.name}>검사 결과</span>
@@ -463,6 +504,9 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
                           </td>
                         )
                       })}
+                      <td className={sh.coinCell} title="업체 통화로 자동으로 채워집니다 (바꿀 수 없음)">
+                        {coinText(cells)}
+                      </td>
                       <td className={sh.result} style={{ color: mark?.tone === 'bad' ? '#d93025' : mark ? '#188038' : undefined }} title={mark?.text}>
                         {mark?.text ?? ''}
                       </td>

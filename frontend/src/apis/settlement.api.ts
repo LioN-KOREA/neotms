@@ -198,3 +198,7 @@ export interface SuggestPick {
 }
 export const suggestSettlementCodes = (rows: { customerName: string; amount: string }[]) =>
   neotmsApi<{ rows: { index: number; picks: SuggestPick[] }[] }>('/api/v0/settlements/suggest', { method: 'POST', body: { rows } })
+
+/** 정산 등록 시트 통화 칸 (팀장님 2026-12-21) — PRCODE·거래처명 → 업체 통화 (외화 업체는 그 통화, 아니면 KRW, 못 찾으면 null). */
+export const settlementCoins = (rows: { prjCode: string; customerName: string }[]) =>
+  neotmsApi<{ rows: { index: number; coin: string | null }[] }>('/api/v0/settlements/coins', { method: 'POST', body: { rows } })

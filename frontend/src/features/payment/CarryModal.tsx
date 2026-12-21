@@ -5,6 +5,7 @@
  * 앞에 '-' 를 붙이면 미리 받은 돈(전기 이월에서 뺌). 넣은 이월금은 [이월금 등록 내역] 탭에 보이고, 거기서 고치고 지운다.
  *
  * 해외 업체 (2026-12-15, db/045): 업체를 고르면 그 업체 통화를 알아 와서, 금액은 그 통화로 넣는다 (서버가 원화도 함께 저장).
+ * 통화 칸 (2026-12-21): 이월 금액 오른쪽 잠긴 칸 — 고르는 것이 아니라 업체 통화(KRW·USD 등)가 저절로 채워진다. 업체를 고르기 전엔 '-'.
  * 고치기 (edit 를 주면): 업체는 그대로, 금액·메모만 — 외화로 넣은 줄은 외화 금액을 고친다.
  */
 import { useEffect, useState } from 'react'
@@ -42,7 +43,8 @@ export function CarryModal({ onClose, onDone, edit }: { onClose: () => void; onD
     }
   }, [customer, edit])
 
-  const unit = coin ? coin : '원'
+  /** 통화 칸 글자 — 해외 업체는 그 통화, 국내 업체는 KRW, 업체를 아직 안 골랐거나 알아보는 중이면 '-'. */
+  const coinLabel = !customer || coin === undefined ? '-' : (coin ?? 'KRW')
   const save = async () => {
     if (!customer) return setError('업체를 골라 주세요.')
     if (!ready) return setError('이월 금액을 넣어 주세요 (0 이 아닌 금액).')
@@ -106,11 +108,19 @@ export function CarryModal({ onClose, onDone, edit }: { onClose: () => void; onD
         )}
         <div className={ui.field}>
           <label className={ui.label} htmlFor="carry-amount">
-            이월 금액 ({coin ? `${coin} — 해외 업체 통화` : coin === undefined ? '업체 통화 확인 중…' : '원, 부가세 포함'}) <span style={{ color: '#d93025' }}>*</span>
+            이월 금액 (부가세 포함) <span style={{ color: '#d93025' }}>*</span>
           </label>
           <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <NumberInput id="carry-amount" className={ui.input} value={amount} onValueChange={setAmount} disabled={busy} autoComplete="off" style={{ flex: 1 }} />
-            <b style={{ minWidth: 34 }}>{coin === undefined ? '' : unit}</b>
+            <input
+              className={ui.input}
+              value={coinLabel}
+              readOnly
+              tabIndex={-1}
+              aria-label="통화 (업체 통화로 자동, 바꿀 수 없음)"
+              title="업체 통화로 자동으로 채워집니다 (바꿀 수 없음)"
+              style={{ width: 84, textAlign: 'center', fontWeight: 600, background: '#f1f3f4', color: '#5f6368', cursor: 'not-allowed' }}
+            />
           </span>
           <span className={ui.hint}>
             그 업체의 전기 이월에 더해집니다. 미리 받은 돈이면 앞에 - 를 붙여 주세요.

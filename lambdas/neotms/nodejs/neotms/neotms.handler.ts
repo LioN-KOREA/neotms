@@ -220,7 +220,7 @@ import {
 import { billingFileUrl, BillingUploadSchema, createBillingUpload } from "./projects/NeotmsBillingFiles.js";
 import { createProjectTemplate, deleteProjectTemplate, listProjectTemplates, patchProjectTemplate, ProjectTemplateCreateSchema, ProjectTemplatePatchSchema } from "./projecttemplates/NeotmsProjectTemplate.js";
 import { createErrorReport, ErrorReportCreateSchema, ErrorReportPatchSchema, getErrorReport, listErrorReports, patchErrorReport } from "./errorreport/NeotmsErrorReport.js";
-import { addCarry, bulkSettlements, CarrySchema, CarryUpdateSchema, carryCoin, deleteSettlementEntry, listCarries, updateCarry, listSettlementEntries, listSettlements, SettlementBulkSchema, SettlementSuggestSchema, suggestSettlementCodes } from "./projects/NeotmsSettlements.js";
+import { addCarry, bulkSettlements, CarrySchema, CarryUpdateSchema, carryCoin, deleteSettlementEntry, listCarries, updateCarry, listSettlementEntries, listSettlements, SettlementBulkSchema, SettlementSuggestSchema, SettlementCoinsSchema, settlementCoins, suggestSettlementCodes } from "./projects/NeotmsSettlements.js";
 import { getDashboard } from "./dashboard/NeotmsDashboardManager.js";
 import {
   createWorkspaceColumn,
@@ -1084,6 +1084,11 @@ const handleSuggestSettlementCodes: RRHandler = async (request) => {
   return parsed.ok ? suggestSettlementCodes(callerOf(request), parsed.value) : parsed.response;
 };
 // 이월금 등록 내역 (팀장님 2026-12-15, db/045) — 목록·고치기, 이월금 창의 업체 통화.
+// 정산 등록 시트 통화 칸 (팀장님 2026-12-21) — PRCODE·거래처명 → 업체 통화. 읽기만.
+const handleSettlementCoins: RRHandler = async (request) => {
+  const parsed = parseBody(SettlementCoinsSchema, request.body);
+  return parsed.ok ? settlementCoins(callerOf(request), parsed.value) : parsed.response;
+};
 const handleListCarries: RRHandler = async (request) => listCarries(callerOf(request), request, callerOf(request).mgrId);
 const handleUpdateCarry: RRHandler = async (request) => {
   const parsed = parseBody(CarryUpdateSchema, request.body);
@@ -1960,6 +1965,7 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: SETTLEMENTS, method: "GET", handler: handleListSettlements, anyStaff: true },
   { path: `${SETTLEMENTS}/bulk`, method: "POST", handler: handleBulkSettlements, anyStaff: true },
   { path: `${SETTLEMENTS}/suggest`, method: "POST", handler: handleSuggestSettlementCodes, anyStaff: true },
+  { path: `${SETTLEMENTS}/coins`, method: "POST", handler: handleSettlementCoins, anyStaff: true },
   { path: `${SETTLEMENTS}/entries`, method: "GET", handler: handleListSettlementEntries, anyStaff: true },
   { path: `${SETTLEMENTS}/entries/:key`, method: "DELETE", handler: handleDeleteSettlementEntry, anyStaff: true },
   { path: `${SETTLEMENTS}/carry`, method: "POST", handler: handleAddCarry, anyStaff: true },

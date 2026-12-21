@@ -121,3 +121,14 @@
 .pickItem:hover { background: #fdf3e3; }
 .pickName { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #333; }
 .pickBy { color: #ec9820; white-space: nowrap; font-size: 11px; }
+
+/* 통화 칸 (팀장님 2026-12-21) — 잠긴 칸: 업체 통화가 저절로 채워진다. */
+.coinCell {
+  height: 24px;
+  padding: 0 6px;
+  text-align: center;
+  font-weight: 600;
+  color: #5f6368;
+  background: #f8f9fa;
+  white-space: nowrap;
+}

@@ -1,7 +1,7 @@
 // 결제 > 정산 확인 · 정산 내역 일괄 등록 (팀장님 2026-12-07).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { judgeBulk, parseEntryKey, readEntryFilter, readRange, toEntry, mayDeleteSettlements } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsSettlements";
+import { judgeBulk, judgeCoins, parseEntryKey, readEntryFilter, readRange, toEntry, mayDeleteSettlements } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsSettlements";
 import { isHeaderRow, normalizeAmount, normalizeDay, normalizeMethod, parseClipboard, pasteInto, readGrid, emptyCells, type Cells } from "../frontend/src/features/payment/settlePaste";
 
 const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
@@ -353,5 +353,46 @@ describe("해외 업체 외화 정산 (db/045, 2026-12-15)", () => {
     expect(mayEditCarry(admin, "other", "me")).toBe(true);
     const e = toCarry({ id: 5, created_at: "2026-12-15T01:00:00Z", created_by: "me", day: "2026-12-15", customer_id: 9, cus_name: "Acme", amount_vat: "13400", amount_fx: "10", coin_code: "USD", memo: "m", updated_at: null, created_name: "김" }, () => true);
     expect(e).toMatchObject({ key: "l5", amount: "13400", amountFx: "10", coin: "USD", createdBy: "김", createdById: "me", canEdit: true });
+  });
+});
+
+describe("통화 칸 (팀장님 2026-12-21) — 업체 통화가 저절로 채워지고 바꿀 수 없다", () => {
+  const customers = [
+    { id: "1", name: "국내(주)" },
+    { id: "2", name: "Global Inc" },
+    { id: "3", name: "동명" },
+    { id: "4", name: "동명" },
+  ];
+  const targets = [{ id: "10", prjCode: "PRJ-1", prjName: "p", left: 0, supply: 0, vat: 0, customerId: "2" }];
+  const rates = { coinOf: new Map([["2", "USD"]]), customerRate: new Map(), projectRate: new Map() };
+
+  test("judgeCoins: PRCODE 는 프로젝트 고객사, 거래처명은 유일한 업체, 국내는 KRW, 못 찾으면 null", () => {
+    const out = judgeCoins(
+      [{ prjCode: "prj-1" }, { customerName: "Global Inc" }, { customerName: "국내(주)" }, { customerName: "없는곳" }, { customerName: "동명" }, { prjCode: "NOPE" }],
+      targets,
+      customers as never,
+      rates,
+    );
+    expect(out.map((r) => r.coin)).toEqual(["USD", "USD", "KRW", null, null, null]);
+  });
+
+  test("서버: POST /settlements/coins 가 읽기 전용 경로로 열려 있다", () => {
+    const h = read("lambdas/neotms/nodejs/neotms/neotms.handler.ts");
+    expect(h).toContain("`${SETTLEMENTS}/coins`");
+    expect(read("lambdas/neotms/nodejs/neotms/projects/NeotmsSettlements.ts")).toContain("mayHandleSettlements(caller)");
+  });
+
+  test("정산 등록 창: 정산액 오른쪽 잠긴 통화 칸(F) — 입력칸이 아니다", () => {
+    const m = read("frontend/src/features/payment/SettlementBulkModal.tsx");
+    expect(m).toContain("settlementCoins(");
+    expect(m).toContain("sh.coinCell");
+    expect(m).toContain("LETTERS[5]");
+    expect(m).not.toMatch(/COL\.coin/);
+  });
+
+  test("이월금 설정 창: 금액 오른쪽 잠긴 통화 칸(readOnly)", () => {
+    const m = read("frontend/src/features/payment/CarryModal.tsx");
+    expect(m).toContain("coinLabel");
+    expect(m).toMatch(/readOnly/);
   });
 });

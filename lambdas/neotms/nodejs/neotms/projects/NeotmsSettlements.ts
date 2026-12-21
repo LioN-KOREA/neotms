@@ -834,3 +834,62 @@ export async function suggestSettlementCodes(caller: NeotmsCaller, input: Settle
     return ok({ rows: judgeSuggest(input.rows, candidates, customers, rates) });
   });
 }
+
+/* ------------------------------ 줄의 통화 미리 보기 ------------------------------ */
+/*
+ * 정산 등록 시트 (팀장님 2026-12-21): 통화 칸은 고르는 칸이 아니라 업체 통화가 자동으로 채워지는 잠긴 칸이다.
+ * PRCODE 가 있으면 그 프로젝트 고객사, 없으면 거래처명(유일할 때)의 통화 — 외화 업체는 그 통화, 아니면 KRW. 못 찾으면 null. 읽기만 한다.
+ */
+export const SettlementCoinsSchema = v.object({
+  rows: v.pipe(
+    v.array(
+      v.object({
+        prjCode: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(50))),
+        customerName: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(200))),
+      }),
+    ),
+    v.maxLength(1000, "한 번에 1,000줄까지 찾을 수 있습니다."),
+  ),
+});
+export type SettlementCoins = v.InferOutput<typeof SettlementCoinsSchema>;
+export type CoinRow = { index: number; coin: string | null };
+
+/** 줄마다 통화 — 순수 함수 (시험용). */
+export function judgeCoins(
+  rows: readonly { prjCode?: string; customerName?: string }[],
+  targets: readonly Target[],
+  customers: readonly CustomerIn[],
+  rates: FxRates,
+): CoinRow[] {
+  const byCode = new Map(targets.map((t) => [t.prjCode.toUpperCase(), t]));
+  const byKey = new Map<string, CustomerIn[]>();
+  for (const c of customers) {
+    const k = customerKey(c.name);
+    if (k) byKey.set(k, [...(byKey.get(k) ?? []), c]);
+  }
+  const coinOfCustomer = (id: string | null | undefined): string => (id ? (rates.coinOf.get(id) ?? "KRW") : "KRW");
+  return rows.map((r, index) => {
+    const code = (r.prjCode ?? "").trim();
+    if (code) {
+      const t = byCode.get(code.toUpperCase());
+      return { index, coin: t ? coinOfCustomer(t.customerId) : null };
+    }
+    const found = byKey.get(customerKey((r.customerName ?? "").trim())) ?? [];
+    return { index, coin: found.length === 1 ? coinOfCustomer(found[0]!.id) : null };
+  });
+}
+
+export async function settlementCoins(caller: NeotmsCaller, input: SettlementCoins): Promise<ResponseData<{ rows: CoinRow[] } | string>> {
+  if (!mayHandleSettlements(caller)) return FORBIDDEN;
+  if (input.rows.length === 0) return ok({ rows: [] });
+  const codes = [...new Set(input.rows.map((r) => (r.prjCode ?? "").trim().toUpperCase()).filter(Boolean))];
+  const needCustomers = input.rows.some((r) => !(r.prjCode ?? "").trim() && (r.customerName ?? "").trim());
+  return runDb("settlement coins", async () => {
+    const [customers, targets, rates] = await Promise.all([
+      needCustomers ? pgQuery(CustomersOps).then((r) => r.data) : Promise.resolve([]),
+      codes.length ? pgQuery(TargetsOps(codes, false)).then((r) => r.data) : Promise.resolve([]),
+      loadFxRates(),
+    ]);
+    return ok({ rows: judgeCoins(input.rows, targets, customers, rates) });
+  });
+}
