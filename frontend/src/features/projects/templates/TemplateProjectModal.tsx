@@ -49,7 +49,7 @@ interface FixAsk {
 }
 const SKIP = '__skip__'
 
-function StaffFixModal({ ask, staff, onCancel, onSubmit }: { ask: FixAsk; staff: readonly { id: string; name: string }[]; onCancel: () => void; onSubmit: (lead: Map<string, string>, sales: Map<string, string>, saveTemplate: boolean) => void }) {
+function StaffFixModal({ ask, staff, onCancel, onSubmit }: { ask: FixAsk; staff: readonly { id: string; name: string | null }[]; onCancel: () => void; onSubmit: (lead: Map<string, string>, sales: Map<string, string>, saveTemplate: boolean) => void }) {
   const [lead, setLead] = useState<Record<string, string>>({})
   const [sales, setSales] = useState<Record<string, string>>({})
   const [save, setSave] = useState(false)
@@ -465,17 +465,6 @@ export function TemplateProjectModal({ onClose }: { onClose: () => void }) {
           </div>
         ) : null}
       </Modal>
-      {fixAsk ? (
-        <StaffFixModal
-          ask={fixAsk}
-          staff={staff ?? []}
-          onCancel={() => {
-            setFixAsk(null)
-            void goConfirm(fixLead, fixSales, true)
-          }}
-          onSubmit={(fl, fs, sv) => void applyFix(fl, fs, sv)}
-        />
-      ) : null}
       {fixAsk ? (
         <StaffFixModal
           ask={fixAsk}
