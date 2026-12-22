@@ -603,6 +603,7 @@ export class SheetHeaderTemplate implements CellTemplate<SheetHeaderCell> {
     return (
       <div
         className={css.headerCell}
+        data-header-inner="1"
         style={cell.selectAll ? { ...cell.inner, cursor: 'cell' } : cell.inner}
         data-select-all={cell.selectAll ? '1' : undefined}
         title={cell.selectAll ? '눌러서 시트 전체 선택' : cell.hint ? `${cell.hint}

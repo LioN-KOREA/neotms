@@ -43,6 +43,7 @@ import { hiddenGaps } from '@/shared/sheetHide'
 import { readHiddenRowIds } from '@/shared/hiddenRowStore'
 import { applyRowHide } from '@/shared/sheetHideRows'
 import { applyMerges, mergeOfSelection, readMerge } from '@/shared/sheetMerge'
+import { forwardHeaderContextMenu } from '@/shared/sheetHeaderMenu'
 import { finalRowHeight, MIN_ROW_PX, resizeColTargets, resizeTargets, visualLines } from '@/shared/sheetRowHeight'
 
 const RH = 'RH'
@@ -1292,6 +1293,7 @@ export function ImcDashGrid({
       <div
         ref={gridBox}
         className={`${pm.gridWrap} ${pm.edgeBtns}`}
+        onContextMenuCapture={forwardHeaderContextMenu}
         style={{ ['--pm-zoom' as string]: String(z), flex: 'none', height: box?.h ?? 520, maxHeight: 'none' } as CSSProperties}
         onPointerDownCapture={insertFormulaRef}
         onMouseDownCapture={insertFormulaRef}
