@@ -159,13 +159,15 @@ export interface DashCellAction {
   y: number
   /** 지금 문서의 칸 값 (열쇠 → 값). */
   values: Readonly<Record<string, string>>
+  /** 우클릭 메뉴 항목에서 부른 때 — 고른 칸들 (고른 범위가 없으면 우클릭한 칸). */
+  cells?: { rowId: string; col: string }[]
 }
 export interface DashGridApi {
   /** 열쇠(행:열 또는 숨은 열쇠) 값을 한 번에 — 실행취소 한 단계. 빈 글은 지운다. */
   writeKeys: (label: string, values: Record<string, string>, opts?: { quiet?: boolean }) => void
 }
 /** 행 우클릭 메뉴에 더 넣는 항목 (데일리리스트 PR생성·JOB생성, 2026-12-17) — 누르면 onCellAction 으로 간다. */
-export type DashRowMenuItems = (rowId: string, values: Readonly<Record<string, string>>) => { label: string; action: string }[]
+export type DashRowMenuItems = (rowId: string, values: Readonly<Record<string, string>>, col: string) => { label: string; action: string }[]
 /** 한 칸을 직접 쳐서 고친 직후 (붙여넣기·여러 칸 제외) — 화면이 창을 띄울 때 쓴다. */
 export type DashTypedEdit = (edit: { rowId: string; col: string; text: string; before: string }, values: Readonly<Record<string, string>>) => void
 
@@ -1032,6 +1034,13 @@ export function ImcDashGrid({
         const action = m.quick
         cell.onQuickPick = (x, y) => onCellAction({ rowId: row.id, col, action, x, y, values })
       }
+      if (m.buttons && m.buttons.length > 0 && mayEdit && onCellAction) {
+        const [first, ...rest] = m.buttons
+        cell.onOpen = () => onCellAction({ rowId: row.id, col, action: first!.action, x: 0, y: 0, values })
+        cell.openLabel = first!.label
+        cell.buttonOnly = true
+        cell.moreButtons = rest.map((b) => ({ label: b.label, onClick: () => onCellAction({ rowId: row.id, col, action: b.action, x: 0, y: 0, values }) }))
+      }
       if (m.button && mayEdit && onCellAction) {
         const action = m.button.action
         cell.onOpen = () => onCellAction({ rowId: row.id, col, action, x: 0, y: 0, values })
@@ -1491,7 +1500,7 @@ export function ImcDashGrid({
                     const deletable = rows.some((r) => r.kind === 'extra' || BLANK_KINDS.has(r.kind))
                     return (
                       <>
-                        {(rowMenuItems?.(menu.rowId, values) ?? []).map((it) => (
+                        {(rowMenuItems?.(menu.rowId, values, menu.col ?? '') ?? []).map((it) => (
                           <button
                             key={it.action}
                             type="button"
@@ -1499,7 +1508,9 @@ export function ImcDashGrid({
                             onClick={() => {
                               const m = menu
                               setMenu(null)
-                              onCellAction?.({ rowId: m.rowId, col: m.col ?? '', action: it.action, x: m.x, y: m.y, values })
+                              // 고른 칸들 — 범위가 있으면 범위 안 모든 칸, 없으면 우클릭한 칸 (카카오 '내 업무 인계').
+                              const picked = (ranges.length > 0 ? ranges : [{ rowIds: [m.rowId], cols: [m.col ?? ''] }]).flatMap((r) => r.rowIds.flatMap((rowId) => r.cols.map((col) => ({ rowId, col }))))
+                              onCellAction?.({ rowId: m.rowId, col: m.col ?? '', action: it.action, x: m.x, y: m.y, values, cells: picked })
                             }}
                           >
                             {it.label}

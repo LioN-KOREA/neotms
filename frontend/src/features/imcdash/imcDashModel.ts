@@ -156,6 +156,8 @@ export interface DashCellModel extends GridCellModel {
   quick?: string
   /** 칸 오른쪽 단추 — 누르면 onCellAction (예: 데일리리스트 언어 [입력]). */
   button?: { action: string; label: string; only?: boolean }
+  /** 한 칸에 단추 여러 개 (왼쪽부터) — 글 자리 없이 단추만. button 대신 쓴다 (카카오 1행, 2026-12-22). */
+  buttons?: { action: string; label: string }[]
 }
 
 /** 칸 고치기 다듬기 (데일리리스트, 2026-12-15) — 고친 칸들을 받아 고칠 칸·숨은 열쇠 값을 돌려준다. */
