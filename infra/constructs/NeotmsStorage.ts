@@ -382,10 +382,15 @@ export class NeotmsStorage extends Construct {
    * origin matches, so two rules read as "the origins we configured" and "this deployment's own
    * console" instead of one list that silently mixes the two.
    *
+   * Takes a LIST because a console with a custom domain answers on two addresses - its own and the
+   * `*.cloudfront.net` one CloudFront always keeps - and an upload that works on one and fails on
+   * the other is this same invisible failure, just harder to believe.
+   *
    * The twin of `NeotmsSite.allowOwnOriginOnApi`, and for the same reason. Called from the stack,
    * which is where both constructs exist; the site has no other business with storage.
    */
-  public allowOriginOnAttachments(origin: string): void {
-    this.attachmentBucket.addCorsRule(attachmentCorsRule([origin]));
+  public allowOriginOnAttachments(origins: readonly string[]): void {
+    if (origins.length === 0) return;
+    this.attachmentBucket.addCorsRule(attachmentCorsRule([...origins]));
   }
 }

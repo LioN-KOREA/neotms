@@ -90,7 +90,7 @@ export class NeotmsStack extends cdk.Stack {
      * HTTP API's id, and only the API's integration refers to the function. (The function's
      * environment refers to both the bucket and the distribution, which is the same direction.)
      */
-    this.storage.allowOriginOnAttachments(this.site.siteUrl);
+    this.storage.allowOriginOnAttachments(this.site.siteOrigins);
 
     this.fxRate = new NeotmsFxRate(this, "FxRate", {
       config,
@@ -122,6 +122,26 @@ export class NeotmsStack extends cdk.Stack {
      * bypasses the distribution - useful when the question is "is this CloudFront or the function".
      * Note that such a request carries no browser Origin, so it is not subject to the CORS refusal.
      */
+    /*
+     * What to point DNS at, printed only when there is a custom domain to point.
+     *
+     * The alias on the distribution does nothing on its own - CloudFront will answer for the
+     * hostname, but nothing sends it there until a DNS record exists. No Route 53 record is created
+     * here on purpose: the zone may well not be in this account, and a stack that half-manages
+     * somebody's apex DNS is worse than one that manages none of it.
+     *
+     * A CNAME for a subdomain; an ALIAS/ANAME (or a Route 53 alias record) if the console is ever
+     * moved to the zone apex, since CNAME is not legal there.
+     */
+    if (config.siteDomain?.kind === "custom") {
+      new cdk.CfnOutput(this, "SiteDnsTarget", {
+        value: this.site.distribution.distributionDomainName,
+        description:
+          `Point ${config.siteDomain.domainName} here with a CNAME (ALIAS at a zone apex). ` +
+          "The console answers on this address too, which is how to verify a deploy before DNS moves.",
+      });
+    }
+
     new cdk.CfnOutput(this, "ApiEndpoint", {
       value: this.api.httpApi.apiEndpoint,
       description: "The API's direct origin, bypassing CloudFront. For curl and for debugging only.",

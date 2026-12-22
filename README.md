@@ -106,13 +106,14 @@ is silently ignored.
 
 ### What you pass at deploy time
 
-Exactly seven keys may be overridden with `-c key=value`. Five are **registered on the LPX account
+Exactly nine keys may be overridden with `-c key=value`. Five are **registered on the LPX account
 system** rather than chosen here; two identify a **Supabase project** that does not exist until
-somebody creates it:
+somebody creates it; two put the console on a **hostname of your own**:
 
 ```
 authClientId   appAuthorityId   oidcIssuer   oidcRedirectUri   oidcPostLogoutRedirectUri
 supabaseProjectRef   supabasePoolerHost
+domain   acmCertificate
 ```
 
 Both stages ship the Supabase pair **empty**, and `supabasePoolerHost` is the reason it is an
@@ -136,6 +137,49 @@ npm run deploy -- \
   -c oidcRedirectUri=https://<console-host>/auth/callback \
   -c oidcPostLogoutRedirectUri=https://<console-host>/auth/logout
 ```
+
+##### `domain` and `acmCertificate` — the console's own hostname
+
+Without them the console is served from its `*.cloudfront.net` address and nothing else changes.
+With **both**, that hostname becomes an alias on the distribution:
+
+```bash
+npm run deploy -- \
+  -c stage=prod \
+  -c domain=tms.example.com \
+  -c acmCertificate=arn:aws:acm:us-east-1:123456789012:certificate/<uuid> \
+  -c oidcRedirectUri=https://tms.example.com/auth/callback \
+  -c oidcPostLogoutRedirectUri=https://tms.example.com/auth/logout \
+  …
+```
+
+**The certificate must be in `us-east-1`.** CloudFront reads certificates from that region and no
+other, whatever region the rest of the stack is in — and this stack is in `ap-northeast-2`, so the
+certificate requested without thinking about it is the wrong one. Synthesis rejects an ARN from
+another region by name; without that check CloudFormation fails several minutes into the deploy
+saying the certificate "was not found", which reads like a typo or a permissions problem.
+
+**Pass only one of the two and the deploy falls back to cloudfront.net with a warning.** An alias
+without a certificate is rejected by CloudFront itself, late and unhelpfully, so it is not offered
+as a state.
+
+**The redirect URIs do not move on their own.** They are separate flags, so a deploy that adds the
+domain but keeps yesterday's `oidcRedirectUri` produces a console that loads, a sign-in button that
+works, an LPX login page that appears — and a callback refused on *LPX's* side, with nothing in this
+account's logs. Synthesis warns when the hosts disagree, but only the operator can fix it, because
+the value also has to be registered on the LPX OIDC client.
+
+**DNS is yours to create.** The alias makes CloudFront answer for the hostname; nothing sends
+traffic there until a record exists. The stack outputs `SiteDnsTarget` — the distribution's own
+domain — to point a CNAME at (an ALIAS/ANAME at a zone apex, where CNAME is not legal). No Route 53
+record is created here: the zone may not be in this account, and a stack that half-manages somebody
+else's DNS is worse than one that manages none of it.
+
+The `*.cloudfront.net` address keeps working afterwards — CloudFront always serves it and there is
+no way to switch it off — so it stays on the API's CORS allow-list and the attachment bucket's CORS
+rules alongside the custom domain. Dropping it would not make it unreachable; it would make it load
+the console and then fail every save and every upload. It is also how to verify a deploy *before*
+moving DNS. Links in outgoing mail use the custom domain only.
 
 What is **not** overridable, and why it matters: `poolerPort` is fixed at **6543**, the
 transaction-mode port. Session mode (5432 on the pooler) pins a server connection for the whole life
