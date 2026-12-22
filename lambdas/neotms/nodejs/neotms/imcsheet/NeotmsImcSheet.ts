@@ -175,6 +175,8 @@ export type ImcExtraRow = { id: string; after: string };
 export type ImcSheetFormat = {
   cells: Record<string, { s?: Record<string, unknown>; n?: string; v?: string }>;
   cols: Record<string, number>;
+  /** 끌어서 정한 행 높이(px, 100% 배율 기준) — 행 id → 높이. 글이 더 길면 화면이 자동으로 더 키운다 (팀장님 2026-12-22). */
+  rowH?: Record<string, number>;
   colOrder?: string[];
   extraRows?: ImcExtraRow[];
   /** 산출내역서 시트 (팀장님 2026-12-09) — 만들기 전에는 없다. 모양은 EstimateSchema. */
@@ -402,6 +404,8 @@ const FormatOps = (projectId: string): SqlOps<ImcSheetFormat> => ({
     const d = asRecord(rows[0]?.["data"]);
     const cols: Record<string, number> = {};
     for (const [k, w] of Object.entries(asRecord(d["cols"]))) if (typeof w === "number") cols[k] = w;
+    const rowH: Record<string, number> = {};
+    for (const [k, h] of Object.entries(asRecord(d["rowH"]))) if (typeof h === "number") rowH[k] = h;
     const rawOrder = Array.isArray(d["colOrder"]) ? d["colOrder"].filter((x): x is string => typeof x === "string" && x.length > 0) : undefined;
     const rawExtra = Array.isArray(d["extraRows"])
       ? d["extraRows"].filter((x): x is ImcExtraRow => !!x && typeof x === "object" && typeof (x as ImcExtraRow).id === "string" && typeof (x as ImcExtraRow).after === "string")
@@ -409,6 +413,7 @@ const FormatOps = (projectId: string): SqlOps<ImcSheetFormat> => ({
     return {
       cells: asRecord(d["cells"]) as ImcSheetFormat["cells"],
       cols,
+      ...(Object.keys(rowH).length > 0 ? { rowH } : {}),
       ...(rawOrder && rawOrder.length > 0 ? { colOrder: rawOrder } : {}),
       ...(rawExtra ? { extraRows: rawExtra } : {}),
       ...(Array.isArray(d["hiddenRows"]) ? { hiddenRows: d["hiddenRows"].filter((x): x is string => typeof x === "string" && x.length > 0) } : {}),
@@ -625,6 +630,13 @@ export const ImcSheetFormatPatchSchema = v.object({
   ),
   /** 열 폭(px) — null 이면 기본 폭. */
   cols: v.optional(v.record(ColKey, v.nullable(v.pipe(v.number(), v.minValue(12), v.maxValue(2000))))),
+  /** 행 높이(px) — 행 id 별, null 이면 자동 높이로 (팀장님 2026-12-22). */
+  rowH: v.optional(
+    v.pipe(
+      v.record(v.pipe(v.string(), v.minLength(1), v.maxLength(80)), v.nullable(v.pipe(v.number(), v.minValue(8), v.maxValue(1000)))),
+      v.check((r) => Object.keys(r).length <= 2000, "한 번에 고칠 수 있는 행이 너무 많습니다."),
+    ),
+  ),
   /** 열 순서(중간 열 추가·삭제, 팀장님 2026-12-08) — 있으면 덮어쓴다. */
   colOrder: v.optional(v.pipe(v.array(ColKey), v.maxLength(60))),
   /** 미연동 자유 행 목록 — 있으면 덮어쓴다. */
@@ -666,6 +678,7 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
     if (!right.may) return FORBIDDEN_EDIT;
     const cells = splitPatch(input.cells);
     const cols = splitPatch(input.cols);
+    const rows = splitPatch(input.rowH);
     const hasOrder = input.colOrder !== undefined;
     const hasExtra = input.extraRows !== undefined;
     const hasEstimate = input.estimate !== undefined;
@@ -680,6 +693,7 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
           jsonb_strip_nulls(jsonb_build_object(
             'cells', :cset,
             'cols', :colset,
+            'rowH', :rowset,
             'colOrder', CASE WHEN :hasOrder THEN :colOrder ELSE NULL END,
             'extraRows', CASE WHEN :hasExtra THEN :extraRows ELSE NULL END,
             'estimate', CASE WHEN :hasEstimate THEN :estimate ELSE NULL END,
@@ -694,6 +708,7 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
           data = jsonb_strip_nulls(jsonb_build_object(
             'cells', (COALESCE(imc_sheet_format.data->'cells', '{}'::jsonb) || :cset) - :cdel,
             'cols',  (COALESCE(imc_sheet_format.data->'cols',  '{}'::jsonb) || :colset) - :coldel,
+            'rowH',  (COALESCE(imc_sheet_format.data->'rowH',  '{}'::jsonb) || :rowset) - :rowdel,
             'colOrder', CASE WHEN :hasOrder THEN :colOrder ELSE imc_sheet_format.data->'colOrder' END,
             'extraRows', CASE WHEN :hasExtra THEN :extraRows ELSE imc_sheet_format.data->'extraRows' END,
             'estimate', CASE WHEN :hasEstimate THEN :estimate ELSE imc_sheet_format.data->'estimate' END,
@@ -710,6 +725,8 @@ export async function patchImcSheetFormat(caller: NeotmsCaller, projectId: strin
         param("cdel", cells.del, "textArray"),
         param("colset", cols.set, "json"),
         param("coldel", cols.del, "textArray"),
+        param("rowset", rows.set, "json"),
+        param("rowdel", rows.del, "textArray"),
         param("hasOrder", hasOrder),
         param("colOrder", input.colOrder ?? null, "json"),
         param("hasExtra", hasExtra),

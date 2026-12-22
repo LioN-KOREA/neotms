@@ -43,6 +43,7 @@ import { hiddenGaps } from '@/shared/sheetHide'
 import { readHiddenRowIds } from '@/shared/hiddenRowStore'
 import { applyRowHide } from '@/shared/sheetHideRows'
 import { applyMerges, mergeOfSelection, readMerge } from '@/shared/sheetMerge'
+import { finalRowHeight, MIN_ROW_PX, resizeColTargets, resizeTargets, visualLines } from '@/shared/sheetRowHeight'
 
 const RH = 'RH'
 /** 화면 채움 칸의 열·줄 id 머리 (저장하지 않음). */
@@ -58,6 +59,8 @@ type Cells = ImcSheetFormat['cells']
 interface Draft {
   cells: Cells
   cols: Record<string, number>
+  /** 끌어서 정한 행 높이(행 id → px, 100% 기준). */
+  rowH: Record<string, number>
   colOrder: string[]
   extraRows: ImcExtraRow[]
   hidden: string[]
@@ -89,6 +92,7 @@ const clean = (s: PmStyle): PmStyle => Object.fromEntries(Object.entries(s).filt
 const fromServer = (f: ImcSheetFormat, team: string, spec: DashSheetSpec): Draft => ({
   cells: { ...(f.cells ?? {}) },
   cols: { ...(f.cols ?? {}) },
+  rowH: { ...(f.rowH ?? {}) },
   colOrder: spec.normalizeCols(f.colOrder),
   extraRows: [...(f.extraRows ?? [])],
   hidden: [...(f.hiddenRows ?? [])],
@@ -102,7 +106,7 @@ const fromServer = (f: ImcSheetFormat, team: string, spec: DashSheetSpec): Draft
  */
 const stable = (v: unknown): unknown =>
   Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable((v as Record<string, unknown>)[k])])) : v
-const sharedOf = (d: Draft) => JSON.stringify(stable([d.cells, d.cols, d.colOrder, d.extraRows, d.hidden, d.cf ?? null]))
+const sharedOf = (d: Draft) => JSON.stringify(stable([d.cells, d.cols, d.rowH, d.colOrder, d.extraRows, d.hidden, d.cf ?? null]))
 function nextColId(order: readonly string[]): string {
   let n = 1
   const set = new Set(order)
@@ -278,12 +282,14 @@ export function ImcDashGrid({
     }
     const cols: Record<string, number | null> = {}
     for (const k of new Set([...Object.keys(from.cols), ...Object.keys(to.cols)])) if (from.cols[k] !== to.cols[k]) cols[k] = to.cols[k] ?? null
+    const rowH: Record<string, number | null> = {}
+    for (const k of new Set([...Object.keys(from.rowH), ...Object.keys(to.rowH)])) if (from.rowH[k] !== to.rowH[k]) rowH[k] = to.rowH[k] ?? null
     const orderChanged = JSON.stringify(from.colOrder) !== JSON.stringify(to.colOrder)
     const extraChanged = JSON.stringify(from.extraRows) !== JSON.stringify(to.extraRows)
     const hiddenChanged = JSON.stringify(from.hidden) !== JSON.stringify(to.hidden)
     const cfChanged = JSON.stringify(from.cf) !== JSON.stringify(to.cf)
     if (JSON.stringify(from.hideCols) !== JSON.stringify(to.hideCols)) localStorage.setItem(hiddenColsKey(spec.id, team), JSON.stringify(to.hideCols))
-    if (Object.keys(cells).length === 0 && Object.keys(cols).length === 0 && !orderChanged && !extraChanged && !hiddenChanged && !cfChanged) return
+    if (Object.keys(cells).length === 0 && Object.keys(cols).length === 0 && Object.keys(rowH).length === 0 && !orderChanged && !extraChanged && !hiddenChanged && !cfChanged) return
     lastShared.current = sharedOf(to)
     pending.current += 1
     patchImcDashFormat(
@@ -291,6 +297,7 @@ export function ImcDashGrid({
       {
       ...(Object.keys(cells).length > 0 ? { cells: cells as Record<string, { s?: Record<string, string | number | boolean | null>; n?: string; v?: string } | null> } : {}),
       ...(Object.keys(cols).length > 0 ? { cols } : {}),
+      ...(Object.keys(rowH).length > 0 ? { rowH } : {}),
       ...(orderChanged ? { colOrder: to.colOrder } : {}),
       ...(extraChanged ? { extraRows: to.extraRows } : {}),
       ...(hiddenChanged ? { hiddenRows: to.hidden } : {}),
@@ -310,6 +317,7 @@ export function ImcDashGrid({
   const copyDraft = (d: Draft): Draft => ({
     cells: { ...d.cells },
     cols: { ...d.cols },
+    rowH: { ...d.rowH },
     colOrder: [...d.colOrder],
     extraRows: d.extraRows.map((x) => ({ ...x })),
     hidden: [...d.hidden],
@@ -941,6 +949,25 @@ export function ImcDashGrid({
     height: Math.round(22 * z),
     cells: [headCell('', { style: { background: '#E8EAED' } }), ...sheetCols.map((colId) => headCell(colLetterOf(colId), { onMenu: (x, y) => setColMenu({ colId, x, y }) }))],
   }
+  /**
+   * 행 높이 (팀장님 2026-12-22) — 칸 안 줄바꿈(\n)·자동 줄바꿈 줄 수만큼 키워 모든 줄이 보이게 하고,
+   * 끌어서 정한 높이(rowH)는 그 아래로 못 내려간다(자동 높이 우선). 제목 줄은 그대로.
+   */
+  const rowBaseOf = (row: DashRowModel) => Math.round((row.kind === 'title' ? 34 : row.lines && row.lines > 1 ? 6 + 18 * row.lines : 24) * z)
+  const autoLinesOf = (row: DashRowModel): number => {
+    let n = 1
+    for (let ci = 0; ci < fullCols.length; ci++) {
+      const col = fullCols[ci]!
+      const m = row.cells[col]
+      if (!m || !m.text || (m.down && m.down > 1) || m.across) continue
+      const span = Math.max(1, m.colspan ?? 1)
+      const w = fullCols.slice(ci, ci + span).reduce((a, c) => a + widthOf(c), 0) - 12
+      const s = styleAt(row, col)
+      n = Math.max(n, visualLines(m.text, w, s.wrap === 'wrap', s.size ?? 11))
+    }
+    return n
+  }
+  const rowHeightOf = (row: DashRowModel) => (row.kind === 'title' ? rowBaseOf(row) : finalRowHeight(rowBaseOf(row), autoLinesOf(row), st.rowH[row.id], z))
   /** 칸 만들기 — `hs` 숨긴 열 (엑셀 다운로드는 빈 집합으로 모든 열을, 2026-12-09). */
   const buildRows = (hideSet: Set<string>): Row<SheetCell | SheetHeaderCell>[] => model.map((row) => {
     const n = rowNo.get(row.id) ?? 0
@@ -997,6 +1024,7 @@ export function ImcDashGrid({
         const open = (x: number, y: number) => setChoicePick({ rowId: row.id, col, x, y })
         cell.onQuickPick = open
         cell.onCaret = open
+        if (m.caretEdge) cell.caretEdge = true
       }
       if (m.tag) cell.badge = { text: m.tag.text, title: m.tag.title, tone: 'tag' } // 보이기만 하는 꼬리표 (데일리리스트 ⓟ ⓙ)
       if (m.complete && m.editable) cell.complete = m.complete
@@ -1025,7 +1053,7 @@ export function ImcDashGrid({
       }
       cells.push(cell)
     }
-    return { rowId: row.id, height: Math.round((row.kind === 'title' ? 34 : row.lines && row.lines > 1 ? 6 + 18 * row.lines : 24) * z), cells }
+    return { rowId: row.id, height: rowHeightOf(row), ...(row.kind === 'title' ? {} : { resizable: true }), cells }
   })
   /**
    * 고정 열 경계를 넘는 합친 칸은 경계에서 둘로 나눈다 (팀장님 2026-12-14) — ReactGrid 는 고정 칸과 움직이는 칸에
@@ -1269,9 +1297,20 @@ export function ImcDashGrid({
           onSelectionChanged={onSelectionChanged}
           canReorderColumns={(target) => mayEdit && String(target) !== RH && !String(target).startsWith(FILL)}
           onColumnsReordered={reorderCols}
-          onColumnResized={(id: Id, width: number) => {
-            if (String(id) === RH || String(id).startsWith(FILL)) return
-            act('열 폭', (d) => (d.cols[String(id)] = Math.max(12, Math.round(width / z))))
+          onColumnResized={(id: Id, width: number, selected: Id[]) => {
+            // 여러 열을 골라 놓고 끌면 고른 열이 모두 같은 폭으로 (팀장님 2026-12-22).
+            const ids = resizeColTargets(String(id), selected.map(String), (c) => c !== RH && !c.startsWith(FILL))
+            if (ids.length === 0) return
+            const w = Math.max(12, Math.round(width / z))
+            act('열 폭', (d) => ids.forEach((c) => (d.cols[c] = w)))
+          }}
+          onRowResized={(id: Id, height: number, selected: Id[]) => {
+            // 여러 행을 골라 놓고 끌면 고른 행이 모두 같은 높이로. 글이 더 길면 화면이 자동으로 더 키운다.
+            const canResize = new Set(model.filter((r) => r.kind !== 'title').map((r) => r.id))
+            const ids = resizeTargets(String(id), selected.map(String), (r) => canResize.has(r))
+            if (ids.length === 0) return
+            const h = Math.max(MIN_ROW_PX, Math.round(height / z))
+            act('행 높이', (d) => ids.forEach((r) => (d.rowH[r] = h)))
           }}
           stickyTopRows={1 + Math.min(view.freezeRows ?? 0, model.length)}
           stickyLeftColumns={1 + (view.freezeCols ?? 0)}

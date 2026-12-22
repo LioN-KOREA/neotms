@@ -2,6 +2,8 @@
 import { buildDashGrid, DASH_TAIL_ROWS, dashKey, normalizeDashCols, dashTotals, projectMoney, rateText, shortDay, sortDashProjects, weekLabel } from "../frontend/src/features/imcdash/imcDashModel";
 import { withLead } from "../frontend/src/features/projects/leadPm";
 import type { ImcDashProject } from "../frontend/src/apis/imcDashboard.types";
+import * as v from "valibot";
+import { ImcSheetFormatPatchSchema } from "../lambdas/neotms/nodejs/neotms/imcsheet/NeotmsImcSheet";
 import { mayEditImcDash, pickTeam, readDashFormat } from "../lambdas/neotms/nodejs/neotms/imcsheet/NeotmsImcDashboard";
 
 const proj = (id: string, extra: Partial<ImcDashProject> = {}): ImcDashProject => ({
@@ -167,6 +169,16 @@ describe("대시보드(IMC) 팀·권한 (서버)", () => {
     expect(f.extraRows).toEqual([{ id: "ex:1", after: "psum" }]);
     expect("estimate" in f).toBe(false);
     expect(readDashFormat(null)).toEqual({ cells: {}, cols: {} });
+  });
+  it("행 높이(rowH) — 숫자만 읽고, 없으면 칸 자체를 안 둔다", () => {
+    expect(readDashFormat({ rowH: { p1: 40, p2: "x" } }).rowH).toEqual({ p1: 40 });
+    expect("rowH" in readDashFormat({ cells: {} })).toBe(false);
+  });
+  it("행 높이 저장 모양 — 범위 밖 높이와 너무 많은 행은 거절", () => {
+    expect(v.safeParse(ImcSheetFormatPatchSchema, { rowH: { p1: 40, p2: null } }).success).toBe(true);
+    expect(v.safeParse(ImcSheetFormatPatchSchema, { rowH: { p1: 2 } }).success).toBe(false);
+    expect(v.safeParse(ImcSheetFormatPatchSchema, { rowH: { p1: 5000 } }).success).toBe(false);
+    expect(v.safeParse(ImcSheetFormatPatchSchema, { rowH: Object.fromEntries(Array.from({ length: 2001 }, (_, i) => [`r${String(i)}`, 30])) }).success).toBe(false);
   });
 });
 

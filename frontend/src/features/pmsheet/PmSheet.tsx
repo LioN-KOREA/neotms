@@ -169,6 +169,7 @@ import { ARCHIVE_LABEL_KEY, labelCell } from './archiveLabel'
 import { hiddenGaps } from '@/shared/sheetHide'
 import { applyRowHide } from '@/shared/sheetHideRows'
 import { applyMerges, mergeOfSelection, readMerge } from '@/shared/sheetMerge'
+import { finalRowHeight, MIN_ROW_PX, resizeColTargets, resizeTargets, visualLines } from '@/shared/sheetRowHeight'
 import type { PmLabelRule } from '@/apis/pmsheet.types'
 import { XlsxDownloadButton } from './XlsxDownloadButton'
 import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
@@ -227,7 +228,6 @@ const CUSTOM_HEADER_BG = '#D0D0D0'
 const FREE_BAND = { color: '#747474', width: '5px', style: 'solid' }
 /** 고른 빈 줄 칸 (칸 색 등 꾸밈용, 팀장님 2026-11-30). */
 type FreeTarget = { pos: number; colKey: string }
-const LINE_HEIGHT = 16
 
 interface Props {
   sheet: PmSheetView
@@ -2457,10 +2457,31 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     })
   }
 
-  const onColumnResized = (columnId: Id, width: number) => {
-    if (String(columnId) === RH) return
+  const onColumnResized = (columnId: Id, width: number, selected: Id[]) => {
+    // 여러 열을 골라 놓고 끌면 고른 열이 모두 같은 폭으로 (팀장님 2026-12-22).
+    const ids = resizeColTargets(String(columnId), selected.map(String), (c) => c !== RH)
+    if (ids.length === 0) return
     // 화면 너비는 배율이 곱해진 값 — 100% 기준으로 저장한다.
-    persistLayout(null, { [String(columnId)]: Math.round(width / z) })
+    const w = Math.round(width / z)
+    persistLayout(null, Object.fromEntries(ids.map((c) => [c, w])))
+  }
+
+  /** 행 높이를 끌어서 바꾼다 — 여러 행을 골라 놓고 끌면 고른 행이 모두 같은 높이로 (팀장님 2026-12-22). 실행취소 됨. */
+  const onRowResized = (rowId: Id, height: number, selected: Id[]) => {
+    const canResize = new Set(sizedRows.map((r) => String(r.rowId)).filter((id) => !isLabelEndRow(id)))
+    const ids = resizeTargets(String(rowId), selected.map(String), (r) => canResize.has(r))
+    if (ids.length === 0) return
+    const h = Math.max(MIN_ROW_PX, Math.round(height / z))
+    const before = prefs.view ?? {}
+    const was = { ...(before.rowHeights ?? {}) }
+    const next = { ...was }
+    for (const r of ids) next[r] = h
+    void savePref('view', { ...before, rowHeights: next })
+    pushHistory({
+      label: ids.length > 1 ? `행 ${String(ids.length)}개 높이` : '행 높이',
+      undo: async () => latest.current?.savePref('view', { ...(latest.current.prefs.view ?? {}), rowHeights: was }),
+      redo: async () => latest.current?.savePref('view', { ...(latest.current.prefs.view ?? {}), rowHeights: next }),
+    })
   }
 
   const onColumnsReordered = (targetColumnId: Id, columnIds: Id[], dropPosition: string) => {
@@ -3009,21 +3030,17 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         const c = cell as SheetCell
         // 여러 줄 칸 (정산 칸은 2026-12-04 2차부터 한 줄 — [선]·정산상태).
         if (c.multiline) lines = Math.max(lines, c.text ? c.text.split('\n').length : 1)
-        if (c.wrap !== 'wrap' || !c.text) return
+        if (!c.text) return
+        // 줄바꿈(\n)이 든 칸은 서식과 상관없이, 자동 줄바꿈 칸은 칸 폭에 접히는 줄까지 센다 (팀장님 2026-12-22).
         const width = Math.max(20, (columns[ci]?.width ?? 100) - 12)
-        let total = 0
-        for (const para of c.text.split('\n')) {
-          let w = 0
-          for (const ch of para) w += /[ㄱ-힝]/.test(ch) ? 12.5 : 7
-          total += Math.max(1, Math.ceil(w / width))
-        }
-        lines = Math.max(lines, total)
+        lines = Math.max(lines, visualLines(c.text, width, c.wrap === 'wrap'))
       })
-      const h = lines > 1 ? Math.max(rowH, Math.min(Math.round((lines * LINE_HEIGHT + 9) * z), 400)) : rowH
+      // 끌어서 정한 높이(view.rowHeights)는 글이 다 보이는 높이 아래로 못 내려간다 (자동 높이 우선).
+      const h = finalRowHeight(rowH, lines, prefs.view?.rowHeights?.[String(r.rowId)], z)
       // 별도관리 프로젝트(끝) 줄은 행이 아니라 경계선처럼 — 보통 행의 1/4 높이(반에서 다시 반, 팀장님 2026-12-01), 글 없이 띠만.
       if (isLabelEndRow(String(r.rowId))) return { ...r, height: Math.max(4, Math.round(rowH / 4)) }
       // 구분선 줄은 선 높이만큼 높인다 — 선은 그 줄 위 가장자리에 (팀장님 2026-11-30).
-      return { ...r, height: dividerAt.has(String(r.rowId)) ? h + Math.round(DIVIDER_H * z) : h }
+      return { ...r, resizable: true, height: dividerAt.has(String(r.rowId)) ? h + Math.round(DIVIDER_H * z) : h }
     })
     return { renderRows, sizedRows }
   }
@@ -3872,6 +3889,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           onSelectionChanged={onSelectionChanged}
           onFocusLocationChanged={onFocusLocationChanged}
           onColumnResized={onColumnResized}
+          onRowResized={onRowResized}
           onColumnsReordered={onColumnsReordered}
           onRowsReordered={onRowsReordered}
           canReorderRows={(target) => !sort && (rowById.has(String(target)) || String(target).startsWith('m:') || isFreeRowId(String(target)))}

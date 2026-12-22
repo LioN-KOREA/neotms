@@ -153,7 +153,7 @@ export function buildKakaoGrid(input: {
   const hideDone = values[HIDE_DONE_KEY] === '1'
   top.B = { text: '', editable: false, base: CENTER, colspan: 2, button: { action: 'done', label: hideDone ? '완료 업무 표시' : '완료 업무 숨김', only: true } }
   const names = input.staff.map((s) => s.name)
-  for (const l of KAKAO_LANGS) top[l.col] = { ...top[l.col]!, choices: names }
+  for (const l of KAKAO_LANGS) top[l.col] = { ...top[l.col]!, base: CENTER, choices: names, caretEdge: true }
   rows.push({ id: 'h1', kind: 'head', fmtRow: 'h1', cells: top })
   const head = empty()
   for (const c of cols) head[c] = { text: KAKAO_LABELS[c] ?? '', editable: !KAKAO_LABELS[c] && mayEdit, free: !KAKAO_LABELS[c], base: HEAD }
@@ -169,9 +169,9 @@ export function buildKakaoGrid(input: {
     const c = empty()
     c.A = { text: '', editable: false, base: CENTER }
     c.B!.base = CENTER
-    c.C = { ...c.C!, base: CENTER, choices: Object.keys(AGIT_COLORS) }
+    c.C = { ...c.C!, base: CENTER, choices: Object.keys(AGIT_COLORS), caretEdge: true }
     c.F!.base = CENTER
-    for (const l of KAKAO_LANGS) c[l.col] = { ...c[l.col]!, base: CENTER, choices: KAKAO_STATUSES }
+    for (const l of KAKAO_LANGS) c[l.col] = { ...c[l.col]!, base: CENTER, choices: KAKAO_STATUSES, caretEdge: true }
     c.X!.base = { align: 'right' }
     c.Y!.base = { align: 'right' }
     c.Z!.base = CENTER

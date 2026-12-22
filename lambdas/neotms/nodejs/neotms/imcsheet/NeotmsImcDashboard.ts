@@ -107,6 +107,8 @@ export function readDashFormat(raw: unknown): ImcSheetFormat {
   const d = asRecord(raw);
   const cols: Record<string, number> = {};
   for (const [k, w] of Object.entries(asRecord(d["cols"]))) if (typeof w === "number") cols[k] = w;
+  const rowH: Record<string, number> = {};
+  for (const [k, h] of Object.entries(asRecord(d["rowH"]))) if (typeof h === "number") rowH[k] = h;
   const order = Array.isArray(d["colOrder"]) ? d["colOrder"].filter((x): x is string => typeof x === "string" && x.length > 0) : [];
   const extra = Array.isArray(d["extraRows"])
     ? d["extraRows"].filter((x): x is { id: string; after: string } => !!x && typeof x === "object" && typeof asRecord(x)["id"] === "string" && typeof asRecord(x)["after"] === "string")
@@ -115,6 +117,7 @@ export function readDashFormat(raw: unknown): ImcSheetFormat {
   return {
     cells: asRecord(d["cells"]) as ImcSheetFormat["cells"],
     cols,
+    ...(Object.keys(rowH).length > 0 ? { rowH } : {}),
     ...(order.length > 0 ? { colOrder: order } : {}),
     ...(extra.length > 0 ? { extraRows: extra } : {}),
     ...(Array.isArray(d["hiddenRows"]) ? { hiddenRows: d["hiddenRows"].filter((x): x is string => typeof x === "string" && x.length > 0) } : {}),
@@ -354,6 +357,7 @@ export async function patchImcDashFormat(
     if (!who.mayEdit) return FORBIDDEN_EDIT;
     const cells = splitPatch(input.cells);
     const cols = splitPatch(input.cols);
+    const rows = splitPatch(input.rowH);
     await pgExecuteCount({
       sql: `
         INSERT INTO imc_dash_sheet (team, data, updated_at, updated_by)
@@ -362,6 +366,7 @@ export async function patchImcDashFormat(
           jsonb_strip_nulls(jsonb_build_object(
             'cells', :cset,
             'cols', :colset,
+            'rowH', :rowset,
             'colOrder', CASE WHEN :hasOrder THEN :colOrder ELSE NULL END,
             'extraRows', CASE WHEN :hasExtra THEN :extraRows ELSE NULL END,
             'hiddenRows', CASE WHEN :hasHidden THEN :hiddenRows ELSE NULL END,
@@ -374,6 +379,7 @@ export async function patchImcDashFormat(
           data = jsonb_strip_nulls(jsonb_build_object(
             'cells', (COALESCE(imc_dash_sheet.data->'cells', '{}'::jsonb) || :cset) - :cdel,
             'cols',  (COALESCE(imc_dash_sheet.data->'cols',  '{}'::jsonb) || :colset) - :coldel,
+            'rowH',  (COALESCE(imc_dash_sheet.data->'rowH',  '{}'::jsonb) || :rowset) - :rowdel,
             'colOrder', CASE WHEN :hasOrder THEN :colOrder ELSE imc_dash_sheet.data->'colOrder' END,
             'extraRows', CASE WHEN :hasExtra THEN :extraRows ELSE imc_dash_sheet.data->'extraRows' END,
             'hiddenRows', CASE WHEN :hasHidden THEN :hiddenRows ELSE imc_dash_sheet.data->'hiddenRows' END,
@@ -388,6 +394,8 @@ export async function patchImcDashFormat(
         param("cdel", cells.del, "textArray"),
         param("colset", cols.set, "json"),
         param("coldel", cols.del, "textArray"),
+        param("rowset", rows.set, "json"),
+        param("rowdel", rows.del, "textArray"),
         param("hasOrder", input.colOrder !== undefined),
         param("colOrder", input.colOrder ?? null, "json"),
         param("hasExtra", input.extraRows !== undefined),

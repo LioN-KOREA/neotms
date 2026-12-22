@@ -111,6 +111,7 @@ import { hiddenGaps } from '@/shared/sheetHide'
 import { readHiddenRowIds } from '@/shared/hiddenRowStore'
 import { applyRowHide } from '@/shared/sheetHideRows'
 import { applyMerges, mergeOfSelection, readMerge } from '@/shared/sheetMerge'
+import { finalRowHeight, MIN_ROW_PX, resizeColTargets, resizeTargets, visualLines } from '@/shared/sheetRowHeight'
 
 const RH = 'RH'
 const LETTERS = 'letters'
@@ -174,6 +175,8 @@ interface Draft {
   subs: Record<string, ImcSheetSubtask[]>
   cells: ImcSheetFormat['cells']
   cols: ImcSheetFormat['cols']
+  /** 끌어서 정한 행 높이(행 id → px, 100% 기준). */
+  rowH: Record<string, number>
   colOrder: string[]
   extraRows: ImcExtraRow[]
   state: string | null
@@ -405,6 +408,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       subs: Object.fromEntries(data.jobs.map((j) => [j.id, j.subtasks.map((s) => ({ ...s }))])),
       cells: st?.cells ?? { ...(data.format.cells ?? {}) },
       cols: st?.cols ?? { ...(data.format.cols ?? {}) },
+      rowH: st?.rowH ?? { ...(data.format.rowH ?? {}) },
       colOrder: st?.colOrder ?? normalizeColOrder(data.format.colOrder),
       extraRows: st?.extraRows ?? [...(data.format.extraRows ?? [])],
       state: data.project.prjState,
@@ -590,13 +594,17 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     for (const k of new Set([...Object.keys(from.cols), ...Object.keys(to.cols)])) {
       if (from.cols[k] !== to.cols[k]) cols[k] = to.cols[k] ?? null
     }
+    const rowH: Record<string, number | null> = {}
+    for (const k of new Set([...Object.keys(from.rowH), ...Object.keys(to.rowH)])) {
+      if (from.rowH[k] !== to.rowH[k]) rowH[k] = to.rowH[k] ?? null
+    }
     const orderChanged = JSON.stringify(from.colOrder) !== JSON.stringify(to.colOrder)
     const extraChanged = JSON.stringify(from.extraRows) !== JSON.stringify(to.extraRows)
     const estChanged = JSON.stringify(from.est) !== JSON.stringify(to.est)
     const hiddenChanged = JSON.stringify(from.hidden) !== JSON.stringify(to.hidden)
     const tailChanged = from.tail !== to.tail
     const cfChanged = JSON.stringify(from.cf) !== JSON.stringify(to.cf)
-    if (Object.keys(cells).length > 0 || Object.keys(cols).length > 0 || orderChanged || extraChanged || estChanged || hiddenChanged || tailChanged || cfChanged) {
+    if (Object.keys(cells).length > 0 || Object.keys(cols).length > 0 || Object.keys(rowH).length > 0 || orderChanged || extraChanged || estChanged || hiddenChanged || tailChanged || cfChanged) {
       patchImcSheetFormat(projectId, {
         ...(cfChanged ? { cf: to.cf ?? null } : {}),
         ...(hiddenChanged ? { hiddenRows: to.hidden } : {}),
@@ -604,6 +612,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         ...(estChanged ? { estimate: to.est } : {}),
         ...(Object.keys(cells).length > 0 ? { cells } : {}),
         ...(Object.keys(cols).length > 0 ? { cols } : {}),
+        ...(Object.keys(rowH).length > 0 ? { rowH } : {}),
         ...(orderChanged ? { colOrder: to.colOrder } : {}),
         ...(extraChanged ? { extraRows: to.extraRows } : {}),
       }).catch((err: unknown) => setError(err))
@@ -682,6 +691,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       subs: Object.fromEntries(Object.entries(before.subs).map(([k, v]) => [k, v.map((s) => ({ ...s }))])),
       cells: { ...before.cells },
       cols: { ...before.cols },
+      rowH: { ...before.rowH },
       colOrder: [...before.colOrder],
       extraRows: before.extraRows.map((x) => ({ ...x })),
       state: before.state,
@@ -2135,7 +2145,26 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     ],
   }
   /** 칸 만들기 — `hideSet` 숨긴 열 (엑셀 다운로드는 빈 집합으로 모든 열을, 2026-12-09). */
-  const rowHeightOf = (row: GridRowModel) => Math.round((row.kind === 'title' ? 40 : row.kind === 'gap' && isMice ? 12 : 24 * (row.lines ?? 1)) * z)
+  /**
+   * 행 높이 (팀장님 2026-12-22) — 칸 안 줄바꿈(\n)·자동 줄바꿈 줄 수만큼 키워 모든 줄이 보이게 하고, 끌어서 정한 높이(rowH)는
+   * 그 아래로 못 내려간다(자동 높이 우선). 제목 줄·MICE 틈 줄은 그대로. 세로로 합친 칸(down)·가운데 걸친 칸(across)은 줄 수에서 뺀다.
+   */
+  const rowFixed = (row: GridRowModel) => row.kind === 'title' || (row.kind === 'gap' && isMice)
+  const rowBaseOf = (row: GridRowModel) => Math.round((row.kind === 'title' ? 40 : row.kind === 'gap' && isMice ? 12 : 24 * (row.lines ?? 1)) * z)
+  const autoLinesOf = (row: GridRowModel): number => {
+    let n = 1
+    for (let ci = 0; ci < fullCols.length; ci++) {
+      const col = fullCols[ci]!
+      const m = row.cells[col]
+      if (!m || !m.text || (m.down && m.down > 1) || m.across) continue
+      const span = Math.max(1, m.colspan ?? 1)
+      const w = fullCols.slice(ci, ci + span).reduce((a, c) => a + widthOf(c), 0) - 12
+      const s = styleAt(row, col)
+      n = Math.max(n, visualLines(m.text, w, s.wrap === 'wrap', s.size ?? 11))
+    }
+    return n
+  }
+  const rowHeightOf = (row: GridRowModel) => (rowFixed(row) ? rowBaseOf(row) : finalRowHeight(rowBaseOf(row), autoLinesOf(row), st.rowH[row.id], z))
   const buildRows = (hideSet: Set<string>): Row<SheetCell | SheetHeaderCell>[] => model.map((row, ri) => {
     const n = rowNo.get(row.id) ?? 0
     const rowMenu = (x: number, y: number) => setMenu({ rowId: row.id, x, y })
@@ -2319,7 +2348,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       }
       cells.push(cell)
     }
-    return { rowId: row.id, height: rowHeightOf(row), cells }
+    return { rowId: row.id, height: rowHeightOf(row), ...(rowFixed(row) ? {} : { resizable: true }), cells }
   })
   /* 행 숨기기 (팀장님 2026-12-16) — 이 컴퓨터에만. 행 번호·수식은 숨긴 줄까지 센 그대로. */
   const hiddenIds = new Set(hiddenState.ids)
@@ -2582,9 +2611,22 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           onSelectionChanged={onSelectionChanged}
           canReorderColumns={(target) => !fixedCols && mayEdit && String(target) !== RH}
           onColumnsReordered={reorderCols}
-          onColumnResized={(id: Id, width: number) => {
-            if (String(id) === RH || !mayEdit) return
-            act('열 폭', (d) => (d.cols[widthKey(String(id))] = Math.max(12, Math.round(width / z))))
+          onColumnResized={(id: Id, width: number, selected: Id[]) => {
+            // 여러 열을 골라 놓고 끌면 고른 열이 모두 같은 폭으로 (팀장님 2026-12-22).
+            if (!mayEdit) return
+            const ids = resizeColTargets(String(id), selected.map(String), (c) => c !== RH)
+            if (ids.length === 0) return
+            const w = Math.max(12, Math.round(width / z))
+            act('열 폭', (d) => ids.forEach((c) => (d.cols[widthKey(c)] = w)))
+          }}
+          onRowResized={(id: Id, height: number, selected: Id[]) => {
+            // 여러 행을 골라 놓고 끌면 고른 행이 모두 같은 높이로. 글이 더 길면 화면이 자동으로 더 키운다.
+            if (!mayEdit) return
+            const canResize = new Set(model.filter((r) => !rowFixed(r)).map((r) => r.id))
+            const ids = resizeTargets(String(id), selected.map(String), (r) => canResize.has(r))
+            if (ids.length === 0) return
+            const h = Math.max(MIN_ROW_PX, Math.round(height / z))
+            act('행 높이', (d) => ids.forEach((r) => (d.rowH[r] = h)))
           }}
           stickyTopRows={1 + Math.min(freezeRowsNow, model.length)}
           stickyLeftColumns={1 + freezeColsNow}

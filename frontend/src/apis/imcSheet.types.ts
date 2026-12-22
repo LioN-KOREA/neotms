@@ -121,6 +121,8 @@ export interface ImcCellData {
 export interface ImcSheetFormat {
   cells: Record<string, ImcCellData>
   cols: Record<string, number>
+  /** 끌어서 정한 행 높이(px, 100% 기준) — 행 id → 높이 (팀장님 2026-12-22). */
+  rowH?: Record<string, number>
   colOrder?: string[]
   extraRows?: ImcExtraRow[]
   /** 산출내역서 시트 (팀장님 2026-12-09) — 만들기 전에는 없다. */
@@ -135,6 +137,8 @@ export interface ImcSheetFormat {
 export interface ImcSheetFormatPatch {
   cells?: Record<string, ImcCellData | null>
   cols?: Record<string, number | null>
+  /** null 이면 자동 높이로. */
+  rowH?: Record<string, number | null>
   colOrder?: string[]
   extraRows?: ImcExtraRow[]
   /** 통째로 덮어쓰기, null 이면 지우기. */

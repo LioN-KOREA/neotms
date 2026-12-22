@@ -141,6 +141,8 @@ export interface PmViewPref {
   hiddenRows?: string[]
   /** 작업 행에서 시작하는 합친 칸 — `jobId|열 키` → `줄 수|열 키,…`. */
   merges?: Record<string, string>
+  /** 끌어서 정한 행 높이 — 행 id(작업 id·빈 줄 id) → px(100% 기준) (나만 적용, 팀장님 2026-12-22). 글이 더 길면 자동으로 더 키운다. */
+  rowHeights?: Record<string, number>
   /** PO 창 시간 단추 두 개 'HH:MM' (나만 적용, 팀장님 2026-12-16). */
   poTimes?: string[]
   /** 작업 등록 창 시간 단추 두 개 'HH:MM' (나만 적용, 화면마다 따로 — 팀장님 2026-12-17). */

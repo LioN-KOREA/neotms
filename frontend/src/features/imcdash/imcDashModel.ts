@@ -146,6 +146,8 @@ export interface DashCellModel extends GridCellModel {
   href?: string
   /** 드롭다운 값 (목록 밖 글도 적을 수 있음). */
   choices?: string[]
+  /** 드롭다운 ▾ 를 칸 오른쪽 끝에 띄운다 (글자는 칸 정렬 그대로). */
+  caretEdge?: boolean
   /** 마우스를 올리면 오른쪽 복사 단추 — 복사할 글. */
   copy?: string
   /** 직접 입력 + 회색 자동완성(Tab) 목록 (데일리리스트 업체명, 2026-12-15). */

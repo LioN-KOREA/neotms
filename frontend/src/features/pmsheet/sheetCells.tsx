@@ -109,6 +109,8 @@ export interface SheetCell extends Cell {
   buttonOnly?: boolean
   /** 글자는 못 고치는 칸에도 ▾ 를 보인다 (IMC 시트 진행 상태 — 목록으로만 바꾼다). */
   caretAlways?: boolean
+  /** ▾ 를 칸 오른쪽 끝에 띄워 둔다 — 글자는 칸 가운데 그대로 (카카오 시트 언어 열, 팀장님 2026-12-22). */
+  caretEdge?: boolean
 }
 
 
@@ -202,7 +204,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           style={
             cell.wrap === 'wrap'
               ? { whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', textOverflow: 'clip' }
-              : cell.multiline
+              : cell.multiline || cell.text.includes('\n')
                 ? { whiteSpace: 'pre', textOverflow: 'clip' }
                 : cell.wrap === 'clip'
                   ? { textOverflow: 'clip' }
@@ -365,7 +367,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           {cell.onCaret && (!cell.nonEditable || cell.caretAlways) ? (
             <button
               type="button"
-              className={css.caretBtn}
+              className={cell.caretEdge ? `${css.caretBtn} ${css.caretEdge}` : css.caretBtn}
               title="목록에서 고르기"
               aria-label="진행 상태 목록"
               onPointerDown={(e) => e.stopPropagation()}

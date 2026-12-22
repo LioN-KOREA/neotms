@@ -596,6 +596,8 @@
 .prepayChip:hover { background: #0f9d8a; color: #fff; }
 /* › 단추가 없는 시트(IMC) — ▾ 단추를 칸 오른쪽 끝 가까이에. 칸을 고르면 채우기 손잡이가 오른쪽 아래 모서리를 덮어서 끝에 붙이면 눌리지 않는다 (팀장님 2026-12-17 — 진행 상태 ▾ 가 안 열리던 원인) */
 .edgeBtns .caretBtn { margin-right: 17px; }
+/* 카카오 시트 언어 열 ▾ — 흐름에서 빼 칸 오른쪽 끝에 띄운다(글자는 칸 가운데). 채우기 손잡이는 오른쪽 아래 모서리라 세로 가운데 단추는 가리지 않는다. */
+.edgeBtns .caretBtn.caretEdge { position: absolute; right: 3px; top: 50%; transform: translateY(-50%); margin: 0; }
 
 /* 복사·잘라내기한 범위 — 움직이는 점선 네모 (팀장님 2026-12-09, CopyMarquee.tsx) */
 .copyMarquee {
