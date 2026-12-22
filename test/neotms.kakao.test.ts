@@ -1,6 +1,6 @@
 import { freshKakaoItems } from '../lambdas/neotms/nodejs/neotms/imcsheet/NeotmsPmKakao'
 import { planKakaoAccept } from '../frontend/src/features/kakao/kakaoAccept'
-import { buildKakaoGrid, expandKakaoRow, fixKakaoEdits, HIDE_DONE_KEY, hourText, MONTH_KEY, rowSig } from '../frontend/src/features/kakao/kakaoModel'
+import { buildKakaoGrid, expandKakaoRow, cellKeyOfHandover, fixKakaoEdits, HIDE_DONE_KEY, hourText, kakaoRowMenu, KAKAO_COLS, MONTH_KEY, normalizeKakaoCols, planKakaoStatus, rowSig } from '../frontend/src/features/kakao/kakaoModel'
 import { labelSpans } from '../frontend/src/features/pmsheet/labels'
 import { slotsOf } from '../frontend/src/features/pmsheet/freeRows'
 
@@ -46,12 +46,62 @@ describe('카카오 공용시트 인계', () => {
     const changed = expandKakaoRow({ values: { ...v, 'd1:E': '새 내용' }, rowId: 'd1', staff, handovers, today: '2026-12-20' })
     expect(changed.items).toHaveLength(2)
   })
+  it("인계 받기(take) — 내 이름이 1행에 적힌 언어 열의 '착수' 칸만 가져가고, 내 열이 아닌 착수 칸은 notMine 으로 막는다", () => {
+    // 이수림(1)은 H(영어) 열 담당, 김재윤(2)은 L·Q 열 담당 — d1: H 착수, L 착수, Q 진행중
+    const v = { ...values, 'd1:H': '착수' }
+    const mine = expandKakaoRow({ values: v, rowId: 'd1', staff, today: '2026-12-20', take: { me: '2' } })
+    expect(mine.items.map((i) => [i.to, i.key, i.values.lang])).toEqual([['2', 'd1|L', '한국어→인도네시아어']]) // Q 는 진행중이라 빠진다
+    expect(mine.notMine).toEqual(['영어'])
+    // 고른 칸(cols)만 본다 — H 만 골랐는데 내 열이 아니면 아무것도 안 가져간다.
+    const onlyH = expandKakaoRow({ values: v, rowId: 'd1', staff, today: '2026-12-20', take: { me: '2', cols: ['H'] } })
+    expect(onlyH.items).toEqual([])
+    expect(onlyH.notMine).toEqual(['영어'])
+    // 이미 인계한 건(내용 그대로)은 다시 안 가져간다.
+    const sig = rowSig(v, 'd1')
+    const again = expandKakaoRow({ values: v, rowId: 'd1', staff, today: '2026-12-20', take: { me: '2', cols: ['L'] }, handovers: { 'd1|L': { status: 'pending', toName: '김재윤', sig } } })
+    expect(again.items).toEqual([])
+    expect(again.already).toEqual(['인도네시아'])
+  })
+  it('줄 우클릭 메뉴 — 3행부터 인계 받기·번역완료 처리·납품완료 처리', () => {
+    expect(kakaoRowMenu('d3', {}, 'H').map((m) => m.action)).toEqual(['take-mine', 'translated', 'delivered'])
+    expect(kakaoRowMenu('d3', {}, '').map((m) => m.label)).toEqual(['인계 받기', '번역완료 처리', '납품완료 처리'])
+    expect(kakaoRowMenu('h1', {}, 'H')).toEqual([])
+    expect(kakaoRowMenu('h2', {}, 'H')).toEqual([])
+  })
+  it("번역완료 처리 — 내 언어 열의 '진행중' 칸만, 납품완료 처리 — 줄의 모든 언어 열 중 착수·진행중·번역완료만", () => {
+    const v = { ...values, 'd1:H': '진행중', 'd1:I': '번역완료', 'd1:J': '컨펌', 'd1:K': '취소', 'd1:L': '진행중', 'd1:Q': '진행중', 'd1:R': '착수', 'd2:L': '진행중' }
+    // 김재윤(2) = L·Q 담당 → 두 줄 중 d1 의 L·Q 만 (d2:L 은 줄을 안 골랐으니 안 바뀐다)
+    expect(planKakaoStatus('translated', v, ['d1'], '2')).toEqual({ 'd1:L': '번역완료', 'd1:Q': '번역완료' })
+    expect(planKakaoStatus('translated', v, ['d1', 'd2'], '2')).toEqual({ 'd1:L': '번역완료', 'd1:Q': '번역완료', 'd2:L': '번역완료' })
+    // 이수림(1) = H 담당 — H 가 진행중이면 H 만
+    expect(planKakaoStatus('translated', v, ['d1'], '1')).toEqual({ 'd1:H': '번역완료' })
+    // 납품완료: 누구 열이든 착수·진행중·번역완료만 — 컨펌·취소·빈 칸은 그대로
+    expect(planKakaoStatus('delivered', v, ['d1'], '2')).toEqual({ 'd1:H': '납품완료', 'd1:I': '납품완료', 'd1:L': '납품완료', 'd1:Q': '납품완료', 'd1:R': '납품완료' })
+    expect(planKakaoStatus('delivered', v, ['h1'], '2')).toEqual({})
+  })
+  it('인계 열쇠 → 칸 열쇠', () => {
+    expect(cellKeyOfHandover('d1|L')).toBe('d1:L')
+  })
   it('reads hours', () => {
     expect([hourText('18'), hourText('9:30'), hourText('24'), hourText('오전')]).toEqual(['18:00', '09:30', '23:59', ''])
   })
 })
 
 describe('카카오 시트 칸', () => {
+  it('A 열(인계 단추)은 없다 — 저장된 열 순서에 남아 있어도 뺀다', () => {
+    expect(KAKAO_COLS).not.toContain('A')
+    expect(normalizeKakaoCols(['A', 'C', 'B'])).not.toContain('A')
+    expect(normalizeKakaoCols(['A', 'C', 'B']).slice(0, 2)).toEqual(['C', 'B'])
+  })
+  it('1행 B~E 를 합쳐 왼쪽에 단추 셋 (월별 라벨링·완료 업무 숨김·인계 받기)', () => {
+    const rows = buildKakaoGrid({ mayEdit: true, values: {}, staff, handovers: {}, year: 2026 })
+    const b = rows[0]!.cells.B!
+    expect(b.colspan).toBe(4)
+    expect(b.base?.align).toBe('left')
+    expect(b.buttons?.map((x) => x.label)).toEqual(['월별 라벨링', '완료 업무 숨김', '인계 받기'])
+    expect(rows[0]!.cells.A).toBeUndefined()
+  })
+
   it('keeps the full date behind mm/dd and the PM id behind the name', () => {
     const r = fixKakaoEdits(
       [

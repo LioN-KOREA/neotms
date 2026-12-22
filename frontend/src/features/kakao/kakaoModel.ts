@@ -37,10 +37,9 @@ export const KAKAO_LANGS: readonly { col: string; head: string; lang: string }[]
 ]
 const LANG_COLS = new Set(KAKAO_LANGS.map((l) => l.col))
 
-export const KAKAO_COLS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', ...KAKAO_LANGS.map((l) => l.col), 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD', 'AE']
+export const KAKAO_COLS = ['B', 'C', 'D', 'E', 'F', 'G', ...KAKAO_LANGS.map((l) => l.col), 'X', 'Y', 'Z', 'AA', 'AB', 'AC', 'AD', 'AE']
 const TAIL: Record<string, string> = { X: '분량(단어수)', Y: '분량(자수)', Z: '납기일', AA: '시간', AB: '비고', AC: '경로', AD: '아지트', AE: '구글닥스' }
 export const KAKAO_LABELS: Record<string, string> = {
-  A: '인계',
   B: '날짜',
   C: '아지트',
   D: '담당자',
@@ -51,7 +50,7 @@ export const KAKAO_LABELS: Record<string, string> = {
   ...TAIL,
 }
 export const KAKAO_WIDTH: Record<string, number> = {
-  A: 110, B: 64, C: 70, D: 90, E: 240, F: 60, G: 110,
+  B: 64, C: 70, D: 90, E: 240, F: 60, G: 110,
   ...Object.fromEntries(KAKAO_LANGS.map((l) => [l.col, 88])),
   X: 90, Y: 90, Z: 64, AA: 64, AB: 200, AC: 200, AD: 90, AE: 140,
 }
@@ -66,6 +65,10 @@ export const STATUS_COLORS: Record<string, PmStyle> = {
   취소: { bg: '#E6E6E6', fg: '#000000' },
 }
 export const KAKAO_STATUSES = Object.keys(STATUS_COLORS)
+export const START_STATUS = '착수'
+export const WORKING_STATUS = '진행중'
+export const TRANSLATED_STATUS = '번역완료'
+export const DELIVERED_STATUS = '납품완료'
 /** 1행 PM 칸 색 — 보내 주신 엑셀의 사람 색. */
 const PM_COLORS: Record<string, string> = {
   이수림: '#FFFFBF',
@@ -91,7 +94,8 @@ export const HIDE_DONE_KEY = 'h1:_hidedone'
 export const handoverKey = (rowId: string, col: string) => `${rowId}|${col}`
 
 export function normalizeKakaoCols(order?: readonly string[]): string[] {
-  const list = (order ?? []).filter((c, i, a) => a.indexOf(c) === i)
+  // 옛 A 열(인계 단추)은 없앴다 (팀장님 2026-12-22) — 저장된 열 순서에 남아 있어도 뺀다.
+  const list = (order ?? []).filter((c, i, a) => c !== 'A' && a.indexOf(c) === i)
   return [...list, ...KAKAO_COLS.filter((c) => !list.includes(c))]
 }
 
@@ -110,7 +114,7 @@ export function rowSig(values: Readonly<Record<string, string>>, rowId: string):
   return ['B', 'D', 'E'].map((c) => (values[`${rowId}:${c}`] ?? '').trim()).join('\u0001').slice(0, 300)
 }
 
-const lineIds = (values: Readonly<Record<string, string>>): string[] => {
+export const lineIds = (values: Readonly<Record<string, string>>): string[] => {
   const out = new Set<string>()
   for (const [k, v] of Object.entries(values)) {
     const m = /^([^:]+):([A-Z]{1,2})$/.exec(k)
@@ -149,9 +153,19 @@ export function buildKakaoGrid(input: {
 
   const top = empty()
   for (const c of cols) top[c] = { ...top[c]!, base: CENTER }
-  top.A = { text: '', editable: false, base: CENTER, button: { action: 'month', label: month ? '월별 해제' : '월별 라벨링', only: true } }
   const hideDone = values[HIDE_DONE_KEY] === '1'
-  top.B = { text: '', editable: false, base: CENTER, colspan: 2, button: { action: 'done', label: hideDone ? '완료 업무 표시' : '완료 업무 숨김', only: true } }
+  // 날짜~내용(B~E) 1행을 합쳐 왼쪽부터 단추 셋 (팀장님 2026-12-22).
+  top.B = {
+    text: '',
+    editable: false,
+    base: { align: 'left' },
+    colspan: 4,
+    buttons: [
+      { action: 'month', label: month ? '월별 해제' : '월별 라벨링' },
+      { action: 'done', label: hideDone ? '완료 업무 표시' : '완료 업무 숨김' },
+      { action: 'take', label: '인계 받기' },
+    ],
+  }
   const names = input.staff.map((s) => s.name)
   for (const l of KAKAO_LANGS) top[l.col] = { ...top[l.col]!, base: CENTER, choices: names, caretEdge: true }
   rows.push({ id: 'h1', kind: 'head', fmtRow: 'h1', cells: top })
@@ -167,7 +181,6 @@ export function buildKakaoGrid(input: {
   const count = Math.max(KAKAO_MIN_ROWS, last + 20)
   const lineCells = () => {
     const c = empty()
-    c.A = { text: '', editable: false, base: CENTER }
     c.B!.base = CENTER
     c.C = { ...c.C!, base: CENTER, choices: Object.keys(AGIT_COLORS), caretEdge: true }
     c.F!.base = CENTER
@@ -214,17 +227,12 @@ export function buildKakaoGrid(input: {
       const cell = cells[c]
       if (cell?.text && !normalizeDay(cell.text, input.year)) cell.bad = true
     }
-    // 인계 칸 — 적은 줄에만 [인계] 단추와 상태.
-    const filled = cols.some((c) => c !== 'A' && !!cells[c]?.text)
-    if (filled) {
-      const sig = rowSig(values, r.id)
-      const mine = KAKAO_LANGS.flatMap((l) => {
-        const h = input.handovers?.[handoverKey(r.id, l.col)]
-        return h && h.sig === sig ? [h] : []
-      })
-      const n = (s: KakaoHandoverState['status']) => mine.filter((h) => h.status === s).length
-      const text = [n('pending') ? `대기 ${String(n('pending'))}` : '', n('accepted') ? `수락 ${String(n('accepted'))}` : '', n('rejected') ? `거절 ${String(n('rejected'))}` : ''].filter(Boolean).join(' ')
-      cells.A = { ...cells.A!, text, button: { action: 'handover', label: '인계' }, ...(mine.length > 0 ? { tip: mine.map((h) => `${h.toName}: ${h.status === 'pending' ? '대기' : h.status === 'accepted' ? '수락' : '거절'}`).join(', ') } : {}) }
+    // 인계 상태 — 언어 칸에 마우스를 올리면 누구에게 어떻게 됐는지 (A 열을 없앴다, 팀장님 2026-12-22).
+    const sig = rowSig(values, r.id)
+    for (const l of KAKAO_LANGS) {
+      const h = input.handovers?.[handoverKey(r.id, l.col)]
+      const cell = cells[l.col]
+      if (h && h.sig === sig && cell) cell.tip = `${h.toName}: ${h.status === 'pending' ? '대기' : h.status === 'accepted' ? '수락' : '거절'}`
     }
   }
 
@@ -309,7 +317,12 @@ export function expandKakaoRow(input: {
   staff: readonly KakaoStaff[]
   handovers?: Readonly<Record<string, KakaoHandoverState>>
   today: string
-}): { items: KakaoSendItem[]; noPm: string[]; already: string[] } {
+  /**
+   * '내 업무 인계'·[인계 받기] (팀장님 2026-12-22) — 1행 PM 에게 보내는 대신 `me` 가 직접 가져간다.
+   * 1행에 내 이름이 적힌 언어 열만 되고, 그 밖의 열은 `notMine` 으로 돌려준다. `cols` 가 있으면 그 언어 열만 본다.
+   */
+  take?: { me: string; cols?: readonly string[] }
+}): { items: KakaoSendItem[]; noPm: string[]; already: string[]; notMine: string[] } {
   const { values, rowId } = input
   const v = (c: string) => (values[`${rowId}:${c}`] ?? '').trim()
   const year = Number(input.today.slice(0, 4))
@@ -318,11 +331,20 @@ export function expandKakaoRow(input: {
   const items: KakaoSendItem[] = []
   const noPm: string[] = []
   const already: string[] = []
+  const notMine: string[] = []
   const counted = new Set<string>()
   for (const l of KAKAO_LANGS) {
+    if (input.take?.cols && !input.take.cols.includes(l.col)) continue
     const status = v(l.col)
     if (!status || status === '취소') continue
-    const to = values[pmKey(l.col)] ?? ''
+    // 인계 받기는 '착수' 칸만 (팀장님 2026-12-22) — 받으면 화면이 '진행중' 으로 바꾼다.
+    if (input.take && status !== START_STATUS) continue
+    const owner = values[pmKey(l.col)] ?? ''
+    if (input.take && owner !== input.take.me) {
+      notMine.push(l.head)
+      continue
+    }
+    const to = input.take ? input.take.me : owner
     if (!to || !input.staff.some((s) => s.id === to)) {
       noPm.push(l.head)
       continue
@@ -349,7 +371,7 @@ export function expandKakaoRow(input: {
     counted.add(to)
     items.push({ key, to, sig, lang: l.head, values: Object.fromEntries(Object.entries(out).filter(([, x]) => x !== '')) })
   }
-  return { items, noPm, already }
+  return { items, noPm, already, notMine }
 }
 
 export function kakaoSpec(data: { staff: readonly KakaoStaff[]; handovers: Readonly<Record<string, KakaoHandoverState>>; year: number }): DashSheetSpec {
@@ -360,7 +382,7 @@ export function kakaoSpec(data: { staff: readonly KakaoStaff[]; handovers: Reado
     xlsxTitle: KAKAO_NAME,
     teamLabel: KAKAO_NAME,
     xlsxSheetName: KAKAO_NAME,
-    defaultFreezeCols: 5,
+    defaultFreezeCols: 4,
     defaultFreezeRows: 2,
     width: KAKAO_WIDTH,
     isBaseCol: (c) => KAKAO_COLS.includes(c),
@@ -368,4 +390,40 @@ export function kakaoSpec(data: { staff: readonly KakaoStaff[]; handovers: Reado
     build: (o) => buildKakaoGrid({ ...o, staff: data.staff, handovers: data.handovers, year: data.year }),
     fixEdits: (edits) => fixKakaoEdits(edits, data.staff, data.year),
   }
+}
+
+/**
+ * 줄(3행부터) 우클릭 메뉴 (팀장님 2026-12-22) — 칸 하나든 여러 칸·여러 줄이든 고른 줄에 적용된다.
+ * 머리 줄(1·2행)에는 없다.
+ */
+export const kakaoRowMenu = (rowId: string, _values: Readonly<Record<string, string>>, _col: string): { label: string; action: string }[] =>
+  rowId.startsWith('h')
+    ? []
+    : [
+        { label: '인계 받기', action: 'take-mine' },
+        { label: '번역완료 처리', action: 'translated' },
+        { label: '납품완료 처리', action: 'delivered' },
+      ]
+
+/** '<줄>|<열>' 인계 열쇠 → 칸 값 열쇠 '<줄>:<열>'. */
+export const cellKeyOfHandover = (key: string): string => key.replace('|', ':')
+
+/**
+ * 줄 우클릭 상태 처리 (팀장님 2026-12-22) — 바꿀 칸(칸 값 열쇠 → 새 상태).
+ * - translated: 내 이름이 1행에 적힌 언어 열 중 '진행중' 인 칸 → '번역완료'
+ * - delivered: 그 줄의 모든 언어 열 중 '착수'·'진행중'·'번역완료' 인 칸 → '납품완료' (빈 칸·취소·컨펌은 그대로)
+ */
+export function planKakaoStatus(kind: 'translated' | 'delivered', values: Readonly<Record<string, string>>, rowIds: readonly string[], me: string): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const rowId of rowIds) {
+    if (rowId.startsWith('h')) continue
+    for (const l of KAKAO_LANGS) {
+      const key = `${rowId}:${l.col}`
+      const now = (values[key] ?? '').trim()
+      if (kind === 'translated') {
+        if (now === WORKING_STATUS && values[pmKey(l.col)] === me) out[key] = TRANSLATED_STATUS
+      } else if (now === START_STATUS || now === WORKING_STATUS || now === TRANSLATED_STATUS) out[key] = DELIVERED_STATUS
+    }
+  }
+  return out
 }

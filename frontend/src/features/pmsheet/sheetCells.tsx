@@ -109,6 +109,8 @@ export interface SheetCell extends Cell {
   buttonOnly?: boolean
   /** 글자는 못 고치는 칸에도 ▾ 를 보인다 (IMC 시트 진행 상태 — 목록으로만 바꾼다). */
   caretAlways?: boolean
+  /** 같은 칸의 단추를 더 — onOpen 단추 오른쪽에 나란히 (카카오 1행 [월별 라벨링] [완료 업무 숨김] [인계 받기], 팀장님 2026-12-22). */
+  moreButtons?: { label: string; onClick: () => void }[]
   /** ▾ 를 칸 오른쪽 끝에 띄워 둔다 — 글자는 칸 가운데 그대로 (카카오 시트 언어 열, 팀장님 2026-12-22). */
   caretEdge?: boolean
 }
@@ -349,6 +351,20 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
               {cell.openLabel ?? '변경'}
             </button>
           ) : null}
+          {cell.moreButtons?.map((b) => (
+            <button
+              key={b.label}
+              type="button"
+              className={css.pickBtn}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                b.onClick()
+              }}
+            >
+              {b.label}
+            </button>
+          ))}
           {cell.onCalendar && !cell.nonEditable ? (
             <button
               type="button"

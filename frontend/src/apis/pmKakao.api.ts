@@ -18,6 +18,8 @@ export interface PmKakaoView {
   updatedByName: string | null
   staff: KakaoStaff[]
   handovers: Record<string, KakaoHandoverState>
+  /** 지금 보는 사람의 직원 id — '내 업무 인계'·[인계 받기] 가 내 언어 열을 가린다 (2026-12-22). */
+  me: string
 }
 
 export interface KakaoInboxItem {

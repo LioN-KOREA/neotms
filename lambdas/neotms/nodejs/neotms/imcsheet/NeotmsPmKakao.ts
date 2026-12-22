@@ -107,6 +107,8 @@ export type KakaoView = {
   updatedByName: string | null;
   staff: Staff[];
   handovers: Record<string, { status: KakaoHandover["status"]; toName: string; sig: string }>;
+  /** 지금 보는 사람의 직원 id (팀장님 2026-12-22 — '내 업무 인계'). */
+  me: string;
 };
 
 /* GET /api/v0/pm-kakao */
@@ -122,6 +124,7 @@ export async function readKakao(caller: NeotmsCaller, _request: RequestData, tod
       updatedAt: format.data.updatedAt,
       updatedByName: format.data.updatedByName,
       staff: staff.data,
+      me: caller.staffId ?? "",
       handovers: Object.fromEntries(Object.entries(handovers.data).map(([k, h]) => [k, { status: h.status, toName: h.toName, sig: h.sig }])),
     });
   });

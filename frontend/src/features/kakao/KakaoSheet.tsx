@@ -2,17 +2,17 @@
  * PM 공용시트 "카카오" (팀장님 2026-12-16) — PM 모두가 함께 쓰는 시트 한 장.
  *
  * 시트 엔진은 대시보드와 같은 ImcDashGrid (실행취소·서식·열 숨기기·엑셀 받기·셀 수정 기록), 칸 배치는 kakaoModel.ts.
- * 여기서는 단추 셋: A1 [월별 라벨링], B1 [완료 업무 숨김/표시], 인계 열 [인계].
+ * 여기서는 1행(B~E 합친 칸)의 단추 셋 [월별 라벨링] [완료 업무 숨김] [인계 받기] 와, 3행부터 줄 우클릭 '인계 받기'·'번역완료 처리'·'납품완료 처리'.
+ * 인계는 누른 사람 본인의 인계 탭으로만 간다 — 1행에 내 이름이 적힌 언어 열의 '착수' 칸만, 받으면 '진행중' (팀장님 2026-12-22).
  */
 import { useMemo, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { pmKakaoKeys, sendKakaoHandovers, usePmKakao } from '@/apis/pmKakao.api'
 import { todayKst } from '@/shared/utils/format'
-import { askConfirm } from '@/shared/ui/dialogs'
 import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import ui from '@/shared/ui/ui.module.css'
 import { ImcDashGrid, type DashCellAction, type DashGridApi } from '@/features/imcdash/ImcDashGrid'
-import { expandKakaoRow, HIDE_DONE_KEY, kakaoSpec, MONTH_KEY } from './kakaoModel'
+import { cellKeyOfHandover, DELIVERED_STATUS, expandKakaoRow, HIDE_DONE_KEY, KAKAO_LANGS, kakaoRowMenu, kakaoSpec, lineIds, MONTH_KEY, planKakaoStatus, pmKey, TRANSLATED_STATUS, WORKING_STATUS } from './kakaoModel'
 
 export function KakaoSheet() {
   const q = usePmKakao()
@@ -27,34 +27,57 @@ export function KakaoSheet() {
   if (q.error) return <ErrorNotice error={q.error} sticky />
   if (!data || !spec) return <p className={ui.hint} style={{ padding: 12 }}>불러오는 중…</p>
 
-  const handover = async (act: DashCellAction) => {
+  /**
+   * 내 인계 탭으로 가져오기 — '착수' 칸만, 가져오면 그 칸을 '진행중' 으로 (팀장님 2026-12-22).
+   * `cells` 가 있으면 우클릭 '인계 받기'(고른 줄·칸), 없으면 [인계 받기] 단추(모든 줄).
+   * 고른 칸 중 언어 칸이 있으면 그 칸만, 없으면(줄 번호·다른 열) 그 줄의 내 언어 열 전부.
+   */
+  const take = async (act: DashCellAction, cells: { rowId: string; col: string }[] | null) => {
     if (busy.current) return
     busy.current = true
     try {
-      const { items, noPm, already } = expandKakaoRow({ values: act.values, rowId: act.rowId, staff: data.staff, handovers: data.handovers, today: todayKst() })
-      const nameOf = (id: string) => data.staff.find((s) => s.id === id)?.name ?? id
-      const skipped = [
-        noPm.length > 0 ? `1행에 PM 이 없어 빠지는 언어: ${noPm.join(', ')}` : '',
-        already.length > 0 ? `이미 인계한 언어: ${already.join(', ')}` : '',
-      ].filter(Boolean)
-      if (items.length === 0) {
-        setNotice(skipped[0] ?? '인계할 언어가 없습니다 — 언어 칸에 상태를 적어 주세요 (취소 제외).')
+      const me = data.me
+      const mine = KAKAO_LANGS.filter((l) => act.values[pmKey(l.col)] === me).map((l) => l.col)
+      const langCols = new Set<string>(KAKAO_LANGS.map((l) => l.col))
+      const byRow = new Map<string, string[]>()
+      if (cells) {
+        for (const c of cells) {
+          if (c.rowId.startsWith('h')) continue
+          const has = byRow.get(c.rowId) ?? []
+          byRow.set(c.rowId, langCols.has(c.col) ? [...has, c.col] : has)
+        }
+        // 언어 칸을 하나도 안 골랐거나 줄 전체를 골랐으면 그 줄의 내 언어 열 전부 (다른 사람 칸을 '뺐다' 고 안내하지 않는다).
+        for (const [rowId, cols] of byRow) if (cols.length === 0 || cols.length >= langCols.size) byRow.set(rowId, mine)
+        if (byRow.size === 0) return
+      } else {
+        for (const rowId of lineIds(act.values)) byRow.set(rowId, mine)
+      }
+      if (mine.length === 0) {
+        setNotice('1행에 내 이름이 적힌 언어 열이 없습니다.')
         return
       }
-      const byPm = new Map<string, string[]>()
-      for (const i of items) byPm.set(i.to, [...(byPm.get(i.to) ?? []), i.lang])
-      const ok = await askConfirm({
-        title: '카카오 인계',
-        message: `${String(byPm.size)}명에게 ${String(items.length)}건을 인계할까요?`,
-        detail: [...[...byPm].map(([to, langs]) => `${nameOf(to)} — ${langs.join(', ')}`), ...skipped].join('\n'),
-        confirmLabel: '인계',
-      })
-      if (!ok) return
+      const rowIds = [...byRow.keys()].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+      const items = []
+      let already = 0
+      let notMine = 0
+      for (const rowId of rowIds) {
+        const r = expandKakaoRow({ values: act.values, rowId, staff: data.staff, handovers: data.handovers, today: todayKst(), take: { me, cols: byRow.get(rowId) } })
+        items.push(...r.items)
+        already += r.already.length
+        notMine += r.notMine.length
+      }
+      const skipped = [already > 0 ? `이미 인계한 ${String(already)}건` : '', notMine > 0 ? `내 이름의 언어 열이 아닌 ${String(notMine)}건` : ''].filter(Boolean).join(', ')
+      if (items.length === 0) {
+        setNotice(skipped ? `가져올 건이 없습니다 — ${skipped}은(는) 뺐습니다.` : "가져올 건이 없습니다 — 내 언어 열에 '착수' 상태인 칸이 없습니다.")
+        return
+      }
       const done = await sendKakaoHandovers(items)
+      // 가져온 칸은 진행중으로 — 한 번에 실행취소 된다.
+      api.current?.writeKeys('인계 받기', Object.fromEntries(items.map((i) => [cellKeyOfHandover(i.key), WORKING_STATUS])))
       await qc.invalidateQueries({ queryKey: pmKakaoKeys.view })
       void qc.invalidateQueries({ queryKey: pmKakaoKeys.inbox })
       void qc.invalidateQueries({ queryKey: ['me', 'badges'] })
-      setNotice(`${String(done.sent)}건을 인계했습니다.${done.skipped > 0 ? ` (이미 인계된 ${String(done.skipped)}건은 뺐습니다)` : ''}`)
+      setNotice(`${String(done.sent)}건을 내 인계 탭에 넣고 '진행중' 으로 바꿨습니다.${skipped ? ` (${skipped}은(는) 뺐습니다)` : ''}`)
     } catch (err) {
       setError(err)
     } finally {
@@ -62,17 +85,33 @@ export function KakaoSheet() {
     }
   }
 
+  /** 줄 우클릭 '번역완료 처리'·'납품완료 처리' — 고른 줄들에 적용, 한 번에 실행취소. */
+  const setStatus = (act: DashCellAction, kind: 'translated' | 'delivered') => {
+    const rowIds = [...new Set((act.cells ?? [{ rowId: act.rowId, col: act.col }]).map((c) => c.rowId))].filter((id) => !id.startsWith('h'))
+    const changes = planKakaoStatus(kind, act.values, rowIds, data.me)
+    const n = Object.keys(changes).length
+    if (n === 0) {
+      setNotice(kind === 'translated' ? "고른 줄에 내 언어 열의 '진행중' 칸이 없습니다." : "고른 줄에 '착수'·'진행중'·'번역완료' 칸이 없습니다.")
+      return
+    }
+    const label = kind === 'translated' ? '번역완료 처리' : '납품완료 처리'
+    api.current?.writeKeys(label, changes)
+    setNotice(`${String(rowIds.length)}줄의 ${String(n)}칸을 '${kind === 'translated' ? TRANSLATED_STATUS : DELIVERED_STATUS}' 로 바꿨습니다.`)
+  }
+
   const onAction = (act: DashCellAction) => {
     if (act.action === 'month') api.current?.writeKeys('월별 라벨링', { [MONTH_KEY]: act.values[MONTH_KEY] === '1' ? '' : '1' })
     else if (act.action === 'done') api.current?.writeKeys('완료 업무 숨김', { [HIDE_DONE_KEY]: act.values[HIDE_DONE_KEY] === '1' ? '' : '1' })
-    else if (act.action === 'handover') void handover(act)
+    else if (act.action === 'take') void take(act, null)
+    else if (act.action === 'take-mine') void take(act, act.cells ?? [{ rowId: act.rowId, col: act.col }])
+    else if (act.action === 'translated' || act.action === 'delivered') setStatus(act, act.action)
   }
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', flex: '1 1 auto', minHeight: 0 }}>
       {notice ? <SuccessNotice onDone={() => setNotice(null)}>{notice}</SuccessNotice> : null}
       {error ? <ErrorNotice error={error} onDone={() => setError(null)} /> : null}
-      <ImcDashGrid data={data} dataUpdatedAt={q.dataUpdatedAt} incl={false} spec={spec} apiRef={api} onCellAction={onAction} />
+      <ImcDashGrid data={data} dataUpdatedAt={q.dataUpdatedAt} incl={false} spec={spec} apiRef={api} onCellAction={onAction} rowMenuItems={kakaoRowMenu} />
     </div>
   )
 }
