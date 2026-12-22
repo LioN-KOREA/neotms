@@ -169,6 +169,7 @@ import { ARCHIVE_LABEL_KEY, labelCell } from './archiveLabel'
 import { hiddenGaps } from '@/shared/sheetHide'
 import { applyRowHide } from '@/shared/sheetHideRows'
 import { applyMerges, mergeOfSelection, readMerge } from '@/shared/sheetMerge'
+import { forwardHeaderContextMenu } from '@/shared/sheetHeaderMenu'
 import { finalRowHeight, MIN_ROW_PX, resizeColTargets, resizeTargets, visualLines } from '@/shared/sheetRowHeight'
 import type { PmLabelRule } from '@/apis/pmsheet.types'
 import { XlsxDownloadButton } from './XlsxDownloadButton'
@@ -3862,6 +3863,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       <div
         className={css.gridWrap}
         ref={gridBox}
+        onContextMenuCapture={forwardHeaderContextMenu}
         onPointerDownCapture={insertFormulaRef}
         onMouseDownCapture={insertFormulaRef}
         onClick={(e) => {

@@ -111,6 +111,7 @@ import { hiddenGaps } from '@/shared/sheetHide'
 import { readHiddenRowIds } from '@/shared/hiddenRowStore'
 import { applyRowHide } from '@/shared/sheetHideRows'
 import { applyMerges, mergeOfSelection, readMerge } from '@/shared/sheetMerge'
+import { forwardHeaderContextMenu } from '@/shared/sheetHeaderMenu'
 import { finalRowHeight, MIN_ROW_PX, resizeColTargets, resizeTargets, visualLines } from '@/shared/sheetRowHeight'
 
 const RH = 'RH'
@@ -2594,6 +2595,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       <div
         ref={gridBox}
         className={`${pm.gridWrap} ${pm.edgeBtns}`}
+        onContextMenuCapture={forwardHeaderContextMenu}
         style={{ ['--pm-zoom' as string]: String(z), flex: '1 1 0', minHeight: 0, maxHeight: 'none' } as CSSProperties}
         onPointerDownCapture={insertFormulaRef}
         onMouseDownCapture={insertFormulaRef}
