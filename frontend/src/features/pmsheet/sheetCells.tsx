@@ -26,6 +26,9 @@ import { GhostInput } from './GhostInput'
 import { CalendarGlyph } from '@/shared/ui/DateField'
 import { PersonEditor } from './PersonEditor'
 import css from './PmSheet.module.css'
+import { cellLink, type FoundLink } from '@/shared/sheetLink'
+import { attachRefPicker } from './refPicker'
+import { hideNoteHover, openLinkCard, rememberCell, showNoteHover } from './sheetPopups'
 import { HeaderName } from './HeaderName'
 
 export interface SheetCell extends Cell {
@@ -38,6 +41,19 @@ export interface SheetCell extends Cell {
   href?: string
   internal?: boolean
   onNavigate?: (href: string) => void
+  /** 칸 서식에 저장된 링크 값 (sheetLink.ts) — 없으면 글 속의 주소에 자동으로 걸린다. */
+  linkStored?: string | null
+  linkText?: string | null
+  /** 'docs.google.com/…' 처럼 http 없는 주소도 링크 (카카오 아지트·구글닥스). */
+  looseLink?: boolean
+  /** 링크 카드의 수정·제거 — 고칠 수 있는 칸만. */
+  onLinkEdit?: () => void
+  onLinkRemove?: (url: string) => void
+  /** 수식을 치며 이 칸을 눌렀을 때 들어갈 주소 (주소창과 같은 것). */
+  addr?: string
+  addrA1?: string
+  /** 화면 순서와 계산 순서가 달라 범위 대신 낱개 주소로 넣는 화면. */
+  addrList?: boolean
   /** 칸 메모 — 있으면 오른쪽 위에 빨간 삼각형. */
   note?: string
   tooltip?: string
@@ -98,6 +114,8 @@ export interface SheetCell extends Cell {
   multiline?: boolean
   /** 입력기에서 목록으로 고른 번역가 id (고친 결과에 실려 시트로 간다). */
   pickedId?: string | null
+  /** 글자를 쳐서 편집을 시작함 (번역가 칸이 처음부터 그 글자로 찾게). */
+  typedStart?: boolean
   /**
    * 직접 입력 + 자동완성 (IMC 시트 소분류, 팀장님 2026-12-08): 치는 글과 앞부분이 맞는 항목이 있으면 나머지를 회색으로
    * 보이고, Tab 을 누르면 그 글로 채운다.
@@ -123,6 +141,31 @@ export interface SheetCell extends Cell {
 let quickDown: { x: number; y: number; n: number } | null = null
 
 let datalistSeq = 0
+
+/** 링크 글자를 누른 자리 — 끌지 않고 한 번 누른 것만 카드를 연다. */
+let linkDown: { x: number; y: number } | null = null
+
+/** 그 칸의 링크 — 화면이 만든 링크(href)는 글 전체. */
+const linkOfCell = (cell: SheetCell): FoundLink | null =>
+  cell.buttonOnly ? null : cell.href ? { url: cell.href, start: 0, end: cell.text.length } : cellLink(cell.text, cell.linkStored, cell.looseLink, cell.linkText)
+
+function linked(cell: SheetCell, link: FoundLink | null) {
+  if (!link || !cell.text) return cell.text
+  return (
+    <>
+      {cell.text.slice(0, link.start)}
+      <span className={css.sheetLink} data-link="1">
+        {cell.text.slice(link.start, link.end)}
+      </span>
+      {cell.text.slice(link.end)}
+    </>
+  )
+}
+
+function openCellLink(cell: SheetCell, link: FoundLink, box: Element) {
+  const nav = cell.href && cell.internal && cell.onNavigate ? () => cell.onNavigate!(cell.href!) : undefined
+  openLinkCard({ url: link.url, onNavigate: nav, onEdit: cell.href ? undefined : cell.onLinkEdit, onRemove: !cell.href && cell.onLinkRemove ? () => cell.onLinkRemove!(link.url) : undefined }, box.getBoundingClientRect())
+}
 
 /**
  * 입력기를 닫은 뒤 시트(숨은 칸)로 포커스를 돌려 놓는다 (2026-11-26). 번역가 입력기를 닫으면 포커스가
@@ -163,7 +206,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
     if (!ctrl && !alt && isAlphaNumericKey(keyCode) && !(shift && keyCode === keyCodes.SPACE) && !cell.choices) {
       // 글자를 치면 그 글자로 새로 쓰기 시작 — 엑셀과 같다.
       const char = getCharFromKey(key ?? '', shift, capsLock)
-      return { cell: this.getCompatibleCell({ ...cell, text: char, raw: char }), enableEditMode: true }
+      return { cell: this.getCompatibleCell({ ...cell, text: char, raw: char, typedStart: true }), enableEditMode: true }
     }
     if (keyCode === keyCodes.DELETE || keyCode === keyCodes.BACKSPACE) {
       return { cell: this.getCompatibleCell({ ...cell, text: '', raw: '' }), enableEditMode: false }
@@ -173,7 +216,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
 
   handleCompositionEnd(cell: Compatible<SheetCell>, eventData: string) {
     // 한글 입력(IME) — 조합이 끝난 글자로 편집을 시작한다.
-    return { cell: this.getCompatibleCell({ ...cell, text: eventData, raw: eventData }), enableEditMode: !cell.nonEditable }
+    return { cell: this.getCompatibleCell({ ...cell, text: eventData, raw: eventData, typedStart: true }), enableEditMode: !cell.nonEditable }
   }
 
   getClassName(cell: Compatible<SheetCell>): string {
@@ -186,23 +229,8 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
     onCellChanged: (cell: Compatible<SheetCell>, commit: boolean) => void,
   ) {
     if (!isInEditMode) {
-      const body = cell.buttonOnly ? null : cell.href ? (
-        <a
-          className={css.cellLink}
-          href={cell.href}
-          target={cell.internal ? undefined : '_blank'}
-          rel={cell.internal ? undefined : 'noreferrer'}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            if (cell.internal && cell.onNavigate) {
-              e.preventDefault()
-              cell.onNavigate(cell.href!)
-            }
-          }}
-        >
-          {cell.text}
-        </a>
-      ) : (
+      const link = linkOfCell(cell)
+      const body = cell.buttonOnly ? null : (
         <span
           className={`${css.cellText} ${cell.badge ? css.cellTextFit : ''}`}
           style={
@@ -239,7 +267,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           ) : null}
           {cell.prepay && cell.prepay.codes.length > 0
             ? null
-            : cell.text || (cell.placeholder && !cell.prepay?.codes.length ? <i className={css.placeholder}>{cell.placeholder}</i> : '')}
+            : (cell.text ? linked(cell, link) : null) || (cell.placeholder && !cell.prepay?.codes.length ? <i className={css.placeholder}>{cell.placeholder}</i> : '')}
           {cell.extra ? <span style={{ color: '#1a73e8' }}>{cell.text ? ' ' : ''}{cell.extra}</span> : null}
           {cell.muted ? <span style={{ color: '#9aa0a6' }}>{cell.text ? ' ' : ''}{cell.muted}</span> : null}
         </span>
@@ -248,12 +276,18 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
         <div
           className={css.cellInner}
           style={cell.inner}
-          title={cell.tooltip ?? cell.note}
+          title={cell.tooltip}
+          data-addr={cell.addr} data-a1={cell.addrA1}
+          data-addr-list={cell.addrList ? '' : undefined}
+          onMouseEnter={cell.note ? (e) => showNoteHover(cell.note!, e.currentTarget.getBoundingClientRect()) : undefined}
+          onMouseLeave={cell.note ? hideNoteHover : undefined}
           onContextMenu={
             cell.onMenu
               ? (e) => {
                   e.preventDefault()
                   e.stopPropagation()
+                  rememberCell(e.currentTarget)
+                  hideNoteHover()
                   cell.onMenu?.(e.clientX, e.clientY)
                 }
               : undefined
@@ -262,20 +296,29 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           // 누를 때 ReactGrid 가 칸을 다시 그려 안쪽 요소가 바뀌면 브라우저가 click 을 보내지 않으므로(사람 손으로 누를 때만
           // 겪는 일: 첫 클릭에 목록이 안 뜨고 더블클릭해야 했다), click 대신 누른 자리와 뗀 자리로 판단한다.
           // 끌어서 범위를 고른 것(4px 넘게 움직임)과 더블클릭(두 번째 누름)에는 열지 않는다 — 더블클릭은 직접 입력.
-          onMouseDown={cell.onQuickPick ? (e) => void (quickDown = e.button === 0 ? { x: e.clientX, y: e.clientY, n: e.detail } : null) : undefined}
-          onMouseUp={
-            cell.onQuickPick
-              ? (e) => {
-                  const down = quickDown
-                  quickDown = null
-                  if (!down || e.button !== 0 || down.n > 1 || e.detail > 1) return
-                  if (Math.abs(e.clientX - down.x) > 4 || Math.abs(e.clientY - down.y) > 4) return
-                  const r = e.currentTarget.getBoundingClientRect()
-                  if (down.x < r.left || down.x > r.right || down.y < r.top || down.y > r.bottom) return
-                  cell.onQuickPick?.(r.left, r.bottom)
-                }
-              : undefined
-          }
+          onMouseDown={(e) => {
+            hideNoteHover()
+            linkDown = e.button === 0 && (e.target as Element).closest('[data-link]') ? { x: e.clientX, y: e.clientY } : null
+            if (cell.onQuickPick) quickDown = e.button === 0 ? { x: e.clientX, y: e.clientY, n: e.detail } : null
+          }}
+          onMouseUp={(e) => {
+            const at = linkDown
+            linkDown = null
+            // 링크 글자를 한 번 눌렀으면 카드 (바로 열지 않는다 — 구글 스프레드시트처럼).
+            if (link && at && e.button === 0 && e.detail <= 1 && Math.abs(e.clientX - at.x) <= 4 && Math.abs(e.clientY - at.y) <= 4) {
+              quickDown = null
+              openCellLink(cell, link, e.currentTarget)
+              return
+            }
+            if (!cell.onQuickPick) return
+            const down = quickDown
+            quickDown = null
+            if (!down || e.button !== 0 || down.n > 1 || e.detail > 1) return
+            if (Math.abs(e.clientX - down.x) > 4 || Math.abs(e.clientY - down.y) > 4) return
+            const r = e.currentTarget.getBoundingClientRect()
+            if (down.x < r.left || down.x > r.right || down.y < r.top || down.y > r.bottom) return
+            cell.onQuickPick?.(r.left, r.bottom)
+          }}
         >
           {cell.step ? (
             <button
@@ -442,6 +485,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           initial={initial}
           jobId={cell.person.jobId}
           which={cell.person.which}
+          typed={cell.typedStart}
           onCommit={(name, id) => {
             onCellChanged(this.getCompatibleCell({ ...cell, text: name, raw: name, pickedId: id }), true)
             refocusGrid()
@@ -484,9 +528,12 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
         <input
           className={cell.prefix ? `${css.cellInput} ${css.appendInput}` : css.cellInput}
           ref={(input) => {
-            if (input) {
+            // 처음 한 번만 — 다시 그릴 때마다 커서를 끝으로 보내면 수식 가운데에 칸을 넣을 수 없다.
+            if (input && !input.dataset.ready) {
+              input.dataset.ready = '1'
               input.focus()
               input.setSelectionRange(input.value.length, input.value.length)
+              attachRefPicker(input)
             }
           }}
           list={listId}

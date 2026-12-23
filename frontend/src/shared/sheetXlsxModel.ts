@@ -10,6 +10,7 @@
  *
  * 이 파일은 화면(DOM)·exceljs 를 가져오지 않는다 — jest 가 그대로 시험한다(상대 경로 import 만).
  */
+import { cellLink } from './sheetLink'
 
 /** 화면 px → 엑셀: 글자 px 숫자를 pt 로 쓰므로 폭·높이도 4/3 배. */
 export const XLSX_SCALE = 4 / 3
@@ -27,6 +28,9 @@ export interface XCellIn {
   note?: string
   href?: string
   internal?: boolean
+  linkStored?: string | null
+  linkText?: string | null
+  looseLink?: boolean
   wrap?: 'wrap' | 'clip' | null
   multiline?: boolean
   extra?: string
@@ -205,6 +209,10 @@ export function toXlsxCell(c: XCellIn | null | undefined, origin: string): XCell
   if (Object.keys(border).length > 0) out.border = border
   if (c?.note) out.note = c.note
   if (c?.href) out.link = c.internal || c.href.startsWith('/') ? `${origin.replace(/\/$/, '')}${c.href}` : c.href
+  else {
+    const found = c ? cellLink(typeof c.text === 'string' ? c.text : '', c.linkStored, c.looseLink, c.linkText) : null
+    if (found) out.link = found.url
+  }
   return out
 }
 

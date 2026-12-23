@@ -109,8 +109,10 @@ export function PoTranslatorPicker(props: {
   value: PickerOption | null
   onChange: (option: PickerOption | null) => void
   disabled?: boolean
+  /** 시트에 적은 이름을 한 명으로 정하지 못했을 때 — 찾기 칸에 그 이름을 채워 둔다. */
+  initialKeyword?: string
 }) {
-  const [keyword, setKeyword] = useState('')
+  const [keyword, setKeyword] = useState(props.initialKeyword ?? '')
   const q = useSettled(keyword.trim())
   const query = useTranslators({ limit: 20, q: q || undefined }, q.length > 0)
   const names = useCodeText()

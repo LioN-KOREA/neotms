@@ -16,7 +16,7 @@
  *   품의 진행은 PO 줄도 서식 칸. [등록] = 그 줄 값을 채운 MICE PO 등록창.
  */
 import { CopyMarquee } from '../pmsheet/CopyMarquee'
-import { useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router'
@@ -49,7 +49,7 @@ import {
   type ImcSheetSubtask,
 } from '@/apis/imcSheet.api'
 import type { ImcSheetJob } from '@/apis/imcSheet.types'
-import { askConfirm, askText, showAlert } from '@/shared/ui/dialogs'
+import { askConfirm, showAlert } from '@/shared/ui/dialogs'
 import { CalendarPopup } from '@/shared/ui/DateField'
 import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { formatMoney } from '@/shared/utils/money'
@@ -58,6 +58,8 @@ import { normalizeAmount, normalizeDay } from '@/features/payment/settlePaste'
 import { centsToText, DEDUCT_KINDS, isBlankSubtask, toCents, type DeductKind } from '@/features/imc/imc'
 import { ImcPoModal } from '@/features/imc/ImcPoModal'
 import { dayLabel, lineIso, withDay, type Line } from '@/features/imc/poGrid'
+import { cellLink, findUrl, boundLinkText } from '@/shared/sheetLink'
+import { closeSheetPopups, focusedCellAnchor, openLinkDialog, openNoteEditor } from '@/features/pmsheet/sheetPopups'
 import { SheetCellTemplate, SheetHeaderTemplate, type SheetCell, type SheetHeaderCell } from '@/features/pmsheet/sheetCells'
 import { FilterPopover, FormulaBar, Stepper } from '@/features/pmsheet/PmSheet'
 import { ColorPalette } from '@/features/pmsheet/ColorPalette'
@@ -1505,18 +1507,63 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       }
     })
   }
-  const editNote = async () => {
-    if (!mayEdit || !focus || !focusRow) return
-    const k = fmtKey(focusRow, focus.col)
-    const old = st?.cells[k]
-    const text = await askText({ title: '메모', message: `${colLetterOf(focus.col)}${String(rowNo.get(focus.rowId) ?? '')} 칸 메모 — 비우면 지웁니다.`, initial: old?.n ?? '', confirmLabel: '저장' })
-    if (text === null) return
-    act(text.trim() ? '메모' : '메모 지우기', (d) => {
-      const cur = d.cells[k]
-      const next = { ...(cur?.s ? { s: cur.s } : {}), ...(text.trim() ? { n: text.trim() } : {}), ...(cur?.v !== undefined ? { v: cur.v } : {}) }
-      if (Object.keys(next).length === 0) delete d.cells[k]
-      else d.cells[k] = next
+  /** 칸 서식의 한 값만 바꾼다 (메모·링크) — 값·다른 꾸밈은 그대로. */
+  const patchCell = (d: Draft, k: string, patch: { n?: string; link?: string | null; linkText?: string; v?: string }) => {
+    const cur = d.cells[k] ?? {}
+    const s: Record<string, string | number | boolean | null> = { ...(cur.s ?? {}) }
+    if (patch.link !== undefined) {
+      if (patch.link === null) delete s.link
+      else s.link = patch.link
+      if (patch.linkText === undefined) delete s.linkText
+      else s.linkText = patch.linkText
+    }
+    const n = patch.n !== undefined ? patch.n : cur.n
+    const v = patch.v !== undefined ? patch.v : cur.v
+    const next = { ...(Object.keys(s).length > 0 ? { s } : {}), ...(n ? { n } : {}), ...(v !== undefined && v !== '' ? { v } : {}) }
+    if (Object.keys(next).length === 0) delete d.cells[k]
+    else d.cells[k] = next
+  }
+  useEffect(() => closeSheetPopups, [])
+  const editNote = (at: { rowId: string; col: string } | null = focus, fromMenu = false) => {
+    const row = at ? rowById.get(at.rowId) : undefined
+    if (!mayEdit || !at || !row) return
+    // 대상 칸은 상자를 열 때 묶어 둔다 — 바깥을 눌러 저장할 때 고른 칸이 이미 달라져 있다.
+    const k = fmtKey(row, at.col)
+    openNoteEditor(st?.cells[k]?.n ?? '', focusedCellAnchor(fromMenu), (text) => act(text ? '메모' : '메모 지우기', (d) => patchCell(d, k, { n: text })))
+  }
+  const linkOfKey = (k: string) => {
+    const v = st?.cells[k]?.s?.link
+    return typeof v === 'string' ? v : null
+  }
+  const linkTextOfKey = (k: string) => {
+    const v = st?.cells[k]?.s?.linkText
+    return typeof v === 'string' ? v : null
+  }
+  const editLink = (at: { rowId: string; col: string } | null = focus, fromMenu = false) => {
+    const row = at ? rowById.get(at.rowId) : undefined
+    const cell = at ? row?.cells[at.col] : undefined
+    if (!mayEdit || !at || !row || !cell) return
+    const k = fmtKey(row, at.col)
+    const textEditable = !!cell.editable && !!cell.free
+    openLinkDialog({
+      anchor: focusedCellAnchor(fromMenu),
+      text: cell.text,
+      url: cellLink(cell.text, linkOfKey(k), false, linkTextOfKey(k))?.url ?? '',
+      textEditable,
+      onSave: (text, url) => {
+        // 직접 적는 칸은 글과 링크를 한 번에, 업무 데이터에 이어진 칸은 글을 먼저 저장한다.
+        const changed = textEditable && text !== cell.text
+        act('링크 넣기', (d) => patchCell(d, k, { link: url, linkText: boundLinkText(changed ? text : cell.text), ...(changed ? { v: text } : {}) }))
+      },
     })
+  }
+  const removeLink = (rowId: string, col: string, url: string) => {
+    const row = rowById.get(rowId)
+    if (!row) return
+    const k = fmtKey(row, col)
+    // 사람이 넣은 링크는 지우면 끝, 자동 링크는 '지운 주소' 로 기억한다.
+    const auto = findUrl(row.cells[col]?.text ?? '')
+    act('링크 지우기', (d) => patchCell(d, k, { link: auto && auto.url === url ? `!${url}` : null }))
   }
   const clearValues = (): boolean => {
     const ts = targets().filter((t) => t.row.cells[t.col]?.editable && t.row.cells[t.col]?.role !== 'kind')
@@ -1897,30 +1944,6 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   /**
    * 수식을 쓰는 중에 다른 칸을 누르면 그 칸의 엑셀 주소(예: `C5`)를 커서 자리에 넣는다 (PM 시트와 같은 UX).
    */
-  const insertFormulaRef = (e: ReactPointerEvent<HTMLDivElement> | ReactMouseEvent<HTMLDivElement>) => {
-    const active = document.activeElement
-    if (!(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) return
-    if (!active.value.trimStart().startsWith('=')) return
-    const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-cell-colidx]')
-    if (!cell || cell.contains(active)) return
-    const colIdx = Number(cell.dataset.cellColidx)
-    const rowIdx = Number(cell.dataset.cellRowidx)
-    if (!Number.isInteger(colIdx) || !Number.isInteger(rowIdx) || colIdx < 1 || rowIdx < 1) return
-    // 화면의 줄(숨긴 줄 제외) → 전체 줄 번호.
-    const at = model.findIndex((r) => r.id === gridRows[rowIdx - 1]?.rowId)
-    const row = model[at]
-    const rawCol = sheetCols[colIdx - 1]
-    if (!row || !rawCol) return
-    const col = ownerCol(row, rawCol)
-    const addr = `${colLetterOf(col)}${String(at + 1)}`
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.type !== 'pointerdown') return
-    const start = active.selectionStart ?? active.value.length
-    const end = active.selectionEnd ?? start
-    active.setRangeText(addr, start, end, 'end')
-    active.dispatchEvent(new Event('input', { bubbles: true }))
-  }
 
   /* --- 칸에서 바로 한글 치기 (PM 시트와 같은 imeTyping) --- */
   const gridBox = useRef<HTMLDivElement | null>(null)
@@ -1973,7 +1996,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       italic: () => toggle('italic', '기울임'),
       underline: () => toggle('underline', '밑줄'),
       strike: () => toggle('strike', '취소선'),
-      note: () => void editNote(),
+      note: () => editNote(),
+      link: () => editLink(),
       today: insertToday,
       clearFilters: () => {
         setFilters({})
@@ -2229,6 +2253,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         inner: innerStyle(s),
         wrap: s.wrap === 'wrap' || s.wrap === 'clip' ? s.wrap : null,
         note: f?.n,
+        addr: `${colLetterOf(col)}${String(n)}`,
+        linkStored: linkOfKey(fmtKey(row, col)),
+        linkText: linkTextOfKey(fmtKey(row, col)),
+        ...(mayEdit ? { onLinkEdit: () => editLink({ rowId: row.id, col }), onLinkRemove: (url: string) => removeLink(row.id, col, url) } : {}),
         tooltip: m.formulaError ?? m.tip ?? m.tag?.title,
         ...(m.tag ? { badge: { text: m.tag.text, title: m.tag.title, tone: 'tag' as const } } : {}),
         colspan: span,
@@ -2485,7 +2513,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
               <IconMenu title="가로 정렬 (Ctrl+Shift+J·E·R)" icons={ALIGN_ICONS} value={focusStyle.align ?? 'left'} onPick={(k) => applyStyle({ align: k }, '가로 정렬')} />
               <IconMenu title="세로 정렬" icons={VALIGN_ICONS} value={focusStyle.valign ?? 'middle'} onPick={(k) => applyStyle({ valign: k }, '세로 정렬')} />
               <IconMenu title="텍스트 줄바꿈" icons={WRAP_ICONS} value={focusStyle.wrap ?? 'overflow'} onPick={(k) => applyStyle({ wrap: k === 'overflow' ? null : k }, '텍스트 줄바꿈')} />
-              <button type="button" className={pm.iconTool} title="메모 (Shift+F2)" onClick={() => void editNote()}>
+              <button type="button" className={pm.iconTool} title="메모 (Shift+F2)" onClick={() => editNote()}>
                 {TOOL_ICONS.note}메모
               </button>
               <button type="button" className={pm.iconTool} title="서식 지우기 (Ctrl+\)" onClick={clearFormat}>
@@ -2597,8 +2625,6 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         className={`${pm.gridWrap} ${pm.edgeBtns}`}
         onContextMenuCapture={forwardHeaderContextMenu}
         style={{ ['--pm-zoom' as string]: String(z), flex: '1 1 0', minHeight: 0, maxHeight: 'none' } as CSSProperties}
-        onPointerDownCapture={insertFormulaRef}
-        onMouseDownCapture={insertFormulaRef}
       >
         <ReactGrid
           // 고정 행·열 창이 넘쳐 보이는 띠(.acrossCell z-index 1)보다 위에 — 스크롤하면 작업 라벨 띠가 고정 머리 위로 떠 보였음 (팀장님 2026-12-14).
@@ -2795,6 +2821,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
                     const cell = row?.cells[menu.col]
                     const editable = mayEdit && !!cell?.editable
                     const hasNote = !!(row && st.cells[fmtKey(row, menu.col)]?.n)
+                    const linkNow = row ? cellLink(row.cells[menu.col]?.text ?? '', linkOfKey(fmtKey(row, menu.col)), false, linkTextOfKey(fmtKey(row, menu.col))) : null
                     return (
                       <>
                         <button type="button" role="menuitem" disabled={!editable} onClick={() => menuCopy(true)}>
@@ -2826,12 +2853,34 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
                         {mayEdit ? (
                           <>
                             <div className={css.ctxSep} />
+                                                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenu(null)
+                              editLink({ rowId: menu.rowId, col: menu.col! }, true)
+                            }}
+                            >
+                            <MenuGlyph kind="settings">🔗</MenuGlyph> {linkNow ? '링크 수정' : '링크 넣기'} <span className={css.ctxKey}>Ctrl+K</span>
+                            </button>
+                            {linkNow ? (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setMenu(null)
+                                  removeLink(menu.rowId, menu.col!, linkNow.url)
+                                }}
+                              >
+                                <MenuGlyph kind="remove">✖</MenuGlyph> 링크 제거
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               role="menuitem"
                               onClick={() => {
                                 setMenu(null)
-                                void editNote()
+                                editNote({ rowId: menu.rowId, col: menu.col! }, true)
                               }}
                             >
                               <MenuGlyph kind="settings">✎</MenuGlyph> {hasNote ? '메모 고치기' : '메모 달기'} <span className={css.ctxKey}>Shift+F2</span>
@@ -2851,7 +2900,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
                                   })
                                 }}
                               >
-                                <MenuGlyph kind="remove">✖</MenuGlyph> 메모 지우기
+                                <MenuGlyph kind="remove">✖</MenuGlyph> 메모 삭제
                               </button>
                             ) : null}
                             <button

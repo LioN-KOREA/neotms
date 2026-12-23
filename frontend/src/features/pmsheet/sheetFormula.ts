@@ -14,7 +14,7 @@
  *
  * 지원: 숫자, "글자", + - * / ^, & (글자 잇기), = <> < > <= >=, 괄호,
  *       SUM, AVERAGE, MIN, MAX, ROUND, IF, AND, OR, NOT, LEN, TODAY, ISBLANK, CONTAINS,
- *       NOW, HOUR, SEARCH, ISNUMBER (구글 시트 수식을 그대로 옮기려고, 2026-12-03).
+ *       NOW, HOUR, SEARCH, ISNUMBER, CONCATENATE (구글 시트 수식을 그대로 옮기려고, 2026-12-03).
  * 날짜(`YYYY-MM-DD`)는 ± 숫자(일)로 옮기고(`TODAY()+1`), 날짜끼리 빼면 날 수. 날짜와 비교하는
  * 글자는 날짜로 읽는다(`[납품일] <= "12/05"`). (조건부 서식 맞춤 수식, 팀장님 2026-12-03)
  * 계산할 수 없으면 `#오류` 를 보이고, 마우스를 올리면 이유를 보인다.
@@ -264,6 +264,8 @@ class Parser {
       switch (tk.v) {
         case 'SUM':
           return flat().reduce<number>((s, v) => s + toNum(v), 0)
+        case 'CONCATENATE':
+          return flat().map(toStr).join('')
         case 'AVERAGE': {
           const xs = flat().map(toNum)
           if (xs.length === 0) throw new FormulaError('AVERAGE 에 값이 없습니다.')

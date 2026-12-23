@@ -156,6 +156,10 @@ export interface DashCellModel extends GridCellModel {
   quick?: string
   /** 칸 오른쪽 단추 — 누르면 onCellAction (예: 데일리리스트 언어 [입력]). */
   button?: { action: string; label: string; only?: boolean }
+  /** 'docs.google.com/…' 처럼 http 없는 주소도 링크 (카카오 아지트·구글닥스). */
+  looseLink?: boolean
+  /** 목록 항목의 색 (카카오 언어 열 상태, 2026-12-23). */
+  choiceColors?: Readonly<Record<string, { bg?: string | null; fg?: string | null }>>
   /** 글 앞의 접기·펼치기 단추 — 누르면 onCellAction (카카오 월별 라벨 줄, 2026-12-23). */
   fold?: { open: boolean; action: string; indent?: boolean }
   /** 한 칸에 단추 여러 개 (왼쪽부터) — 글 자리 없이 단추만. button 대신 쓴다 (카카오 1행, 2026-12-22). */

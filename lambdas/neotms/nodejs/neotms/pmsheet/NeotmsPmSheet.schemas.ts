@@ -74,6 +74,10 @@ export const PmStyleSchema = v.strictObject({
   decimals: v.optional(v.nullable(v.pipe(v.number(), v.integer(), v.minValue(0), v.maxValue(6)))),
   /** Overflowing text: spill over (default), wrap onto more lines, or clip. */
   wrap: v.optional(v.nullable(v.picklist(["overflow", "wrap", "clip"]))),
+  /** Hyperlink of the cell (http/https). A leading "!" remembers an automatic link the user removed (2026-12-23). */
+  link: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(2000), v.regex(/^!?https?:\/\/\S+$/i, "link is an http(s) address")))),
+  /** The cell text the link was put on - the link is shown only while the text is unchanged. */
+  linkText: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(500)))),
 });
 
 const SheetOwner = { staffId: v.optional(IdSchema) };

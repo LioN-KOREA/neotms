@@ -2,6 +2,7 @@
  * 인계 탭의 '카카오 인계' (팀장님 2026-12-16) — 내게 온 대기 건. [인계 받기]하면 내 업무의 '카카오' 라벨 안에
  * 직접 입력 행으로 들어간다(라벨이 없으면 만든다). [거절]은 사유를 적고, 보낸 사람과 PM 팀장에게 알림이 간다.
  */
+import { LinkText } from '@/features/pmsheet/LinkText'
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { answerKakaoHandovers, pmKakaoKeys, useKakaoInbox, type KakaoInboxItem } from '@/apis/pmKakao.api'
@@ -123,7 +124,7 @@ export function KakaoInbox(props: {
               </td>
               <td>{i.fromName}</td>
               {COLS.map((c) => (
-                <td key={c.key}>{shown(c.key, i.values[c.key] ?? '')}</td>
+                <td key={c.key}><LinkText text={String(shown(c.key, i.values[c.key] ?? ''))} /></td>
               ))}
             </tr>
           ))}

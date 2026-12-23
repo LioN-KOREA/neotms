@@ -4,6 +4,7 @@
  * 다시 넘어온 인계(수정 요청 뒤 재인계)는 지난 인계와 달라진 칸이 노란색으로 보인다.
  * 수정 요청·거부는 이유를 적어야 하고, 그 글은 영업 담당에게 알림으로 간다.
  */
+import { LinkText } from './LinkText'
 import { useState } from 'react'
 import { useAnswerHandover, usePendingHandovers, type PmHandover, type PmSheetRow } from '@/apis/pmsheet.api'
 import { Modal } from '@/shared/ui/Modal'
@@ -118,10 +119,10 @@ export function HandoverSheet(props: {
                 <td>{item.fromName ?? ''}</td>
                 {cols.map((c) => (
                   <td key={c.key} className={changed.has(c.key) ? css.hoChanged : undefined} title={changed.has(c.key) ? '지난 인계에서 바뀐 칸' : undefined}>
-                    {c.get(item.snapshot)}
+                    <LinkText text={String(c.get(item.snapshot) ?? '')} />
                   </td>
                 ))}
-                <td className={css.hoMsg}>{item.message ?? ''}</td>
+                <td className={css.hoMsg}><LinkText text={item.message ?? ''} /></td>
               </tr>
             )
           })}

@@ -20,6 +20,10 @@ export interface PmStyle {
   decimals?: number | null
   /** 글자가 넘칠 때: 넘치기(기본) / 자동 줄바꿈 / 자르기. */
   wrap?: 'overflow' | 'wrap' | 'clip' | null
+  /** 칸 하이퍼링크 — shared/sheetLink.ts (2026-12-23). */
+  link?: string | null
+  /** 링크를 넣었을 때의 칸 글 — 글이 바뀌면 링크를 걸지 않는다. */
+  linkText?: string | null
 }
 
 /** 조건부 서식 규칙 하나. */
