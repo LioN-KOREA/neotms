@@ -72,6 +72,8 @@ import {
   type SheetColumn,
 } from './sheetColumns'
 import { attachRefPicker } from './refPicker'
+import { BULK_DONE_STATE, bulkDoneTargets } from './bulkDone'
+import { BulkDoneModal } from './BulkDoneModal'
 import { SheetDatePicker } from './SheetDatePicker'
 import { PersonTypingHost, type TypingAt, type TypingControl } from './PersonTyping'
 import { nameKey, translatorNameQuery, useTranslatorLookup } from './personSearch'
@@ -102,6 +104,7 @@ import {
   type FreeEntry,
   type Filters,
   type SortState,
+  isoToYmd,
 } from './sheetModel'
 import { CondFormatModal, ColumnsModal, ShortcutsModal, StatesModal } from './PmSheetModals'
 import { ACTIONS, comboOf, effectiveShortcuts } from './shortcuts'
@@ -403,6 +406,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
    * (영업 시트, 팀장님 2026-12-15 — 고른 행을 조건 없이).
    */
   const [archiveAsk, setArchiveAsk] = useState<'cond' | 'picked' | null>(null)
+  const [bulkDoneOpen, setBulkDoneOpen] = useState(false)
+  const [bulkDoneBusy, setBulkDoneBusy] = useState(false)
   /** 행 우클릭 '선택 행 아카이빙' 으로 고른 행. */
   const [archivePicked, setArchivePicked] = useState<string[]>([])
   /** 영업 시트 진행 상태(작업 진행상태) 칸 한 번 클릭 목록 (팀장님 2026-12-15). */
@@ -1266,7 +1271,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     changes: { row: PmSheetRow; column: SheetColumn; text: string; tid?: string | null; restore?: Record<string, string> }[],
     record = true,
     force = false,
-  ) => {
+  ): Promise<{ jobId: string; colKey: string; before: string; after: string }[]> => {
     type Done = { row: PmSheetRow; column: SheetColumn; before: string; after: string; tid?: string | null; beforeFields?: Record<string, string> }
     const done: Done[] = []
     const customBatch: PmCellWrite[] = []
@@ -1342,6 +1347,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       }
     }
     if (errors.length > 0) onError([...new Set(errors)].join(' / '))
+    return done.map((d) => ({ jobId: d.row.jobId, colKey: d.column.key, before: d.before, after: d.after }))
   }
 
   /* ----------------------------------------------------------------------- */
@@ -3727,6 +3733,60 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     )
   }
 
+  /** 일괄 완료 (팀장님 2026-12-23) — 인계일이 범위 안인 행을 '납품 완료' 로. 실행취소는 한 번에. */
+  const runBulkDone = async (from: string, to: string) => {
+    setBulkDoneOpen(false)
+    const column = columnOf('pmState')
+    if (!column) return
+    const rows = [
+      ...topJobs
+        .filter((r) => isEditable(column, r))
+        .map((r) => ({ id: r.jobId, day: isoToYmd(r.handoverAt), state: currentRaw(r, column), pos: null as number | null })),
+      // 수식이 든 인계일은 계산한 값(viewFree)으로 본다.
+      ...viewFree.map((f) => ({ id: freeRowId(f.pos), day: toYmd(f.values.handoverAt ?? '') ?? '', state: f.values.pmState ?? '', pos: f.pos as number | null })),
+    ]
+    const targets = bulkDoneTargets(rows, from, to, new Set(spans.flatMap((sp) => [sp.start, sp.end])))
+    if (targets.length === 0) return onNotice('그 기간에 인계일이 있고 완료로 바꿀 행이 없습니다.')
+    const ok = await askConfirm({
+      title: '일괄 완료',
+      message: `${String(targets.length)}개 행의 진행 상태를 '${BULK_DONE_STATE}' 로 바꿀까요?`,
+      detail: `인계일 ${from} ~ ${to}. 작업 행은 프로젝트에도 반영됩니다. 바꾼 뒤 Ctrl+Z 로 되돌릴 수 있습니다.`,
+      confirmLabel: '바꾸기',
+      tone: 'warn',
+    })
+    if (!ok) return
+    // 확인을 기다리는 동안 바뀌었을 수 있으므로 최신 화면의 함수로 쓴다.
+    const cur = latest.current
+    if (!cur) return
+    setBulkDoneBusy(true)
+    try {
+      const free = targets.flatMap((t) => (t.pos === null ? [] : [{ pos: t.pos, before: t.state }]))
+      const freeAfter = free.map((f) => ({ pos: f.pos, colKey: 'pmState', text: BULK_DONE_STATE }))
+      if (free.length > 0) await cur.writeFree(freeAfter, false)
+      const jobs = targets.flatMap((t) => {
+        const row = t.pos === null ? cur.rowById.get(t.id) : undefined
+        return row ? [{ row, column, text: BULK_DONE_STATE }] : []
+      })
+      const done = jobs.length > 0 ? await cur.applyValues(jobs, false) : []
+      if (free.length + done.length === 0) return
+      const freeBefore = free.map((f) => ({ pos: f.pos, colKey: 'pmState', text: f.before }))
+      pushHistory({
+        label: `일괄 완료 ${String(free.length + done.length)}행`,
+        undo: async () => {
+          if (freeBefore.length > 0) await latest.current?.writeFree(freeBefore, false)
+          await replay(done.map((d) => ({ jobId: d.jobId, colKey: d.colKey, text: d.before })))
+        },
+        redo: async () => {
+          if (freeAfter.length > 0) await latest.current?.writeFree(freeAfter, false)
+          await replay(done.map((d) => ({ jobId: d.jobId, colKey: d.colKey, text: d.after })))
+        },
+      })
+      onNotice(`${String(free.length + done.length)}개 행을 '${BULK_DONE_STATE}' 로 바꿨습니다.`)
+    } finally {
+      setBulkDoneBusy(false)
+    }
+  }
+
   const mergeRows = async () => {
     const ids = selectedRowIds()
     const ordered = entries.filter((e): e is DataEntry => e.kind === 'data' && ids.includes(e.row.jobId)).map((e) => e.row)
@@ -4093,6 +4153,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           >
             {TOOL_ICONS.archive}아카이빙
           </button>
+          {mode === 'pm' && !ownerId ? (
+            <button type="button" className={css.iconTool} disabled={bulkDoneBusy} title="인계일 범위를 정해 그 행들의 진행 상태를 '납품 완료' 로 바꿉니다" onClick={() => setBulkDoneOpen(true)}>
+              {TOOL_ICONS.bulkDone}일괄 완료
+            </button>
+          ) : null}
         </span>
         <span className={css.group}>
           {favorites.map((f) => (
@@ -4331,6 +4396,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         />
       ) : null}
 
+      {bulkDoneOpen ? <BulkDoneModal onClose={() => setBulkDoneOpen(false)} onConfirm={(from, to) => void runBulkDone(from, to)} /> : null}
       {archiveAsk ? (
         <ConfirmDialog
           title={pickedMode ? '선택 행 아카이빙' : '아카이빙'}

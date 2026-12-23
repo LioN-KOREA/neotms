@@ -640,9 +640,9 @@ th:has(> .gapArrow), td:has(> .gapArrow) { position: relative; }
 .personTypingGhost { position: fixed; z-index: 1001; display: flex; align-items: center; pointer-events: none; color: #9aa3ae; white-space: pre; }
 
 /* 카카오 1행 전환 단추 색 — 상태마다 다르게 (팀장님 2026-12-23). */
-.pickBtn.tone_blue, .pickBtn.tone_orange, .pickBtn.tone_green, .pickBtn.tone_purple { color: #fff; font-weight: 600; }
-.pickBtn.tone_blue { background: #1a73e8; border-color: #1a73e8; }
-.pickBtn.tone_orange { background: #d9660a; border-color: #d9660a; }
-.pickBtn.tone_green { background: #188038; border-color: #188038; }
-.pickBtn.tone_purple { background: #7e57c2; border-color: #7e57c2; }
-.pickBtn[class*='tone_']:hover { filter: brightness(1.1); }
+.pickBtn.tone_blue, .pickBtn.tone_orange, .pickBtn.tone_green, .pickBtn.tone_purple { font-weight: 600; }
+.pickBtn.tone_blue { background: #e8f0fe; border-color: #aecbfa; color: #1a56b0; }
+.pickBtn.tone_orange { background: #fef0e1; border-color: #f9cf9f; color: #9a5300; }
+.pickBtn.tone_green { background: #e6f4ea; border-color: #b4dfc0; color: #1e6b34; }
+.pickBtn.tone_purple { background: #f1ebfa; border-color: #d3c2ee; color: #5b3a99; }
+.pickBtn[class*='tone_']:hover { filter: brightness(0.96); }
