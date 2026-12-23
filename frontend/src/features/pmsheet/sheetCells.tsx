@@ -529,9 +529,10 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           className={cell.prefix ? `${css.cellInput} ${css.appendInput}` : css.cellInput}
           ref={(input) => {
             // 처음 한 번만 — 다시 그릴 때마다 커서를 끝으로 보내면 수식 가운데에 칸을 넣을 수 없다.
-            if (input && !input.dataset.ready) {
+            if (!input) return
+            if (document.activeElement !== input) input.focus()
+            if (!input.dataset.ready) {
               input.dataset.ready = '1'
-              input.focus()
               input.setSelectionRange(input.value.length, input.value.length)
               attachRefPicker(input)
             }

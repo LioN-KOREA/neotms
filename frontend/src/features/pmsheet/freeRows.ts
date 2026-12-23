@@ -32,7 +32,7 @@ export const liveFreeRows = (rows: readonly PmFreeRow[] | undefined): PmFreeRow[
     (r) =>
       Number.isInteger(r.pos) &&
       r.pos >= 0 &&
-      (!!r.label || !!r.divider || !!r.hide || Object.keys(r.merges ?? {}).length > 0 || Object.values(r.values ?? {}).some((v) => v.trim() !== '') || hasStyle(r.styles) || Object.values(r.notes ?? {}).some((n) => n.trim() !== '')),
+      (!!r.label || !!r.divider || !!r.rid || !!r.hide || Object.keys(r.merges ?? {}).length > 0 || Object.values(r.values ?? {}).some((v) => v.trim() !== '') || hasStyle(r.styles) || Object.values(r.notes ?? {}).some((n) => n.trim() !== '')),
   )
 
 /** 빈 줄 한 칸의 메모를 바꾼 결과 (비우면 지운다). */
@@ -214,7 +214,8 @@ export function shiftYmd(ymd: string, days: number): string | null {
  */
 export const isBlankFreeRow = (r: PmFreeRow | undefined): boolean =>
   !r ||
-  (!r.label &&
+  (!r.rid &&
+    !r.label &&
     !r.divider &&
     !Object.values(r.values ?? {}).some((v) => String(v ?? '').trim() !== '') &&
     !Object.values(r.notes ?? {}).some((n) => String(n ?? '').trim() !== ''))
