@@ -234,7 +234,7 @@ test("project-linked rows show the 행ID text in blue", () => {
 test("toolbar icon buttons carry their own colors", () => {
   const icons = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/menuIcons.tsx"), "utf8");
   expect(icons).toContain("const tool = (children: ReactNode, color: string) => (");
-  expect(icons.split("', '#").length + icons.split(">, '#").length - 2).toBe(18);
+  expect(icons.split("', '#").length + icons.split(">, '#").length - 2).toBe(25);
 });
 
 test("index.html is deployed with no-cache so a deploy shows up without a hard refresh", () => {

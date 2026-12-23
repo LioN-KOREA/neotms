@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals'
-import { bulletEnter, bulletLevel, bulletPaste, cleanRemark, createValues, formProblem, isBlankRow, langCode, type KakaoForm } from '../frontend/src/features/kakao/kakaoCreate'
+import { bulletAfterBreak, bulletEnter, bulletLevel, bulletPaste, cleanRemark, createValues, formProblem, isBlankRow, langCode, type KakaoForm } from '../frontend/src/features/kakao/kakaoCreate'
 
 const form: KakaoForm = {
   day: '2026-12-23', agit: '번역', manager: ' 민지 ', content: '시트', source: '한국어', targets: ['H', 'I'], prjCode: 'PRJ_000001',
@@ -36,6 +36,9 @@ describe('카카오 업무 생성', () => {
     expect(bulletLevel({ text: '- 가', start: 3, end: 3 }, '*').text).toBe('* 가')
     expect(bulletPaste({ text: '* ', start: 2, end: 2 }, '첫 줄\n- 둘째').text).toBe('* 첫 줄\n- 둘째')
     expect(cleanRemark('* \n')).toBe('')
+    // 한글 조합 중 Enter — 줄이 먼저 바뀐 뒤 윗줄 단계의 말머리
+    expect(bulletAfterBreak({ text: '- 가\n', start: 4, end: 4 })).toEqual({ text: '- 가\n- ', start: 6, end: 6 })
+    expect(bulletAfterBreak({ text: '* 가\n\n- 다', start: 4, end: 4 }).text).toBe('* 가\n* \n- 다')
     expect(cleanRemark('말머리 없음')).toBe('* 말머리 없음')
   })
 })
