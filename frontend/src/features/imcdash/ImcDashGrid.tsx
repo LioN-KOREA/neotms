@@ -1078,7 +1078,7 @@ export function ImcDashGrid({
       }
       if (m.href) {
         cell.href = m.href
-        cell.internal = true
+        cell.internal = m.href.startsWith('/') // 바깥 주소는 새 탭
         cell.onNavigate = (href) => void navigate(href)
       }
       cells.push(cell)
