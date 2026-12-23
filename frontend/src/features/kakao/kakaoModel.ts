@@ -396,10 +396,12 @@ export function kakaoSpec(data: { staff: readonly KakaoStaff[]; handovers: Reado
  * 줄(3행부터) 우클릭 메뉴 (팀장님 2026-12-22) — 칸 하나든 여러 칸·여러 줄이든 고른 줄에 적용된다.
  * 머리 줄(1·2행)에는 없다.
  */
-export const kakaoRowMenu = (rowId: string, _values: Readonly<Record<string, string>>, _col: string): { label: string; action: string }[] =>
-  rowId.startsWith('h')
+export const kakaoRowMenu = (rowId: string, values: Readonly<Record<string, string>>, _col: string, rowIds: readonly string[] = [rowId]): { label: string; action: string; disabled?: boolean }[] =>
+  rowId.startsWith('h') || rowId.startsWith('mon-')
     ? []
     : [
+        // 업무 생성 — 줄 하나를 골랐고 그 줄이 통째로 비었을 때만 누를 수 있다 (팀장님 2026-12-23).
+        { label: '업무 생성', action: 'create', disabled: rowIds.length !== 1 || Object.entries(values).some(([k, v]) => k.startsWith(`${rowId}:`) && !!v.trim()) },
         { label: '인계 받기', action: 'take-mine' },
         { label: '번역완료 처리', action: 'translated' },
         { label: '납품완료 처리', action: 'delivered' },

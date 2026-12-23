@@ -63,8 +63,13 @@ describe('카카오 공용시트 인계', () => {
     expect(again.already).toEqual(['인도네시아'])
   })
   it('줄 우클릭 메뉴 — 3행부터 인계 받기·번역완료 처리·납품완료 처리', () => {
-    expect(kakaoRowMenu('d3', {}, 'H').map((m) => m.action)).toEqual(['take-mine', 'translated', 'delivered'])
-    expect(kakaoRowMenu('d3', {}, '').map((m) => m.label)).toEqual(['인계 받기', '번역완료 처리', '납품완료 처리'])
+    expect(kakaoRowMenu('d3', {}, 'H').map((m) => m.action)).toEqual(['create', 'take-mine', 'translated', 'delivered'])
+    expect(kakaoRowMenu('d3', {}, '').map((m) => m.label)).toEqual(['업무 생성', '인계 받기', '번역완료 처리', '납품완료 처리'])
+    // 업무 생성은 빈 줄 하나일 때만
+    expect(kakaoRowMenu('d3', { 'd4:B': '01/02' }, 'H')[0]!.disabled).toBe(false)
+    expect(kakaoRowMenu('d3', { 'd3:AB': '* 메모' }, 'H')[0]!.disabled).toBe(true)
+    expect(kakaoRowMenu('d3', {}, 'H', ['d3', 'd4'])[0]!.disabled).toBe(true)
+    expect(kakaoRowMenu('mon-2026-12', {}, 'H')).toEqual([])
     expect(kakaoRowMenu('h1', {}, 'H')).toEqual([])
     expect(kakaoRowMenu('h2', {}, 'H')).toEqual([])
   })

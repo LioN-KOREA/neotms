@@ -166,9 +166,11 @@ export interface DashCellAction {
 export interface DashGridApi {
   /** 열쇠(행:열 또는 숨은 열쇠) 값을 한 번에 — 실행취소 한 단계. 빈 글은 지운다. */
   writeKeys: (label: string, values: Record<string, string>, opts?: { quiet?: boolean }) => void
+  /** 지금 문서의 칸 값 (창을 띄운 사이 바뀌었는지 볼 때). */
+  readValues: () => Record<string, string>
 }
 /** 행 우클릭 메뉴에 더 넣는 항목 (데일리리스트 PR생성·JOB생성, 2026-12-17) — 누르면 onCellAction 으로 간다. */
-export type DashRowMenuItems = (rowId: string, values: Readonly<Record<string, string>>, col: string) => { label: string; action: string }[]
+export type DashRowMenuItems = (rowId: string, values: Readonly<Record<string, string>>, col: string, rowIds: readonly string[]) => { label: string; action: string; disabled?: boolean }[]
 /** 한 칸을 직접 쳐서 고친 직후 (붙여넣기·여러 칸 제외) — 화면이 창을 띄울 때 쓴다. */
 export type DashTypedEdit = (edit: { rowId: string; col: string; text: string; before: string }, values: Readonly<Record<string, string>>) => void
 
@@ -499,7 +501,11 @@ export function ImcDashGrid({
     if (Object.keys(next).length === 0) delete d.cells[k]
     else d.cells[k] = next
   }
-  if (apiRef) apiRef.current = { writeKeys: (label, vals, opts) => act(label, (d) => { for (const [k, v] of Object.entries(vals)) setKeyValue(d, k, v) }, opts) }
+  if (apiRef)
+    apiRef.current = {
+      writeKeys: (label, vals, opts) => act(label, (d) => { for (const [k, v] of Object.entries(vals)) setKeyValue(d, k, v) }, opts),
+      readValues: () => Object.fromEntries(Object.entries(stRef.current.cells).flatMap(([k, c]) => (c.v ? [[k, c.v]] : []))),
+    }
   const writeCells = (label: string, rawEdits: { rowId: string; col: string; text: string }[]) => {
     const fixed = spec.fixEdits ? spec.fixEdits(rawEdits, values) : { edits: rawEdits }
     const edits = fixed.edits
@@ -1502,11 +1508,12 @@ export function ImcDashGrid({
                     const deletable = rows.some((r) => r.kind === 'extra' || BLANK_KINDS.has(r.kind))
                     return (
                       <>
-                        {(rowMenuItems?.(menu.rowId, values, menu.col ?? '') ?? []).map((it) => (
+                        {(rowMenuItems?.(menu.rowId, values, menu.col ?? '', rows.map((r) => r.id)) ?? []).map((it) => (
                           <button
                             key={it.action}
                             type="button"
                             role="menuitem"
+                            disabled={it.disabled}
                             onClick={() => {
                               const m = menu
                               setMenu(null)
