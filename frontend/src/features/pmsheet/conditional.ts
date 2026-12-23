@@ -195,13 +195,13 @@ export function encodeFormula(text: string, cols: FormulaColumns): string {
       const word = text.slice(i, j)
       let k = j
       while (k < text.length && text[k] === ' ') k += 1
-      const m = /^(\$?)([A-Z]{1,2})(\$?\d*)$/.exec(word)
-      const key = m && text[k] !== '(' ? cols.order[indexOfLetter(m[2]!)] : undefined
+      const m = /^(\$?)([A-Za-z]{1,2})(\$?\d*)$/.exec(word)
+      const key = m && text[k] !== '(' ? cols.order[indexOfLetter(m[2]!.toUpperCase())] : undefined
       // 구글식 열 전체 `$T:$T` — 같은 열이면 한 참조로 (뒤 꼬리에 `:$T` 를 남겨 보이는 모양 유지)
       let tail = m ? m[3]! : ''
       if (key && text[j] === ':') {
-        const r = /^\$?([A-Z]{1,2})\$?\d*/.exec(text.slice(j + 1))
-        if (r && r[1] === m![2]) {
+        const r = /^\$?([A-Za-z]{1,2})\$?\d*/.exec(text.slice(j + 1))
+        if (r && r[1]!.toUpperCase() === m![2]!.toUpperCase()) {
           tail += `:${r[0]}`
           j += 1 + r[0].length
         }
@@ -227,7 +227,7 @@ export function decodeFormula(stored: string, cols: FormulaColumns): string {
       if (kind === 'L' && at >= 0) {
         const letter = letterOf(at)
         // `$T:$T` 의 뒤쪽 열 문자도 지금 위치로
-        const tail = (post ?? '').replace(/:(\$?)[A-Z]{1,2}/, (_x, d: string) => `:${d}${letter}`)
+        const tail = (post ?? '').replace(/:(\$?)[A-Za-z]{1,2}/, (_x, d: string) => `:${d}${letter}`)
         return `${pre ?? ''}${letter}${tail}`
       }
       return `[${name ?? '없는 열'}]`
@@ -265,6 +265,15 @@ export function testRule(
     return testClause(clause, v.raw, v.shown, now)
   })
   return rule.join === 'or' ? results.some(Boolean) : results.every(Boolean)
+}
+
+/** 드롭다운에서 고른 값의 색이 있는 칸은 조건부 서식이 칸 색·글자 색을 덮지 않는다 (팀장님 2026-12-23). */
+export function keepDropdownColor(cf: PmStyle | null, dropdown: { bg?: string | null; fg?: string | null } | null | undefined): PmStyle | null {
+  if (!cf || !(dropdown?.bg || dropdown?.fg)) return cf
+  const rest = { ...cf }
+  delete rest.bg
+  delete rest.fg
+  return rest
 }
 
 /**

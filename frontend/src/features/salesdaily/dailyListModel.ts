@@ -247,6 +247,7 @@ export function fixDailyEdits(
 
 export function dailyListSpec(data: { owner: string; ownerName: string; customers: readonly DailyCustomer[]; contacts?: Readonly<Record<string, readonly DailyContact[]>> }): DashSheetSpec {
   return {
+    colNames: DAILY_LABEL_OF,
     id: 'salesDaily',
     apiBase: '/api/v0/sales-daily',
     queryKey: ['sales-daily'],

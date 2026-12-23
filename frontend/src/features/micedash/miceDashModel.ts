@@ -190,6 +190,7 @@ export const isMiceFreeCol = (c: string) => FREE_BASE.has(c) || !isMiceBaseCol(c
 /** 대시보드(MICE) 시트 종류. */
 export function miceDashSpec(data: { projects: readonly MiceDashProject[] }): DashSheetSpec {
   return {
+    colNames: LABELS,
     id: 'mice',
     apiBase: MICE_DASH_BASE,
     queryKey: ['mice-dashboard'],

@@ -59,7 +59,7 @@ import type { PoAction } from '@/features/purchaseorders/poDraft'
 import { useCodeOptions, useCodeText } from '@/apis/queries/neotms.query'
 import { CODE_DOMAIN, JOB_STATES, PROJECT_STATE_DONE, WORK_CODE_REVIEW, WORK_CODE_TRANSLATION } from '@/apis/neotms.codes'
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog'
-import { conditionalStyle } from './conditional'
+import { conditionalStyle, keepDropdownColor } from './conditional'
 import {
   APPEND_KEYS,
   ROW_FIELD_KEYS,
@@ -2940,7 +2940,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           else if (c.spec.defaultCf === 'hour') found = hourState(freeRead(c.spec.pairDate ?? '').raw, v.raw, now)
           else if (c.spec.source === 'custom') found = dayState(v.raw, now)
           const state = found === 'today' || found === 'past' || found === 'now' ? found : null
-          return conditionalStyle({
+          const hit = conditionalStyle({
             rules,
             colKey: c.key,
             read: freeRead,
@@ -2950,6 +2950,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             now,
             labels: condLabels,
           })
+          // 진행 상태 칸의 상태 색은 조건부 서식이 덮지 못한다.
+          return keepDropdownColor(hit, c.key === 'pmState' ? stateStyleFor(entry.values.pmState, c.key, columnOrder, stateDefs) : null)
         }
         return {
           rowId: entry.id,
@@ -3097,7 +3099,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             now,
             labels: condLabels,
           })
-          let style = mergeStyle(cf, stateStyleFor(row.pmState, column.key, columnOrder, stateDefs), manual)
+          const stateStyle = stateStyleFor(row.pmState, column.key, columnOrder, stateDefs)
+          let style = mergeStyle(column.key === 'pmState' ? keepDropdownColor(cf, stateStyle) : cf, stateStyle, manual)
           const groupColor = labelColorOf(entry.label?.id)
           if (isGroupMarker) style = mergeStyle({ bg: groupColor, fg: textOn(groupColor), bold: true }, style)
           const appendable = APPEND_KEYS.has(column.key)

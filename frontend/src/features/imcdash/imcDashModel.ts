@@ -210,6 +210,8 @@ export interface DashSheetSpec {
   apiBase: string
   queryKey: readonly unknown[]
   xlsxTitle: string
+  /** 조건부 서식 창에 보일 열 이름 (열 키 → 머리글). 없으면 IMC 대시보드 이름. */
+  colNames?: Readonly<Record<string, string>>
   /** 제목·파일 이름에 보일 이름 (없으면 팀 이름). */
   teamLabel?: string
   /** 개인 설정이 없을 때 고정할 열 수. */

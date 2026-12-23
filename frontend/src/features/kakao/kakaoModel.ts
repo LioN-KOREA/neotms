@@ -206,7 +206,7 @@ export function buildKakaoGrid(input: {
   const lineCells = () => {
     const c = empty()
     c.B!.base = CENTER
-    c.C = { ...c.C!, base: CENTER, choices: Object.keys(AGIT_COLORS), caretEdge: true }
+    c.C = { ...c.C!, base: CENTER, choices: Object.keys(AGIT_COLORS), caretEdge: true, choiceColors: AGIT_COLORS }
     c.F!.base = CENTER
     for (const l of KAKAO_LANGS) c[l.col] = { ...c[l.col]!, base: CENTER, choices: KAKAO_STATUSES, caretEdge: true, choiceColors: STATUS_COLORS }
     c.X!.base = { align: 'right' }
@@ -444,6 +444,7 @@ export function expandKakaoRow(input: {
 
 export function kakaoSpec(data: { staff: readonly KakaoStaff[]; handovers: Readonly<Record<string, KakaoHandoverState>>; year: number; folds?: Readonly<Record<string, boolean>> }): DashSheetSpec {
   return {
+    colNames: KAKAO_LABELS,
     id: 'kakao',
     apiBase: KAKAO_BASE,
     queryKey: ['pm-kakao'],

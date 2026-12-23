@@ -31,7 +31,7 @@ import { FreezeMenu, IconMenu } from '@/features/pmsheet/IconMenus'
 import { ALIGN_ICONS, MenuGlyph, TOOL_ICONS, VALIGN_ICONS, WRAP_ICONS } from '@/features/pmsheet/menuIcons'
 import { DEFAULT_SHORTCUTS, comboOf } from '@/features/pmsheet/shortcuts'
 import { CondFormatModal } from '@/features/pmsheet/PmSheetModals'
-import { conditionalStyle } from '@/features/pmsheet/conditional'
+import { conditionalStyle, keepDropdownColor } from '@/features/pmsheet/conditional'
 import type { SheetColumn } from '@/features/pmsheet/sheetColumns'
 import { useImeTyping } from '@/features/pmsheet/imeTyping'
 import pm from '@/features/pmsheet/PmSheet.module.css'
@@ -977,11 +977,15 @@ export function ImcDashGrid({
   /* --- 조건부 서식 --- */
   const cfColumns = useMemo((): SheetColumn[] => {
     const names: Record<string, string> = { A: '순번', B: '운영 PM', C: '최종 확인일자', D: '기관명', E: '수익률', F: '시작일', G: '종료일', H: '수주 금액', I: '원가', J: '이익', K: '프로젝트 코드' }
+    const used = new Set<string>()
     return fullCols.map((c, i) => {
-      const label = names[c] ?? `${colIndexToLetter(i)}열`
+      // 카카오·MICE·데일리리스트는 그 시트의 머리글 — 같은 이름이 둘이면 열 문자를 붙여 [이름] 이 겹치지 않게.
+      let label = (spec.colNames ? spec.colNames[c] : names[c])?.replace(/\s+/g, ' ').trim() || `${colIndexToLetter(i)}열`
+      if (used.has(label)) label = `${label} (${colIndexToLetter(i)})`
+      used.add(label)
       return { key: c, label, width: 100, style: {}, spec: { key: c, label, width: 100, kind: 'text', source: 'custom' } } as SheetColumn
     })
-  }, [fullCols])
+  }, [fullCols, spec])
   const cfLabels = useMemo(() => new Map(cfColumns.map((c) => [c.label, c.key])), [cfColumns])
   const [cfOpen, setCfOpen] = useState(false)
   const [hist, setHist] = useState<{ key: string; title: string } | null>(null)
@@ -1060,7 +1064,8 @@ export function ImcDashGrid({
           defaults: false,
           labels: cfLabels,
         })
-        if (hit) s = { ...s, ...clean(hit) }
+        const kept = keepDropdownColor(hit, m.choiceColors?.[m.text])
+        if (kept) s = { ...s, ...clean(kept) }
       }
       const f = st.cells[dashKey(row, col)]
       const cell: SheetCell = {
