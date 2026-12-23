@@ -174,6 +174,14 @@ export type DashRowMenuItems = (rowId: string, values: Readonly<Record<string, s
 /** 한 칸을 직접 쳐서 고친 직후 (붙여넣기·여러 칸 제외) — 화면이 창을 띄울 때 쓴다. */
 export type DashTypedEdit = (edit: { rowId: string; col: string; text: string; before: string }, values: Readonly<Record<string, string>>) => void
 
+/** 화면이 더한 줄 메뉴 항목의 아이콘 (팀장님 2026-12-23). 없는 동작은 빈 자리만. */
+const ROW_ACTION_ICON: Record<string, keyof typeof TOOL_ICONS> = { create: 'taskNew', 'take-mine': 'takeIn', translated: 'translated', delivered: 'delivered' }
+const rowGlyph = (name: keyof typeof TOOL_ICONS | undefined, off = false) => (
+  <span aria-hidden="true" style={{ display: 'inline-block', width: 16, marginRight: 7, verticalAlign: '-3px', filter: off ? 'grayscale(1)' : undefined, opacity: off ? 0.45 : 1 }}>
+    {name ? TOOL_ICONS[name] : null}
+  </span>
+)
+
 export function ImcDashGrid({
   data,
   dataUpdatedAt,
@@ -1522,19 +1530,23 @@ export function ImcDashGrid({
                               onCellAction?.({ rowId: m.rowId, col: m.col ?? '', action: it.action, x: m.x, y: m.y, values, cells: picked })
                             }}
                           >
+                            {rowGlyph(ROW_ACTION_ICON[it.action], it.disabled)}
                             {it.label}
                           </button>
                         ))}
                         {firstIdx > 0 ? (
                           <button type="button" role="menuitem" onClick={() => insertRows(menu.rowId, 'above')}>
+                            {rowGlyph('rowAbove')}
                             위에 행 {rows.length}개 넣기
                           </button>
                         ) : null}
                         <button type="button" role="menuitem" onClick={() => insertRows(menu.rowId, 'below')}>
+                          {rowGlyph('rowBelow')}
                           아래에 행 {rows.length}개 넣기
                         </button>
                         {deletable ? (
                           <button type="button" role="menuitem" className={css.ctxDanger} onClick={() => deleteRows(menu.rowId)}>
+                            {rowGlyph('rowDelete')}
                             {rows.length === 1 ? `${String(rowNo.get(first.id) ?? '')}행` : `${String(rows.length)}개 행`} 지우기
                           </button>
                         ) : null}
