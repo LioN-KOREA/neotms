@@ -1,5 +1,5 @@
 import { describe, expect, it } from '@jest/globals'
-import { bulletAfterBreak, bulletEnter, bulletLevel, bulletPaste, cleanRemark, createValues, formProblem, isBlankRow, langCode, type KakaoForm } from '../frontend/src/features/kakao/kakaoCreate'
+import { defaultPath, bulletAfterBreak, bulletEnter, bulletLevel, bulletPaste, cleanRemark, createValues, formProblem, isBlankRow, langCode, type KakaoForm } from '../frontend/src/features/kakao/kakaoCreate'
 
 const form: KakaoForm = {
   day: '2026-12-23', agit: '번역', manager: ' 민지 ', content: '시트', source: '한국어', targets: ['H', 'I'], prjCode: 'PRJ_000001',
@@ -29,6 +29,10 @@ describe('카카오 업무 생성', () => {
     expect(formProblem({ ...form, source: '' })).toContain('출발어')
     expect(formProblem({ ...form, targets: [] })).toContain('도착어')
     expect(formProblem({ ...form, source: '', targets: [] })).toBe('')
+  })
+  it('경로 기본값과 글로 적은 분량', () => {
+    expect(defaultPath('2026-12-23', '2027-01-05')).toBe('Z:\\PM\\★ 프로젝트\\ㅋ\\카카오\\이재원\\2026년\\12월\\20270105\\order')
+    expect(createValues({ ...form, words: '영: 1,200\n일: 300' }, 'd1', 2026)['d1:X']).toBe('영: 1,200\n일: 300')
   })
   it('말머리', () => {
     expect(bulletEnter({ text: '- 가', start: 3, end: 3 })).toEqual({ text: '- 가\n- ', start: 6, end: 6 })

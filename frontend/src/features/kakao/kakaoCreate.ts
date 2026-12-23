@@ -29,6 +29,12 @@ export interface KakaoForm {
   chars: string
 }
 
+/** 경로 기본값 — 연·월은 오늘, 폴더 날짜는 '날짜' 칸(비었으면 오늘). */
+export function defaultPath(today: string, day: string): string {
+  const folder = (day || today).replace(/-/g, '')
+  return `Z:\\PM\\★ 프로젝트\\ㅋ\\카카오\\이재원\\${today.slice(0, 4)}년\\${today.slice(5, 7)}월\\${folder}\\order`
+}
+
 /** 그 줄에 적힌 값이 하나도 없는가 (서식만 있는 칸은 빈 칸). */
 export function isBlankRow(values: Readonly<Record<string, string | undefined>>, rowId: string): boolean {
   const head = `${rowId}:`
