@@ -227,7 +227,7 @@ export function KakaoCreateModal(props: { onClose: () => void; onSave: (form: Ka
 }
 
 const WRAP = { display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 4 } as const
-const CHOICE = { flex: '0 0 auto', padding: '3px 10px' } as const
+const CHOICE = { flex: '0 0 auto', padding: '3px 10px', border: '1px solid var(--nt-line2)', borderRadius: 6 } as const
 
 function Field(props: { label: ReactNode; children: ReactNode }) {
   return (
