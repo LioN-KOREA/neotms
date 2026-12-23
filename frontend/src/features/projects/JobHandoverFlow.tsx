@@ -214,7 +214,7 @@ function PickJobs(props: {
     <Modal
       title={`인계 — 작업 선택 · ${props.projectLabel}`}
       onClose={props.onClose}
-      width={1040}
+      width={1120}
       isDirty={dirty}
       footer={
         <>
@@ -262,7 +262,7 @@ function PickJobs(props: {
               <th style={{ width: 120 }}>작업종류</th>
               <th style={{ width: 260 }}>언어 (출발어 → 도착어)</th>
               <th style={{ width: 150 }}>담당PM</th>
-              <th style={{ width: 210 }}>납기</th>
+              <th style={{ width: 260 }}>납기</th>
             </tr>
           </thead>
           <tbody>
