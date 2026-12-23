@@ -156,6 +156,8 @@ export interface DashCellModel extends GridCellModel {
   quick?: string
   /** 칸 오른쪽 단추 — 누르면 onCellAction (예: 데일리리스트 언어 [입력]). */
   button?: { action: string; label: string; only?: boolean }
+  /** 글 앞의 접기·펼치기 단추 — 누르면 onCellAction (카카오 월별 라벨 줄, 2026-12-23). */
+  fold?: { open: boolean; action: string; indent?: boolean }
   /** 한 칸에 단추 여러 개 (왼쪽부터) — 글 자리 없이 단추만. button 대신 쓴다 (카카오 1행, 2026-12-22). */
   buttons?: { action: string; label: string }[]
 }
@@ -171,6 +173,8 @@ export interface DashRowModel extends Omit<GridRowModel, 'kind' | 'cells'> {
   cells: Record<string, DashCellModel>
   /** 완료 프로젝트 줄 (회색). */
   done?: boolean
+  /** 행 번호 — 없으면 보이는 순서. 숨기거나 접은 줄이 있어도 번호가 당겨지지 않게 (2026-12-23). */
+  no?: number
   /** 여러 줄 칸이 있는 줄 — 그 줄 수만큼 높인다. */
   lines?: number
 }

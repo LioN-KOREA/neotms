@@ -35,7 +35,7 @@ import { useImeTyping } from '@/features/pmsheet/imeTyping'
 import pm from '@/features/pmsheet/PmSheet.module.css'
 import css from '@/features/imcsheet/ImcSheetView.module.css'
 import { colIndexToLetter, encodeRowRefs, remapFormulaColumns } from '@/features/imcsheet/imcFormula'
-import { dashKey, type DashRowModel, type DashSheetData, type DashSheetSpec } from './imcDashModel'
+import { type DashCellModel, dashKey, type DashRowModel, type DashSheetData, type DashSheetSpec } from './imcDashModel'
 import { ImcDashHistoryModal } from './ImcDashHistoryModal'
 import { XlsxDownloadButton } from '@/features/pmsheet/XlsxDownloadButton'
 import { xlsxFileName, type XCellIn } from '@/shared/sheetXlsxModel'
@@ -404,7 +404,7 @@ export function ImcDashGrid({
   const hideSet = new Set(st.hideCols)
   const sheetCols = hideSet.size > 0 ? fullCols.filter((c) => !hideSet.has(c)) : fullCols
   const rowById = useMemo(() => new Map(model.map((r) => [r.id, r])), [model])
-  const rowNo = useMemo(() => new Map(model.map((r, i) => [r.id, i + 1])), [model])
+  const rowNo = useMemo(() => new Map(model.map((r, i) => [r.id, r.no ?? i + 1])), [model])
   const colLetterOf = (c: string) => {
     const i = fullCols.indexOf(c)
     return i >= 0 ? colIndexToLetter(i) : c
@@ -417,7 +417,7 @@ export function ImcDashGrid({
       for (const c of fullCols) {
         const cell = row.cells[c]
         if (!cell?.editable) continue
-        map.set(dashKey(row, c), { v: cell.raw ?? cell.text, addr: `${colIndexToLetter(fullCols.indexOf(c))}${String(i + 1)}` })
+        map.set(dashKey(row, c), { v: cell.raw ?? cell.text, addr: `${colIndexToLetter(fullCols.indexOf(c))}${String(row.no ?? i + 1)}` })
       }
     })
     const prev = lastCells.current
@@ -526,7 +526,7 @@ export function ImcDashGrid({
         const k = dashKey(row, e.col)
         const old = d.cells[k] ?? {}
         // 수식 주소는 행 ID 로 저장 — 프로젝트가 늘거나 줄이 끼어도 주소가 따라간다 (팀장님 2026-12-14).
-        const v = e.text.trimStart().startsWith('=') ? encodeRowRefs(e.text, (n) => model[n - 1]?.id) : e.text
+        const v = e.text.trimStart().startsWith('=') ? encodeRowRefs(e.text, (n) => model.find((r, i) => (r.no ?? i + 1) === n)?.id) : e.text
         const next = { ...(old.s ? { s: old.s } : {}), ...(old.n ? { n: old.n } : {}), ...(v !== '' ? { v } : {}) }
         if (Object.keys(next).length === 0) delete d.cells[k]
         else d.cells[k] = next
@@ -996,17 +996,24 @@ export function ImcDashGrid({
     const n = rowNo.get(row.id) ?? 0
     const cells: (SheetCell | SheetHeaderCell)[] = [headCell(String(n), { onMenu: (x, y) => setMenu({ rowId: row.id, x, y }) })]
     let skip = 0
+    /** 첫 열이 숨겨진 합친 칸 — 다음 보이는 열이 이어받는다. */
+    let carry: DashCellModel | null = null
     for (let ci = 0; ci < fullCols.length; ci++) {
       const col = fullCols[ci]!
       const shown = !hideSet.has(col)
-      const m = row.cells[col] ?? { text: '', editable: mayEdit, free: true, base: {} }
+      const m: DashCellModel = carry ?? row.cells[col] ?? { text: '', editable: mayEdit, free: true, base: {} }
+      carry = null
       if (skip > 0) {
         skip--
         if (shown) cells.push({ type: 'sheet', text: '', nonEditable: true })
         continue
       }
+      if (!shown) {
+        if (m.fold && m.colspan && m.colspan > 1) carry = { ...m, colspan: m.colspan - 1 }
+        else if (m.colspan && m.colspan > 1) skip = m.colspan - 1
+        continue
+      }
       if (m.colspan && m.colspan > 1) skip = m.colspan - 1
-      if (!shown) continue
       const span = m.colspan && m.colspan > 1 && hideSet.size > 0 ? fullCols.slice(ci, ci + m.colspan).filter((c) => !hideSet.has(c)).length : m.colspan
       let s = styleAt(row, col)
       if (st.cf && st.cf.rules.length > 0 && CF_KINDS.has(row.kind)) {
@@ -1062,6 +1069,10 @@ export function ImcDashGrid({
         cell.buttonOnly = true
         cell.moreButtons = rest.map((b) => ({ label: b.label, onClick: () => onCellAction({ rowId: row.id, col, action: b.action, x: 0, y: 0, values }) }))
       }
+      if (m.fold && onCellAction) {
+        const { open, action, indent } = m.fold
+        cell.fold = { open, indent, onToggle: () => onCellAction({ rowId: row.id, col, action, x: 0, y: 0, values }) }
+      }
       if (m.button && mayEdit && onCellAction) {
         const action = m.button.action
         cell.onOpen = () => onCellAction({ rowId: row.id, col, action, x: 0, y: 0, values })
@@ -1100,7 +1111,7 @@ export function ImcDashGrid({
         if (end <= fc) continue
         if (cells === r.cells) cells = [...r.cells]
         cells[i] = { ...c, colspan: fc - i + 1 }
-        cells[fc + 1] = { ...c, colspan: end - fc, nonEditable: true, onQuickPick: undefined, onCaret: undefined }
+        cells[fc + 1] = { ...c, colspan: end - fc, nonEditable: true, onQuickPick: undefined, onCaret: undefined, ...(c.fold ? { text: '', fold: undefined } : {}) }
       }
       return cells === r.cells ? r : { ...r, cells }
     })

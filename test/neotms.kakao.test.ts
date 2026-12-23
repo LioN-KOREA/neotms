@@ -1,6 +1,6 @@
 import { freshKakaoItems } from '../lambdas/neotms/nodejs/neotms/imcsheet/NeotmsPmKakao'
 import { planKakaoAccept } from '../frontend/src/features/kakao/kakaoAccept'
-import { buildKakaoGrid, expandKakaoRow, cellKeyOfHandover, fixKakaoEdits, HIDE_DONE_KEY, hourText, kakaoRowMenu, KAKAO_COLS, MONTH_KEY, normalizeKakaoCols, planKakaoStatus, rowSig, linkOf } from '../frontend/src/features/kakao/kakaoModel'
+import { buildKakaoGrid, expandKakaoRow, cellKeyOfHandover, fixKakaoEdits, HIDE_DONE_KEY, hourText, kakaoRowMenu, KAKAO_COLS, MONTH_KEY, mergeFolds, normalizeKakaoCols, planKakaoStatus, rowSig, linkOf } from '../frontend/src/features/kakao/kakaoModel'
 import { labelSpans } from '../frontend/src/features/pmsheet/labels'
 import { slotsOf } from '../frontend/src/features/pmsheet/freeRows'
 
@@ -122,7 +122,7 @@ describe('카카오 시트 칸', () => {
   })
   it('groups by month only when labelling is on', () => {
     const v = { 'd1:B': '01/05', 'd1:_dB': '2027-01-05', 'd2:B': '12/16', 'd2:_dB': '2026-12-16' }
-    const build = (x: Record<string, string>) => buildKakaoGrid({ mayEdit: true, values: x, staff, year: 2026 }).map((r) => r.id)
+    const build = (x: Record<string, string>) => buildKakaoGrid({ mayEdit: true, values: x, staff, year: 2026, now: new Date('2026-12-23T03:00:00Z') }).map((r) => r.id)
     expect(build(v).slice(0, 4)).toEqual(['h1', 'h2', 'd1', 'd2'])
     expect(build({ ...v, [MONTH_KEY]: '1' }).slice(0, 6)).toEqual(['h1', 'h2', 'mon-2026-12', 'd2', 'mon-2027-01', 'd1'])
   })
@@ -175,5 +175,38 @@ describe('카카오 경로 복사·링크', () => {
     expect(d1.cells.AC!.copy).toBe('Z:\\PM')
     expect(d1.cells.AD!.href).toBe('https://a.agit.in/1')
     expect(d1.cells.AE!.href).toBeUndefined()
+  })
+})
+
+describe('카카오 행 번호·월별 접기', () => {
+  const now = new Date('2026-12-23T03:00:00Z')
+  const day = (id: string, iso: string) => ({ [`${id}:B`]: `${iso.slice(5, 7)}/${iso.slice(8)}`, [`${id}:_dB`]: iso })
+  const build = (values: Record<string, string>, folds?: Record<string, boolean>) => buildKakaoGrid({ mayEdit: true, values, staff, year: 2026, now, folds })
+  const list = (rows: ReturnType<typeof build>, n: number) => rows.slice(2, 2 + n).map((r) => `${r.id}@${String(r.no)}`)
+
+  it('숨긴 완료 줄의 번호는 건너뛴다', () => {
+    const rows = build({ 'd1:E': 'a', 'd2:H': '납품완료', 'd3:E': 'c', [HIDE_DONE_KEY]: '1' })
+    expect(list(rows, 3)).toEqual(['d1@3', 'd3@5', 'd4@6'])
+  })
+  it('지난 달은 접고 이번 달·앞으로의 달은 편다, 눌러서 바꾼다', () => {
+    const v = { ...day('d1', '2026-11-02'), ...day('d2', '2026-12-01'), ...day('d3', '2027-01-05'), 'd4:E': '날짜 없음', [MONTH_KEY]: '1' }
+    expect(list(build(v), 7)).toEqual(['mon-2026-11@3', 'mon-2026-12@5', 'd2@6', 'mon-2027-01@7', 'd3@8', 'mon-none@9', 'd4@10'])
+    expect(list(build(v, { 'mon-2026-11': true, 'mon-2026-12': false }), 4)).toEqual(['mon-2026-11@3', 'd1@4', 'mon-2026-12@5', 'mon-2027-01@7'])
+  })
+  it('지난해는 반기로 접는다, 같은 날짜는 원래 순서, 숨긴 줄만 있는 라벨은 없다', () => {
+    const v = { ...day('d2', '2025-03-01'), ...day('d10', '2025-03-01'), ...day('d3', '2026-10-01'), 'd3:H': '납품완료', [MONTH_KEY]: '1', [HIDE_DONE_KEY]: '1' }
+    expect(list(build(v), 2)).toEqual(['mon-2025-h1@3', 'd1@9'])
+    const open = build(v, { 'mon-2025-h1': true })
+    expect(list(open, 4)).toEqual(['mon-2025-h1@3', 'mon-2025-03@4', 'd2@5', 'd10@6'])
+    expect(open.some((r) => r.id === 'mon-2026-10')).toBe(false)
+    expect(open[2]!.cells.B!.text).toBe('2025년 상반기  ·  2건')
+  })
+  it('기본과 같아진 접기 상태는 지워 다음 달에 다시 접힌다', () => {
+    const closed = mergeFolds({}, { 'mon-2026-12': false }, '2026-12')
+    expect(closed).toEqual({ 'mon-2026-12': false })
+    expect(mergeFolds(closed, { 'mon-2026-12': true }, '2026-12')).toEqual({})
+    const v = { ...day('d1', '2026-12-01'), [MONTH_KEY]: '1' }
+    const jan = buildKakaoGrid({ mayEdit: true, values: v, staff, year: 2027, now: new Date('2027-01-05T03:00:00Z'), folds: {} })
+    expect(jan.some((r) => r.id === 'd1')).toBe(false)
   })
 })

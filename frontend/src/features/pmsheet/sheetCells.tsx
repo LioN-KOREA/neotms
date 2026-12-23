@@ -111,6 +111,8 @@ export interface SheetCell extends Cell {
   caretAlways?: boolean
   /** 같은 칸의 단추를 더 — onOpen 단추 오른쪽에 나란히 (카카오 1행 [월별 라벨링] [완료 업무 숨김] [인계 받기], 팀장님 2026-12-22). */
   moreButtons?: { label: string; onClick: () => void }[]
+  /** 글 앞의 접기(−)·펼치기(+) 단추 — 완료 업무 라벨 줄과 같은 모양 (카카오 월별 라벨, 2026-12-23). */
+  fold?: { open: boolean; onToggle: () => void; indent?: boolean }
   /** ▾ 를 칸 오른쪽 끝에 띄워 둔다 — 글자는 칸 가운데 그대로 (카카오 시트 언어 열, 팀장님 2026-12-22). */
   caretEdge?: boolean
 }
@@ -287,6 +289,23 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
               }}
             >
               ‹
+            </button>
+          ) : null}
+          {cell.fold ? (
+            <button
+              type="button"
+              className={css.archiveToggle}
+              style={{ flex: 'none', marginLeft: cell.fold.indent ? 18 : 0 }}
+              title={cell.fold.open ? '접기' : '펼치기'}
+              aria-label={cell.fold.open ? '접기' : '펼치기'}
+              aria-expanded={cell.fold.open}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                cell.fold?.onToggle()
+              }}
+            >
+              {cell.fold.open ? '−' : '+'}
             </button>
           ) : null}
           {body}
