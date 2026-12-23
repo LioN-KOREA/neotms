@@ -3213,12 +3213,12 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             // 납품일: 마우스를 올리면 ‹ › — 실제 작업 납기를 하루씩 옮긴다.
             step:
               column.key === 'jobEday' && editable && v.raw
-                ? { title: '납품일', onPrev: () => void shiftDay(row, entry.merged, column, -1), onNext: () => void shiftDay(row, entry.merged, column, 1) }
+                ? { title: '납품일', faint: true, onPrev: () => void shiftDay(row, entry.merged, column, -1), onNext: () => void shiftDay(row, entry.merged, column, 1) }
                 : column.key === 'pmState' && editable
                   ? { title: '진행 상태', faint: true, prevTitle: '이전 상태로', nextTitle: '다음 상태로', onPrev: () => cycleState(row, -1), onNext: () => cycleState(row, 1) }
                 : (column.key === 'trEday' || column.key === 'rvEday') && editable
                   ? // 번역본·감수본 도착일도 ‹ › (팀장님 2026-11-26). 비어 있으면 오늘을 기준으로 하루 앞·뒤.
-                    { title: column.label, onPrev: () => void shiftDay(row, [], column, -1, today), onNext: () => void shiftDay(row, [], column, 1, today) }
+                    { title: column.label, faint: true, onPrev: () => void shiftDay(row, [], column, -1, today), onNext: () => void shiftDay(row, [], column, 1, today) }
                   : undefined,
             stepShown: focus?.jobId === row.jobId && focus.colKey === column.key,
           }
