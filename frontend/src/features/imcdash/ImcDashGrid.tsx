@@ -9,7 +9,7 @@
  *   * 셀 수정 기록(db/037 imc_dash_history): 값이 바뀐 칸을 남기고, 우클릭 [수정 기록 보기]·도구모음 [최근 수정] 으로 본다.
  */
 import { CopyMarquee } from '../pmsheet/CopyMarquee'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type MutableRefObject, type PointerEvent as ReactPointerEvent } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -18,9 +18,11 @@ import '@silevis/reactgrid/styles.css'
 import type { PmStyle } from '@/apis/pmsheet.types'
 import type { ImcExtraRow, ImcSheetFormat } from '@/apis/imcSheet.api'
 import { patchImcDashFormat, postImcDashHistory } from '@/apis/imcDashboard.api'
-import { askConfirm, askText } from '@/shared/ui/dialogs'
+import { askConfirm } from '@/shared/ui/dialogs'
 import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { todayKst } from '@/shared/utils/format'
+import { cellLink, findUrl, boundLinkText } from '@/shared/sheetLink'
+import { closeSheetPopups, focusedCellAnchor, openLinkDialog, openNoteEditor } from '@/features/pmsheet/sheetPopups'
 import { SheetCellTemplate, SheetHeaderTemplate, type SheetCell, type SheetHeaderCell } from '@/features/pmsheet/sheetCells'
 import { FormulaBar, Stepper } from '@/features/pmsheet/PmSheet'
 import { ColorPalette } from '@/features/pmsheet/ColorPalette'
@@ -599,18 +601,67 @@ export function ImcDashGrid({
       }
     })
   }
-  const editNote = async () => {
-    if (!mayEdit || !focus || !focusRow) return
-    const k = dashKey(focusRow, focus.col)
-    const old = st.cells[k]
-    const text = await askText({ title: '메모', message: `${colLetterOf(focus.col)}${String(rowNo.get(focus.rowId) ?? '')} 칸 메모 — 비우면 지웁니다.`, initial: old?.n ?? '', confirmLabel: '저장' })
-    if (text === null) return
-    act(text.trim() ? '메모' : '메모 지우기', (d) => {
-      const cur = d.cells[k]
-      const next = { ...(cur?.s ? { s: cur.s } : {}), ...(text.trim() ? { n: text.trim() } : {}), ...(cur?.v !== undefined ? { v: cur.v } : {}) }
-      if (Object.keys(next).length === 0) delete d.cells[k]
-      else d.cells[k] = next
+  /** 칸 서식의 한 값만 바꾼다 (메모·링크) — 값·다른 꾸밈은 그대로. */
+  const patchCell = (d: Draft, k: string, patch: { n?: string; link?: string | null; linkText?: string; v?: string }) => {
+    const cur = d.cells[k] ?? {}
+    const s: Record<string, string | number | boolean | null> = { ...(cur.s ?? {}) }
+    if (patch.link !== undefined) {
+      if (patch.link === null) delete s.link
+      else s.link = patch.link
+      if (patch.linkText === undefined) delete s.linkText
+      else s.linkText = patch.linkText
+    }
+    const n = patch.n !== undefined ? patch.n : cur.n
+    const v = patch.v !== undefined ? patch.v : cur.v
+    const next = { ...(Object.keys(s).length > 0 ? { s } : {}), ...(n ? { n } : {}), ...(v !== undefined && v !== '' ? { v } : {}) }
+    if (Object.keys(next).length === 0) delete d.cells[k]
+    else d.cells[k] = next
+  }
+  useEffect(() => closeSheetPopups, [])
+  const editNote = (at: { rowId: string; col: string } | null = focus, fromMenu = false) => {
+    const row = at ? rowById.get(at.rowId) : undefined
+    if (!mayEdit || !at || !row) return
+    // 대상 칸은 상자를 열 때 묶어 둔다 — 바깥을 눌러 저장할 때 고른 칸이 이미 달라져 있다.
+    const k = dashKey(row, at.col)
+    openNoteEditor(st.cells[k]?.n ?? '', focusedCellAnchor(fromMenu), (text) => act(text ? '메모' : '메모 지우기', (d) => patchCell(d, k, { n: text })))
+  }
+  const removeNote = (rowId: string, col: string) => {
+    const row = rowById.get(rowId)
+    if (row) act('메모 지우기', (d) => patchCell(d, dashKey(row, col), { n: '' }))
+  }
+  const linkOfKey = (k: string) => {
+    const v = st.cells[k]?.s?.link
+    return typeof v === 'string' ? v : null
+  }
+  const linkTextOfKey = (k: string) => {
+    const v = st.cells[k]?.s?.linkText
+    return typeof v === 'string' ? v : null
+  }
+  const editLink = (at: { rowId: string; col: string } | null = focus, fromMenu = false) => {
+    const row = at ? rowById.get(at.rowId) : undefined
+    const cell = at ? row?.cells[at.col] : undefined
+    if (!mayEdit || !at || !row || !cell) return
+    const k = dashKey(row, at.col)
+    const textEditable = !!cell.editable && !!cell.free
+    openLinkDialog({
+      anchor: focusedCellAnchor(fromMenu),
+      text: cell.text,
+      url: cellLink(cell.text, linkOfKey(k), false, linkTextOfKey(k))?.url ?? '',
+      textEditable,
+      onSave: (text, url) => {
+        // 직접 적는 칸은 글과 링크를 한 번에, 업무 데이터에 이어진 칸은 글을 먼저 저장한다.
+        const changed = textEditable && text !== cell.text
+        act('링크 넣기', (d) => patchCell(d, k, { link: url, linkText: boundLinkText(changed ? text : cell.text), ...(changed ? { v: text } : {}) }))
+      },
     })
+  }
+  const removeLink = (rowId: string, col: string, url: string) => {
+    const row = rowById.get(rowId)
+    if (!row) return
+    const k = dashKey(row, col)
+    // 사람이 넣은 링크는 지우면 끝, 자동 링크는 '지운 주소' 로 기억한다.
+    const auto = findUrl(row.cells[col]?.text ?? '')
+    act('링크 지우기', (d) => patchCell(d, k, { link: auto && auto.url === url ? `!${url}` : null }))
   }
   const clearValues = (): boolean => {
     const ts = targets().filter((t) => t.row.cells[t.col]?.editable)
@@ -857,29 +908,6 @@ export function ImcDashGrid({
   }
 
   /* --- 수식 중 칸 누르기 = 주소 넣기 --- */
-  const insertFormulaRef = (e: ReactPointerEvent<HTMLDivElement> | ReactMouseEvent<HTMLDivElement>) => {
-    const active = document.activeElement
-    if (!(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) return
-    if (!active.value.trimStart().startsWith('=')) return
-    const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-cell-colidx]')
-    if (!cell || cell.contains(active)) return
-    const colIdx = Number(cell.dataset.cellColidx)
-    const rowIdx = Number(cell.dataset.cellRowidx)
-    if (!Number.isInteger(colIdx) || !Number.isInteger(rowIdx) || colIdx < 1 || rowIdx < 1) return
-    // 화면의 줄(숨긴 줄 제외) → 전체 줄 번호.
-    const at = model.findIndex((r) => r.id === gridRows[rowIdx - 1]?.rowId)
-    const row = model[at]
-    const rawCol = sheetCols[colIdx - 1]
-    if (!row || !rawCol) return
-    const addr = `${colLetterOf(ownerCol(row, rawCol))}${String(at + 1)}`
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.type !== 'pointerdown') return
-    const start = active.selectionStart ?? active.value.length
-    const end = active.selectionEnd ?? start
-    active.setRangeText(addr, start, end, 'end')
-    active.dispatchEvent(new Event('input', { bubbles: true }))
-  }
 
   /* --- 한글 바로 치기 · 단축키 --- */
   const imeActive = useImeTyping(gridBox, {
@@ -902,7 +930,8 @@ export function ImcDashGrid({
       italic: () => toggle('italic', '기울임'),
       underline: () => toggle('underline', '밑줄'),
       strike: () => toggle('strike', '취소선'),
-      note: () => void editNote(),
+      note: () => editNote(),
+      link: () => editLink(),
       today: insertToday,
       alignLeft: () => applyStyle({ align: 'left' }, '왼쪽 정렬'),
       alignCenter: () => applyStyle({ align: 'center' }, '가운데 정렬'),
@@ -1043,6 +1072,12 @@ export function ImcDashGrid({
         inner: innerStyle(s),
         wrap: s.wrap === 'wrap' || s.wrap === 'clip' ? s.wrap : null,
         note: f?.n,
+        addr: `${colLetterOf(col)}${String(n)}`,
+        addrList: model.some((r) => Object.values(r.cells).some((c) => c.fold)),
+        linkStored: linkOfKey(dashKey(row, col)),
+        linkText: linkTextOfKey(dashKey(row, col)),
+        ...(m.looseLink ? { looseLink: true } : {}),
+        ...(mayEdit ? { onLinkEdit: () => editLink({ rowId: row.id, col }), onLinkRemove: (url: string) => removeLink(row.id, col, url) } : {}),
         tooltip: m.formulaError ?? m.tip,
         colspan: span,
         // 세로로 합친 칸 (메모 A~H × 메모 줄, 팀장님 2026-12-14) — ReactGrid 가 진짜로 합친다, 엑셀 받기도 합친 칸.
@@ -1263,7 +1298,7 @@ export function ImcDashGrid({
               <IconMenu title="가로 정렬 (Ctrl+Shift+J·E·R)" icons={ALIGN_ICONS} value={focusStyle.align ?? 'left'} onPick={(k) => applyStyle({ align: k }, '가로 정렬')} />
               <IconMenu title="세로 정렬" icons={VALIGN_ICONS} value={focusStyle.valign ?? 'middle'} onPick={(k) => applyStyle({ valign: k }, '세로 정렬')} />
               <IconMenu title="텍스트 줄바꿈" icons={WRAP_ICONS} value={focusStyle.wrap ?? 'overflow'} onPick={(k) => applyStyle({ wrap: k === 'overflow' ? null : k }, '텍스트 줄바꿈')} />
-              <button type="button" className={pm.iconTool} title="메모 (Shift+F2)" onClick={() => void editNote()}>
+              <button type="button" className={pm.iconTool} title="메모 (Shift+F2)" onClick={() => editNote()}>
                 {TOOL_ICONS.note}메모
               </button>
               <button type="button" className={pm.iconTool} title="서식 지우기 (Ctrl+\)" onClick={clearFormat}>
@@ -1326,8 +1361,6 @@ export function ImcDashGrid({
         className={`${pm.gridWrap} ${pm.edgeBtns}`}
         onContextMenuCapture={forwardHeaderContextMenu}
         style={{ ['--pm-zoom' as string]: String(z), flex: 'none', height: box?.h ?? 520, maxHeight: 'none' } as CSSProperties}
-        onPointerDownCapture={insertFormulaRef}
-        onMouseDownCapture={insertFormulaRef}
       >
         <ReactGrid
           rows={shownRows}
@@ -1379,11 +1412,19 @@ export function ImcDashGrid({
                 <button type="button" role="option" aria-selected={now === ''} style={{ color: '#6b7280' }} onClick={() => pickIt('')}>
                   (비우기)
                 </button>
-                {list.map((c) => (
-                  <button key={c} type="button" role="option" aria-selected={c === now} style={c === now ? { fontWeight: 700 } : undefined} onClick={() => pickIt(c)}>
-                    {c}
-                  </button>
-                ))}
+                {list.map((c) => {
+                  // 색이 정해진 목록은 내 업무의 진행 상태 목록처럼 색 알약으로.
+                  const paint = cur?.choiceColors?.[c]
+                  return paint ? (
+                    <button key={c} type="button" role="option" aria-selected={c === now} className={`${pm.stateItem} ${c === now ? pm.stateItemOn : ''}`} style={{ background: paint.bg ?? undefined, color: paint.fg ?? undefined }} onClick={() => pickIt(c)}>
+                      {c}
+                    </button>
+                  ) : (
+                    <button key={c} type="button" role="option" aria-selected={c === now} style={c === now ? { fontWeight: 700 } : undefined} onClick={() => pickIt(c)}>
+                      {c}
+                    </button>
+                  )
+                })}
               </div>,
               document.body,
             )
@@ -1470,6 +1511,7 @@ export function ImcDashGrid({
                     const cell = row?.cells[menu.col]
                     const editable = mayEdit && !!cell?.editable
                     const hasNote = !!(row && st.cells[dashKey(row, menu.col)]?.n)
+                    const linkNow = row ? cellLink(row.cells[menu.col]?.text ?? '', linkOfKey(dashKey(row, menu.col)), false, linkTextOfKey(dashKey(row, menu.col))) : null
                     return (
                       <>
                         <button type="button" role="menuitem" disabled={!editable} onClick={() => menuCopy(true)}>
@@ -1497,16 +1539,50 @@ export function ImcDashGrid({
                         {mayEdit ? (
                           <>
                             <div className={css.ctxSep} />
+                                                        <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setMenu(null)
+                              editLink({ rowId: menu.rowId, col: menu.col! }, true)
+                            }}
+                            >
+                            <MenuGlyph kind="settings">🔗</MenuGlyph> {linkNow ? '링크 수정' : '링크 넣기'} <span className={css.ctxKey}>Ctrl+K</span>
+                            </button>
+                            {linkNow ? (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setMenu(null)
+                                  removeLink(menu.rowId, menu.col!, linkNow.url)
+                                }}
+                              >
+                                <MenuGlyph kind="remove">✖</MenuGlyph> 링크 제거
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               role="menuitem"
                               onClick={() => {
                                 setMenu(null)
-                                void editNote()
+                                editNote({ rowId: menu.rowId, col: menu.col! }, true)
                               }}
                             >
                               <MenuGlyph kind="settings">✎</MenuGlyph> {hasNote ? '메모 고치기' : '메모 달기'} <span className={css.ctxKey}>Shift+F2</span>
                             </button>
+                            {hasNote ? (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setMenu(null)
+                                  removeNote(menu.rowId, menu.col!)
+                                }}
+                              >
+                                <MenuGlyph kind="remove">✖</MenuGlyph> 메모 삭제
+                              </button>
+                            ) : null}
                             <button
                               type="button"
                               role="menuitem"

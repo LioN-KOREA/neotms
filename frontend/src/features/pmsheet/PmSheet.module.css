@@ -121,6 +121,8 @@
   display: flex; align-items: center; gap: 4px; width: 100%; height: 100%; padding: 0 5px; position: relative; overflow: hidden;
 }
 .cellText { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 칸 속 링크 — 누르면 카드 (팀장님 2026-12-23). */
+.sheetLink { color: #1a73e8; text-decoration: underline; cursor: pointer; }
 /* 행ID 의 M — 숫자 바로 뒤에 붙인다 (팀장님 2026-11-26). */
 .cellTextFit { flex: 0 1 auto; }
 .cellTextFit + .badgeBtn { margin-left: -2px; }
@@ -633,3 +635,4 @@
 .gapRight { right: 1px; top: 50%; transform: translateY(-50%); }
 .headerCell:has(> .gapArrow) { position: relative; }
 th:has(> .gapArrow), td:has(> .gapArrow) { position: relative; }
+.personTypingGhost { position: fixed; z-index: 1001; display: flex; align-items: center; pointer-events: none; color: #9aa3ae; white-space: pre; }

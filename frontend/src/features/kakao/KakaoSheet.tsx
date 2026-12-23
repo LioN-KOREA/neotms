@@ -149,7 +149,16 @@ export function KakaoSheet() {
       saveFolds({ [id!]: kind === 'fold-open' })
     }
     else if (act.action === 'month') api.current?.writeKeys('월별 라벨링', { [MONTH_KEY]: act.values[MONTH_KEY] === '1' ? '' : '1' })
-    else if (act.action === 'done') api.current?.writeKeys('완료 업무 숨김', { [HIDE_DONE_KEY]: act.values[HIDE_DONE_KEY] === '1' ? '' : '1' })
+    else if (act.action === 'done') {
+      const on = act.values[HIDE_DONE_KEY] !== '1'
+      api.current?.writeKeys('완료 업무 숨김', { [HIDE_DONE_KEY]: on ? '1' : '' })
+      // 월별 라벨링 중에 숨기면 이번 달 말고는 모두 접는다 (팀장님 2026-12-23).
+      if (on && act.values[MONTH_KEY] === '1') {
+        const current = monthRowId(kstMonth())
+        const labels = spec.build({ mayEdit: false, incl: false, values: act.values }).filter((r) => Object.values(r.cells).some((c) => c.fold))
+        saveFolds(Object.fromEntries(labels.map((r) => [r.id, r.id === current])))
+      }
+    }
     else if (act.action === 'take') void take(act, null)
     else if (act.action === 'take-mine') void take(act, act.cells ?? [{ rowId: act.rowId, col: act.col }])
     else if (act.action === 'translated' || act.action === 'delivered') setStatus(act, act.action)

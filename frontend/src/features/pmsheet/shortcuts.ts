@@ -11,6 +11,7 @@ export const ACTIONS: { id: string; label: string; fallback: string }[] = [
   { id: 'underline', label: '밑줄', fallback: 'Ctrl+U' },
   { id: 'strike', label: '취소선', fallback: 'Alt+Shift+5' },
   { id: 'note', label: '메모 달기', fallback: 'Shift+F2' },
+  { id: 'link', label: '링크 넣기', fallback: 'Ctrl+K' },
   { id: 'today', label: '오늘 날짜(시간 칸은 지금 시각) 넣기', fallback: 'Ctrl+;' },
   { id: 'clearFilters', label: '필터 모두 해제', fallback: 'Ctrl+Shift+L' },
   { id: 'alignLeft', label: '왼쪽 정렬', fallback: 'Ctrl+Shift+J' },

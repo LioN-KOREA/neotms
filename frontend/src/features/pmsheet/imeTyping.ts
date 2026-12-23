@@ -15,8 +15,15 @@ import { useEffect, useRef, type RefObject } from 'react'
 export interface ImeTypingHandlers {
   /** 지금 고른 칸에 글을 칠 수 있는가 (고칠 수 없는 칸·목록 칸이면 false — 원래대로 둔다). */
   canStart: () => boolean
-  /** 확정한 글자. */
-  commit: (text: string) => void
+  /** 확정한 글자. `id` 는 목록에서 고른 번역가. */
+  commit: (text: string, id?: string) => void
+  /* 번역가·감수자 칸 — 치는 동안 후보 목록을 띄운다 (팀장님 2026-12-23). */
+  person?: () => boolean
+  personText?: (text: string, input: HTMLInputElement | null) => void
+  personMove?: (delta: number) => boolean
+  personPick?: (text: string, by: 'tab' | 'enter') => { name: string; id: string } | null
+  /** 목록을 눌러 고를 때 부를 함수를 넘긴다. */
+  bindPick?: (pick: (name: string, id: string) => void) => void
   /** 덧붙임 칸이면 원래 글자 — 입력칸 앞에 회색 고정 글자로 보인다 (팀장님 2026-11-30). */
   prefix?: () => string | null
 }
@@ -42,7 +49,7 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
      * (Windows Chrome 한글 입력기 — 키 순서가 그때그때 다름). 그 두 번째 키를 시트가 받으면 한 칸 더 간다 —
      * 'Tab 을 누르면 두 칸 옆으로' (팀장님 2026-12-09). 우리가 옮긴 직후 잠깐 동안 온 진짜 같은 키 하나는 버린다.
      */
-    let swallow: { key: 'Tab' | 'Enter'; until: number } | null = null
+    let swallow: { key: 'Tab' | 'Enter' | 'ArrowUp' | 'ArrowDown'; until: number } | null = null
 
     const moveAfterCommit = (input: HTMLInputElement, dir: 'down' | 'up' | 'tab' | 'shiftTab') => {
       const key = dir === 'up' ? 'ArrowUp' : dir === 'down' ? 'ArrowDown' : 'Tab'
@@ -118,10 +125,21 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
       return true
     }
 
-    const finish = (commit: boolean) => {
+    let person = false
+    const onInput = () => {
+      if (el && person) latest.current.personText?.(el.value, el)
+    }
+
+    const finish = (commit: boolean, by?: 'tab' | 'enter', chosen?: { name: string; id: string }) => {
       if (!el) return
       const input = el
-      const text = input.value
+      const picked = chosen ?? (person && commit && by ? latest.current.personPick?.(input.value, by) : null)
+      const text = picked?.name ?? input.value
+      if (person) {
+        input.removeEventListener('input', onInput)
+        latest.current.personText?.('', null)
+        person = false
+      }
       el = null
       pendingMove = null
       active.current = false
@@ -129,7 +147,7 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
       label = null
       input.setAttribute('style', savedStyle)
       input.value = ''
-      if (commit && text.trim() !== '') latest.current.commit(text)
+      if (commit && text.trim() !== '') latest.current.commit(text, picked?.id)
     }
 
     const onStart = (e: CompositionEvent) => {
@@ -143,6 +161,11 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
       el = e.target
       pendingMove = null
       active.current = true
+      person = latest.current.person?.() ?? false
+      if (person) {
+        el.addEventListener('input', onInput)
+        onInput()
+      }
     }
     // 조합이 끝나도 ReactGrid 가 편집을 시작하지 않게 — 계속 이 칸에서 친다.
     // 조합 중에 Enter·Tab 을 눌렀다면 조합이 끝나는 즉시 확정하고 아래·옆 칸으로 옮긴다.
@@ -155,7 +178,7 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
         pendingMove = null
         swallow = { key: dir === 'tab' || dir === 'shiftTab' ? 'Tab' : 'Enter', until: performance.now() + 400 }
         queueMicrotask(() => {
-          if (el === input) finish(true)
+          if (el === input) finish(true, dir === 'down' || dir === 'up' ? 'enter' : 'tab')
           moveAfterCommit(input, dir)
         })
       }
@@ -178,6 +201,10 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
         // Windows Chrome 한글 조합 중 Enter/Tab: 조합 종료(compositionend) 직후 한 번에 확정 + 이동.
         if (isEnter) pendingMove = e.shiftKey ? 'up' : 'down'
         else if (isTab) pendingMove = e.shiftKey ? 'shiftTab' : 'tab'
+        else if (person && (e.code === 'ArrowUp' || e.code === 'ArrowDown') && latest.current.personMove?.(e.code === 'ArrowDown' ? 1 : -1)) {
+          e.preventDefault()
+          swallow = { key: e.code, until: performance.now() + 400 }
+        }
         e.stopPropagation()
         return
       }
@@ -186,8 +213,13 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
         e.stopPropagation()
         const input = el
         const dir = e.shiftKey ? 'up' : 'down'
-        finish(true)
+        finish(true, 'enter')
         moveAfterCommit(input, dir)
+        return
+      }
+      if (person && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && latest.current.personMove?.(e.key === 'ArrowDown' ? 1 : -1)) {
+        e.preventDefault()
+        e.stopPropagation()
         return
       }
       if (e.key === 'Escape') {
@@ -198,7 +230,7 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
       }
       if (e.key === 'Tab' || e.key === 'ArrowUp' || e.key === 'ArrowDown') {
         // 확정하고 시트가 평소처럼 옆·아래 칸으로 옮기게 둔다.
-        finish(true)
+        finish(true, isTab ? 'tab' : undefined)
         return
       }
       // 그 밖의 키(글자·지우기·←→)는 이 입력칸의 것 — 시트로 보내지 않는다.
@@ -208,9 +240,10 @@ export function useImeTyping(box: RefObject<HTMLDivElement | null>, handlers: Im
       if (el && e.target === el) finish(true)
     }
     const onDown = (e: PointerEvent) => {
-      if (el && e.target !== el) finish(true)
+      if (el && e.target !== el && !(e.target instanceof Element && e.target.closest('[data-person-list]'))) finish(true)
     }
 
+    latest.current.bindPick?.((name, id) => finish(true, undefined, { name, id }))
     root.addEventListener('compositionstart', onStart, true)
     root.addEventListener('compositionend', onEnd, true)
     root.addEventListener('keydown', onKey, true)

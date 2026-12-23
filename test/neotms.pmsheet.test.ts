@@ -431,6 +431,7 @@ describe("sheet: every cell setting works on empty rows (2026-11-30)", () => {
     expect(noted).toEqual([{ pos: 2, values: {}, styles: { remark: { bold: true } }, notes: { remark: "확인 필요" } }]);
     expect(setFreeStyle(noted, 2, "remark", {})).toEqual([{ pos: 2, values: {}, notes: { remark: "확인 필요" } }]);
     expect(setFreeNote(setFreeNote([], 4, "a", "x"), 4, "a", "")).toEqual([]);
-    expect(sheet()).toContain("undo: async () => latest.current?.writeFreeRows(before),");
+    // 그 칸만 되돌린다 — 다른 빈 줄의 그 사이 변화를 덮지 않게 (2026-12-23).
+    expect(sheet()).toContain("setFreeNote(cur.freeRows, freePosOf(rowId), colKey, text)");
   });
 });

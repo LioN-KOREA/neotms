@@ -829,6 +829,7 @@ export function PurchaseOrderFormModal({
         <div className={ui.formRow} style={{ gridTemplateColumns: 'calc(50% - 7px) repeat(2, minmax(0, 1fr))' }}>
           <div className={ui.field}>
             <PoTranslatorPicker
+              initialKeyword={draftName}
               value={translator}
               disabled={pending}
               onChange={(option) => {

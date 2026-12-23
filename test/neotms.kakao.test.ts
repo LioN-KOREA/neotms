@@ -1,6 +1,6 @@
 import { freshKakaoItems } from '../lambdas/neotms/nodejs/neotms/imcsheet/NeotmsPmKakao'
 import { planKakaoAccept } from '../frontend/src/features/kakao/kakaoAccept'
-import { buildKakaoGrid, expandKakaoRow, cellKeyOfHandover, fixKakaoEdits, HIDE_DONE_KEY, hourText, kakaoRowMenu, KAKAO_COLS, MONTH_KEY, mergeFolds, normalizeKakaoCols, planKakaoStatus, rowSig, linkOf } from '../frontend/src/features/kakao/kakaoModel'
+import { buildKakaoGrid, expandKakaoRow, cellKeyOfHandover, fixKakaoEdits, HIDE_DONE_KEY, hourText, kakaoRowMenu, KAKAO_COLS, MONTH_KEY, mergeFolds, normalizeKakaoCols, planKakaoStatus, rowSig } from '../frontend/src/features/kakao/kakaoModel'
 import { labelSpans } from '../frontend/src/features/pmsheet/labels'
 import { slotsOf } from '../frontend/src/features/pmsheet/freeRows'
 
@@ -161,20 +161,12 @@ describe('카카오 인계 서버', () => {
 })
 
 describe('카카오 경로 복사·링크', () => {
-  it('주소만 링크', () => {
-    expect(linkOf('https://kakao.agit.in/g/1')).toBe('https://kakao.agit.in/g/1')
-    expect(linkOf('요청 www.example.com/a 참고')).toBe('https://www.example.com/a')
-    expect(linkOf('docs.google.com/spreadsheets/d/abc')).toBe('https://docs.google.com/spreadsheets/d/abc')
-    expect(linkOf('27년 1차 시트')).toBeUndefined()
-    expect(linkOf('Z:\\PM\\order')).toBeUndefined()
-    expect(linkOf('javascript:alert(1)')).toBeUndefined()
-  })
   it('칸에 붙는다', () => {
     const rows = buildKakaoGrid({ mayEdit: true, staff, year: 2026, values: { 'd1:AC': 'Z:\\PM', 'd1:AD': 'https://a.agit.in/1', 'd1:AE': '없음' } })
     const d1 = rows.find((r) => r.id === 'd1')!
     expect(d1.cells.AC!.copy).toBe('Z:\\PM')
-    expect(d1.cells.AD!.href).toBe('https://a.agit.in/1')
-    expect(d1.cells.AE!.href).toBeUndefined()
+    expect(d1.cells.AD!.looseLink).toBe(true)
+    expect(d1.cells.AE!.looseLink).toBe(true)
   })
 })
 
@@ -193,12 +185,12 @@ describe('카카오 행 번호·월별 접기', () => {
     expect(list(build(v), 7)).toEqual(['mon-2026-11@3', 'mon-2026-12@5', 'd2@6', 'mon-2027-01@7', 'd3@8', 'mon-none@9', 'd4@10'])
     expect(list(build(v, { 'mon-2026-11': true, 'mon-2026-12': false }), 4)).toEqual(['mon-2026-11@3', 'd1@4', 'mon-2026-12@5', 'mon-2027-01@7'])
   })
-  it('지난해는 반기로 접는다, 같은 날짜는 원래 순서, 숨긴 줄만 있는 라벨은 없다', () => {
+  it('지난해는 반기로 접는다, 같은 날짜는 원래 순서, 월별에서는 지난 달의 완료 줄을 빼지 않는다', () => {
     const v = { ...day('d2', '2025-03-01'), ...day('d10', '2025-03-01'), ...day('d3', '2026-10-01'), 'd3:H': '납품완료', [MONTH_KEY]: '1', [HIDE_DONE_KEY]: '1' }
-    expect(list(build(v), 2)).toEqual(['mon-2025-h1@3', 'd1@9'])
+    expect(list(build(v), 3)).toEqual(['mon-2025-h1@3', 'mon-2026-10@7', 'd1@9'])
     const open = build(v, { 'mon-2025-h1': true })
     expect(list(open, 4)).toEqual(['mon-2025-h1@3', 'mon-2025-03@4', 'd2@5', 'd10@6'])
-    expect(open.some((r) => r.id === 'mon-2026-10')).toBe(false)
+    expect(open.some((r) => r.id === 'mon-2026-10')).toBe(true)
     expect(open[2]!.cells.B!.text).toBe('2025년 상반기  ·  2건')
   })
   it('기본과 같아진 접기 상태는 지워 다음 달에 다시 접힌다', () => {
@@ -210,3 +202,13 @@ describe('카카오 행 번호·월별 접기', () => {
     expect(jan.some((r) => r.id === 'd1')).toBe(false)
   })
 })
+
+describe('월별 + 완료 숨김', () => {
+  it('이번 달의 완료 줄만 숨긴다', () => {
+    const values = { 'd1:B': '12/01', 'd1:_dB': '2026-12-01', 'd1:H': '납품완료', 'd2:B': '11/01', 'd2:_dB': '2026-11-01', 'd2:H': '납품완료', [MONTH_KEY]: '1', [HIDE_DONE_KEY]: '1' }
+    const ids = buildKakaoGrid({ mayEdit: true, values, staff, year: 2026, now: new Date('2026-12-23T03:00:00Z'), folds: { 'mon-2026-11': true } }).map((r) => r.id)
+    expect(ids).toContain('d2')
+    expect(ids).not.toContain('d1')
+  })
+})
+

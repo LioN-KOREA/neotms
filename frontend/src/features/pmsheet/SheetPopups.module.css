@@ -1,0 +1,17 @@
+/* 시트 칸 옆 상자 — 링크 카드·메모·링크 넣기 (팀장님 2026-12-23) */
+.box { position: fixed; z-index: 2000; background: #fff; border: 1px solid #dadce0; border-radius: 8px; box-shadow: 0 2px 10px rgba(60, 64, 67, 0.28); font-size: 13px; color: #202124; }
+.linkCard { display: flex; align-items: center; gap: 8px; padding: 9px 10px 9px 12px; max-width: 420px; }
+.linkCard > svg { flex: none; }
+.url { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #1a73e8; }
+.tool { flex: none; display: inline-flex; padding: 3px; border: 0; border-radius: 4px; background: transparent; color: #5f6368; cursor: pointer; }
+.tool:hover { background: #f1f3f4; color: #EC9820; }
+.noteView { max-width: 260px; max-height: 240px; overflow: auto; padding: 8px 10px; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 4px; pointer-events: none; }
+.noteEdit { padding: 0; border-radius: 4px; }
+.noteEdit textarea { display: block; width: 220px; min-height: 96px; padding: 8px 10px; border: 2px solid #1a73e8; border-radius: 4px; font: inherit; resize: both; outline: none; }
+.linkDialog { display: flex; flex-direction: column; gap: 8px; width: 340px; padding: 10px; }
+.linkDialog input { width: 100%; height: 30px; padding: 0 8px; border: 1px solid #c4c7cc; border-radius: 4px; font: inherit; }
+.row { display: flex; gap: 6px; }
+.apply { flex: none; padding: 0 12px; border: 0; border-radius: 4px; background: #1a73e8; color: #fff; font: inherit; cursor: pointer; }
+.apply:disabled { opacity: 0.4; cursor: default; }
+.bad { margin: 0; color: #d93025; font-size: 12px; }
+.textLink { display: inline; padding: 0; border: 0; background: none; font: inherit; text-align: inherit; color: #1a73e8; text-decoration: underline; cursor: pointer; overflow-wrap: anywhere; }

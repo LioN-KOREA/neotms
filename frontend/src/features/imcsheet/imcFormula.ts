@@ -402,6 +402,8 @@ class Parser {
       switch (tk.v) {
         case 'SUM':
           return this.nums(this.argItems()).reduce((s, v) => s + v, 0)
+        case 'CONCATENATE':
+          return this.flatValues(this.argItems()).map(toStr).join('')
         case 'AVERAGE': {
           const xs = this.nums(this.argItems())
           if (xs.length === 0) throw new FormulaError('AVERAGE 에 숫자가 없습니다.')

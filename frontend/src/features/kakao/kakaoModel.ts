@@ -137,16 +137,6 @@ export function fullDay(values: Readonly<Record<string, string>>, rowId: string,
   return normalizeDay(shown, year) ?? ''
 }
 
-/**
- * 아지트·구글닥스 칸의 글에서 링크 주소 — http(s)·www 주소, 또는 'docs.google.com/…' 처럼 경로가 붙은 도메인.
- * 글 속에 섞여 있으면 첫 주소. 주소가 없으면 undefined (그냥 글로 둔다).
- */
-export function linkOf(text: string): string | undefined {
-  const m = /https?:\/\/[^\s<>"']+|www\.[^\s<>"']+|(?<![\w@.\\/-])(?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s<>"']*/i.exec(text)
-  if (!m) return undefined
-  return /^https?:\/\//i.test(m[0]) ? m[0] : `https://${m[0]}`
-}
-
 /** 라벨 줄 id — 'mon-2026-12'(달)·'mon-2025-h1'(지난해 반기)·'mon-none'(날짜 없음). */
 export const monthRowId = (ym: string) => `mon-${ym.slice(0, 7)}`
 export const halfRowId = (ym: string) => `mon-${ym.slice(0, 4)}-h${Number(ym.slice(5, 7)) <= 6 ? '1' : '2'}`
@@ -217,7 +207,7 @@ export function buildKakaoGrid(input: {
     c.B!.base = CENTER
     c.C = { ...c.C!, base: CENTER, choices: Object.keys(AGIT_COLORS), caretEdge: true }
     c.F!.base = CENTER
-    for (const l of KAKAO_LANGS) c[l.col] = { ...c[l.col]!, base: CENTER, choices: KAKAO_STATUSES, caretEdge: true }
+    for (const l of KAKAO_LANGS) c[l.col] = { ...c[l.col]!, base: CENTER, choices: KAKAO_STATUSES, caretEdge: true, choiceColors: STATUS_COLORS }
     c.X!.base = { align: 'right' }
     c.Y!.base = { align: 'right' }
     c.Z!.base = CENTER
@@ -249,10 +239,7 @@ export function buildKakaoGrid(input: {
     // 경로는 마우스를 올리면 복사 단추, 아지트·구글닥스는 적힌 주소로 링크 (팀장님 2026-12-23).
     const path = cells.AC?.text
     if (path) cells.AC!.copy = path
-    for (const c of ['AD', 'AE']) {
-      const href = linkOf(cells[c]?.text ?? '')
-      if (href) cells[c]!.href = href
-    }
+    for (const c of ['AD', 'AE']) if (cells[c]) cells[c]!.looseLink = true
     const agit = AGIT_COLORS[cells.C?.text ?? '']
     if (agit) cells.C!.base = { ...cells.C!.base, ...agit }
     for (const c of LANG_COLS) {
@@ -282,7 +269,9 @@ export function buildKakaoGrid(input: {
     const states = KAKAO_LANGS.map((l) => r.cells[l.col]?.text ?? '').filter((s) => s && s !== '취소')
     return states.length > 0 && states.every((s) => s === '납품완료')
   }
-  const shows = (r: DashRowModel) => !(hideDone && isLine(r) && done(r))
+  // 월별 라벨링 중에는 이번 달 업무만 숨긴다 — 다른 달은 라벨에 접혀 있고 행은 그대로 (팀장님 2026-12-23).
+  const thisMonth = (r: DashRowModel) => fullDay(values, r.id, 'B', input.year).slice(0, 7) === kstMonth(input.now)
+  const shows = (r: DashRowModel) => !(hideDone && isLine(r) && done(r) && (!month || thisMonth(r)))
   // 행 번호는 숨기거나 접기 전 순서로 매긴다 — 안 보이는 줄의 번호는 건너뛴다 (팀장님 2026-12-23).
   const numbered = (list: DashRowModel[]) => {
     list.forEach((r, i) => (r.no = i + 1))

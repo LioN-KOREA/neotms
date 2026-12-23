@@ -14,7 +14,7 @@
  */
 import { useSelectionStat } from '@/shared/ui/useSelectionStat'
 import { CopyMarquee } from './CopyMarquee'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import {
@@ -71,12 +71,16 @@ import {
   mergeStyle,
   type SheetColumn,
 } from './sheetColumns'
+import { attachRefPicker } from './refPicker'
+import { PersonTypingHost, type TypingAt, type TypingControl } from './PersonTyping'
+import { nameKey, translatorNameQuery, useTranslatorLookup } from './personSearch'
+import { boundLinkText, cellLink, findUrl } from '@/shared/sheetLink'
+import { closeSheetPopups, focusedCellAnchor, openLinkDialog, openNoteEditor } from './sheetPopups'
 import { SheetCellTemplate, SheetHeaderTemplate, selectWholeSheet, type SheetCell, type SheetHeaderCell } from './sheetCells'
 import { formatDate } from '@/shared/utils/format'
 import { asNumber, dayState, formatHour, formatSheetDate, hourState, isYmd, parseHour, parseSheetDate, todayYmd, toYmd } from './sheetFormat'
 import { isFormula } from './sheetFormula'
 import { computeTyped } from './sheetCompute'
-import { wantsOperand } from '@/shared/sheetArithmetic'
 import {
   BLANK,
   buildEntries,
@@ -97,7 +101,7 @@ import {
   type Filters,
   type SortState,
 } from './sheetModel'
-import { CondFormatModal, ColumnsModal, NoteModal, ShortcutsModal, StatesModal } from './PmSheetModals'
+import { CondFormatModal, ColumnsModal, ShortcutsModal, StatesModal } from './PmSheetModals'
 import { ACTIONS, comboOf, effectiveShortcuts } from './shortcuts'
 import { ColorPalette } from './ColorPalette'
 import { BorderMenu, type BorderKind } from './BorderMenu'
@@ -252,6 +256,9 @@ type GridCell = SheetCell | SheetHeaderCell
 type HistoryEntry = { label: string; undo: () => Promise<void>; redo: () => Promise<void> }
 type Target = { jobId: string; colKey: string }
 
+const PERSON_LINKED = '#1a73e8'
+const PERSON_UNKNOWN = '#5f6368'
+
 export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, bottomGap = 12, mode = 'pm', landed, onLandedSeen }: Props) {
   const sheetKey = mode === 'sales' ? pmKeys.salesSheet(ownerId ?? null) : pmKeys.sheet(ownerId ?? null)
   const FIXED_COLUMNS = fixedColumnsOf(mode)
@@ -346,7 +353,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   /** 처음 스크롤용 포커스가 이미 지나갔는지 — 그 한 번은 '누른 것' 으로 치지 않는다. */
   const [landedArmed, setLandedArmed] = useState(false)
   const [todayOpen, setTodayOpen] = useState(false)
-  const [modal, setModal] = useState<'cf' | 'shortcuts' | 'columns' | 'note' | 'states' | null>(null)
+  const [modal, setModal] = useState<'cf' | 'shortcuts' | 'columns' | 'states' | null>(null)
   const [stateMenu, setStateMenu] = useState<{ jobId: string; x: number; y: number } | null>(null)
   /** 행 머리 우클릭 메뉴. */
   const [rowMenu, setRowMenu] = useState<{ rowId: string; x: number; y: number } | null>(null)
@@ -457,6 +464,27 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
    * 코드마다 프로젝트 목록 검색으로 찾는다 (코드가 정확히 같은 것).
    */
   const freeCodes = mode === 'sales' ? [...new Set(freeRows.map((f) => (f.values.prjCode ?? '').trim().toUpperCase()).filter(Boolean))] : []
+  // 번역가·감수자 글자색: DB 의 사람은 파랑, DB 에 없는 이름은 짙은 회색 (팀장님 2026-12-23).
+  // id 로 이미 아는 이름(PO 의 번역가·고른 번역가)은 묻지 않는다. 번역가 열이 없는 시트는 조회하지 않는다.
+  const translators = useTranslatorLookup(
+    columns.some((c) => c.spec.kind === 'picker')
+      ? [
+          ...sheet.rows.flatMap((r) => [
+            r.fields?.trTid ? '' : r.fields?.translator,
+            r.fields?.rvTid ? '' : r.fields?.reviewer,
+            r.tr?.translatorId ? '' : r.tr?.tranName,
+            r.rv?.translatorId ? '' : r.rv?.tranName,
+          ]),
+          ...freeRows.flatMap((f) => [f.values['tid:tr'] ? '' : f.values.translator, f.values['tid:rv'] ? '' : f.values.reviewer]),
+        ].filter((n): n is string => !!n?.trim())
+      : [],
+  )
+  const personColor = (name: string, tid: string | null | undefined): string | undefined => {
+    if (!name.trim()) return undefined
+    if (tid) return PERSON_LINKED
+    const ids = translators.get(nameKey(name))
+    return ids ? (ids.length > 0 ? PERSON_LINKED : PERSON_UNKNOWN) : undefined
+  }
   const freeProjectQueries = useQueries({
     queries: freeCodes.map((code) => ({
       queryKey: [...FREE_PROJECT_KEY, code],
@@ -547,11 +575,25 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   }
 
   /** 빈 줄 글 고치기 (여러 칸 한꺼번에). */
-  const writeFree = (input: { pos: number; colKey: string; text: string }[], record = true): Promise<void> => {
-    const changes = input.map((c) => ({ ...c, text: freeTextFor(c.colKey, c.text) }))
+  const writeFree = (input: { pos: number; colKey: string; text: string; tid?: string | null }[], record = true): Promise<void> => {
+    // 번역가·감수자 이름에는 고른 번역가 id 를 함께 둔다 — 이름이 바뀌면 지운다 (팀장님 2026-12-23).
+    const tidKey = (colKey: string) => (colKey === 'translator' ? 'tid:tr' : colKey === 'reviewer' ? 'tid:rv' : null)
+    const valueAt = (pos: number, key: string) => freeRows.find((f) => f.pos === pos)?.values[key] ?? ''
+    const changes = input.map((c) => {
+      const text = freeTextFor(c.colKey, c.text)
+      const key = tidKey(c.colKey)
+      return { ...c, text, tid: key ? (c.tid ?? (text === valueAt(c.pos, c.colKey) ? valueAt(c.pos, key) : '')) : undefined }
+    })
     let next = freeRows
-    const before = changes.map((c) => ({ ...c, text: freeRows.find((f) => f.pos === c.pos)?.values[c.colKey] ?? '' }))
-    for (const c of changes) next = setFreeValue(next, c.pos, c.colKey, c.text)
+    const before = changes.map((c) => {
+      const key = tidKey(c.colKey)
+      return { ...c, text: valueAt(c.pos, c.colKey), tid: key ? valueAt(c.pos, key) : undefined }
+    })
+    for (const c of changes) {
+      next = setFreeValue(next, c.pos, c.colKey, c.text)
+      const key = tidKey(c.colKey)
+      if (key && c.tid !== undefined) next = setFreeValue(next, c.pos, key, c.tid)
+    }
     const saved = savePref('view', { ...(prefs.view ?? {}), freeRows: next })
     // 직접 입력한 행도 실행취소 (2026-11-26). 되돌릴 때는 그때의 최신 화면 함수로(`latest`).
     if (record && before.some((b, i) => b.text !== changes[i]!.text)) {
@@ -950,7 +992,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         : {
             mode: 'pick',
             draft: {
-              translatorId: null,
+              translatorId: v(`tid:${group}`) || null,
               translatorName: v(group === 'tr' ? 'translator' : 'reviewer') || null,
               poWorkCode: group === 'tr' ? WORK_CODE_TRANSLATION : WORK_CODE_REVIEW,
               poVolume: v(`${group}Volume`).replace(/,/g, '') || null,
@@ -1163,7 +1205,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const customDone: typeof done = []
     const errors: string[] = []
 
-    for (const { row, column, text, tid, restore } of changes) {
+    for (const { row, column, text, tid: givenTid, restore } of changes) {
+      let tid = givenTid
       if (APPEND_KEYS.has(column.key)) {
         // 고칠 수 없는 열의 덧붙임 — 시트 칸 값으로만 (프로젝트에는 쓰지 않는다).
         const value = text.trim()
@@ -1180,7 +1223,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         continue
       }
       const before = currentRaw(row, column)
-      if (!force && before === parsed.value && !(column.spec.kind === 'picker' && tid)) continue
+      // 번역가 칸은 id 가 아직 없으면 같은 이름을 다시 쳐도 잇는다.
+      const unlinked =
+        column.spec.kind === 'picker' && !!parsed.value.trim() &&
+        !sheetOverride(row, `${column.spec.source === 'rv' ? 'rv' : 'tr'}Tid`) && !(column.spec.source === 'rv' ? row.rv : row.tr)?.translatorId
+      if (!force && before === parsed.value && !(column.spec.kind === 'picker' && tid) && !unlinked) continue
       // 번역가·감수자 묶음의 시트 값은 묶음 전체(이름·id·PO 묶임)를 그대로 되돌려야 한다 — 이름만 되돌리면
       // 고른 번역가 id 가 남거나 PO 이름이 시트 값으로 굳는다.
       const src = column.spec.source
@@ -1193,6 +1240,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         customBatch.push({ jobId: row.jobId, colKey: column.key, value: parsed.value || null })
         customDone.push({ row, column, before, after: parsed.value })
         continue
+      }
+      if (column.spec.kind === 'picker' && !tid && !restore && parsed.value.trim()) {
+        const ids = await qc.fetchQuery(translatorNameQuery(parsed.value)).catch(() => null)
+        if (ids?.length === 1) tid = ids[0]
+        else if (!force && before === parsed.value) continue
       }
       try {
         await writeValue(row, column, parsed.value, tid, restore)
@@ -2042,6 +2094,99 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     } else void applyValues([{ row, column, text: todayYmd() }])
   }
 
+  /* --- 메모·링크 — 칸 옆 상자 (팀장님 2026-12-23) --- */
+  useEffect(() => closeSheetPopups, [])
+  const currentCell = (): { rowId: string; colKey: string } | null =>
+    cellAt && isFreeRowId(cellAt.rowId) ? cellAt : focus ? { rowId: focus.jobId, colKey: focus.colKey } : null
+  const noteOf = (rowId: string, colKey: string): string =>
+    (isFreeRowId(rowId) ? freeRows.find((f) => f.pos === freePosOf(rowId))?.notes?.[colKey] : cells.get(cellKey(rowId, colKey))?.note) ?? ''
+
+  /** 대상 칸은 부를 때 묶는다 — 바깥을 눌러 저장할 때는 고른 칸이 이미 다르다. */
+  const saveNote = async (rowId: string, colKey: string, note: string, before: string) => {
+    const put = async (text: string) => {
+      if (isFreeRowId(rowId)) {
+        const cur = latest.current
+        if (cur) await cur.writeFreeRows(setFreeNote(cur.freeRows, freePosOf(rowId), colKey, text))
+      } else {
+        await writePmCells(ownerId, [{ jobId: rowId, colKey, note: text || null }])
+        refresh()
+      }
+    }
+    try {
+      await put(note)
+      pushHistory({ label: note ? '메모' : '메모 지우기', undo: () => put(before), redo: () => put(note) })
+    } catch (err) {
+      onError(messageOf(err))
+    }
+  }
+  const openCellNote = (rowId: string, colKey: string, fromMenu = false) => {
+    const before = noteOf(rowId, colKey)
+    openNoteEditor(before, focusedCellAnchor(fromMenu), (text) => void saveNote(rowId, colKey, text, before))
+  }
+
+  /** 칸 꾸밈의 link 만 바꾼다. */
+  const paintLink = async (rowId: string, colKey: string, link: string | null, linkText: string | null, label: string) => {
+    const own = ownStyleOf(rowId, colKey)
+    const plan = (style: PmStyle): PaintPlan =>
+      isFreeRowId(rowId) ? { ...emptyPlan(), free: [{ pos: freePosOf(rowId), colKey, style }] } : { ...emptyPlan(), cells: [{ jobId: rowId, colKey, style }] }
+    const next = plan(cleanStyle({ ...own, link, linkText: linkText === null ? null : (boundLinkText(linkText) ?? null) }))
+    const prev = plan(own)
+    try {
+      await commitPaint(next)
+      pushHistory({ label, undo: () => commitPaint(prev), redo: () => commitPaint(next) })
+    } catch (err) {
+      onError(messageOf(err))
+    }
+  }
+  const shownCell = (rowId: string, colKey: string): SheetCell | undefined => {
+    const col = columns.findIndex((c) => c.key === colKey)
+    return gridRows.find((r) => String(r.rowId) === rowId)?.cells[col + 1] as SheetCell | undefined
+  }
+  /** 빈 줄의 글과 링크를 한 번에 — 저장·되돌리기 모두 그때의 빈 줄 목록에서 그 칸만 바꾼다. */
+  const writeFreeLink = async (rowId: string, colKey: string, text: string, url: string) => {
+    const pos = freePosOf(rowId)
+    const before = { text: freeRows.find((f) => f.pos === pos)?.values[colKey] ?? '', style: ownStyleOf(rowId, colKey) }
+    const after = { text, style: cleanStyle({ ...before.style, link: url, linkText: boundLinkText(text) ?? null }) }
+    const put = async (cell: typeof before) => {
+      const cur = latest.current
+      if (cur) await cur.writeFreeRows(setFreeValue(withFreeStyles(cur.freeRows, [{ pos, colKey, style: cell.style }]), pos, colKey, cell.text))
+    }
+    try {
+      await put(after)
+      pushHistory({ label: '링크 넣기', undo: () => put(before), redo: () => put(after) })
+    } catch (err) {
+      onError(messageOf(err))
+    }
+  }
+  const openCellLinkDialog = (rowId: string, colKey: string, fromMenu = false) => {
+    const cell = shownCell(rowId, colKey)
+    if (!cell) return
+    // 표시 글은 시트에만 쓰는 칸(빈 줄·추가한 열)만 — 업무 데이터에 이어진 칸은 링크만 건다.
+    const textEditable = !cell.nonEditable && (isFreeRowId(rowId) || isCustomKey(colKey))
+    openLinkDialog({
+      anchor: focusedCellAnchor(fromMenu),
+      text: cell.text,
+      url: cellLink(cell.text, cell.linkStored, false, cell.linkText)?.url ?? '',
+      textEditable,
+      onSave: (text, url) => {
+        void (async () => {
+          const changed = textEditable && text !== cell.text
+          if (changed && isFreeRowId(rowId)) return writeFreeLink(rowId, colKey, text, url)
+          if (changed) {
+            const row = rowById.get(rowId)
+            const column = columnOf(colKey)
+            if (row && column) await applyValues([{ row, column, text, tid: null }])
+          }
+          await paintLink(rowId, colKey, url, changed ? text : cell.text, '링크 넣기')
+        })()
+      },
+    })
+  }
+  const removeCellLink = (rowId: string, colKey: string, url: string) => {
+    const found = findUrl(shownCell(rowId, colKey)?.text ?? '')
+    void paintLink(rowId, colKey, found && found.url === url ? `!${url}` : null, null, '링크 지우기')
+  }
+
   const runAction = (action: string) => {
     switch (action) {
       case 'undo':
@@ -2056,8 +2201,14 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         return toggle('underline', '밑줄')
       case 'strike':
         return toggle('strike', '취소선')
-      case 'note':
-        return focus || (cellAt && isFreeRowId(cellAt.rowId)) ? setModal('note') : onError('메모를 달 칸을 먼저 골라 주세요.')
+      case 'note': {
+        const at = currentCell()
+        return at ? openCellNote(at.rowId, at.colKey) : onError('메모를 달 칸을 먼저 골라 주세요.')
+      }
+      case 'link': {
+        const at = currentCell()
+        return at ? openCellLinkDialog(at.rowId, at.colKey) : onError('링크를 넣을 칸을 먼저 골라 주세요.')
+      }
       case 'clearFilters':
         setFilters({})
         return onNotice('필터를 모두 풀었습니다.')
@@ -2082,6 +2233,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   }
 
   /* 칸에서 바로 한글 치기 — imeTyping.ts 머리말 (팀장님 2026-11-26). */
+  const typingShow = useRef<((at: TypingAt | null) => void) | null>(null)
+  const typingControl = useRef<TypingControl | null>(null)
+  const typingPick = useRef<((name: string, id: string) => void) | null>(null)
   const imeActive = useImeTyping(gridBox, {
     prefix: () => {
       if (!cellAt || isFreeRowId(cellAt.rowId)) return null
@@ -2098,17 +2252,34 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       if (!row || !column || column.key === 'pmState') return false
       return APPEND_KEYS.has(column.key) || isEditable(column, row)
     },
-    commit: (typed) => {
+    person: () => !!cellAt && columnOf(cellAt.colKey)?.spec.kind === 'picker',
+    personText: (text, input) => {
+      if (!input || !cellAt) return typingShow.current?.(null)
+      const r = input.getBoundingClientRect()
+      typingShow.current?.({
+        text,
+        rect: { left: r.left, top: r.top, bottom: r.bottom, width: r.width, height: r.height },
+        font: getComputedStyle(input).font,
+        jobId: isFreeRowId(cellAt.rowId) ? null : cellAt.rowId,
+        which: columnOf(cellAt.colKey)?.spec.source === 'rv' ? 'rv' : 'tr',
+      })
+    },
+    personMove: (delta) => typingControl.current?.move(delta) ?? false,
+    personPick: (text, by) => typingControl.current?.pick(text, by) ?? null,
+    bindPick: (pick) => {
+      typingPick.current = pick
+    },
+    commit: (typed, tid) => {
       if (!cellAt) return
       const text = computed(cellAt.rowId, cellAt.colKey, typed)
       if (text === null) return
       if (isFreeRowId(cellAt.rowId)) {
-        writeFree([{ pos: freePosOf(cellAt.rowId), colKey: cellAt.colKey, text }])
+        writeFree([{ pos: freePosOf(cellAt.rowId), colKey: cellAt.colKey, text, tid }])
         return
       }
       const row = rowById.get(cellAt.rowId)
       const column = columnOf(cellAt.colKey)
-      if (row && column) void applyValues([{ row, column, text }])
+      if (row && column) void applyValues([{ row, column, text, tid }])
     },
   })
 
@@ -2273,13 +2444,13 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const onCellsChanged = (rawChanges: CellChange<GridCell>[]) => {
     const changes = growLabelForPaste(rawChanges) ?? rawChanges
     const list: { row: PmSheetRow; column: SheetColumn; text: string; tid?: string | null }[] = []
-    const free: { pos: number; colKey: string; text: string }[] = []
+    const free: { pos: number; colKey: string; text: string; tid?: string | null }[] = []
     for (const change of changes) {
       if (String(change.columnId) === RH) continue
       if (isFreeRowId(String(change.rowId))) {
         const next = change.newCell as unknown as SheetCell
         const value = computed(String(change.rowId), String(change.columnId), next.raw ?? next.text ?? '')
-        if (value !== null) free.push({ pos: freePosOf(String(change.rowId)), colKey: String(change.columnId), text: value })
+        if (value !== null) free.push({ pos: freePosOf(String(change.rowId)), colKey: String(change.columnId), text: value, tid: next.pickedId })
         continue
       }
       const row = rowById.get(String(change.rowId))
@@ -2337,50 +2508,6 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     if (res.ok) return res.text
     onError(`'${text.trim()}' 을(를) 계산할 수 없습니다 — ${res.reason}`)
     return null
-  }
-
-  /** 방금 누른 칸으로 넣은 주소 — 곧바로 다른 칸을 누르면 바꿔 넣는다. */
-  const pickedRef = useRef<{ input: Element; start: number; end: number; value: string; cell: Element } | null>(null)
-
-  /**
-   * 수식을 쓰는 중에 다른 칸을 누르면 그 칸 주소(I1)를 커서 자리에 넣는다 (팀장님 2026-12-16, 엑셀처럼 — 연산자·괄호 뒤에서만).
-   * 직접 추가한 열에서 같은 행의 칸을 누르면 전처럼 `[열 이름]` (행마다 따라 계산하는 수식, 2026-12-08).
-   * 칸 안 입력란이든 위 데이터 줄이든 같다. 누른 칸으로 포커스가 옮겨 가지 않게 막는다.
-   */
-  const insertFormulaRef = (e: ReactPointerEvent<HTMLDivElement> | ReactMouseEvent<HTMLDivElement>) => {
-    const active = document.activeElement
-    if (!(active instanceof HTMLInputElement || active instanceof HTMLTextAreaElement)) return
-    if (!active.value.trimStart().startsWith('=')) return
-    const cell = (e.target as HTMLElement).closest<HTMLElement>('[data-cell-colidx]')
-    if (!cell || cell.contains(active)) return
-    const last = pickedRef.current
-    // 같은 누름의 mousedown — pointerdown 에서 이미 넣었다.
-    if (e.type === 'mousedown' && last?.cell === cell && last.input === active && last.value === active.value) {
-      e.preventDefault()
-      e.stopPropagation()
-      return
-    }
-    const col = Number(cell.dataset.cellColidx) - 1
-    const column = columns[col]
-    // 표의 0·1 번 줄은 열 글자·머리글.
-    const at = gridRows.findIndex((r) => r.rowId === viewRows[Number(cell.dataset.cellRowidx) - 2]?.rowId)
-    const rowNo = headNos[at] ?? null
-    if (!column || rowNo === null) return
-    let start = active.selectionStart ?? active.value.length
-    let end = active.selectionEnd ?? start
-    if (last && last.input === active && last.value === active.value && start === last.end) {
-      start = last.start
-      end = last.end
-    } else if (!wantsOperand(active.value, start)) return
-    e.preventDefault()
-    e.stopPropagation()
-    if (e.type !== 'pointerdown') return
-    const sameRowCustom = !!cellAt && !isFreeRowId(cellAt.rowId) && isCustomKey(cellAt.colKey) && String(gridRows[at]?.rowId) === cellAt.rowId
-    const ref = sameRowCustom ? `[${column.label}]` : `${columnLetter(col)}${String(rowNo)}`
-    active.setRangeText(ref, start, end, 'end')
-    pickedRef.current = { input: active, start, end: start + ref.length, value: active.value, cell }
-    // 제어 입력란(React)이 바뀐 글을 받도록 input 이벤트를 보낸다.
-    active.dispatchEvent(new Event('input', { bubbles: true }))
   }
 
   const onSelectionChanged = (ranges: Range[]) => {
@@ -2756,7 +2883,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
                 if (ci === columns.length - 1 && freeLive.has(entry.pos)) {
                   ;(style as { border?: unknown }).border = { ...((style as { border?: object }).border ?? {}), right: FREE_BAND }
                 }
-                return Object.keys(st).length > 0 || ci === columns.length - 1 ? { style, inner: innerStyle(st) } : {}
+                const who = c.spec.kind === 'picker' && !st.fg ? personColor(entry.values[c.key] ?? '', entry.values[`tid:${c.spec.source === 'rv' ? 'rv' : 'tr'}`]) : undefined
+                if (who) (style as { color?: string }).color = who
+                return Object.keys(st).length > 0 || ci === columns.length - 1 || who ? { style, inner: innerStyle(st) } : {}
               })(),
               // 직접 입력한 행의 PRCODE 도 그 프로젝트 화면으로 (팀장님 2026-11-26) — 누를 때 코드로 찾는다.
               ...(c.key === 'prjCode' && (entry.values.prjCode ?? '').trim()
@@ -2852,6 +2981,12 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             color: groupColor,
           })
           if (highlighted) cellStyle.background = '#fff59d'
+          if (column.spec.kind === 'picker' && !style.fg) {
+            const g = column.spec.source === 'rv' ? 'rv' : 'tr'
+            const tid = sheetOverride(row, `${g}Tid`) ?? (po && v.raw.trim() === (po.tranName ?? '').trim() ? po.translatorId : null)
+            const who = personColor(v.raw, tid)
+            if (who) (cellStyle as { color?: string }).color = who
+          }
           const isChanged = changed.has(column.key)
           if (isChanged) {
             cellStyle.background = CHANGED_BG
@@ -3074,7 +3209,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   }
 
   /** 행 머리(1·2·3) — 화면 순서 번호. 행 고르기·끌어 옮기기, 우클릭으로 행 추가·삭제. */
-  const gridRows: Row<GridCell>[] = sizedRows.map((r, i) => {
+  const baseRows: Row<GridCell>[] = sizedRows.map((r, i) => {
     const id = String(r.rowId)
     const data = rowById.get(id)
     const pending = data?.rehandoverId ? '재인계 확인 대기 — 바뀐 칸을 확인하면 재인계도 확인됩니다' : undefined
@@ -3135,6 +3270,30 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       }
     }
     return { ...r, cells }
+  })
+  // 칸마다 주소(수식에서 눌러 넣기)와 링크 — 직접 추가한 열의 수식에서 같은 행은 [열 이름] (2026-12-08).
+  const gridRows: Row<GridCell>[] = baseRows.map((r, i) => {
+    const id = String(r.rowId)
+    const no = headNos[i]
+    if (no == null || (!rowById.has(id) && !isFreeRowId(id))) return r
+    const sameRow = !!cellAt && cellAt.rowId === id && !isFreeRowId(id) && isCustomKey(cellAt.colKey)
+    return {
+      ...r,
+      cells: r.cells.map((cell, ci) => {
+        const column = columns[ci - 1]
+        if (!column || cell.type !== 'sheet') return cell
+        const own = ownStyleOf(id, column.key)
+        return {
+          ...(cell as SheetCell),
+          addrA1: `${columnLetter(ci - 1)}${String(no)}`,
+          addr: sameRow ? `[${column.label}]` : `${columnLetter(ci - 1)}${String(no)}`,
+          linkStored: own.link ?? null,
+          linkText: own.linkText ?? null,
+          onLinkEdit: () => openCellLinkDialog(id, column.key),
+          onLinkRemove: (url: string) => removeCellLink(id, column.key, url),
+        } as GridCell
+      }),
+    }
   })
 
   /* 행·열 숨기기 (팀장님 2026-12-16, 내 화면에만). 작업 행은 view.hiddenRows, 빈 줄은 그 줄의 hide.
@@ -3864,8 +4023,6 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         className={css.gridWrap}
         ref={gridBox}
         onContextMenuCapture={forwardHeaderContextMenu}
-        onPointerDownCapture={insertFormulaRef}
-        onMouseDownCapture={insertFormulaRef}
         onClick={(e) => {
           // 왼쪽 위 모서리 칸 → 시트 전체 선택 (팀장님 2026-12-03). 클릭은 표의 바깥 칸(rg-cell)에서 일어나므로 여기서 받는다.
           const cell = (e.target as HTMLElement).closest('.rg-cell')
@@ -3980,6 +4137,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           }}
         />
       ) : null}
+      <PersonTypingHost showRef={typingShow} controlRef={typingControl} onPick={(name, id) => typingPick.current?.(name, id)} />
       {sheetPo ? (
         <SheetPoModal
           action={sheetPo.action}
@@ -4140,6 +4298,24 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             void deleteColumns(menuCols(colMenu.key))
             setColMenu(null)
           }}
+          cellTools={(() => {
+            const rowId = colMenu.rowId
+            if (!rowId) return undefined
+            const cell = shownCell(rowId, colMenu.key)
+            const link = cell ? cellLink(cell.text, cell.linkStored, false, cell.linkText) : null
+            const run = (fn: () => void) => () => {
+              setColMenu(null)
+              fn()
+            }
+            return {
+              hasNote: !!noteOf(rowId, colMenu.key),
+              onNote: run(() => openCellNote(rowId, colMenu.key, true)),
+              onNoteDelete: run(() => void saveNote(rowId, colMenu.key, '', noteOf(rowId, colMenu.key))),
+              hasLink: !!link,
+              onLink: run(() => openCellLinkDialog(rowId, colMenu.key, true)),
+              onLinkRemove: run(() => link && removeCellLink(rowId, colMenu.key, link.url)),
+            }
+          })()}
           onHistory={
             colMenu.jobId
               ? () => {
@@ -4396,61 +4572,6 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           }}
         />
       ) : null}
-      {modal === 'note' && cellAt && isFreeRowId(cellAt.rowId) ? (
-        // 빈 줄 칸 메모 (팀장님 2026-11-30) — 개인 설정(빈 줄 목록)에 저장, 실행취소 됨.
-        <NoteModal
-          title={`${columnOf(cellAt.colKey)?.label ?? ''} · ${String(freePosOf(cellAt.rowId) + 1)}행`}
-          initial={freeRows.find((f) => f.pos === freePosOf(cellAt.rowId))?.notes?.[cellAt.colKey] ?? ''}
-          onClose={() => setModal(null)}
-          onSave={async (note) => {
-            const pos = freePosOf(cellAt.rowId)
-            const colKey = cellAt.colKey
-            const before = freeRows
-            try {
-              await writeFreeRows(setFreeNote(freeRows, pos, colKey, note))
-              setModal(null)
-              pushHistory({
-                label: '메모',
-                undo: async () => latest.current?.writeFreeRows(before),
-                redo: async () => {
-                  const cur = latest.current
-                  if (cur) await cur.writeFreeRows(setFreeNote(cur.freeRows, pos, colKey, note))
-                },
-              })
-            } catch (err) {
-              onError(messageOf(err))
-            }
-          }}
-        />
-      ) : modal === 'note' && focus ? (
-        <NoteModal
-          title={`${columnOf(focus.colKey)?.label ?? ''} · ${rowById.get(focus.jobId)?.jobName ?? ''}`}
-          initial={cells.get(cellKey(focus.jobId, focus.colKey))?.note ?? ''}
-          onClose={() => setModal(null)}
-          onSave={async (note) => {
-            const target = focus
-            const before = cells.get(cellKey(target.jobId, target.colKey))?.note ?? ''
-            try {
-              await writePmCells(ownerId, [{ jobId: target.jobId, colKey: target.colKey, note: note || null }])
-              refresh()
-              setModal(null)
-              pushHistory({
-                label: '메모',
-                undo: async () => {
-                  await writePmCells(ownerId, [{ jobId: target.jobId, colKey: target.colKey, note: before || null }])
-                  refresh()
-                },
-                redo: async () => {
-                  await writePmCells(ownerId, [{ jobId: target.jobId, colKey: target.colKey, note: note || null }])
-                  refresh()
-                },
-              })
-            } catch (err) {
-              onError(messageOf(err))
-            }
-          }}
-        />
-      ) : null}
     </div>
   )
 
@@ -4544,6 +4665,7 @@ export function FormulaBar(props: {
         value={shown}
         readOnly={!props.editable}
         placeholder={props.address ? (props.editable ? '' : '이 칸은 여기서 고칠 수 없습니다') : '칸을 고르면 내용이 여기에 보입니다'}
+        onFocus={(e) => attachRefPicker(e.currentTarget)}
         onChange={(e) => props.onDraft(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') {
@@ -5050,6 +5172,8 @@ function ColumnMenu(props: {
   /** 번역가·감수자 칸(들) 우클릭 [타 발행 처리] · [타 발행 해제] (팀장님 2026-12-18). */
   onOtherIssue?: () => void
   onOtherRelease?: () => void
+  /** 칸 우클릭 — 메모·링크 (팀장님 2026-12-23). */
+  cellTools?: { hasNote: boolean; onNote: () => void; onNoteDelete: () => void; hasLink: boolean; onLink: () => void; onLinkRemove: () => void }
   /** 작업 행의 칸이면 [수정 기록 보기] (팀장님 2026-12-02). */
   onHistory?: () => void
   /** 추가한 열의 서식 — true 날짜 / false 일반, 기본 열이면 null (메뉴 없음, 팀장님 2026-12-03). */
@@ -5083,6 +5207,19 @@ function ColumnMenu(props: {
       ) : null}
       {props.onUnmerge ? (
         <button type="button" className={css.ctxItem} onClick={props.onUnmerge}>⧈ 셀 합치기 해제</button>
+      ) : null}
+      {props.cellTools ? (
+        <>
+          <button type="button" className={css.ctxItem} onClick={props.cellTools.onLink}>🔗 {props.cellTools.hasLink ? '링크 수정' : '링크 넣기'} (Ctrl+K)</button>
+          {props.cellTools.hasLink ? (
+            <button type="button" className={css.ctxItem} onClick={props.cellTools.onLinkRemove}>✖ 링크 제거</button>
+          ) : null}
+          <button type="button" className={css.ctxItem} onClick={props.cellTools.onNote}>✎ {props.cellTools.hasNote ? '메모 고치기' : '메모 달기'} (Shift+F2)</button>
+          {props.cellTools.hasNote ? (
+            <button type="button" className={css.ctxItem} onClick={props.cellTools.onNoteDelete}>✖ 메모 삭제</button>
+          ) : null}
+          <div className={css.ctxSep} />
+        </>
       ) : null}
       {props.onHistory ? (
         <>
