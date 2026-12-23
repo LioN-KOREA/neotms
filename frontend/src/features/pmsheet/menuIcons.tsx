@@ -76,6 +76,21 @@ export const TOOL_ICONS = {
   expandAll: tool(<><path d="M5.5 6 9 2.5 12.5 6" /><path d="M5.5 12 9 15.5 12.5 12" /><path d="M9 2.5v13" /></>, '#5f6368'),
   /** 모두 접기: 가운데로 모이는 화살표 */
   collapseAll: tool(<><path d="M5.5 3 9 6.5 12.5 3" /><path d="M5.5 15 9 11.5 12.5 15" /><path d="M2.5 9h13" /></>, '#5f6368'),
+  /* 시트 줄 우클릭 메뉴 (팀장님 2026-12-23) */
+  /** 업무 생성: 새 문서에 + */
+  taskNew: tool(<><path d="M10.5 2.5h-6v13h9v-10z" /><path d="M10.5 2.5v3h3" /><path d="M9 8v5" /><path d="M6.5 10.5h5" /></>, '#1a73e8'),
+  /** 인계 받기: 받침에 내려받기 */
+  takeIn: tool(<><path d="M9 2.5v8" /><path d="M5.5 7 9 10.5 12.5 7" /><path d="M2.5 11v4.5h13V11" /></>, '#8e24aa'),
+  /** 번역완료: 동그라미 속 체크 */
+  translated: tool(<><circle cx="9" cy="9" r="6.5" /><path d="M6 9.2 8.2 11.4 12.2 7" /></>, '#B10202'),
+  /** 납품완료: 종이비행기 */
+  delivered: tool(<><path d="M15.5 2.5 2.5 7.5l5 2.5 2.5 5.5z" /><path d="M7.5 10l8-7.5" /></>, '#188038'),
+  /** 위에 행 넣기 */
+  rowAbove: tool(<><rect x="2.5" y="10" width="13" height="5.5" rx="1" /><path d="M9 2v5.5" /><path d="M6.2 4.8h5.6" /></>, '#188038'),
+  /** 아래에 행 넣기 */
+  rowBelow: tool(<><rect x="2.5" y="2.5" width="13" height="5.5" rx="1" /><path d="M9 10.5V16" /><path d="M6.2 13.2h5.6" /></>, '#188038'),
+  /** 행 지우기: 휴지통 */
+  rowDelete: tool(<><path d="M3 5h12" /><path d="M7 5V3h4v2" /><path d="M4.5 5l.8 10.5h7.4L13.5 5" /><path d="M7.5 8v5" /><path d="M10.5 8v5" /></>, '#c5221f'),
 }
 
 /** 별도 관리 프로젝트 라벨 — 꼬리표 (팀장님 2026-11-30: 🏷 이모지가 눈에 잘 안 띈다). */
