@@ -38,6 +38,7 @@
 // invocations and is the only thing here that touches the request path.
 
 import * as cdk from "aws-cdk-lib/core";
+import * as acm from "aws-cdk-lib/aws-certificatemanager";
 import * as cloudfront from "aws-cdk-lib/aws-cloudfront";
 import * as origins from "aws-cdk-lib/aws-cloudfront-origins";
 import * as s3 from "aws-cdk-lib/aws-s3";
@@ -65,8 +66,26 @@ export interface NeotmsSiteProps {
 export class NeotmsSite extends Construct {
   public readonly bucket: s3.Bucket;
   public readonly distribution: cloudfront.Distribution;
-  /** `https://...` - the console's address, and the origin the API must accept. */
+  /**
+   * `https://...` - the console's canonical address.
+   *
+   * The custom domain when one is configured, otherwise the CloudFront one. This is what goes in
+   * outgoing mail and in the stack output, so it is the address a person is given.
+   */
   public readonly siteUrl: string;
+  /**
+   * EVERY origin the console is served from, which is not always one.
+   *
+   * With a custom domain the `*.cloudfront.net` address keeps working - CloudFront always serves it
+   * and there is no way to turn it off - so it has to stay on the API's allow-list and on the
+   * attachment bucket's CORS rules. Leaving it off would not make it unreachable; it would make it
+   * load the console and then fail every save and every upload, which is a worse state than either
+   * working or being gone. It is also the address that proves a deploy before DNS is pointed at it.
+   *
+   * Not a widening: an origin on this list is one that serves this same console out of this same
+   * distribution, and a session cookie set on one host is never sent to the other.
+   */
+  public readonly siteOrigins: readonly string[];
 
   constructor(scope: Construct, id: string, props: NeotmsSiteProps) {
     super(scope, id);
@@ -151,6 +170,66 @@ function handler(event) {
       },
     );
 
+    /*
+     * The custom hostname, if `-c domain=` and `-c acmCertificate=` were both given.
+     *
+     * `fromCertificateArn` and not `Certificate.fromLookup`: the certificate lives in us-east-1 and
+     * this stack is in ap-northeast-2, so a lookup would be a cross-region context query that needs
+     * credentials at SYNTH time - which would make `cdk synth` and the assertion tests in
+     * `neotms.test.ts` depend on a live AWS call. The ARN carries everything the template needs,
+     * and `resolveSiteDomain` has already checked it is an ACM ARN in the one region CloudFront
+     * reads.
+     */
+    const siteDomain = config.siteDomain ?? { kind: "cloudfront" as const };
+
+    if (siteDomain.kind === "incomplete") {
+      /*
+       * A warning rather than a throw, because "fall back to cloudfront.net when either is missing"
+       * is the stated behaviour - but silently is how an operator concludes the flag does not work.
+       */
+      cdk.Annotations.of(this).addWarningV2(
+        "neotms:site-domain-incomplete",
+        `-c ${siteDomain.given}= was given without -c ${siteDomain.missing}=, so the console stays ` +
+          `on its cloudfront.net address. Both are needed to put a custom hostname on the ` +
+          `distribution.`,
+      );
+    }
+
+    const customDomain = siteDomain.kind === "custom" ? siteDomain : undefined;
+
+    /*
+     * The redirect URIs have to move with the domain, and nothing else would say so.
+     *
+     * `oidcRedirectUri` is a separate `-c` flag (production ships it empty), so putting a custom
+     * domain on the distribution does NOT update it. Deploy with the domain and yesterday's
+     * redirect URI and the console loads, the sign-in button works, LPX shows its login page - and
+     * then refuses the callback with a redirect_uri mismatch, which is reported on LPX's side and
+     * not in any log in this account.
+     *
+     * A warning and not a throw, and the URI is not rewritten either: the value has to be
+     * REGISTERED on the LPX OIDC client, so one derived here could be just as wrong and would look
+     * deliberate. The operator is the only one who can make the two agree.
+     */
+    if (customDomain) {
+      for (const [label, uri] of [
+        ["oidcRedirectUri", config.auth.oidcRedirectUri],
+        ["oidcPostLogoutRedirectUri", config.auth.oidcPostLogoutRedirectUri],
+      ] as const) {
+        if (!uri) continue;
+        const host = uri.replace(/^https?:\/\//i, "").split("/")[0]?.toLowerCase();
+        if (host && host !== customDomain.domainName) {
+          cdk.Annotations.of(this).addWarningV2(
+            "neotms:oidc-redirect-host",
+            `${label} is "${uri}", whose host is not the console's domain ` +
+              `(${customDomain.domainName}). Sign-in will fail at the callback with a redirect_uri ` +
+              `mismatch. Pass -c ${label}=https://${customDomain.domainName}/auth/` +
+              `${label === "oidcRedirectUri" ? "callback" : "logout"} and register the same value on ` +
+              `the LPX OIDC client.`,
+          );
+        }
+      }
+    }
+
     this.distribution = new cloudfront.Distribution(this, "Distribution", {
       comment: `NEOTMS console (${config.stage})`,
       defaultRootObject: "index.html",
@@ -166,18 +245,29 @@ function handler(event) {
       // Q22 confirmed the office network is IPv6-capable; this is also CloudFront's default.
       enableIpv6: true,
       /*
-       * No `minimumProtocolVersion` here, deliberately.
+       * The alias, the certificate and the TLS floor - all three, or none of them.
        *
-       * It only takes effect alongside a custom `certificate`. On the default `*.cloudfront.net`
-       * certificate the security policy is fixed at TLSv1 and CDK ignores the setting - with a
-       * warning on every synth. Leaving it in would therefore assert a TLS floor this distribution
-       * does not actually have, and it would print a permanent warning next to the
-       * `neotms:site-not-built` one, which is the warning that stops a bare `cdk deploy` from
-       * replacing a working console with a placeholder. A warning nobody reads protects nothing.
+       * `minimumProtocolVersion` only takes effect alongside a custom `certificate`. On the default
+       * `*.cloudfront.net` certificate the security policy is fixed at TLSv1, CDK ignores the
+       * setting, and it warns on every synth - which would sit permanently next to the
+       * `neotms:site-not-built` warning, the one that stops a bare `cdk deploy` from replacing a
+       * working console with a placeholder. A warning nobody reads protects nothing, so the floor
+       * is set only when it can actually apply.
        *
-       * When a custom domain is added, set BOTH here: `certificate` (ACM, us-east-1) and
-       * `minimumProtocolVersion: SecurityPolicyProtocol.TLS_V1_2_2021`.
+       * TLS_V1_2_2021 rather than a 2019 or 2018 policy: this is a new distribution with no legacy
+       * clients to keep, and the 2021 policy is the one that drops TLS 1.0 and 1.1 outright.
        */
+      ...(customDomain
+        ? {
+            domainNames: [customDomain.domainName],
+            certificate: acm.Certificate.fromCertificateArn(
+              this,
+              "SiteCertificate",
+              customDomain.certificateArn,
+            ),
+            minimumProtocolVersion: cloudfront.SecurityPolicyProtocol.TLS_V1_2_2021,
+          }
+        : {}),
 
       defaultBehavior: {
         origin: origins.S3BucketOrigin.withOriginAccessControl(this.bucket),
@@ -229,7 +319,9 @@ function handler(event) {
       },
     });
 
-    this.siteUrl = `https://${this.distribution.distributionDomainName}`;
+    const cloudfrontUrl = `https://${this.distribution.distributionDomainName}`;
+    this.siteUrl = customDomain ? `https://${customDomain.domainName}` : cloudfrontUrl;
+    this.siteOrigins = customDomain ? [this.siteUrl, cloudfrontUrl] : [cloudfrontUrl];
 
     /*
      * Upload the build, and invalidate the shell.
@@ -321,7 +413,7 @@ function handler(event) {
   }
 
   /**
-   * Add this distribution's own origin to the API's CORS allow-list.
+   * Add this distribution's own origin(s) to the API's CORS allow-list.
    *
    * Needed because the console's requests are same-ORIGIN but not origin-less: browsers attach an
    * `Origin` header to every POST, PATCH and DELETE even when the target is the same site. The
@@ -338,7 +430,7 @@ function handler(event) {
   private allowOwnOriginOnApi(api: NeotmsApi): void {
     api.fn.addEnvironment(
       "NEOTMS_ALLOWED_ORIGIN_URLS",
-      [...api.allowedOriginUrls, this.siteUrl].join(","),
+      [...api.allowedOriginUrls, ...this.siteOrigins].join(","),
     );
   }
 
@@ -357,6 +449,12 @@ function handler(event) {
    * translator could act on.
    */
   private useOwnOriginForMailLinks(api: NeotmsApi): void {
+    /*
+     * `siteUrl`, not `siteOrigins` - a link has to pick one address, and the one to put in front of
+     * a translator is the custom domain when there is one. The cloudfront.net address would work,
+     * but it is the address that changes if the distribution is ever replaced, and it is the one
+     * that looks like a phishing link in a mail client.
+     */
     api.fn.addEnvironment("NEOTMS_PUBLIC_BASE_URL", this.siteUrl);
   }
 }

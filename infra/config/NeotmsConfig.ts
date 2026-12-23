@@ -235,6 +235,14 @@ export interface NeotmsStageConfig {
    * can be torn down; on in production so a bad `cdk destroy` cannot take the database with it.
    */
   readonly protectData: boolean;
+  /**
+   * The console's hostname, if `-c domain=` and `-c acmCertificate=` were both given.
+   *
+   * Not stated by the stage configs below - it comes from the command line only, and
+   * `resolveStageConfig` fills it in. Optional so that a config literal (and the test helper that
+   * synthesises `NEOTMS_CONFIGS[stage]` directly) means "stay on cloudfront.net".
+   */
+  readonly siteDomain?: NeotmsSiteDomainResolution;
 }
 
 const SEOUL = "ap-northeast-2";
@@ -477,6 +485,130 @@ export const NEOTMS_SUPABASE_CONTEXT_KEYS = {
 export type NeotmsSupabaseContextKey = keyof typeof NEOTMS_SUPABASE_CONTEXT_KEYS;
 
 /**
+ * The console's own hostname, when it is not the CloudFront one.
+ *
+ *   cdk deploy -c stage=prod -c domain=tms.example.com -c acmCertificate=arn:aws:acm:us-east-1:...
+ *
+ * BOTH are required to take effect. With neither, or with only one, the console stays on its
+ * `*.cloudfront.net` address and the deployment is otherwise unchanged - there is no half-configured
+ * state, because a distribution given an alias without a certificate is rejected by CloudFront at
+ * deploy time, several minutes in, with a message that does not mention the certificate.
+ */
+export const NEOTMS_SITE_DOMAIN_CONTEXT_KEYS = ["domain", "acmCertificate"] as const;
+
+export type NeotmsSiteDomainContextKey = (typeof NEOTMS_SITE_DOMAIN_CONTEXT_KEYS)[number];
+
+/** A custom hostname and the ACM certificate that covers it. */
+export interface NeotmsSiteDomain {
+  /** The alias to put on the distribution, e.g. `tms.example.com`. Host only - no scheme, no path. */
+  readonly domainName: string;
+  /** An ACM certificate ARN **in us-east-1**, which is the only region CloudFront reads. */
+  readonly certificateArn: string;
+}
+
+/**
+ * What the two context keys added up to.
+ *
+ * A three-way result rather than `NeotmsSiteDomain | undefined`, because "neither was given" and
+ * "one was given" are different operator situations and only the second one deserves a warning.
+ * Falling back silently from a half-filled command line would mean someone who typed the domain and
+ * forgot the certificate gets a successful deploy, a console still on cloudfront.net, and nothing
+ * anywhere saying why - and they would reasonably conclude the flag does not work.
+ *
+ * The warning is raised by `NeotmsSite`, not here: this file deliberately has no CDK import, so it
+ * has no `Annotations` to write to. See the note on `NeotmsContextLookup`.
+ */
+export type NeotmsSiteDomainResolution =
+  | { readonly kind: "cloudfront" }
+  | { readonly kind: "incomplete"; readonly given: NeotmsSiteDomainContextKey; readonly missing: NeotmsSiteDomainContextKey }
+  | ({ readonly kind: "custom" } & NeotmsSiteDomain);
+
+/**
+ * An ACM certificate ARN, pinned to us-east-1.
+ *
+ * The region is part of the pattern on purpose. CloudFront reads certificates from us-east-1 and
+ * nowhere else, whatever region the distribution's other resources live in - and this stack deploys
+ * to ap-northeast-2, so a certificate requested in the console's default region is the single most
+ * likely thing to be pasted here. CloudFormation's own refusal arrives minutes into a deploy and
+ * says the certificate "was not found", which reads like a typo or a permissions problem rather
+ * than like a region mismatch.
+ *
+ * Partition stays loose (`aws`, `aws-cn`, `aws-us-gov`) to match KMS_KEY_ARN above; everything
+ * after it is pinned.
+ */
+const ACM_CERTIFICATE_ARN = /^arn:aws[a-z-]*:acm:([a-z0-9-]+):(\d{12}):certificate\/([0-9a-f-]+)$/;
+
+/**
+ * A DNS hostname that can be a CloudFront alias AND an HTTPS origin.
+ *
+ * Stricter than CloudFront's own rule in one way: no wildcards. `*.example.com` is a legal alias,
+ * but this value also becomes `siteUrl`, which is the exact string the API compares incoming
+ * `Origin` headers against and the base of every link in outgoing mail. There is no sensible
+ * `https://*.example.com`, so accepting one would produce a stack that deploys and then refuses
+ * every save.
+ */
+const SITE_DOMAIN_NAME = /^(?=.{1,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+
+/**
+ * Turn the two context values into a resolution, or throw.
+ *
+ * Throws rather than falls back when a value is PRESENT and malformed, for the same reason
+ * `resolveHiworksKms` does: omitting a flag is a choice, and mistyping one is an operator error
+ * that would otherwise show up as "I set the domain and it is still on cloudfront.net".
+ */
+export function resolveSiteDomain(context?: NeotmsContextLookup): NeotmsSiteDomainResolution {
+  const domainName = readStringOverride(context, "domain");
+  const certificateArn = readStringOverride(context, "acmCertificate");
+
+  if (domainName === undefined && certificateArn === undefined) return { kind: "cloudfront" };
+  if (domainName === undefined) return { kind: "incomplete", given: "acmCertificate", missing: "domain" };
+  if (certificateArn === undefined) return { kind: "incomplete", given: "domain", missing: "acmCertificate" };
+
+  /*
+   * Normalised before it is checked, because the two things people paste are a browser address bar
+   * and a certificate's "Domain name" field. The first carries a scheme and a trailing slash; the
+   * second is already bare. Accepting `https://tms.example.com/` and quietly using it as an alias
+   * would create a distribution whose alias contains a slash.
+   */
+  const host = domainName.replace(/^https?:\/\//i, "").replace(/\/+$/, "").toLowerCase();
+
+  if (host.startsWith("*.")) {
+    throw new Error(
+      `Context "domain" was "${domainName}". A wildcard cannot be used here: this value is also the ` +
+        `console's own URL, the origin the API compares against, and the base of every link in ` +
+        `outgoing mail. Name the one hostname the console is served from - the certificate may still ` +
+        `be a wildcard that covers it.`,
+    );
+  }
+  if (!SITE_DOMAIN_NAME.test(host)) {
+    throw new Error(
+      `Context "domain" was "${domainName}", which is not a hostname. Pass the host only, with no ` +
+        `scheme and no path: -c domain=tms.example.com`,
+    );
+  }
+
+  const match = ACM_CERTIFICATE_ARN.exec(certificateArn);
+  if (!match) {
+    throw new Error(
+      `Context "acmCertificate" was "${certificateArn}", which is not an ACM certificate ARN. ` +
+        `It looks like arn:aws:acm:us-east-1:123456789012:certificate/<uuid>.`,
+    );
+  }
+  const certRegion = match[1];
+  if (certRegion !== "us-east-1") {
+    throw new Error(
+      `Context "acmCertificate" is in ${certRegion}, but CloudFront only reads certificates from ` +
+        `us-east-1 - whatever region the rest of the stack is in. Request or import the certificate ` +
+        `again in us-east-1 and pass that ARN. (The deploy would otherwise fail several minutes in ` +
+        `with "certificate not found", which does not mention the region.)`,
+    );
+  }
+
+  return { kind: "custom", domainName: host, certificateArn };
+}
+
+
+/**
  * Anything that can answer a context lookup.
  *
  * `app.node` satisfies this. Declaring the one method instead of importing `constructs.Node` keeps
@@ -504,7 +636,11 @@ export interface NeotmsContextLookup {
  */
 function readStringOverride(
   context: NeotmsContextLookup | undefined,
-  key: NeotmsAuthContextKey | NeotmsSupabaseContextKey | NeotmsHiworksEncAuthContextKey ,
+  key:
+    | NeotmsAuthContextKey
+    | NeotmsSupabaseContextKey
+    | NeotmsHiworksEncAuthContextKey
+    | NeotmsSiteDomainContextKey,
 ): string | undefined {
   const raw = context?.tryGetContext(key);
   if (raw === undefined || raw === null) return undefined;
@@ -645,5 +781,22 @@ export function resolveStageConfig(
   const hiworksKms =
     key === "prod" ? config.hiworksKms : resolveHiworksKms(config, readStringOverride(context, "hiworksEncKeyArn"));
 
-  return { ...config, hiworksKms, auth, supabase };
+  /*
+   * Spread in only when the command line actually said something about the domain.
+   *
+   * `{ kind: "cloudfront" }` and the field being absent mean the same thing, and both consumers
+   * coalesce - so setting it unconditionally would add a key to every config for no information,
+   * and would break the invariant that passing no context returns the committed stage literal
+   * UNCHANGED. That invariant has a test of its own, and it is the one that would catch a future
+   * override quietly rewriting a stage value.
+   */
+  const siteDomain = resolveSiteDomain(context);
+
+  return {
+    ...config,
+    hiworksKms,
+    auth,
+    supabase,
+    ...(siteDomain.kind === "cloudfront" ? {} : { siteDomain }),
+  };
 }
