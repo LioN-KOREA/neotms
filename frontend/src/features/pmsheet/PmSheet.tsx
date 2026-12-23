@@ -80,7 +80,8 @@ import { SheetCellTemplate, SheetHeaderTemplate, selectWholeSheet, type SheetCel
 import { formatDate } from '@/shared/utils/format'
 import { asNumber, dayState, formatHour, formatSheetDate, hourState, isYmd, parseHour, parseSheetDate, todayYmd, toYmd } from './sheetFormat'
 import { isFormula } from './sheetFormula'
-import { computeTyped } from './sheetCompute'
+import { decodeFormula, encodeFormula, isLive, liveEvaluator, refToken } from './liveFormula'
+import { computeTyped, hasCellAddress, resultText } from './sheetCompute'
 import {
   BLANK,
   buildEntries,
@@ -543,17 +544,46 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     return new Set(all.slice(all.indexOf(dividerSlot) + 1))
   })()
   const monthlyLabels = new Set(labels.filter((l) => l.monthly).map((l) => l.id))
+  /* 남는 수식 (팀장님 2026-12-23) — 저장은 ⟦열|행⟧, 보이기·정렬·필터·PO·아카이빙은 계산본을 읽는다. 저장은 원본만. */
+  const allKeys = buildColumns({ ...(prefs.columns ?? {}), hidden: [] }, mode)
+  const ridOf = new Map(freeRows.filter((f) => f.rid).map((f) => [f.pos, `r:${f.rid!}`]))
+  const liveId = (slot: string) => (isFreeRowId(slot) ? (ridOf.get(freePosOf(slot)) ?? slot) : slot)
+  const freeByLiveId = new Map(freeRows.map((f) => [liveId(freeRowId(f.pos)), f]))
+  const storedAt = (rowId: string, colKey: string): string => {
+    const row = rowById.get(rowId)
+    if (!row) return freeByLiveId.get(rowId)?.values[colKey] ?? ''
+    const column = allKeys.find((c) => c.key === colKey)
+    if (!column) return ''
+    const own = overrides.get(cellKey(rowId, colKey)) ?? cells.get(cellKey(rowId, colKey))?.value ?? ''
+    if (column.spec.source === 'custom' && isLive(own)) return own
+    const v = cellValue(row, column, { columns: allKeys, cells, merged: [], inGroup: false, rowNo: 0, overrides, names }, null)
+    return column.spec.source === 'custom' || column.key === 'task' ? v.shown : v.raw
+  }
+  const liveGrid = (stored: typeof storedAt, order: string[]) => ({ cols: allKeys.map((c) => c.key), rows: order, stored, format: resultText })
+  const liveOrder = slotsOf(layout.posOf, freeRows).map(liveId)
+  const liveValue = liveEvaluator(liveGrid(storedAt, liveOrder))
+  const viewFree = freeRows.map((f) =>
+    Object.values(f.values).some(isLive)
+      ? { ...f, values: Object.fromEntries(Object.entries(f.values).map(([k, v]) => [k, isLive(v) ? liveValue(liveId(freeRowId(f.pos)), k).text : v])) }
+      : f,
+  )
+  const computedCell = (key: string): string => {
+    const at = key.indexOf('|')
+    return liveValue(key.slice(0, at), key.slice(at + 1)).text
+  }
+  const viewOverrides = new Map([...overrides].map(([k, v]) => [k, isLive(v) ? computedCell(k) : v]))
+  const viewCells = new Map([...cells].map(([k, c]) => [k, c.value && isLive(c.value) ? { ...c, value: computedCell(k) } : c]))
   const entries = buildEntries({
     rows: sheet.rows,
     columns,
-    cells,
+    cells: viewCells,
     sort,
     filters,
-    overrides,
+    overrides: viewOverrides,
     decimalsOf,
     names,
     posOf: layout.posOf,
-    freeRows,
+    freeRows: viewFree,
     blankTail: BLANK_TAIL,
     labelOf,
     monthlyLabels,
@@ -575,6 +605,30 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   }
 
   /** 빈 줄 글 고치기 (여러 칸 한꺼번에). */
+  /** 수식이 새로 가리킨 빈 줄의 고유번호 — 저장할 때 그 줄에 붙인다. */
+  const pendingRids = useRef(new Map<number, string>())
+  const ensureRid = (pos: number): string => {
+    const have = freeRows.find((f) => f.pos === pos)?.rid ?? pendingRids.current.get(pos)
+    if (have) return have
+    const rid = crypto.randomUUID().slice(0, 8)
+    pendingRids.current.set(pos, rid)
+    return rid
+  }
+  const stampRids = (rows: PmFreeRow[]): PmFreeRow[] => {
+    if (pendingRids.current.size === 0) return rows
+    const out = [...rows]
+    for (const [pos, rid] of pendingRids.current) {
+      const at = out.findIndex((r) => r.pos === pos)
+      if (at < 0) out.push({ pos, values: {}, rid })
+      else if (!out[at]!.rid) out[at] = { ...out[at]!, rid }
+    }
+    pendingRids.current.clear()
+    return out.sort((a, b) => a.pos - b.pos)
+  }
+  /** 작업 행에만 적었을 때 — 가리킨 빈 줄의 번호를 따로 저장. */
+  const flushRids = () => {
+    if (pendingRids.current.size > 0) void writeFreeRows(stampRids(freeRows))
+  }
   const writeFree = (input: { pos: number; colKey: string; text: string; tid?: string | null }[], record = true): Promise<void> => {
     // 번역가·감수자 이름에는 고른 번역가 id 를 함께 둔다 — 이름이 바뀌면 지운다 (팀장님 2026-12-23).
     const tidKey = (colKey: string) => (colKey === 'translator' ? 'tid:tr' : colKey === 'reviewer' ? 'tid:rv' : null)
@@ -594,6 +648,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       const key = tidKey(c.colKey)
       if (key && c.tid !== undefined) next = setFreeValue(next, c.pos, key, c.tid)
     }
+    next = stampRids(next)
     const saved = savePref('view', { ...(prefs.view ?? {}), freeRows: next })
     // 직접 입력한 행도 실행취소 (2026-11-26). 되돌릴 때는 그때의 최신 화면 함수로(`latest`).
     if (record && before.some((b, i) => b.text !== changes[i]!.text)) {
@@ -908,8 +963,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const slotRaw = (slot: string, key: string): string => {
     const r = rowById.get(slot)
     const col = columnOf(key)
-    if (r && col) return cellValue(r, col, { columns, cells, merged: [], inGroup: true, rowNo: 0, overrides, names }, null).raw
-    return freeAt(slot)?.values[key] ?? ''
+    if (r && col) return cellValue(r, col, { columns, cells: viewCells, merged: [], inGroup: true, rowNo: 0, overrides: viewOverrides, names }, null).raw
+    return (isFreeRowId(slot) ? viewFree.find((f) => f.pos === freePosOf(slot))?.values[key] : undefined) ?? ''
   }
   /** 라벨 안의 납품 완료·홀딩/캔슬 행. */
   const doneRowsOf = (span: LabelSpan): string[] => span.members.filter((m) => LABEL_HIDDEN_STATES.has((rowById.get(m)?.pmState ?? freeAt(m)?.values.pmState ?? '').trim()))
@@ -978,7 +1033,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
   /** 직접 입력한 행의 [발행]·[보기] — PRCODE 의 프로젝트에 PO 창 (작업은 창에서 고른다, 팀장님 2026-11-30). */
   const openFreePo = async (pos: number, group: PoGroup) => {
-    const f = freeRows.find((x) => x.pos === pos)
+    const f = viewFree.find((x) => x.pos === pos)
     const code = (f?.values.prjCode ?? '').trim()
     if (!f || !code) return
     try {
@@ -1524,7 +1579,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const jobItem = (row: PmSheetRow, handoverAt: string | null, rowStyle?: PmStyle): PmArchiveItem => {
       const merged = sheet.rows.filter((r) => r.mergedInto === row.jobId)
       alsoHide.push(...merged.map((m) => m.jobId))
-      const ctx = { columns: all, cells, merged, inGroup: false, rowNo: 0, overrides, names }
+      const ctx = { columns: all, cells: viewCells, merged, inGroup: false, rowNo: 0, overrides: viewOverrides, names }
       const out: Record<string, PmArchiveCell> = {}
       for (const column of all) {
         const base = cellValue(row, column, ctx, null).shown
@@ -1542,8 +1597,10 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     }
     const freeItem = (f: PmFreeRow, handoverAt: string | null, rowStyle?: PmStyle): PmArchiveItem | null => {
       const out: Record<string, PmArchiveCell> = {}
+      // 완료 업무에는 수식이 아니라 계산한 값을 옮긴다.
+      const values = viewFree.find((v) => v.pos === f.pos)?.values ?? f.values
       for (const column of all) {
-        const raw = f.values[column.key] ?? ''
+        const raw = values[column.key] ?? ''
         if (raw.trim()) out[column.key] = { t: shownOf(column, raw, null) }
       }
       if (Object.keys(out).length === 0 && !rowStyle) return null
@@ -2279,6 +2336,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       }
       const row = rowById.get(cellAt.rowId)
       const column = columnOf(cellAt.colKey)
+      flushRids()
       if (row && column) void applyValues([{ row, column, text, tid }])
     },
   })
@@ -2461,6 +2519,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       if (value !== null) list.push({ row, column, text: value, tid: next.pickedId ?? null })
     }
     if (free.length > 0) writeFree(free)
+    else flushRids()
     if (list.length === 0) return
     /*
      * 끌어서 복사·붙여넣기로 DB 와 이어진 칸(작업·번역가·PO·진행 상태 등)이 여러 행에서 한꺼번에 바뀌면 먼저 묻는다
@@ -2491,11 +2550,58 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     return cell?.text ?? ''
   }
 
+  /** 번호를 붙일 빈 줄까지 있다고 칠 때의 빈 줄 목록 (저장하지 않는다). */
+  const stampPreview = (): PmFreeRow[] => [
+    ...freeRows.filter((f) => !pendingRids.current.has(f.pos)),
+    ...[...pendingRids.current].map(([pos, rid]) => ({ pos, values: {}, ...freeRows.find((f) => f.pos === pos), rid })),
+  ]
   /** 친 글이 수식이면 계산한 값 (팀장님 2026-12-16). 계산할 수 없으면 알리고 null — 칸은 그대로 둔다. */
   const computed = (rowId: string, colKey: string, text: string): string | null => {
     const col = columns.findIndex((c) => c.key === colKey)
     const at = gridRows.findIndex((r) => String(r.rowId) === rowId)
     const rowNo = headNos[at] ?? null
+    const typed = text.trim()
+    const free = isFreeRowId(rowId)
+    const liveCol = free ? !['translator', 'reviewer', 'pmState', 'jobState', 'rowNo'].includes(colKey) : isCustomKey(colKey)
+    if (liveCol && isFormula(typed) && (hasCellAddress(typed) || typed.includes('⟦') || (free && typed.includes('[')))) {
+      const rowIdAt = (no: number): string | undefined => {
+        const i = headNos.indexOf(no)
+        const id = i < 0 ? undefined : String(gridRows[i]!.rowId)
+        if (id === undefined) return undefined
+        if (isFreeRowId(id)) return `r:${ensureRid(freePosOf(id))}`
+        return rowById.has(id) ? id : undefined
+      }
+      const selfId = free ? `r:${ensureRid(freePosOf(rowId))}` : rowId
+      const enc = encodeFormula(typed, {
+        colKey: (i) => columns[i]?.key,
+        rowId: rowIdAt,
+        named: (label) => {
+          const key = columns.find((c) => c.label === label)?.key
+          return key ? refToken(key, selfId) : undefined
+        },
+        expand: !!sort,
+      })
+      const fail = (reason: string) => {
+        pendingRids.current.clear()
+        onError(`'${typed}' 을(를) 계산할 수 없습니다 — ${reason}`)
+        return null
+      }
+      if (!enc.ok) return fail(enc.reason)
+      if (enc.text.length > 2000) return fail('가리키는 칸이 너무 많습니다. 범위를 줄여 주세요.')
+      // 방금 번호를 붙인 빈 줄까지 넣어 한 번 계산해 본다 (자기 참조·오류 확인).
+      const fresh = new Map([...pendingRids.current].map(([pos, rid]) => [freeRowId(pos), `r:${rid}`]))
+      const check = liveEvaluator(
+        liveGrid(
+          (r, c) => {
+            if (r === selfId && c === colKey) return enc.text
+            const slot = [...fresh].find(([, id]) => id === r)?.[0]
+            return slot ? (freeRows.find((f) => f.pos === freePosOf(slot))?.values[c] ?? '') : storedAt(r, c)
+          },
+          slotsOf(layout.posOf, stampPreview()).map((slot) => fresh.get(slot) ?? liveId(slot)),
+        ),
+      )(selfId, colKey)
+      return check.error ? fail(check.error) : enc.text
+    }
     const res = computeTyped(text, {
       keepLive: !isFreeRowId(rowId) && isCustomKey(colKey),
       self: rowNo === null || col < 0 ? null : { col, row: rowNo - 1, label: columns[col]!.label },
@@ -2788,7 +2894,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
     const freeStyleAt = new Map(freeRows.map((f) => [f.pos, f.styles]))
     /** 글이나 꾸밈이 있는 빈 줄(= 직접 입력한 행)의 자리. */
-    const freeLive = new Set(liveFreeRows(freeRows).map((f) => f.pos))
+    const freeLive = new Set(liveFreeRows(freeRows.map((f) => ({ ...f, rid: undefined }))).map((f) => f.pos))
     const renderRows: Row<GridCell>[] = entries.map((entry): Row<GridCell> => {
       if (entry.kind === 'free') {
         // 빈 줄(직접 입력한 행)도 조건부 서식을 계산한다 — 진행 상태를 바꾸면 다른 열까지 칠해지게 (팀장님 2026-12-03).
@@ -2938,7 +3044,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       const read = (key: string) => {
         const col = columnOf(key) ?? FIXED_COLUMNS.map((s) => ({ key: s.key, label: s.label, width: s.width, spec: s, style: {} })).find((c) => c.key === key)
         if (!col) return { raw: '', shown: '' }
-        const v = cellValue(row, col, ctx, null)
+        const v = cellValue(row, col, { ...ctx, cells: viewCells, overrides: viewOverrides }, null)
         return { raw: v.raw, shown: v.shown }
       }
       const isGroupMarker = entry.groupRole !== null
@@ -2951,7 +3057,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         cells: columns.map((column, ci): SheetCell => {
           const own = cells.get(cellKey(row.jobId, column.key))
           const manual = mergeStyle(own?.style, row.rowStyle, column.style)
-          const v = cellValue(row, column, ctx, null)
+          const v = cellValue(row, column, { ...ctx, cells: viewCells, overrides: viewOverrides }, null)
           let found: string | null = null
           if (column.spec.defaultCf === 'date') found = dayState(v.raw, now)
           else if (column.spec.defaultCf === 'hour') found = hourState(read(column.spec.pairDate ?? '').raw, v.raw, now)
@@ -3271,6 +3377,24 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     }
     return { ...r, cells }
   })
+  // 남는 수식 — 저장한 글과, 화면 주소로 푼 글.
+  const formulaOf = (rowId: string, colKey: string): string | null => {
+    const stored = isFreeRowId(rowId)
+      ? (freeRows.find((f) => f.pos === freePosOf(rowId))?.values[colKey] ?? '')
+      : (overrides.get(cellKey(rowId, colKey)) ?? cells.get(cellKey(rowId, colKey))?.value ?? '')
+    return isLive(stored) ? stored : null
+  }
+  const shownNo = new Map(baseRows.map((r, i) => [liveId(String(r.rowId)), headNos[i] ?? null]))
+  const knownRows = new Set(liveOrder)
+  const shownFormula = (stored: string): string =>
+    decodeFormula(
+      stored,
+      (key) => {
+        const i = columns.findIndex((c) => c.key === key)
+        return i >= 0 ? i : allKeys.some((c) => c.key === key) ? 'hidden' : undefined
+      },
+      (id) => shownNo.get(id) ?? (knownRows.has(id) ? 'hidden' : undefined),
+    )
   // 칸마다 주소(수식에서 눌러 넣기)와 링크 — 직접 추가한 열의 수식에서 같은 행은 [열 이름] (2026-12-08).
   const gridRows: Row<GridCell>[] = baseRows.map((r, i) => {
     const id = String(r.rowId)
@@ -3283,8 +3407,10 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         const column = columns[ci - 1]
         if (!column || cell.type !== 'sheet') return cell
         const own = ownStyleOf(id, column.key)
+        const formula = formulaOf(id, column.key)
         return {
           ...(cell as SheetCell),
+          ...(formula ? { raw: shownFormula(formula), tooltip: (cell as SheetCell).text === '#오류' ? liveValue(liveId(id), column.key).error : (cell as SheetCell).tooltip } : {}),
           addrA1: `${columnLetter(ci - 1)}${String(no)}`,
           addr: sameRow ? `[${column.label}]` : `${columnLetter(ci - 1)}${String(no)}`,
           linkStored: own.link ?? null,
@@ -3436,14 +3562,14 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const allEntries = buildEntries({
       rows: sheet.rows,
       columns: allColumns,
-      cells,
+      cells: viewCells,
       sort,
       filters: {},
-      overrides,
+      overrides: viewOverrides,
       decimalsOf,
       names,
       posOf: layout.posOf,
-      freeRows,
+      freeRows: viewFree,
       blankTail: BLANK_TAIL,
       labelOf,
       monthlyLabels,
@@ -3844,10 +3970,12 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   let fxEditable = false
   if (fxEntry && fxColumn) {
     if (fxEntry.kind === 'data') {
-      fxValue = currentRaw(fxEntry.row, fxColumn)
+      const formula = formulaOf(fxEntry.row.jobId, fxColumn.key)
+      fxValue = formula ? shownFormula(formula) : currentRaw(fxEntry.row, fxColumn)
       fxEditable = isEditable(fxColumn, fxEntry.row)
     } else if (fxEntry.kind === 'free') {
-      fxValue = fxEntry.values[fxColumn.key] ?? ''
+      const formula = formulaOf(`f:${String(fxEntry.pos)}`, fxColumn.key)
+      fxValue = formula ? shownFormula(formula) : (fxEntry.values[fxColumn.key] ?? '')
       fxEditable = true
     } else fxValue = fxEntry.label
   }
@@ -3856,6 +3984,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     if (!fxEntry || !fxColumn || !fxEditable || !cellAt || typed === fxValue) return
     const text = computed(cellAt.rowId, fxColumn.key, typed)
     if (text === null) return
+    if (fxEntry.kind === 'data') flushRids()
     if (fxEntry.kind === 'data') void applyValues([{ row: fxEntry.row, column: fxColumn, text }])
     else if (fxEntry.kind === 'free') writeFree([{ pos: fxEntry.pos, colKey: fxColumn.key, text }])
   }
@@ -4249,7 +4378,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           onExcept={(value) => {
             const column = columnOf(colMenu.key)
             if (column) {
-              const all = distinctValues(sheet.rows.filter((r) => !r.mergedInto), column, columns, cells, overrides, names)
+              const all = distinctValues(sheet.rows.filter((r) => !r.mergedInto), column, columns, viewCells, viewOverrides, names)
               const current = filters[colMenu.key]?.length ? filters[colMenu.key]! : all
               const next = current.filter((v) => v !== value)
               setFilters((f) => ({ ...f, [colMenu.key]: next.length > 0 ? next : ['\u0000'] }))

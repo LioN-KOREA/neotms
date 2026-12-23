@@ -43,11 +43,14 @@ export function computeTyped(text: string, ctx: TypedContext): { ok: true; text:
       return value(s)
     },
   })
-  if (!res.ok) return res
-  const v = res.value
+  return res.ok ? { ok: true, text: resultText(res.value) } : res
+}
+
+/** 계산 결과의 글 — 숫자는 세 자리 쉼표. */
+export function resultText(v: number | string | boolean): string {
   if (typeof v === 'number') {
     const r = Math.round(v * 1e6) / 1e6
-    return { ok: true, text: (Object.is(r, -0) ? 0 : r).toLocaleString('ko-KR', { maximumFractionDigits: 6 }) }
+    return (Object.is(r, -0) ? 0 : r).toLocaleString('ko-KR', { maximumFractionDigits: 6 })
   }
-  return { ok: true, text: typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : v }
+  return typeof v === 'boolean' ? (v ? 'TRUE' : 'FALSE') : v
 }
