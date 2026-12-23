@@ -37,6 +37,8 @@ export interface SheetCell extends Cell {
   text: string
   /** 고칠 때 입력칸에 들어가는 글자. 없으면 `text`. */
   raw?: string
+  /** 날짜 칸 — 더블클릭하면 편집 대신 달력 (팀장님 2026-12-23). F2·Enter·바로 치기는 그대로. */
+  onDatePick?: () => void
   /** 링크. `internal` 이면 앱 안 이동. */
   href?: string
   internal?: boolean
@@ -89,7 +91,7 @@ export interface SheetCell extends Cell {
   /** 엑셀 받기에서 세로로 합칠 줄 수 (화면은 inner 로 그린다, IMC/MICE 산출내역서 2026-12-14). */
   rowspan?: number
   /** 마우스를 올리면 보이는 ‹ › (납품일 하루씩). */
-  step?: { onPrev: () => void; onNext: () => void; title: string; prevTitle?: string; nextTitle?: string }
+  step?: { onPrev: () => void; onNext: () => void; title: string; prevTitle?: string; nextTitle?: string; faint?: boolean }
   /** 고른 칸이면 ‹ › 를 늘 보인다 — 마우스를 옮기는 사이에 사라지지 않게 (팀장님 2026-11-26). */
   stepShown?: boolean
   /** 번역가·감수자 칸: 더블클릭하면 찾기 입력기 (팀장님 2026-11-26). */
@@ -203,6 +205,11 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
     capsLock?: boolean,
   ): { cell: Compatible<SheetCell>; enableEditMode: boolean } {
     if (cell.nonEditable) return { cell, enableEditMode: false }
+    if (key === 'DoubleClick' && cell.onDatePick) {
+      // ReactGrid 가 상태를 고치는 중에 불리므로 한 박자 뒤에 연다.
+      queueMicrotask(cell.onDatePick)
+      return { cell, enableEditMode: false }
+    }
     if (!ctrl && !alt && isAlphaNumericKey(keyCode) && !(shift && keyCode === keyCodes.SPACE) && !cell.choices) {
       // 글자를 치면 그 글자로 새로 쓰기 시작 — 엑셀과 같다.
       const char = getCharFromKey(key ?? '', shift, capsLock)
@@ -323,7 +330,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           {cell.step ? (
             <button
               type="button"
-              className={`${css.stepBtn} ${cell.stepShown ? css.stepOn : ''}`}
+              className={`${css.stepBtn} ${cell.step.faint ? css.stepFaint : ''} ${cell.stepShown ? css.stepOn : ''}`}
               title={cell.step.prevTitle ?? `${cell.step.title} 하루 앞으로`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
@@ -370,7 +377,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           {cell.step ? (
             <button
               type="button"
-              className={`${css.stepBtn} ${css.stepNext} ${cell.stepShown ? css.stepOn : ''}`}
+              className={`${css.stepBtn} ${css.stepNext} ${cell.step.faint ? css.stepFaint : ''} ${cell.stepShown ? css.stepOn : ''}`}
               title={cell.step.nextTitle ?? `${cell.step.title} 하루 뒤로`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {

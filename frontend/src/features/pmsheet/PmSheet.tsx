@@ -14,7 +14,7 @@
  */
 import { useSelectionStat } from '@/shared/ui/useSelectionStat'
 import { CopyMarquee } from './CopyMarquee'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import {
@@ -72,6 +72,7 @@ import {
   type SheetColumn,
 } from './sheetColumns'
 import { attachRefPicker } from './refPicker'
+import { SheetDatePicker } from './SheetDatePicker'
 import { PersonTypingHost, type TypingAt, type TypingControl } from './PersonTyping'
 import { nameKey, translatorNameQuery, useTranslatorLookup } from './personSearch'
 import { boundLinkText, cellLink, findUrl } from '@/shared/sheetLink'
@@ -370,6 +371,9 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const [fxDraft, setFxDraft] = useState<{ key: string; text: string } | null>(null)
   /** 우클릭 메뉴 — 머리글(jobId null) 또는 칸. */
   /* 시트 창이 화면 아래 끝까지 — 창 크기·위쪽 내용이 바뀌면 다시 잰다. */
+  /** 날짜 칸 더블클릭 달력이 열린 칸. */
+  const [datePick, setDatePick] = useState<{ rowId: string; colKey: string; anchor: HTMLElement } | null>(null)
+  const closeDatePick = useCallback(() => setDatePick(null), [])
   const gridBox = useRef<HTMLDivElement>(null)
   const [gridHeight, setGridHeight] = useState<number | null>(null)
   useEffect(() => {
@@ -2966,6 +2970,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
                     onQuickPick: (x: number, y: number) => setStateMenu({ jobId: entry.id, x, y }),
                     step: {
                       title: '진행 상태',
+                      faint: true,
                       prevTitle: '이전 상태로',
                       nextTitle: '다음 상태로',
                       onPrev: () => cycleFreeState(entry.pos, -1),
@@ -3210,7 +3215,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
               column.key === 'jobEday' && editable && v.raw
                 ? { title: '납품일', onPrev: () => void shiftDay(row, entry.merged, column, -1), onNext: () => void shiftDay(row, entry.merged, column, 1) }
                 : column.key === 'pmState' && editable
-                  ? { title: '진행 상태', prevTitle: '이전 상태로', nextTitle: '다음 상태로', onPrev: () => cycleState(row, -1), onNext: () => cycleState(row, 1) }
+                  ? { title: '진행 상태', faint: true, prevTitle: '이전 상태로', nextTitle: '다음 상태로', onPrev: () => cycleState(row, -1), onNext: () => cycleState(row, 1) }
                 : (column.key === 'trEday' || column.key === 'rvEday') && editable
                   ? // 번역본·감수본 도착일도 ‹ › (팀장님 2026-11-26). 비어 있으면 오늘을 기준으로 하루 앞·뒤.
                     { title: column.label, onPrev: () => void shiftDay(row, [], column, -1, today), onNext: () => void shiftDay(row, [], column, 1, today) }
@@ -3430,6 +3435,14 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           linkText: own.linkText ?? null,
           onLinkEdit: () => openCellLinkDialog(id, column.key),
           onLinkRemove: (url: string) => removeCellLink(id, column.key, url),
+          // 수식이 든 칸은 편집창을 연다 — 달력으로 고르면 수식이 말없이 지워진다.
+          onDatePick:
+            column.spec.kind === 'date' && !formula
+              ? () => {
+                  const anchor = gridBox.current?.querySelector<HTMLElement>('.rg-cell-focus')
+                  if (anchor) setDatePick({ rowId: id, colKey: column.key, anchor })
+                }
+              : undefined,
         } as GridCell
       }),
     }
@@ -4279,6 +4292,28 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           }}
         />
       ) : null}
+      {datePick
+        ? (() => {
+            const cell = shownCell(datePick.rowId, datePick.colKey)
+            if (!cell) return null
+            return (
+              <SheetDatePicker
+                key={`${datePick.rowId}|${datePick.colKey}`}
+                anchor={datePick.anchor}
+                scroller={gridBox}
+                value={toYmd(cell.raw ?? cell.text) ?? ''}
+                onClose={closeDatePick}
+                onPick={(next) => {
+                  setDatePick(null)
+                  // 직접 친 것과 같은 길로 저장한다 (작업 저장·빈 줄·실행취소).
+                  onCellsChanged([
+                    { type: 'sheet', rowId: datePick.rowId, columnId: datePick.colKey, previousCell: cell, newCell: { ...cell, text: next, raw: next } } as unknown as CellChange<GridCell>,
+                  ])
+                }}
+              />
+            )
+          })()
+        : null}
       <PersonTypingHost showRef={typingShow} controlRef={typingControl} onPick={(name, id) => typingPick.current?.(name, id)} />
       {sheetPo ? (
         <SheetPoModal
