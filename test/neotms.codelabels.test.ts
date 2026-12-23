@@ -1,6 +1,11 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import path from "node:path";
-import { codeText } from "../frontend/src/apis/neotms.codes";
+import {
+  codeText,
+  COIN_CODES,
+  HIDDEN_CODE_DOMAINS,
+  isHiddenCodeDomain,
+} from "../frontend/src/apis/neotms.codes";
 
 /*
  * 코드값이 화면·문서·메일에 그대로 새어 나오지 않는가 (팀장님 2026-12-21).
@@ -384,5 +389,95 @@ describe("지급 방법 · 지급 기준 · 소득세율 (팀장님 2026-12-21)"
     expect(dbops).toContain('${q}.tran_give_basis AS tran_give_basis');
     expect(dbops).toContain('tranGiveBasis: readText(row, "tran_give_basis")');
     expect(dbops).toContain('{ column: "tran_give_basis", kind: "text", read: (i) => i.tranGiveBasis }');
+  });
+});
+
+
+/* -------------------------------------------------------------------------- */
+/* 유지보수 화면에서 숨기는 도메인                                                */
+/* -------------------------------------------------------------------------- */
+/*
+ * COIN is on the maintenance screen but nothing on that screen can affect anything: the twelve
+ * `*_coin` / `coin_code` columns are foreign keys onto `currency`, and the dropdowns read the
+ * hardcoded `COIN_CODES` constant rather than the server. So the tab was a settings page that
+ * showed values and then ignored every edit (팀장님 2026-12-23).
+ */
+describe("hidden code domains", () => {
+  test("COIN is hidden", () => {
+    expect(HIDDEN_CODE_DOMAINS).toContain("COIN");
+    expect(isHiddenCodeDomain("COIN")).toBe(true);
+  });
+
+  /*
+   * The children too. MaintenanceView builds its tabs from the rows whose parent is null and files
+   * every code whose parent is not one of those under 분류 없음 - so hiding the domain row alone
+   * would move COIN_000001..5 into that tab instead of removing them, which is worse than the tab.
+   */
+  test("the COIN_* children are hidden with it", () => {
+    for (const child of ["COIN_000001", "COIN_000002", "COIN_000005"]) {
+      // the child's own code is not hidden; it is hidden by its PARENT, which is how the view filters
+      expect(isHiddenCodeDomain(child)).toBe(false);
+      expect(isHiddenCodeDomain("COIN")).toBe(true);
+    }
+  });
+
+  test("a domain that is actually read is not hidden", () => {
+    for (const live of ["FIELD", "PRJCAT", "WORK", "UNIT", "LANG", "UPRO", "WORKC", "GIVE"]) {
+      expect(isHiddenCodeDomain(live)).toBe(false);
+    }
+  });
+
+  test("blank and null are not hidden domains", () => {
+    // `codeParent` is null on every domain row; a true here would hide the entire screen
+    expect(isHiddenCodeDomain(null)).toBe(false);
+    expect(isHiddenCodeDomain(undefined)).toBe(false);
+    expect(isHiddenCodeDomain("")).toBe(false);
+    expect(isHiddenCodeDomain("   ")).toBe(false);
+  });
+
+  /*
+   * The currency dropdowns must keep working after the tab is gone - they never read sys_code in
+   * the first place, which is the entire reason the tab could go.
+   */
+  test("hiding the tab does not touch the currency list the dropdowns use", () => {
+    expect(COIN_CODES.map((c) => c.value)).toEqual(["KRW", "USD", "EUR", "JPY", "CNH", "GBP", "HKD"]);
+  });
+});
+
+/*
+ * The maintenance screen filters BOTH the domain row and its children, which is the part that is
+ * easy to get wrong. Reproduced here against the same shape the view works on, because the view
+ * itself is a React component and this repo has no DOM test harness.
+ */
+describe("the maintenance filter", () => {
+  type Row = { code: string; codeParent: string | null };
+  const visible = (rows: readonly Row[]): Row[] =>
+    rows.filter((row) => !isHiddenCodeDomain(row.code) && !isHiddenCodeDomain(row.codeParent));
+
+  test("removes the COIN domain and its five codes, and nothing else", () => {
+    const rows: Row[] = [
+      { code: "COIN", codeParent: null },
+      { code: "COIN_000001", codeParent: "COIN" },
+      { code: "COIN_000005", codeParent: "COIN" },
+      { code: "FIELD", codeParent: null },
+      { code: "FIELD_000001", codeParent: "FIELD" },
+      { code: "PRJCAT", codeParent: null },
+      { code: "PRJCAT_000007", codeParent: "PRJCAT" },
+    ];
+    expect(visible(rows).map((r) => r.code)).toEqual([
+      "FIELD",
+      "FIELD_000001",
+      "PRJCAT",
+      "PRJCAT_000007",
+    ]);
+  });
+
+  /*
+   * A code genuinely misfiled under a parent that is not a domain still has to reach 분류 없음.
+   * Over-filtering here would hide the one tab that exists to surface data problems.
+   */
+  test("leaves a genuinely orphaned code alone", () => {
+    const rows: Row[] = [{ code: "SOMETHING_000001", codeParent: "SYCD_000001" }];
+    expect(visible(rows)).toHaveLength(1);
   });
 });

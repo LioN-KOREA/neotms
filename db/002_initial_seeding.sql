@@ -94,7 +94,6 @@ INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, activ
 VALUES
   ('COIN'      , '화폐단위'        , NULL, NULL,   2, true),
   ('FIELD'     , '프로젝트분야'    , NULL, NULL,   8, true),
-  ('FIELD2'    , '대분류(영업방식)', NULL, NULL,  21, true),
   ('GIVE'      , '지급기준'        , NULL, NULL,  31, true),
   ('ICTAX'     , '소득세율(Tax)'   , NULL, NULL,  34, true),
   ('INVMO'     , '견적서미수여부'  , NULL, NULL,  40, true),
@@ -127,9 +126,6 @@ ON CONFLICT (code) DO NOTHING;
 --     프로젝트 분야. Four columns read it: customer.cus_field,
 --     translator.tran_field, translator.tran_unfield and
 --     project.prj_field2.
---   FIELD2
---     대분류(영업방식). Reference only -- no column references it, and nothing
---     in the console reads it.
 --   GIVE
 --     지급기준. Reference only.
 --   ICTAX
@@ -214,22 +210,6 @@ VALUES
   ('FIELD_000010', '원자력/화학', NULL, 'FIELD',   18, true),
   ('FIELD_000011', '문화/예술'  , NULL, 'FIELD',   19, true),
   ('j1_14'       , '여행업'     , NULL, 'FIELD',   20, true)
-ON CONFLICT (code) DO NOTHING;
-
--- ---------------------------------------------------------------------
--- FIELD2 -- 대분류(영업방식)   (9 rows)
--- ---------------------------------------------------------------------
-INSERT INTO sys_code (code, code_name, code_eng_name, code_parent, ord_no, active)
-VALUES
-  ('FIELD2_000001', '광고', NULL, 'FIELD2',   22, true),
-  ('FIELD2_000002', '입찰', NULL, 'FIELD2',   23, true),
-  ('FIELD2_000003', '번역', NULL, 'FIELD2',   24, true),
-  ('FIELD2_000004', '통역', NULL, 'FIELD2',   25, true),
-  ('FIELD2_000005', 'L10N', NULL, 'FIELD2',   26, true),
-  ('FIELD2_000006', 'IMC' , NULL, 'FIELD2',   27, true),
-  ('FIELD2_000007', 'MICE', NULL, 'FIELD2',   28, true),
-  ('FIELD2_000008', '여행', NULL, 'FIELD2',   29, true),
-  ('FIELD2_000009', '파견', NULL, 'FIELD2',   30, true)
 ON CONFLICT (code) DO NOTHING;
 
 -- ---------------------------------------------------------------------
@@ -582,16 +562,16 @@ VALUES
   ('LINGUISTICS'  , '언어 및 통번역', 'Linguistics'                  , 'JOBTYPE',    1, true),
   ('MICE'         , 'MICE'          , 'MICE'                         , 'JOBTYPE',    2, true),
   ('IMC'          , 'IMC'           , 'IMC'                          , 'JOBTYPE',    3, true),
-  ('PRJCAT_000001', '기술·공학'     , 'Technology / Engineering'     , 'PRJCAT',     1, true),
-  ('PRJCAT_000002', '의학·생명'     , 'Medical / Life sciences'      , 'PRJCAT',     2, true),
-  ('PRJCAT_000003', '법률·행정'     , 'Legal / Public affairs'       , 'PRJCAT',     3, true),
-  ('PRJCAT_000004', '금융·경영'     , 'Finance / Business'           , 'PRJCAT',     4, true),
-  ('PRJCAT_000005', '문화·미디어'   , 'Culture / Media'              , 'PRJCAT',     5, true),
-  ('PRJCAT_000006', '학술·교육'     , 'Academic / Education'         , 'PRJCAT',     6, true),
-  ('PRJCAT_000007', '일반'          , 'General'                      , 'PRJCAT',     7, true),
-  ('PRJCAT_000008', 'IMC'           , 'IMC'                          , 'PRJCAT',     8, true),
-  ('PRJCAT_000009', 'MICE'          , 'MICE'                         , 'PRJCAT',     9, true),
-  ('PRJCAT_000010', 'L10N'          , 'L10N'                         , 'PRJCAT',    10, true)
+  ('PRJCAT_000001', '광고', 'Advertisement', 'PRJCAT', 1, true),
+  ('PRJCAT_000002', '입찰', 'Bidding', 'PRJCAT', 2, true),
+  ('PRJCAT_000003', '번역', 'Translation', 'PRJCAT', 3, true),
+  ('PRJCAT_000004', '통역', 'Interpretation', 'PRJCAT', 4, true),
+  ('PRJCAT_000005', 'L10N', 'Localization <L10N>', 'PRJCAT', 5, true),
+  ('PRJCAT_000006', 'IMC' , 'IMC', 'PRJCAT', 6, true),
+  ('PRJCAT_000007', 'MICE', 'MICE', 'PRJCAT', 7, true),
+  ('PRJCAT_000008', '여행', 'Travel', 'PRJCAT', 8, true),
+  ('PRJCAT_000009', '파견', 'Outsourcing', 'PRJCAT', 9, true),
+  ('PRJCAT_000010', '일반', 'General', 'PRJCAT', 10, true)
 ON CONFLICT (code) DO NOTHING;
 
 -- ---------------------------------------------------------------------

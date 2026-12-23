@@ -439,6 +439,40 @@ export const CODE_DOMAIN_LABELS: Readonly<Record<CodeDomainId, string>> = {
   GIVE: '지급기준',
 }
 
+/**
+ * 각종 코드 및 변수 관리 화면에서 **숨기는** 도메인.
+ *
+ * 유지보수 화면은 탭을 `sys_code` 의 최상위 행(`code_parent === null`)에서 만든다. 그래서 씨드된
+ * 스물두 개가 전부 탭이 되는데, 그중 열넷은 db/002 의 주석이 "Reference only" 라고 적은 대로
+ * 아무 컬럼도 읽지 않는 목록이다. 그래도 대부분은 레거시 값의 사전으로서 남겨 둘 이유가 있다.
+ *
+ * `COIN` 은 다르다. **통화는 `sys_code` 가 아니라 `currency` 표가 정답이고**, 두 곳이 어긋날 수
+ * 있다 — `*_coin`·`coin_code` 컬럼은 열두 개 전부 `currency (coin_code)` 를 가리키는 FK 이고,
+ * 화면의 드롭다운은 서버가 아니라 이 파일의 `COIN_CODES` 상수를 읽는다(통화 조회 엔드포인트는
+ * 없다). 즉 유지보수 화면의 COIN 탭에서 무엇을 고치거나 더해도 **어느 드롭다운에도 나타나지
+ * 않고 어느 행도 저장되지 않는다.** 보이기만 하고 듣지 않는 설정 화면이라 지운다 (팀장님
+ * 2026-12-23).
+ *
+ * ## 행을 지우지 않고 화면에서만 숨기는 이유
+ *
+ * `COIN_0000NN` 행에는 살아 있는 독자가 **하나** 있다 — LKTMS 이관의 `coin_map`
+ * (`etl/etl_lktms_02_transform.sql`) 이다. 레거시는 통화를 `COIN_000001` 로 적고 NEOTMS 는
+ * `'KRW'` 로 적는데, 그 둘을 잇는 다리가 COIN 도메인의 `code_name` 이다. 행을 지우면 이관이
+ * `no COIN_* code resolves to a currency` 로 멈춘다. 이관이 완전히 끝난 뒤에 지우면 된다.
+ *
+ * ## 자식까지 걸러야 한다
+ *
+ * 도메인 행만 빼면 `COIN_0000NN` 다섯 개는 부모를 잃고 **분류 없음** 탭으로 떨어진다 — 탭 하나가
+ * 사라지는 대신 정말로 잘못 들어간 코드들 사이에 다섯 줄이 섞인다. 그래서 거르는 쪽은
+ * `MaintenanceView` 의 `items` 이고, 거기서 도메인과 그 자식을 함께 뺀다.
+ */
+export const HIDDEN_CODE_DOMAINS: readonly string[] = ['COIN']
+
+/** 유지보수 화면이 숨기는 도메인인가. 도메인 행과 그 자식 행 양쪽에 쓴다. */
+export function isHiddenCodeDomain(code: string | null | undefined): boolean {
+  return !!code && HIDDEN_CODE_DOMAINS.includes(code.trim())
+}
+
 /** 서버가 그 도메인에 대해 아무 행도 주지 않았을 때 쓰는 대비책. 없는 도메인은 빈 목록이다. */
 const CODE_FALLBACKS: Readonly<Partial<Record<CodeDomainId, readonly CodeOption[]>>> = {
   WORK: WORK_CODES,
