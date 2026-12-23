@@ -153,6 +153,13 @@ export function NoteEditor(props: { initial: string; anchor: Anchor; onDone: (te
   )
 }
 
+/** 시트(ReactGrid)가 단축키 직후 커서를 되가져가서, 한 박자 뒤에 옮긴다. */
+const focusLater = (el: HTMLInputElement | null) => {
+  if (!el || el.dataset.ready) return
+  el.dataset.ready = '1'
+  window.setTimeout(() => el.focus(), 30)
+}
+
 export function LinkDialog(props: { anchor: Anchor; text: string; url: string; textEditable: boolean; onSave: (text: string, url: string) => void; onClose: () => void }) {
   const [text, setText] = useState(props.text)
   const [url, setUrl] = useState(props.url)
@@ -175,7 +182,7 @@ export function LinkDialog(props: { anchor: Anchor; text: string; url: string; t
     <Box anchor={props.anchor} side="below" className={css.linkDialog} onOutside={props.onClose}>
       {props.textEditable ? <input aria-label="표시할 글" placeholder="표시할 글 (비우면 주소)" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={keys} onPaste={quiet} onCopy={quiet} onCut={quiet} /> : null}
       <div className={css.row}>
-        <input autoFocus aria-label="링크 주소" placeholder="링크 주소 (https://…)" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={keys} onPaste={quiet} onCopy={quiet} onCut={quiet} />
+        <input ref={focusLater} aria-label="링크 주소" placeholder="링크 주소 (https://…)" value={url} onChange={(e) => setUrl(e.target.value)} onKeyDown={keys} onPaste={quiet} onCopy={quiet} onCut={quiet} />
         <button type="button" className={css.apply} disabled={!ok} onClick={save}>
           적용
         </button>
