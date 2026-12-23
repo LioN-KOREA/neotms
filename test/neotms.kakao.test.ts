@@ -103,7 +103,7 @@ describe('카카오 시트 칸', () => {
     const b = rows[0]!.cells.B!
     expect(b.colspan).toBe(4)
     expect(b.base?.align).toBe('left')
-    expect(b.buttons?.map((x) => x.label)).toEqual(['월별 라벨링', '완료 업무 숨김', '인계 받기'])
+    expect(b.buttons?.map((x) => x.label)).toEqual(['월별 라벨링 표시', '완료 업무 숨김', '인계 받기'])
     expect(rows[0]!.cells.A).toBeUndefined()
   })
 

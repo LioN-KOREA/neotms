@@ -1101,8 +1101,9 @@ export function ImcDashGrid({
         const [first, ...rest] = m.buttons
         cell.onOpen = () => onCellAction({ rowId: row.id, col, action: first!.action, x: 0, y: 0, values })
         cell.openLabel = first!.label
+        cell.openTone = first!.tone
         cell.buttonOnly = true
-        cell.moreButtons = rest.map((b) => ({ label: b.label, onClick: () => onCellAction({ rowId: row.id, col, action: b.action, x: 0, y: 0, values }) }))
+        cell.moreButtons = rest.map((b) => ({ label: b.label, tone: b.tone, onClick: () => onCellAction({ rowId: row.id, col, action: b.action, x: 0, y: 0, values }) }))
       }
       if (m.fold && onCellAction) {
         const { open, action, indent } = m.fold

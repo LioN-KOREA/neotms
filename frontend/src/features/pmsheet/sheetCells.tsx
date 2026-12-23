@@ -130,7 +130,9 @@ export interface SheetCell extends Cell {
   /** 글자는 못 고치는 칸에도 ▾ 를 보인다 (IMC 시트 진행 상태 — 목록으로만 바꾼다). */
   caretAlways?: boolean
   /** 같은 칸의 단추를 더 — onOpen 단추 오른쪽에 나란히 (카카오 1행 [월별 라벨링] [완료 업무 숨김] [인계 받기], 팀장님 2026-12-22). */
-  moreButtons?: { label: string; onClick: () => void }[]
+  moreButtons?: { label: string; onClick: () => void; tone?: string }[]
+  /** onOpen 단추의 색 (`.tone_*`). */
+  openTone?: string
   /** 글 앞의 접기(−)·펼치기(+) 단추 — 완료 업무 라벨 줄과 같은 모양 (카카오 월별 라벨, 2026-12-23). */
   fold?: { open: boolean; onToggle: () => void; indent?: boolean }
   /** ▾ 를 칸 오른쪽 끝에 띄워 둔다 — 글자는 칸 가운데 그대로 (카카오 시트 언어 열, 팀장님 2026-12-22). */
@@ -409,7 +411,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           {cell.onOpen ? (
             <button
               type="button"
-              className={cell.openApproved ? `${css.pickBtn} ${css.pickBtnApproved}` : cell.openMuted ? `${css.pickBtn} ${css.pickBtnMuted}` : css.pickBtn}
+              className={cell.openTone ? `${css.pickBtn} ${css[`tone_${cell.openTone}`] ?? ''}` : cell.openApproved ? `${css.pickBtn} ${css.pickBtnApproved}` : cell.openMuted ? `${css.pickBtn} ${css.pickBtnMuted}` : css.pickBtn}
               title={cell.openApproved ? '승인된 PO' : cell.buttonOnly ? cell.tooltip : undefined}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
@@ -424,7 +426,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
             <button
               key={b.label}
               type="button"
-              className={css.pickBtn}
+              className={b.tone ? `${css.pickBtn} ${css[`tone_${b.tone}`] ?? ''}` : css.pickBtn}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => {
                 e.stopPropagation()

@@ -138,6 +138,9 @@ export function weekLabel(iso: string): string {
 /* 칸 배치                                                                     */
 /* -------------------------------------------------------------------------- */
 
+/** 칸 안 단추 색 (PmSheet.module.css `.tone_*`). */
+export type ButtonTone = 'blue' | 'orange' | 'green' | 'purple'
+
 /** 대시보드 칸 — 칸 열쇠를 따로 쓰는 칸(휴가 'v:<staff>:J')이 있다. */
 export interface DashCellModel extends GridCellModel {
   /** 저장 열쇠 (없으면 fmtKey(row, col)). */
@@ -163,7 +166,7 @@ export interface DashCellModel extends GridCellModel {
   /** 글 앞의 접기·펼치기 단추 — 누르면 onCellAction (카카오 월별 라벨 줄, 2026-12-23). */
   fold?: { open: boolean; action: string; indent?: boolean }
   /** 한 칸에 단추 여러 개 (왼쪽부터) — 글 자리 없이 단추만. button 대신 쓴다 (카카오 1행, 2026-12-22). */
-  buttons?: { action: string; label: string }[]
+  buttons?: { action: string; label: string; tone?: ButtonTone }[]
 }
 
 /** 칸 고치기 다듬기 (데일리리스트, 2026-12-15) — 고친 칸들을 받아 고칠 칸·숨은 열쇠 값을 돌려준다. */

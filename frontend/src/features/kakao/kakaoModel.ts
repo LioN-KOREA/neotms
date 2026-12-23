@@ -184,8 +184,9 @@ export function buildKakaoGrid(input: {
     base: { align: 'left' },
     colspan: 4,
     buttons: [
-      { action: 'month', label: month ? '월별 해제' : '월별 라벨링' },
-      { action: 'done', label: hideDone ? '완료 업무 표시' : '완료 업무 숨김' },
+      // 누르면 할 일을 적고, 전환마다 색을 달리한다 (팀장님 2026-12-23).
+      month ? { action: 'month', label: '월별 라벨링 해제', tone: 'orange' } : { action: 'month', label: '월별 라벨링 표시', tone: 'blue' },
+      hideDone ? { action: 'done', label: '완료 업무 표시', tone: 'purple' } : { action: 'done', label: '완료 업무 숨김', tone: 'green' },
       { action: 'take', label: '인계 받기' },
     ],
   }
