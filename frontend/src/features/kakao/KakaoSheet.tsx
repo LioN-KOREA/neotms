@@ -14,19 +14,41 @@ import ui from '@/shared/ui/ui.module.css'
 import { ImcDashGrid, type DashCellAction, type DashGridApi } from '@/features/imcdash/ImcDashGrid'
 import { KakaoCreateModal } from './KakaoCreateModal'
 import { createValues, isBlankRow, type KakaoForm } from './kakaoCreate'
-import { cellKeyOfHandover, DELIVERED_STATUS, expandKakaoRow, HIDE_DONE_KEY, KAKAO_LANGS, kakaoRowMenu, kakaoSpec, lineIds, MONTH_KEY, planKakaoStatus, pmKey, TRANSLATED_STATUS, WORKING_STATUS } from './kakaoModel'
+import { cellKeyOfHandover, DELIVERED_STATUS, expandKakaoRow, HIDE_DONE_KEY, KAKAO_LANGS, kakaoRowMenu, kakaoSpec, halfRowId, kstMonth, lineIds, mergeFolds, MONTH_KEY, monthRowId, planKakaoStatus, pmKey, TRANSLATED_STATUS, WORKING_STATUS } from './kakaoModel'
+
+/** 접고 편 월별 라벨 — 사람마다(이 브라우저), 기본과 다르게 한 것만. */
+const FOLD_STORE = 'neotms.kakao.monthFold'
+function readFolds(): Record<string, boolean> {
+  try {
+    const v = JSON.parse(window.localStorage.getItem(FOLD_STORE) ?? '{}') as unknown
+    return v && typeof v === 'object' ? (v as Record<string, boolean>) : {}
+  } catch {
+    return {}
+  }
+}
 
 export function KakaoSheet() {
   const q = usePmKakao()
   const qc = useQueryClient()
   const data = q.data
-  const spec = useMemo(() => (data ? kakaoSpec({ staff: data.staff, handovers: data.handovers, year: data.year }) : null), [data])
+  const [folds, setFolds] = useState(readFolds)
+  const spec = useMemo(() => (data ? kakaoSpec({ staff: data.staff, handovers: data.handovers, year: data.year, folds }) : null), [data, folds])
   const api = useRef<DashGridApi | null>(null)
   const busy = useRef(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<unknown>(null)
   /** '업무 생성' 창을 연 줄. */
   const [creating, setCreating] = useState<string | null>(null)
+
+  const saveFolds = (change: Record<string, boolean>) => {
+    const next = mergeFolds(folds, change, kstMonth())
+    setFolds(next)
+    try {
+      window.localStorage.setItem(FOLD_STORE, JSON.stringify(next))
+    } catch {
+      /* 저장이 막힌 브라우저 — 이번 화면에서만 기억한다. */
+    }
+  }
 
   if (q.error) return <ErrorNotice error={q.error} sticky />
   if (!data || !spec) return <p className={ui.hint} style={{ padding: 12 }}>불러오는 중…</p>
@@ -112,11 +134,20 @@ export function KakaoSheet() {
     if (!now) return '시트를 찾지 못했습니다.'
     if (!isBlankRow(saved, rowId) || !isBlankRow(now, rowId)) return '그 사이 이 줄에 내용이 적혔습니다. 창을 닫고 다른 빈 줄에서 만들어 주세요.'
     api.current?.writeKeys('업무 생성', createValues(form, rowId, data.year))
+    // 지난 달 날짜로 만들면 접힌 라벨 안이라 안 보인다 — 그 라벨을 편다.
+    if (form.day && now[MONTH_KEY] === '1') {
+      const past = form.day.slice(0, 4) < kstMonth().slice(0, 4)
+      saveFolds({ ...(past ? { [halfRowId(form.day)]: true } : {}), [monthRowId(form.day)]: true })
+    }
     return ''
   }
 
   const onAction = (act: DashCellAction) => {
     if (act.action === 'create') setCreating(act.rowId)
+    else if (act.action.startsWith('fold-')) {
+      const [kind, id] = act.action.split(':')
+      saveFolds({ [id!]: kind === 'fold-open' })
+    }
     else if (act.action === 'month') api.current?.writeKeys('월별 라벨링', { [MONTH_KEY]: act.values[MONTH_KEY] === '1' ? '' : '1' })
     else if (act.action === 'done') api.current?.writeKeys('완료 업무 숨김', { [HIDE_DONE_KEY]: act.values[HIDE_DONE_KEY] === '1' ? '' : '1' })
     else if (act.action === 'take') void take(act, null)

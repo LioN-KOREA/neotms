@@ -6,7 +6,8 @@
  * - 1행: A1 [월별 라벨링] 단추, B1(C1 까지) [완료 업무 숨김/표시] 단추(숨은 열쇠 'h1:_hidedone'), H~W 는 그 언어 담당 PM (고르면 이름 + 숨은 열쇠 'h1:_pm_<열>' 에 사람 id).
  * - 2행: 머리글. 아래는 적는 줄 'd1'…
  * - 날짜·납기일: 어떤 날짜 모양이든 'mm/dd' 로 보이고, 전체 날짜는 숨은 열쇠 '<줄>:_dB'·'<줄>:_dZ'.
- * - 월별 라벨링(숨은 열쇠 'h1:_month'): 적은 줄을 날짜 순으로 놓고 달마다 머리행. 값은 옮기지 않는다(보이는 순서만).
+ * - 월별 라벨링(숨은 열쇠 'h1:_month'): 적은 줄을 날짜 순으로 놓고 달마다 라벨 줄(완료 업무 모양, 지난해는 상·하반기로 한 번 더).
+ *   지난 달은 접어 둔다. 접고 편 상태는 사람마다(브라우저). 값은 옮기지 않는다(보이는 순서만).
  */
 import type { PmStyle } from '../../apis/pmsheet.types'
 import { applyFreeValuesAndFormulas, formatThousands, makeEmpty, type GridRowModel } from '../imcsheet/imcGridModel'
@@ -81,7 +82,10 @@ const PM_COLORS: Record<string, string> = {
   서기쁨: '#B6D7A8',
 }
 const HEAD: PmStyle = { bg: '#FFD966', bold: true, align: 'center', wrap: 'wrap' }
-const MONTH_HEAD: PmStyle = { bg: '#FF6D01', fg: '#FFFFFF', bold: true }
+/* 라벨 줄 색 — 완료 업무 시트와 같다 (올해 달 / 지난해 달 / 반기). */
+const MONTH_BG = '#FF6D01'
+const PAST_MONTH_BG = '#3D85C6'
+const HALF_BG = '#5F6368'
 const CENTER: PmStyle = { align: 'center' }
 const DATE_COLS = new Set(['B', 'Z'])
 const NUM_COLS = new Set(['X', 'Y'])
@@ -143,6 +147,23 @@ export function linkOf(text: string): string | undefined {
   return /^https?:\/\//i.test(m[0]) ? m[0] : `https://${m[0]}`
 }
 
+/** 라벨 줄 id — 'mon-2026-12'(달)·'mon-2025-h1'(지난해 반기)·'mon-none'(날짜 없음). */
+export const monthRowId = (ym: string) => `mon-${ym.slice(0, 7)}`
+export const halfRowId = (ym: string) => `mon-${ym.slice(0, 4)}-h${Number(ym.slice(5, 7)) <= 6 ? '1' : '2'}`
+/** 이번 달 'yyyy-mm' (한국). */
+export const kstMonth = (now: Date = new Date()) => new Date(now.getTime() + 9 * 3600_000).toISOString().slice(0, 7)
+/** 처음 모양 — 반기와 지난 달은 접고, 이번 달·앞으로의 달·'날짜 없음'·반기 안의 달은 편다. */
+export function foldByDefault(id: string, nowYm: string): boolean {
+  if (id === 'mon-none') return true
+  if (/-h[12]$/.test(id)) return false
+  const ym = id.slice('mon-'.length)
+  return ym.slice(0, 4) < nowYm.slice(0, 4) || ym >= nowYm
+}
+/** 사람이 접고 편 것을 더한다 — 기본과 같아진 것은 지워, 달이 바뀌면 다시 기본대로 접힌다. */
+export function mergeFolds(folds: Readonly<Record<string, boolean>>, change: Readonly<Record<string, boolean>>, nowYm: string): Record<string, boolean> {
+  return Object.fromEntries(Object.entries({ ...folds, ...change }).filter(([id, open]) => open !== foldByDefault(id, nowYm)))
+}
+
 export function buildKakaoGrid(input: {
   mayEdit: boolean
   colOrder?: readonly string[]
@@ -153,6 +174,8 @@ export function buildKakaoGrid(input: {
   staff: readonly KakaoStaff[]
   year: number
   now?: Date
+  /** 기본과 다르게 접고 편 라벨 (라벨 줄 id → 펼침). */
+  folds?: Readonly<Record<string, boolean>>
 }): DashRowModel[] {
   const cols = normalizeKakaoCols(input.colOrder)
   const { mayEdit } = input
@@ -259,27 +282,64 @@ export function buildKakaoGrid(input: {
     const states = KAKAO_LANGS.map((l) => r.cells[l.col]?.text ?? '').filter((s) => s && s !== '취소')
     return states.length > 0 && states.every((s) => s === '납품완료')
   }
-  const view = hideDone ? all.filter((r) => !(isLine(r) && done(r))) : all
-  if (!month) return view
-  const dayOf = (r: DashRowModel) => fullDay(values, r.id, 'B', input.year)
-  const filled = view.filter(isLine).filter((r) => cols.some((c) => c !== 'A' && !!r.cells[c]?.text))
-  const blank = view.filter(isLine).filter((r) => !filled.includes(r))
-  const sorted = [...filled].sort((a, b) => (dayOf(a) || '9999').localeCompare(dayOf(b) || '9999'))
-  const out = view.filter((r) => !isLine(r))
-  let seen = ''
-  for (const r of sorted) {
-    const ym = dayOf(r).slice(0, 7)
-    const key = ym || 'none'
-    if (key !== seen) {
-      seen = key
-      const cells = empty()
-      for (const c of cols) cells[c] = { text: '', editable: false, base: MONTH_HEAD }
-      cells.E = { text: ym ? `${ym.slice(2, 4)}년 ${ym.slice(5)}월` : '날짜 없음', editable: false, base: MONTH_HEAD }
-      out.push({ id: `mon-${key}`, kind: 'head', fmtRow: `mon-${key}`, cells })
-    }
-    out.push(r)
+  const shows = (r: DashRowModel) => !(hideDone && isLine(r) && done(r))
+  // 행 번호는 숨기거나 접기 전 순서로 매긴다 — 안 보이는 줄의 번호는 건너뛴다 (팀장님 2026-12-23).
+  const numbered = (list: DashRowModel[]) => {
+    list.forEach((r, i) => (r.no = i + 1))
+    return list
   }
-  return [...out, ...blank]
+  if (!month) return numbered(all).filter(shows)
+
+  const dayOf = (r: DashRowModel) => fullDay(values, r.id, 'B', input.year)
+  const filled = all.filter(isLine).filter((r) => cols.some((c) => !!r.cells[c]?.text))
+  const blank = all.filter(isLine).filter((r) => !filled.includes(r))
+  // 날짜 없는 줄은 맨 끝. 같은 날짜는 원래 순서.
+  const sorted = [...filled].sort((a, b) => (dayOf(a) || '9999').localeCompare(dayOf(b) || '9999'))
+  const nowYm = kstMonth(input.now)
+
+  const shownIn = new Map<string, number>()
+  const groupsOf = (r: DashRowModel): string[] => {
+    const day = dayOf(r)
+    if (!day) return ['mon-none']
+    return day.slice(0, 4) < nowYm.slice(0, 4) ? [halfRowId(day), monthRowId(day)] : [monthRowId(day)]
+  }
+  for (const r of sorted) if (shows(r)) for (const g of groupsOf(r)) shownIn.set(g, (shownIn.get(g) ?? 0) + 1)
+
+  const isOpen = (id: string) => input.folds?.[id] ?? foldByDefault(id, nowYm)
+
+  const label = (id: string, nested: boolean): DashRowModel => {
+    const half = /-h[12]$/.test(id)
+    const [y, part] = id.slice('mon-'.length).split('-')
+    const name = id === 'mon-none' ? '날짜 없음' : half ? `${y!}년 ${part === 'h1' ? '상반기' : '하반기'}` : `${y!}년 ${part!}월`
+    const base: PmStyle = { bg: half ? HALF_BG : nested ? PAST_MONTH_BG : MONTH_BG, fg: '#FFFFFF', bold: true }
+    const cells = empty()
+    for (const c of cols) cells[c] = { text: '', editable: false, base }
+    cells[cols[0]!] = { text: `${name}  ·  ${String(shownIn.get(id) ?? 0)}건`, editable: false, base, colspan: cols.length, fold: { open: isOpen(id), action: `${isOpen(id) ? 'fold-close' : 'fold-open'}:${id}`, indent: nested && !half } }
+    return { id, kind: 'head', fmtRow: id, cells }
+  }
+
+  const full = all.filter((r) => !isLine(r))
+  /** 줄 id → 그 줄을 감싸는 라벨들이 모두 펼쳐졌는가. */
+  const open = new Map<string, boolean>()
+  const seen = new Set<string>()
+  for (const r of sorted) {
+    const groups = groupsOf(r)
+    let visible = true
+    groups.forEach((id, depth) => {
+      const nested = depth > 0
+      if (!seen.has(id)) {
+        seen.add(id)
+        const row = label(id, nested)
+        // 숨긴 줄뿐인 라벨은 보이지 않는다 (번호만 지나간다).
+        open.set(id, visible && (shownIn.get(id) ?? 0) > 0)
+        full.push(row)
+      }
+      visible = visible && isOpen(id)
+    })
+    open.set(r.id, visible)
+    full.push(r)
+  }
+  return numbered([...full, ...blank]).filter((r) => shows(r) && (open.get(r.id) ?? true))
 }
 
 type Edit = { rowId: string; col: string; text: string }
@@ -392,7 +452,7 @@ export function expandKakaoRow(input: {
   return { items, noPm, already, notMine }
 }
 
-export function kakaoSpec(data: { staff: readonly KakaoStaff[]; handovers: Readonly<Record<string, KakaoHandoverState>>; year: number }): DashSheetSpec {
+export function kakaoSpec(data: { staff: readonly KakaoStaff[]; handovers: Readonly<Record<string, KakaoHandoverState>>; year: number; folds?: Readonly<Record<string, boolean>> }): DashSheetSpec {
   return {
     id: 'kakao',
     apiBase: KAKAO_BASE,
@@ -405,7 +465,7 @@ export function kakaoSpec(data: { staff: readonly KakaoStaff[]; handovers: Reado
     width: KAKAO_WIDTH,
     isBaseCol: (c) => KAKAO_COLS.includes(c),
     normalizeCols: normalizeKakaoCols,
-    build: (o) => buildKakaoGrid({ ...o, staff: data.staff, handovers: data.handovers, year: data.year }),
+    build: (o) => buildKakaoGrid({ ...o, staff: data.staff, handovers: data.handovers, year: data.year, folds: data.folds }),
     fixEdits: (edits) => fixKakaoEdits(edits, data.staff, data.year),
   }
 }
