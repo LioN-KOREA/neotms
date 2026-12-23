@@ -1,4 +1,4 @@
-import { decodeFormula, encodeFormula, liveEvaluator, refToken } from "../frontend/src/features/pmsheet/liveFormula";
+import { decodeFormula, dropUnusedRids, encodeFormula, liveEvaluator, refToken } from "../frontend/src/features/pmsheet/liveFormula";
 import { applySlots, insertSlots, liveFreeRows, placeInBlanks, setFreeValue } from "../frontend/src/features/pmsheet/freeRows";
 
 const cols = ["a", "b", "c"];
@@ -45,4 +45,13 @@ test("an empty row a formula points at keeps its id: it survives, moves, and is 
   expect(setFreeValue(setFreeValue(rows, 0, "a", "1"), 0, "a", "")).toEqual(rows);
   expect(applySlots(insertSlots(["f:0"], 0), rows).freeRows).toEqual([{ pos: 1, values: {}, rid: "x" }]);
   expect(placeInBlanks(["f:0", "f:1"], ["job"], rows)).toEqual(["f:0", "job"]);
+});
+
+test("lost cells show #REF!, and ids nobody points at are removed", () => {
+  const at = run({ "j1|a": "=⟦a|gone⟧", "j1|b": "=⟦a|j1⟧+1" }, ["j1"]);
+  expect(at("j1", "a").text).toBe("#REF!");
+  expect(at("j1", "b").text).toBe("#REF!");
+  const rows = [{ pos: 0, values: {}, rid: "used" }, { pos: 1, values: {}, rid: "old" }];
+  expect(dropUnusedRids(rows, ["=⟦a|r:used⟧"])).toEqual([rows[0], { pos: 1, values: {} }]);
+  expect(dropUnusedRids([rows[0]!], ["=⟦a|r:used⟧"])).toBeNull();
 });
