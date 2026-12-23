@@ -2,7 +2,7 @@
  * PM 공용시트 "카카오" (팀장님 2026-12-16) — PM 모두가 함께 쓰는 시트 한 장.
  *
  * 시트 엔진은 대시보드와 같은 ImcDashGrid (실행취소·서식·열 숨기기·엑셀 받기·셀 수정 기록), 칸 배치는 kakaoModel.ts.
- * 여기서는 1행(B~E 합친 칸)의 단추 셋 [월별 라벨링] [완료 업무 숨김] [인계 받기] 와, 3행부터 줄 우클릭 '인계 받기'·'번역완료 처리'·'납품완료 처리'.
+ * 여기서는 1행(B~E 합친 칸)의 단추 셋 [월별 라벨링] [완료 업무 숨김] [인계 받기] 와, 3행부터 줄 우클릭 '업무 생성'(빈 줄 하나)·'인계 받기'·'번역완료 처리'·'납품완료 처리'.
  * 인계는 누른 사람 본인의 인계 탭으로만 간다 — 1행에 내 이름이 적힌 언어 열의 '착수' 칸만, 받으면 '진행중' (팀장님 2026-12-22).
  */
 import { useMemo, useRef, useState } from 'react'
@@ -12,6 +12,8 @@ import { todayKst } from '@/shared/utils/format'
 import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import ui from '@/shared/ui/ui.module.css'
 import { ImcDashGrid, type DashCellAction, type DashGridApi } from '@/features/imcdash/ImcDashGrid'
+import { KakaoCreateModal } from './KakaoCreateModal'
+import { createValues, isBlankRow, type KakaoForm } from './kakaoCreate'
 import { cellKeyOfHandover, DELIVERED_STATUS, expandKakaoRow, HIDE_DONE_KEY, KAKAO_LANGS, kakaoRowMenu, kakaoSpec, lineIds, MONTH_KEY, planKakaoStatus, pmKey, TRANSLATED_STATUS, WORKING_STATUS } from './kakaoModel'
 
 export function KakaoSheet() {
@@ -23,6 +25,8 @@ export function KakaoSheet() {
   const busy = useRef(false)
   const [notice, setNotice] = useState<string | null>(null)
   const [error, setError] = useState<unknown>(null)
+  /** '업무 생성' 창을 연 줄. */
+  const [creating, setCreating] = useState<string | null>(null)
 
   if (q.error) return <ErrorNotice error={q.error} sticky />
   if (!data || !spec) return <p className={ui.hint} style={{ padding: 12 }}>불러오는 중…</p>
@@ -99,8 +103,21 @@ export function KakaoSheet() {
     setNotice(`${String(rowIds.length)}줄의 ${String(n)}칸을 '${kind === 'translated' ? TRANSLATED_STATUS : DELIVERED_STATUS}' 로 바꿨습니다.`)
   }
 
+  /** '업무 생성' 저장 — 공용 시트라 저장 직전에 그 줄이 아직 비었는지 다시 본다. 돌려주는 글 = 못 쓴 까닭. */
+  const create = async (rowId: string, form: KakaoForm): Promise<string> => {
+    const fresh = await q.refetch()
+    if (fresh.error || !fresh.data) return '최신 시트를 확인하지 못했습니다. 잠시 뒤 다시 눌러 주세요.'
+    const saved = Object.fromEntries(Object.entries(fresh.data.format.cells ?? {}).map(([k, c]) => [k, c.v]))
+    const now = api.current?.readValues()
+    if (!now) return '시트를 찾지 못했습니다.'
+    if (!isBlankRow(saved, rowId) || !isBlankRow(now, rowId)) return '그 사이 이 줄에 내용이 적혔습니다. 창을 닫고 다른 빈 줄에서 만들어 주세요.'
+    api.current?.writeKeys('업무 생성', createValues(form, rowId, data.year))
+    return ''
+  }
+
   const onAction = (act: DashCellAction) => {
-    if (act.action === 'month') api.current?.writeKeys('월별 라벨링', { [MONTH_KEY]: act.values[MONTH_KEY] === '1' ? '' : '1' })
+    if (act.action === 'create') setCreating(act.rowId)
+    else if (act.action === 'month') api.current?.writeKeys('월별 라벨링', { [MONTH_KEY]: act.values[MONTH_KEY] === '1' ? '' : '1' })
     else if (act.action === 'done') api.current?.writeKeys('완료 업무 숨김', { [HIDE_DONE_KEY]: act.values[HIDE_DONE_KEY] === '1' ? '' : '1' })
     else if (act.action === 'take') void take(act, null)
     else if (act.action === 'take-mine') void take(act, act.cells ?? [{ rowId: act.rowId, col: act.col }])
@@ -112,6 +129,7 @@ export function KakaoSheet() {
       {notice ? <SuccessNotice onDone={() => setNotice(null)}>{notice}</SuccessNotice> : null}
       {error ? <ErrorNotice error={error} onDone={() => setError(null)} /> : null}
       <ImcDashGrid data={data} dataUpdatedAt={q.dataUpdatedAt} incl={false} spec={spec} apiRef={api} onCellAction={onAction} rowMenuItems={kakaoRowMenu} />
+      {creating ? <KakaoCreateModal onClose={() => setCreating(null)} onSave={(form) => create(creating, form)} /> : null}
     </div>
   )
 }

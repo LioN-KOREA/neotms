@@ -164,6 +164,17 @@ export interface PmViewPref {
    * price = 매출액 입력 기준, face = 세부작업 액면 예산 기준, real = 세부작업 실 예산 기준, diff = 차액 보기 기준. true = 부가세 포함.
    */
   imcVat?: { price?: boolean; face?: boolean; real?: boolean; diff?: boolean }
+  /** 카카오 시트 '업무 생성' 창 (나만 적용, 팀장님 2026-12-23) — 도착어 묶음 단추, 마지막으로 저장한 PRCODE. */
+  kakao?: { langSets?: KakaoLangSet[]; lastPrj?: string }
+}
+
+export interface KakaoLangSet {
+  id: string
+  /** 우클릭으로 바꾼 이름. 없으면 `auto`. */
+  label?: string | null
+  auto: string
+  /** 도착어 — 카카오 시트의 언어 열 문자. */
+  cols: string[]
 }
 
 /** 자주 쓰는 결재선 하나 — 사람·순서·역할(결재자/합의/재무합의/참조)을 통째로 (팀장님 2026-12-14). */
@@ -496,6 +507,23 @@ export function useSaveLangFav() {
     },
     onMutate: (langFav) => {
       qc.setQueryData<PmPrefs>(myPrefsKey, (old) => ({ ...(old ?? {}), view: { ...(old?.view ?? {}), langFav } }))
+    },
+    onSettled: () => void qc.invalidateQueries({ queryKey: pmKeys.all }),
+  })
+}
+
+/** 카카오 '업무 생성' 창의 개인 설정 — 최신 `view` 를 다시 읽고 `kakao` 안에서 바꾼 값만 덮는다. */
+export function useSaveKakaoPref() {
+  const qc = useQueryClient()
+  return useMutation({
+    // 연달아 저장해도 서로 지우지 않게 차례로.
+    scope: { id: 'kakao-pref' },
+    mutationFn: async (patch: NonNullable<PmViewPref['kakao']>) => {
+      const fresh = await fetchMyPmPrefs()
+      await writePmPref(undefined, 'view', { ...(fresh.view ?? {}), kakao: { ...(fresh.view?.kakao ?? {}), ...patch } })
+    },
+    onMutate: (patch) => {
+      qc.setQueryData<PmPrefs>(myPrefsKey, (old) => ({ ...(old ?? {}), view: { ...(old?.view ?? {}), kakao: { ...(old?.view?.kakao ?? {}), ...patch } } }))
     },
     onSettled: () => void qc.invalidateQueries({ queryKey: pmKeys.all }),
   })
