@@ -82,6 +82,21 @@ export function decodeFormula(stored: string, col: (key: string) => number | 'hi
   })
 }
 
+/** 어떤 수식도 가리키지 않는 빈 줄 번호를 뗀다 — 안 떼면 새 작업이 그 빈 줄을 계속 건너뛴다. 바뀐 것이 없으면 null. */
+export function dropUnusedRids<T extends { rid?: string; values: Record<string, string> }>(rows: readonly T[], cellValues: Iterable<string>): T[] | null {
+  const used = new Set<string>()
+  for (const text of [...cellValues, ...rows.flatMap((r) => Object.values(r.values))]) {
+    for (const hit of text.matchAll(TOKEN)) used.add(hit[2]!)
+  }
+  if (!rows.some((r) => r.rid && !used.has(`r:${r.rid}`))) return null
+  return rows.map((r) => {
+    if (!r.rid || used.has(`r:${r.rid}`)) return r
+    const copy = { ...r }
+    delete copy.rid
+    return copy
+  })
+}
+
 export interface LiveGrid {
   /** 숨긴 열까지 모든 열 키. */
   cols: readonly string[]
@@ -138,7 +153,8 @@ export function liveEvaluator(grid: LiveGrid): (rowId: string, colKey: string) =
           named: () => '',
         })
     busy.delete(key)
-    const out: LiveValue = res.ok ? { text: grid.format(res.value) } : { text: '#오류', error: cause || res.reason }
+    const error = res.ok ? '' : cause || res.reason
+    const out: LiveValue = res.ok ? { text: grid.format(res.value) } : { text: error.includes('#REF!') ? '#REF!' : '#오류', error }
     memo.set(key, out)
     return out
   }

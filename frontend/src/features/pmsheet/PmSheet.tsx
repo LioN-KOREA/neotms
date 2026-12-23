@@ -80,7 +80,7 @@ import { SheetCellTemplate, SheetHeaderTemplate, selectWholeSheet, type SheetCel
 import { formatDate } from '@/shared/utils/format'
 import { asNumber, dayState, formatHour, formatSheetDate, hourState, isYmd, parseHour, parseSheetDate, todayYmd, toYmd } from './sheetFormat'
 import { isFormula } from './sheetFormula'
-import { decodeFormula, encodeFormula, isLive, liveEvaluator, refToken } from './liveFormula'
+import { decodeFormula, dropUnusedRids, encodeFormula, isLive, liveEvaluator, refToken } from './liveFormula'
 import { computeTyped, hasCellAddress, resultText } from './sheetCompute'
 import {
   BLANK,
@@ -1029,6 +1029,15 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         // 볼 권한만 있는 시트면 그대로 둔다.
       }
     })()
+  })
+
+  /* 안 쓰는 빈 줄 번호 정리 — 시트를 처음 열었을 때 한 번 (실행취소 기록이 없을 때라 다시 하기가 깨지지 않는다). */
+  const ridSwept = useRef(false)
+  useEffect(() => {
+    if (ridSwept.current) return
+    ridSwept.current = true
+    const kept = dropUnusedRids(freeRows, [...cells.values()].map((c) => c.value ?? ''))
+    if (kept) void Promise.resolve(savePref('view', { ...(prefs.view ?? {}), freeRows: liveFreeRows(kept) })).catch(() => undefined)
   })
 
   /** 직접 입력한 행의 [발행]·[보기] — PRCODE 의 프로젝트에 PO 창 (작업은 창에서 고른다, 팀장님 2026-11-30). */
@@ -2571,24 +2580,28 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         if (isFreeRowId(id)) return `r:${ensureRid(freePosOf(id))}`
         return rowById.has(id) ? id : undefined
       }
-      const selfId = free ? `r:${ensureRid(freePosOf(rowId))}` : rowId
+      const before = new Set(pendingRids.current.keys())
       const enc = encodeFormula(typed, {
         colKey: (i) => columns[i]?.key,
         rowId: rowIdAt,
         named: (label) => {
           const key = columns.find((c) => c.label === label)?.key
-          return key ? refToken(key, selfId) : undefined
+          return key ? refToken(key, free ? `r:${ensureRid(freePosOf(rowId))}` : rowId) : undefined
         },
-        expand: !!sort,
+        // 정렬·필터 중에는 보이는 칸만 — 범위를 그대로 두면 그 사이의 안 보이는 행까지 들어간다.
+        expand: !!sort || Object.values(filters).some((v) => v.length > 0),
       })
       const fail = (reason: string) => {
-        pendingRids.current.clear()
+        // 이번에 붙인 번호만 되돌린다 — 함께 붙여넣은 앞 칸의 수식이 쓰는 번호는 남긴다.
+        for (const pos of [...pendingRids.current.keys()]) if (!before.has(pos)) pendingRids.current.delete(pos)
         onError(`'${typed}' 을(를) 계산할 수 없습니다 — ${reason}`)
         return null
       }
       if (!enc.ok) return fail(enc.reason)
       if (enc.text.length > 2000) return fail('가리키는 칸이 너무 많습니다. 범위를 줄여 주세요.')
       // 방금 번호를 붙인 빈 줄까지 넣어 한 번 계산해 본다 (자기 참조·오류 확인).
+      const mine = free ? pendingRids.current.get(freePosOf(rowId)) : undefined
+      const selfId = mine ? `r:${mine}` : liveId(rowId)
       const fresh = new Map([...pendingRids.current].map(([pos, rid]) => [freeRowId(pos), `r:${rid}`]))
       const check = liveEvaluator(
         liveGrid(
@@ -3410,7 +3423,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         const formula = formulaOf(id, column.key)
         return {
           ...(cell as SheetCell),
-          ...(formula ? { raw: shownFormula(formula), tooltip: (cell as SheetCell).text === '#오류' ? liveValue(liveId(id), column.key).error : (cell as SheetCell).tooltip } : {}),
+          ...(formula ? { raw: shownFormula(formula), tooltip: liveValue(liveId(id), column.key).error ?? (cell as SheetCell).tooltip } : {}),
           addrA1: `${columnLetter(ci - 1)}${String(no)}`,
           addr: sameRow ? `[${column.label}]` : `${columnLetter(ci - 1)}${String(no)}`,
           linkStored: own.link ?? null,
