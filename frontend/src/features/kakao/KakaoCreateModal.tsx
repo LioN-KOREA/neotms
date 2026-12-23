@@ -9,7 +9,7 @@ import { Modal } from '@/shared/ui/Modal'
 import { NumberInput } from '@/shared/ui/NumberInput'
 import ui from '@/shared/ui/ui.module.css'
 import { todayKst } from '@/shared/utils/format'
-import { AGIT_CHOICES, bulletEnter, bulletLevel, bulletPaste, formProblem, langCode, REMARK_MAX, SOURCE_LANGS, targetChoices, TIME_CHOICES, type KakaoForm, type TextState } from './kakaoCreate'
+import { AGIT_CHOICES, bulletAfterBreak, bulletEnter, bulletLevel, bulletPaste, formProblem, langCode, REMARK_MAX, SOURCE_LANGS, targetChoices, TIME_CHOICES, type KakaoForm, type TextState } from './kakaoCreate'
 import { KAKAO_LANGS } from './kakaoModel'
 
 /** 처음부터 등록돼 있는 도착어 묶음 (지우면 다시 생기지 않는다). */
@@ -268,10 +268,15 @@ function Bullets(props: { value: string; onChange: (value: string) => void }) {
   }
   const now = (el: HTMLTextAreaElement): TextState => ({ text: el.value, start: el.selectionStart, end: el.selectionEnd })
   const onKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing) return
     if (e.ctrlKey && (e.code === 'BracketRight' || e.code === 'BracketLeft')) {
       e.preventDefault()
-      apply(bulletLevel(now(e.currentTarget), e.code === 'BracketRight' ? '-' : '*'))
+      const el = e.currentTarget
+      const mark = e.code === 'BracketRight' ? '-' : '*'
+      // 한글 조합 중이면 글자가 확정된 뒤에 바꾼다.
+      if (e.nativeEvent.isComposing) window.setTimeout(() => apply(bulletLevel(now(el), mark)), 0)
+      else apply(bulletLevel(now(el), mark))
+    } else if (e.nativeEvent.isComposing) {
+      return
     } else if (e.key === 'Enter' && !e.ctrlKey && !e.altKey) {
       e.preventDefault()
       apply(bulletEnter(now(e.currentTarget)))
@@ -285,7 +290,11 @@ function Bullets(props: { value: string; onChange: (value: string) => void }) {
       rows={7}
       maxLength={REMARK_MAX}
       value={props.value}
-      onChange={(e) => props.onChange(e.target.value)}
+      onChange={(e) => {
+        // keydown 에서 처리하지 못한 줄바꿈(한글 조합 중 Enter)에도 말머리를 단다.
+        if ((e.nativeEvent as InputEvent).inputType === 'insertLineBreak') apply(bulletAfterBreak(now(e.target)))
+        else props.onChange(e.target.value)
+      }}
       onFocus={() => {
         if (!props.value) apply({ text: '* ', start: 2, end: 2 })
       }}

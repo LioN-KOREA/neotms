@@ -76,6 +76,16 @@ export function bulletEnter(s: TextState): TextState {
   return { text: s.text.slice(0, s.start) + insert + s.text.slice(s.end), start: at, end: at }
 }
 
+/**
+ * 브라우저가 이미 줄을 바꾼 뒤 — 한글 조합 중 Enter 는 keydown 에서 가로챌 수 없어, 새 줄에 윗줄의 말머리를 단다.
+ */
+export function bulletAfterBreak(s: TextState): TextState {
+  if (s.text.charAt(s.start - 1) !== '\n') return s
+  const insert = `${markOfLine(s.text, s.start - 1)} `
+  const at = s.start + insert.length
+  return { text: s.text.slice(0, s.start) + insert + s.text.slice(s.start), start: at, end: at }
+}
+
 /** Ctrl+] (아래 단계 '-') · Ctrl+[ (위 단계 '*') — 고른 줄 모두. */
 export function bulletLevel(s: TextState, mark: '*' | '-'): TextState {
   const from = lineStart(s.text, s.start)
