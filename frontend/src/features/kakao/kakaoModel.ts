@@ -133,6 +133,16 @@ export function fullDay(values: Readonly<Record<string, string>>, rowId: string,
   return normalizeDay(shown, year) ?? ''
 }
 
+/**
+ * 아지트·구글닥스 칸의 글에서 링크 주소 — http(s)·www 주소, 또는 'docs.google.com/…' 처럼 경로가 붙은 도메인.
+ * 글 속에 섞여 있으면 첫 주소. 주소가 없으면 undefined (그냥 글로 둔다).
+ */
+export function linkOf(text: string): string | undefined {
+  const m = /https?:\/\/[^\s<>"']+|www\.[^\s<>"']+|(?<![\w@.\\/-])(?:[a-z0-9-]+\.)+[a-z]{2,}\/[^\s<>"']*/i.exec(text)
+  if (!m) return undefined
+  return /^https?:\/\//i.test(m[0]) ? m[0] : `https://${m[0]}`
+}
+
 export function buildKakaoGrid(input: {
   mayEdit: boolean
   colOrder?: readonly string[]
@@ -213,6 +223,13 @@ export function buildKakaoGrid(input: {
     }
     if (r.kind !== 'line') continue
     const cells = r.cells
+    // 경로는 마우스를 올리면 복사 단추, 아지트·구글닥스는 적힌 주소로 링크 (팀장님 2026-12-23).
+    const path = cells.AC?.text
+    if (path) cells.AC!.copy = path
+    for (const c of ['AD', 'AE']) {
+      const href = linkOf(cells[c]?.text ?? '')
+      if (href) cells[c]!.href = href
+    }
     const agit = AGIT_COLORS[cells.C?.text ?? '']
     if (agit) cells.C!.base = { ...cells.C!.base, ...agit }
     for (const c of LANG_COLS) {

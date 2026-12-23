@@ -1,6 +1,6 @@
 import { freshKakaoItems } from '../lambdas/neotms/nodejs/neotms/imcsheet/NeotmsPmKakao'
 import { planKakaoAccept } from '../frontend/src/features/kakao/kakaoAccept'
-import { buildKakaoGrid, expandKakaoRow, cellKeyOfHandover, fixKakaoEdits, HIDE_DONE_KEY, hourText, kakaoRowMenu, KAKAO_COLS, MONTH_KEY, normalizeKakaoCols, planKakaoStatus, rowSig } from '../frontend/src/features/kakao/kakaoModel'
+import { buildKakaoGrid, expandKakaoRow, cellKeyOfHandover, fixKakaoEdits, HIDE_DONE_KEY, hourText, kakaoRowMenu, KAKAO_COLS, MONTH_KEY, normalizeKakaoCols, planKakaoStatus, rowSig, linkOf } from '../frontend/src/features/kakao/kakaoModel'
 import { labelSpans } from '../frontend/src/features/pmsheet/labels'
 import { slotsOf } from '../frontend/src/features/pmsheet/freeRows'
 
@@ -157,5 +157,23 @@ describe('카카오 인계 서버', () => {
     const items = ['a|H', 'b|H', 'c|H', 'd|H'].map((key) => ({ key, sig: 's' }))
     const existing = { 'a|H': { sig: 's', status: 'accepted' }, 'b|H': { sig: 's', status: 'rejected' }, 'c|H': { sig: 'old', status: 'pending' } }
     expect(freshKakaoItems(items, existing).map((i) => i.key)).toEqual(['b|H', 'c|H', 'd|H'])
+  })
+})
+
+describe('카카오 경로 복사·링크', () => {
+  it('주소만 링크', () => {
+    expect(linkOf('https://kakao.agit.in/g/1')).toBe('https://kakao.agit.in/g/1')
+    expect(linkOf('요청 www.example.com/a 참고')).toBe('https://www.example.com/a')
+    expect(linkOf('docs.google.com/spreadsheets/d/abc')).toBe('https://docs.google.com/spreadsheets/d/abc')
+    expect(linkOf('27년 1차 시트')).toBeUndefined()
+    expect(linkOf('Z:\\PM\\order')).toBeUndefined()
+    expect(linkOf('javascript:alert(1)')).toBeUndefined()
+  })
+  it('칸에 붙는다', () => {
+    const rows = buildKakaoGrid({ mayEdit: true, staff, year: 2026, values: { 'd1:AC': 'Z:\\PM', 'd1:AD': 'https://a.agit.in/1', 'd1:AE': '없음' } })
+    const d1 = rows.find((r) => r.id === 'd1')!
+    expect(d1.cells.AC!.copy).toBe('Z:\\PM')
+    expect(d1.cells.AD!.href).toBe('https://a.agit.in/1')
+    expect(d1.cells.AE!.href).toBeUndefined()
   })
 })
