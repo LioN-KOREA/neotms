@@ -360,7 +360,8 @@ export function expandKakaoRow(input: {
       cusCodeName: v('E'),
       cusMgrName: v('D'),
       lang: `${source}→${l.lang}`,
-      trVolume: v('X').replace(/,/g, ''),
+      // 숫자만 적은 분량은 쉼표를 빼고, 글로 적은 것은 그대로.
+      trVolume: /^[\d,]+(\.\d+)?$/.test(v('X')) ? v('X').replace(/,/g, '') : v('X'),
       jobEday: fullDay(values, rowId, 'Z', year) || v('Z'),
       jobTime: hourText(v('AA')) || v('AA'),
       remark: counted.has(to) ? '상동' : v('AB'),

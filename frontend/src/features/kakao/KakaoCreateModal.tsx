@@ -6,11 +6,11 @@ import { useMyPmPrefs, useSaveKakaoPref, type KakaoLangSet } from '@/apis/pmshee
 import { RenameMenu } from '@/features/projects/CcFavorites'
 import { DateField } from '@/shared/ui/DateField'
 import { Modal } from '@/shared/ui/Modal'
-import { NumberInput } from '@/shared/ui/NumberInput'
+import { formatThousands } from '@/features/imcsheet/imcGridModel'
 import ui from '@/shared/ui/ui.module.css'
 import { todayKst } from '@/shared/utils/format'
-import { AGIT_CHOICES, bulletAfterBreak, bulletEnter, bulletLevel, bulletPaste, formProblem, langCode, REMARK_MAX, SOURCE_LANGS, targetChoices, TIME_CHOICES, type KakaoForm, type TextState } from './kakaoCreate'
-import { KAKAO_LANGS } from './kakaoModel'
+import { AGIT_CHOICES, bulletAfterBreak, bulletEnter, bulletLevel, bulletPaste, defaultPath, formProblem, langCode, REMARK_MAX, SOURCE_LANGS, targetChoices, TIME_CHOICES, type KakaoForm, type TextState } from './kakaoCreate'
+import { AGIT_COLORS, KAKAO_LANGS } from './kakaoModel'
 
 /** 처음부터 등록돼 있는 도착어 묶음 (지우면 다시 생기지 않는다). */
 const DEFAULT_SETS: KakaoLangSet[] = [
@@ -29,7 +29,7 @@ export function KakaoCreateModal(props: { onClose: () => void; onSave: (form: Ka
   const ready = !prefs.isLoading && !prefs.isError
   const sets = mine?.langSets ?? DEFAULT_SETS
 
-  const [form, setForm] = useState<Omit<KakaoForm, 'prjCode'>>(() => ({
+  const [form, setForm] = useState<Omit<KakaoForm, 'prjCode' | 'path'>>(() => ({
     day: todayKst(),
     agit: '',
     manager: '',
@@ -39,7 +39,6 @@ export function KakaoCreateModal(props: { onClose: () => void; onSave: (form: Ka
     due: '',
     time: '오후',
     remark: '',
-    path: '',
     agitText: '',
     gdocs: '',
     words: '',
@@ -48,6 +47,9 @@ export function KakaoCreateModal(props: { onClose: () => void; onSave: (form: Ka
   /** null = 손대지 않음 → 마지막으로 저장한 PRCODE 를 보인다. */
   const [prj, setPrj] = useState<string | null>(null)
   const prjCode = prj ?? mine?.lastPrj ?? ''
+  /** null = 손대지 않음 → 기본 경로(날짜를 바꾸면 따라 바뀐다). */
+  const [pathText, setPathText] = useState<string | null>(null)
+  const path = pathText ?? defaultPath(todayKst(), form.day)
   const [dirty, setDirty] = useState(false)
   const [problem, setProblem] = useState('')
   const [busy, setBusy] = useState(false)
@@ -67,7 +69,7 @@ export function KakaoCreateModal(props: { onClose: () => void; onSave: (form: Ka
 
   const save = async () => {
     if (busy) return
-    const full: KakaoForm = { ...form, prjCode }
+    const full: KakaoForm = { ...form, prjCode, path }
     const bad = formProblem(full)
     if (bad) {
       setProblem(bad)
@@ -84,7 +86,7 @@ export function KakaoCreateModal(props: { onClose: () => void; onSave: (form: Ka
     props.onClose()
   }
 
-  const text = (label: string, key: 'manager' | 'content' | 'path' | 'agitText' | 'gdocs') => (
+  const text = (label: string, key: 'manager' | 'content' | 'agitText' | 'gdocs') => (
     <Field label={label}>
       <input className={ui.input} aria-label={label} value={form[key]} maxLength={1000} autoComplete="off" onChange={(e) => patch({ [key]: e.target.value })} />
     </Field>
@@ -114,15 +116,29 @@ export function KakaoCreateModal(props: { onClose: () => void; onSave: (form: Ka
       }
     >
       {row(
-        '1fr 1fr',
+        '1fr 1fr 1fr',
         <>
           <DateField id="kakao-day" label="날짜" value={form.day} onChange={(day) => patch({ day })} />
-          <Field label="아지트 (번역/톡)">
-            <Choices list={AGIT_CHOICES} value={form.agit} onPick={(v) => patch({ agit: v === form.agit ? '' : v })} />
+          <DateField id="kakao-due" label="납기일" value={form.due} onChange={(due) => patch({ due })} />
+          <Field label="시간">
+            <input className={ui.input} aria-label="시간" value={form.time} maxLength={20} autoComplete="off" onChange={(e) => patch({ time: e.target.value })} />
+            <Choices list={TIME_CHOICES} value={form.time} onPick={(time) => patch({ time })} />
           </Field>
         </>,
       )}
-      {row('1fr 2fr', <>{text('담당자', 'manager')}{text('내용', 'content')}</>)}
+      {row(
+        '1fr 1fr 1fr',
+        <>
+          <Field label="아지트 (번역/톡)">
+            <Choices list={AGIT_CHOICES} value={form.agit} colors={AGIT_COLORS} onPick={(v) => patch({ agit: v === form.agit ? '' : v })} />
+          </Field>
+          <Field label="PRCODE">
+            <input className={ui.input} aria-label="PRCODE" value={prjCode} maxLength={60} autoComplete="off" onChange={(e) => { setPrj(e.target.value); setDirty(true) }} />
+          </Field>
+          {text('담당자', 'manager')}
+        </>,
+      )}
+      {row('1fr', text('내용', 'content'))}
       {row(
         '170px 1fr',
         <>
@@ -132,7 +148,7 @@ export function KakaoCreateModal(props: { onClose: () => void; onSave: (form: Ka
           <Field label={<>도착어 <span className={ui.hint}>(여러 개 선택{code ? ` · 언어 칸: ${code}` : ''})</span></>}>
             <div style={WRAP}>
               {choices.map((l) => (
-                <button key={l.col} type="button" aria-pressed={form.targets.includes(l.col)} className={`${ui.tgMode} ${form.targets.includes(l.col) ? ui.tgModeOn : ''}`} style={CHOICE} onClick={() => toggle(l.col)}>
+                <button key={l.col} type="button" aria-pressed={form.targets.includes(l.col)} className={choiceClass(form.targets.includes(l.col))} onClick={() => toggle(l.col)}>
                   {l.head}
                 </button>
               ))}
@@ -173,36 +189,24 @@ export function KakaoCreateModal(props: { onClose: () => void; onSave: (form: Ka
         </>,
       )}
       {row(
-        '1fr 1fr 1fr',
-        <>
-          <Field label="PRCODE">
-            <input className={ui.input} aria-label="PRCODE" value={prjCode} maxLength={60} autoComplete="off" onChange={(e) => { setPrj(e.target.value); setDirty(true) }} />
-          </Field>
-          <DateField id="kakao-due" label="납기일" value={form.due} onChange={(due) => patch({ due })} />
-          <Field label="시간">
-            <input className={ui.input} aria-label="시간" value={form.time} maxLength={20} autoComplete="off" onChange={(e) => patch({ time: e.target.value })} />
-            <Choices list={TIME_CHOICES} value={form.time} onPick={(time) => patch({ time })} />
-          </Field>
-        </>,
-      )}
-      {row(
         '1fr',
         <Field label="비고">
           <Bullets value={form.remark} onChange={(remark) => patch({ remark })} />
           <span className={ui.hint}>Enter 를 치면 말머리가 자동으로 붙습니다. Ctrl+] : * → - (한 단계 아래) · Ctrl+[ : - → * (한 단계 위)</span>
         </Field>,
       )}
-      {row('1fr', text('경로', 'path'))}
+      {row(
+        '1fr',
+        <Field label="경로">
+          <input className={ui.input} aria-label="경로" value={path} maxLength={1000} autoComplete="off" onChange={(e) => { setPathText(e.target.value); setDirty(true) }} />
+        </Field>,
+      )}
       {row('1fr 1fr', <>{text('아지트', 'agitText')}{text('구글닥스', 'gdocs')}</>)}
       {row(
         '1fr 1fr',
         <>
-          <Field label="분량 (단어 수)">
-            <NumberInput className={ui.input} aria-label="분량 (단어 수)" value={form.words} onValueChange={(words) => patch({ words })} />
-          </Field>
-          <Field label="분량 (자수)">
-            <NumberInput className={ui.input} aria-label="분량 (자수)" value={form.chars} onValueChange={(chars) => patch({ chars })} />
-          </Field>
+          <Volume label="분량 (단어 수)" value={form.words} onChange={(words) => patch({ words })} />
+          <Volume label="분량 (자수)" value={form.chars} onChange={(chars) => patch({ chars })} />
         </>,
       )}
       {menu && menuSet ? (
@@ -227,7 +231,8 @@ export function KakaoCreateModal(props: { onClose: () => void; onSave: (form: Ka
 }
 
 const WRAP = { display: 'flex', flexWrap: 'wrap', gap: 4, marginBottom: 4 } as const
-const CHOICE = { flex: '0 0 auto', padding: '3px 10px', border: '1px solid var(--nt-line2)', borderRadius: 6 } as const
+/** '오늘' 단추와 같은 모양. 고르면 색칠. */
+const choiceClass = (on: boolean) => `${ui.btn} ${ui.btnGhost} ${ui.btnSm} ${on ? ui.tgModeOn : ''}`
 
 function Field(props: { label: ReactNode; children: ReactNode }) {
   return (
@@ -238,15 +243,43 @@ function Field(props: { label: ReactNode; children: ReactNode }) {
   )
 }
 
-function Choices(props: { list: readonly string[]; value: string; onPick: (value: string) => void }) {
+function Choices(props: { list: readonly string[]; value: string; onPick: (value: string) => void; colors?: Record<string, { bg?: string | null }> }) {
   return (
     <div style={WRAP}>
       {props.list.map((v) => (
-        <button key={v} type="button" aria-pressed={props.value === v} className={`${ui.tgMode} ${props.value === v ? ui.tgModeOn : ''}`} style={CHOICE} onClick={() => props.onPick(v)}>
+        <button
+          key={v}
+          type="button"
+          aria-pressed={props.value === v}
+          className={choiceClass(props.value === v)}
+          // 아지트는 시트의 조건부 서식과 같은 색.
+          style={props.value === v && props.colors?.[v]?.bg ? { background: props.colors[v].bg, borderColor: props.colors[v].bg, color: '#000' } : undefined}
+          onClick={() => props.onPick(v)}
+        >
           {v}
         </button>
       ))}
     </div>
+  )
+}
+
+/** 분량 — 여러 줄·글자도 적는다. 숫자만 적었으면 칸을 벗어날 때 세 자리 쉼표. */
+function Volume(props: { label: string; value: string; onChange: (value: string) => void }) {
+  return (
+    <Field label={props.label}>
+      <textarea
+        className={ui.textarea}
+        aria-label={props.label}
+        rows={3}
+        maxLength={500}
+        value={props.value}
+        onChange={(e) => props.onChange(e.target.value)}
+        onBlur={() => {
+          const n = props.value.trim()
+          if (/^\d[\d,]*(\.\d+)?$/.test(n)) props.onChange(formatThousands(n.replace(/,/g, '')))
+        }}
+      />
+    </Field>
   )
 }
 
