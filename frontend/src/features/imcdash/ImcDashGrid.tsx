@@ -1144,7 +1144,6 @@ export function ImcDashGrid({
           const open = (x: number, y: number) => setChoicePick({ rowId: row.id, col, x, y })
           cell.onQuickPick = open
           cell.onCaret = open
-          cell.caretEdge = true
         }
       }
       if (m.date && m.editable && m.api)
@@ -1496,7 +1495,8 @@ export function ImcDashGrid({
                       {c}
                     </button>
                   ) : (
-                    <button key={c} type="button" role="option" aria-selected={c === now} style={c === now ? { fontWeight: 700 } : undefined} onClick={() => pickIt(c)}>
+                    <button key={c} type="button" role="option" aria-selected={cur?.multi ? chosen.includes(c) : c === now} style={(cur?.multi ? chosen.includes(c) : c === now) ? { fontWeight: 700 } : undefined} onClick={() => pickIt(c)}>
+                      {cur?.multi && chosen.includes(c) ? '✓ ' : ''}
                       {c}
                     </button>
                   )
