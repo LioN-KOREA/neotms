@@ -1,15 +1,16 @@
 /**
  * MICE PO 등록 (팀장님 2026-12-10, db/042) — 줄 모양·검사·저장 내용. 화면은 MicePoModal.tsx.
  *   대분류 / 소분류 / 지출일자 / 협력업체 / 지출내역 / 지출금액(부가세 포함) / 공제방식 / 공제 후 금액 / 결제방식 / 지출자명
- * 한 줄 = PO 하나 (IMC PO 와 같다). 공제 계산은 IMC 와 같은 deduct (부가세 공제 = 공급가, 3.3% = 10원 아래 절사·소액부징수).
+ * 한 줄 = PO 하나 (IMC PO 와 같다). 공제 계산은 IMC 와 같은 deduct (부가세 공제 = 공급가).
+ * 3.3%·8.8% 는 세액만 계산하고 공제 후 금액 = 지출금액 (miceDeduct, 팀장님 2026-12-24).
  * (jest 가 바로 읽으므로 '@/' import 를 쓰지 않는다.)
  */
 import type { PurchaseOrderRow } from '../../apis/neotms.types'
 import { normalizeAmount, normalizeDay } from '../payment/settlePaste'
-import { centsToText, deduct, deductFromRate, DEDUCT_KINDS, toCents, type DeductKind } from '../imc/imc'
+import { centsToText, deductFromRate, MICE_DEDUCT_KINDS, miceDeduct, toCents, type DeductKind } from '../imc/imc'
 
 /** 결제방식 목록 — 그 밖의 글은 '직접 입력'. 처음엔 비어 있고, 비면 저장되지 않는다. */
-export const MICE_PAY_METHODS = ['계좌이체', '법인카드', '세금계산서'] as const
+export const MICE_PAY_METHODS = ['계좌이체', '법인카드'] as const
 
 export interface MiceLine {
   poId?: string
@@ -67,14 +68,14 @@ export function miceLineIso(l: MiceLine): string | null {
 /** 결제방식 글 → 목록 값이면 그대로, 아니면 직접 입력. */
 export function payFromText(text: string): { pay: string; payCustom: boolean } {
   const t = text.trim()
-  const hit = MICE_PAY_METHODS.find((m) => m === t || m.replace(/\s/g, '') === t.replace(/\s/g, '') || (m === '세금계산서' && t === '세금계산'))
+  const hit = MICE_PAY_METHODS.find((m) => m === t || m.replace(/\s/g, '') === t.replace(/\s/g, ''))
   return hit ? { pay: hit, payCustom: false } : { pay: t, payCustom: t !== '' }
 }
 
 /** 줄 금액(센트)과 공제 결과. 금액이 없으면 null. */
 export function miceLineCalc(l: MiceLine) {
   const a = toCents(normalizeAmount(l.amount) ?? '')
-  return a === null ? null : { amount: a, ...deduct(a, l.kind) }
+  return a === null ? null : { amount: a, ...miceDeduct(a, l.kind) }
 }
 
 export function miceLineFromPo(p: PurchaseOrderRow): MiceLine {
@@ -123,7 +124,7 @@ export function micePoInput(
   amount: bigint,
   ctx: { orig?: PurchaseOrderRow; jobCategory?: string | null; moneyState: string | null; content: string | null },
 ) {
-  const c = deduct(amount, l.kind)
+  const c = miceDeduct(amount, l.kind)
   const after = centsToText(c.after)
   const t = (v: string) => v.trim() || null
   return {
@@ -141,7 +142,7 @@ export function micePoInput(
     poCoinRate: null,
     poPriceSum: after,
     poPriceKsum: after,
-    poTax: DEDUCT_KINDS.find((d) => d.value === l.kind)?.rate ?? '0',
+    poTax: MICE_DEDUCT_KINDS.find((d) => d.value === l.kind)?.rate ?? '0',
     poTaxPrice: centsToText(c.tax),
     poTaxSum: centsToText(amount),
     poSday: day,

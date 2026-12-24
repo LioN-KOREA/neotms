@@ -78,7 +78,7 @@ function thisYear(): number {
 const blank = (jobId = ''): Line => ({ jobId, subtask: '', day: '', memo: '', amount: '', kind: 'vat' })
 const readDay = (t: string) => normalizeDay(t, thisYear())
 /** 공제 분류 칸 색 (팀장님 2026-12-08) — 부가세 공제 #FFC8AA · 3.3% #FFE5A0 · 미공제 #E8EAED. */
-const DEDUCT_BG: Record<DeductKind, string> = { vat: '#FFC8AA', wht: '#FFE5A0', none: '#E8EAED' }
+const DEDUCT_BG: Record<DeductKind, string> = { vat: '#FFC8AA', wht: '#FFE5A0', etc: '#D9D2E9', none: '#E8EAED' }
 function lineFromPo(p: PurchaseOrderRow): Line {
   const iso = p.poMoneyDay ?? p.poSday ?? ''
   return {

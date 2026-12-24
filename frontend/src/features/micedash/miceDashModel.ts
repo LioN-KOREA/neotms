@@ -10,6 +10,7 @@
  * 프로젝트에서 온 칸은 보기 전용. 사람이 적는 칸 — 구분(드롭다운)·진행 현황·지급현황 4칸·비고(V)·빈 칸·X열부터 — 은
  * MICE 문서 한 장에 저장한다 (칸 열쇠 'p:<프로젝트 id>:<열>' — 줄 순서가 바뀌어도 값이 프로젝트를 따라간다).
  */
+import type { MiceDashField } from './miceDashEdit'
 import { MICE_DASH_BASE, type MiceDashProject } from '../../apis/miceDashboard.types'
 import type { PmStyle } from '../../apis/pmsheet.types'
 import { toCents } from '../imc/imc'
@@ -82,8 +83,16 @@ const LABELS: Record<string, string> = {
 const FREE_BASE = new Set(['C', 'I', 'R', 'S', 'T', 'U', 'V'])
 const MONEY_COLS = ['R', 'S', 'T', 'U']
 
+/** 프로젝트에 바로 저장하는 칸을 고칠 수 있는가·고를 사람 (팀장님 2026-12-24). */
+export interface MiceEditRights {
+  project: boolean
+  job: boolean
+  people: readonly string[]
+}
+
 export interface MiceBuildInput extends DashBuildOpts {
   projects: readonly MiceDashProject[]
+  rights?: MiceEditRights
 }
 
 export function buildMiceGrid(input: MiceBuildInput): DashRowModel[] {
@@ -131,22 +140,34 @@ export function buildMiceGrid(input: MiceBuildInput): DashRowModel[] {
     const href = `/projects/${encodeURIComponent(p.id)}`
     const contact = p.contact
     c.A = ro(String(seq), CENTER)
-    c.B = ro(p.pmName ?? '', CENTER)
+    const rights = input.rights
+    const canProject = mayEdit && !!rights?.project
+    const people = rights ? [...rights.people] : []
+    /** 프로젝트에 바로 저장하는 칸. */
+    const own = (field: MiceDashField, cell: DashCellModel, on = canProject): DashCellModel => (on ? { ...cell, editable: true, api: field } : cell)
+    c.B = own('pm', ro(p.pmName ?? '', CENTER, canProject ? { complete: people } : {}))
     c.C = { text: '', editable: mayEdit, free: true, base: CENTER, choices: MICE_KINDS }
     c.D = ro(p.customer ?? '', MID)
     c.E = ro(p.prjName ?? '', MID, { href, tip: '누르면 프로젝트 상세' })
-    c.F = ro(money(contractCents(p)), NUM, { tip: '작업들의 부가세 포함가 합계 (취소 작업 제외)' })
+    const canSales = mayEdit && !!rights?.job && !!p.soleJobId
+    c.F = own(
+      'sales',
+      ro(money(contractCents(p)), NUM, {
+        tip: canSales ? '작업의 매출액(부가세 포함가) — 고치면 작업에 저장됩니다' : p.soleJobId ? '작업들의 부가세 포함가 합계 (취소 작업 제외)' : '작업이 1건일 때만 여기서 고칠 수 있습니다 (부가세 포함가 합계)',
+      }),
+      canSales,
+    )
     // 계약일·만료일도 'm월 d일' (팀장님 2026-12-14) — 연도까지는 말풍선에.
-    c.G = ro(monthDay(p.sday), CENTER, { tip: `프로젝트 시작일${p.sday ? ` ${p.sday}` : ''}` })
-    c.H = ro(monthDay(p.eday), CENTER, { tip: `프로젝트 종료일${p.eday ? ` ${p.eday}` : ''}` })
+    c.G = own('sday', ro(monthDay(p.sday), CENTER, { tip: `프로젝트 시작일${p.sday ? ` ${p.sday}` : ''}`, raw: p.sday?.slice(0, 10) ?? '', date: true }))
+    c.H = own('eday', ro(monthDay(p.eday), CENTER, { tip: `프로젝트 종료일${p.eday ? ` ${p.eday}` : ''}`, raw: p.eday?.slice(0, 10) ?? '', date: true }))
     c.J = ro(starts.join('\n'), WRAP)
     c.K = ro(ends.join('\n'), WRAP)
-    c.L = ro(p.extraPmNames.join(', '), MID, { tip: '담당PM' })
+    c.L = own('extra', ro(p.extraPmNames.join(', '), MID, { tip: canProject ? '담당PM — 여러 명은 쉼표로' : '담당PM', ...(canProject ? { complete: people, multi: true } : {}) }))
     c.M = ro(contact?.dept ?? '', MID)
     c.N = ro([contact?.name, contact?.position].filter(Boolean).join(' '), MID)
     c.O = ro(contact?.phone ?? '', CENTER)
     c.P = ro(contact?.email ?? '', MID)
-    c.Q = ro(p.path ?? '', MID, p.path ? { copy: p.path, tip: p.path } : {})
+    c.Q = own('path', ro(p.path ?? '', MID, p.path ? { copy: p.path, tip: p.path } : {}))
     for (const k of MONEY_COLS) c[k] = { text: '', editable: mayEdit, free: true, base: NUM }
     c.I = { text: '', editable: mayEdit, free: true, base: MID }
     c.V = { text: '', editable: mayEdit, free: true, base: MID }
@@ -188,7 +209,7 @@ export function buildMiceGrid(input: MiceBuildInput): DashRowModel[] {
 export const isMiceFreeCol = (c: string) => FREE_BASE.has(c) || !isMiceBaseCol(c)
 
 /** 대시보드(MICE) 시트 종류. */
-export function miceDashSpec(data: { projects: readonly MiceDashProject[] }): DashSheetSpec {
+export function miceDashSpec(data: { projects: readonly MiceDashProject[] }, rights?: MiceEditRights): DashSheetSpec {
   return {
     colNames: LABELS,
     id: 'mice',
@@ -201,6 +222,6 @@ export function miceDashSpec(data: { projects: readonly MiceDashProject[] }): Da
     width: MICE_WIDTH,
     isBaseCol: isMiceBaseCol,
     normalizeCols: normalizeMiceCols,
-    build: (o) => buildMiceGrid({ ...o, projects: data.projects }),
+    build: (o) => buildMiceGrid({ ...o, rights, projects: data.projects }),
   }
 }

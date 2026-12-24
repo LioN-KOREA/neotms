@@ -10,9 +10,34 @@ import {
   readMiceDay,
   withMiceDay,
 } from "../frontend/src/features/mice/micePo";
+import { deduct, deductFromRate, miceDeduct } from "../frontend/src/features/imc/imc";
 
 const W = (won: number) => BigInt(won) * 100n;
 const line = (p: Partial<ReturnType<typeof blankMiceLine>>) => ({ ...blankMiceLine("김재윤"), ...p });
+
+describe("MICE PO 3.3%·8.8% 공제 (팀장님 2026-12-24)", () => {
+  it("3.3%: 세액은 계산하고 공제 후 금액 = 지출금액", () => {
+    const c = miceDeduct(W(1_000_000), "wht");
+    expect(c.tax).toBe(W(33_000));
+    expect(c.after).toBe(W(1_000_000));
+  });
+  it("8.8%: 소득세 8% + 지방소득세 0.8%", () => {
+    const c = miceDeduct(W(1_000_000), "etc");
+    expect([c.incomeTax, c.localTax, c.after]).toEqual([W(80_000), W(8_000), W(1_000_000)]);
+  });
+  it("8.8% 과세최저한 — 125,000원 이하는 0, 그 위는 부과", () => {
+    expect(miceDeduct(W(125_000), "etc").tax).toBe(0n);
+    expect(miceDeduct(W(125_100), "etc").tax).toBeGreaterThan(0n);
+  });
+  it("IMC 계산(deduct)의 3.3% 는 그대로", () => {
+    expect(deduct(W(1_000_000), "wht").after).toBe(W(967_000));
+  });
+  it("저장된 8.8 → 'etc', 저장 내용의 공제 후 = 지출금액", () => {
+    expect(deductFromRate("8.800")).toBe("etc");
+    const input = micePoInput(line({ kind: "etc", pay: "계좌이체" }), "2026-12-10", W(1_000_000), { moneyState: null, content: null });
+    expect([input.poTax, input.poPriceSum, input.poTaxSum, input.poTaxPrice]).toEqual(["8.8", "1000000", "1000000", "88000"]);
+  });
+});
 
 describe("MICE PO 줄", () => {
   it("기본: 공제방식 부가세 공제, 결제방식 비어 있음, 지출자명 = 작성자", () => {
@@ -29,9 +54,9 @@ describe("MICE PO 줄", () => {
     expect(readMiceDay("12/10", 2026)).toBe("2026-12-10");
     expect(withMiceDay(line({}), "아무거나").iso).toBeUndefined();
   });
-  it("결제방식: 목록 값 또는 직접 입력, '세금계산' 은 세금계산서", () => {
+  it("결제방식: 목록 값 또는 직접 입력, 세금계산서는 목록에서 뺐다 (옛 값은 직접 입력으로 남음)", () => {
     expect(payFromText("법인카드")).toEqual({ pay: "법인카드", payCustom: false });
-    expect(payFromText("세금계산")).toEqual({ pay: "세금계산서", payCustom: false });
+    expect(payFromText("세금계산서")).toEqual({ pay: "세금계산서", payCustom: true });
     expect(payFromText("상품권")).toEqual({ pay: "상품권", payCustom: true });
   });
   it("결제방식이 빈 줄은 저장 안 됨 (빨간 표시 줄 번호)", () => {

@@ -10,7 +10,7 @@ const proj = (id: string, extra: Partial<MiceDashProject> = {}): MiceDashProject
   prjCode: `TRJ_00000${id}`,
   prjName: `행사${id}`,
   customer: `기관${id}`,
-  pmName: "총괄",
+  pmId: null, extraPmIds: [], soleJobId: null, pmName: "총괄",
   extraPmNames: ["가", "나"],
   sday: "2026-03-01",
   eday: "2026-05-31",

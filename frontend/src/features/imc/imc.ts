@@ -136,13 +136,17 @@ export function isBlankSubtask(s: JobSubtask): boolean {
 /* IMC PO 공제 (팀장님 2026-12-07 — 홈택스 방식)                                 */
 /* -------------------------------------------------------------------------- */
 
-export type DeductKind = 'none' | 'vat' | 'wht'
+/** 'etc' = 8.8% 공제(기타소득) — MICE PO 만 (팀장님 2026-12-24). */
+export type DeductKind = 'none' | 'vat' | 'wht' | 'etc'
 
 export const DEDUCT_KINDS: readonly { value: DeductKind; label: string; rate: string }[] = [
   { value: 'none', label: '미공제', rate: '0' },
   { value: 'vat', label: '부가세 공제', rate: '10' },
   { value: 'wht', label: '3.3% 공제', rate: '3.3' },
 ]
+
+/** MICE PO 의 공제 분류 — IMC 목록에 8.8% 가 더 있다. */
+export const MICE_DEDUCT_KINDS: readonly { value: DeductKind; label: string; rate: string }[] = [...DEDUCT_KINDS, { value: 'etc', label: '8.8% 공제', rate: '8.8' }]
 
 /**
  * 붙여넣은 글 → 공제 분류 (팀장님 2026-12-10). 목록 항목 글이면(띄어쓰기·'%' 무시) 그 항목, 아니면 null.
@@ -154,6 +158,7 @@ export function deductFromText(text: string): DeductKind | null {
   if (t === '미공제' || t === '공제없음' || t === '없음') return 'none'
   if (t === '부가세공제' || t === '부가세' || t === 'VAT공제') return 'vat'
   if (t === '3.3공제' || t === '3.3' || t === '원천공제' || t === '3.3원천') return 'wht'
+  if (t === '8.8공제' || t === '8.8' || t === '8.8원천') return 'etc'
   return null
 }
 
@@ -162,6 +167,7 @@ export function deductFromRate(rate: string | number | null | undefined): Deduct
   const n = Number(rate ?? 0)
   if (Math.abs(n - 10) < 1e-9) return 'vat'
   if (Math.abs(n - 3.3) < 1e-9) return 'wht'
+  if (Math.abs(n - 8.8) < 1e-9) return 'etc'
   return 'none'
 }
 
@@ -176,6 +182,7 @@ export const WHT_MIN_INCOME_TAX = 100_000n // 1,000원(센트)
  *   세액 = 지출 − 공급가액, 공제 후 = 공급가액. (홈택스 2023년 말 이후 방식 — vat.ts 와 같다)
  * - 3.3% 공제: 소득세 = 지출 × 3% 의 10원 미만 절사, 지방소득세 = 소득세 × 10% 의 10원 미만 절사,
  *   소득세가 1,000원 미만이면 둘 다 0(소액부징수). 세액 = 소득세 + 지방소득세, 공제 후 = 지출 − 세액.
+ * - 8.8% 공제(기타소득): 지급액 125,000원 이하면 0(과세최저한), 아니면 소득세 = 지출 × 8%, 지방소득세 = 소득세 × 10% (각각 10원 미만 절사).
  */
 export function deduct(amount: bigint, kind: DeductKind): { tax: bigint; after: bigint; incomeTax: bigint; localTax: bigint } {
   if (kind === 'vat') {
@@ -193,5 +200,24 @@ export function deduct(amount: bigint, kind: DeductKind): { tax: bigint; after: 
     const tax = incomeTax + localTax
     return { tax, after: amount - tax, incomeTax, localTax }
   }
+  if (kind === 'etc' && amount > OTHER_INCOME_FLOOR) {
+    const floor10 = (cents: bigint): bigint => (cents / 1000n) * 1000n
+    const incomeTax = floor10((amount * 8n) / 100n)
+    const localTax = floor10(incomeTax / 10n)
+    const tax = incomeTax + localTax
+    return { tax, after: amount - tax, incomeTax, localTax }
+  }
   return { tax: 0n, after: amount, incomeTax: 0n, localTax: 0n }
+}
+
+/** 기타소득 과세최저한 — 지급액 125,000원(센트) 이하는 떼지 않는다. */
+export const OTHER_INCOME_FLOOR = 12_500_000n
+
+/**
+ * MICE PO 공제 (팀장님 2026-12-24) — 3.3%·8.8% 는 세액을 계산해 보여 주되,
+ * '공제 후 금액'(PO 비용·원가)은 지출금액 그대로. 부가세 공제·미공제는 deduct 와 같다.
+ */
+export function miceDeduct(amount: bigint, kind: DeductKind) {
+  const c = deduct(amount, kind)
+  return kind === 'wht' || kind === 'etc' ? { ...c, after: amount } : c
 }

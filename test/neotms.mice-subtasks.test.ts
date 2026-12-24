@@ -58,30 +58,27 @@ describe("MICE 세부작업 시트", () => {
     expect(rows[0]!.unitPrice).toBe("950"); // 금액을 고치면 단가가 따라감 (2026-12-14)
     expect(setMiceCell(rows, 0, "qty1", "abc", false, false)[0]!.qty1).toBe("2"); // 숫자 아닌 글은 거절
   });
-  it("단가 ⇄ 금액 — 수량·단위가 다 차야 자동 (팀장님 2026-12-14)", () => {
-    // 단위가 없으면 아무것도 자동으로 바꾸지 않는다.
+  it("단가 ⇄ 금액 — 수량만 있으면 자동, 단위는 없어도 된다 (팀장님 2026-12-24)", () => {
     let rows = setMiceCell([row({ unitPrice: "1,000" })], 0, "qty1", "3", false, false);
-    expect(rows[0]!.amount).toBeNull();
-    // 단위까지 넣으면 금액 = 단가 × 수량
-    rows = setMiceCell(rows, 0, "unit1", "명", false, false);
     expect(rows[0]!.amount).toBe("3000");
     // 금액을 넣으면 단가 = 금액 ÷ 수량 (원 단위 반올림)
     rows = setMiceCell(rows, 0, "amount", "1,000,000", false, false);
     expect(rows[0]!.unitPrice).toBe("333333");
     expect(rows[0]!.amount).toBe("1000000");
+    // 단위를 고치는 것은 금액을 건드리지 않는다
+    rows = setMiceCell(rows, 0, "unit1", "명", false, false);
+    expect(rows[0]!.amount).toBe("1000000");
     // 단가를 넣으면 다시 금액
     rows = setMiceCell(rows, 0, "unitPrice", "500", false, false);
     expect(rows[0]!.amount).toBe("1500");
-    // 단가가 비어 있으면 수량·단위를 넣는 순간 금액에서 단가
-    let r2 = setMiceCell([row({ amount: "90000" })], 0, "qty1", "3", false, false);
-    expect(r2[0]!.unitPrice).toBeNull();
-    r2 = setMiceCell(r2, 0, "unit1", "개", false, false);
+    // 단가가 비어 있으면 수량을 넣는 순간 금액에서 단가
+    const r2 = setMiceCell([row({ amount: "90000" })], 0, "qty1", "3", false, false);
     expect(r2[0]!.unitPrice).toBe("30000");
+    // 수량이 없으면 아무것도 자동으로 바꾸지 않는다
+    expect(setMiceCell([row({})], 0, "unitPrice", "500", false, false)[0]!.amount).toBeNull();
   });
-  it("둘째 수량·단위 — 쓰면 둘 다 차야 자동, 계산에 곱함", () => {
-    let rows = setMiceCell([row({ unitPrice: "10000", qty1: "2", unit1: "명", amount: "20000" })], 0, "qty2", "3", true, false);
-    expect(rows[0]!.amount).toBe("20000"); // 둘째 단위가 비어 있으면 아직 그대로
-    rows = setMiceCell(rows, 0, "unit2", "일", true, false);
+  it("둘째 수량 — 적으면 곱한다", () => {
+    let rows = setMiceCell([row({ unitPrice: "10000", qty1: "2", amount: "20000" })], 0, "qty2", "3", true, false);
     expect(rows[0]!.amount).toBe("60000");
     rows = setMiceCell(rows, 0, "amount", "600000", true, false);
     expect(rows[0]!.unitPrice).toBe("100000");

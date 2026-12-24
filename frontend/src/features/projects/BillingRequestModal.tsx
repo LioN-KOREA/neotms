@@ -25,7 +25,8 @@ import { CcFavorites } from '@/features/projects/CcFavorites'
 import { EmailChips, type EmailChip } from '@/shared/ui/EmailChips'
 import { parseEmailChip } from '@/shared/ui/emailChipParse'
 import ui from '@/shared/ui/ui.module.css'
-import { billingMailBody, billingMailSubject, dueDayLabel, l10nMailBody, l10nMailSubject, signatureHtml, type BillingBasis } from './billingRequestMail'
+import { billingMailBody, billingMailSubject, billingMemoDefault, dueDayLabel, l10nMailBody, l10nMailSubject, signatureHtml, withCorpTag, type BillingBasis } from './billingRequestMail'
+import { corpNameOf } from './corps'
 import { requestDefaults, supplyOfTotal, vatOfRequest } from './billingRequestMath'
 
 /** 받는 사람 기본값 (팀장님 2026-12-07). */
@@ -61,7 +62,8 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
   /** 부·포로 치는 중인 글자 — 공급가로 바꿨다 되돌릴 때 반올림으로 숫자가 튀지 않게 그대로 보여 준다. */
   const [inclTyped, setInclTyped] = useState<string | null>(null)
   const [dueDay, setDueDay] = useState('')
-  const [memo, setMemo] = useState('')
+  /** 손으로 고친 비고 — 없으면 기본값(세금계산서 발행 메일 주소). */
+  const [memoTyped, setMemo] = useState<string | null>(null)
   const [sendMail, setSendMail] = useState(true)
   const [to, setTo] = useState<EmailChip[]>(() => [parseEmailChip(DEFAULT_TO)].filter((c): c is EmailChip => !!c))
   const [cc, setCc] = useState<EmailChip[]>([])
@@ -89,6 +91,10 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
   const sender = signature.data ?? null
   const profile = useProfile().data
   const customerDetail = useCustomer(project.data?.customerId ?? null).data
+  const customerContact = customerDetail?.contacts?.find((c) => c.id && c.id === project.data?.customerContactId)
+  const defaultMemo = billingMemoDefault(method, customerContact?.name ?? project.data?.cusMgrName, customerContact?.email)
+  const memo = memoTyped ?? defaultMemo
+  const corp = corpNameOf(project.data?.corpPrefix)
   const composed = (() => {
     if (!data) return null
     // L10N 역할의 세금계산서 요청은 정해 준 양식으로 (팀장님 2026-12-17) — 고객사 담당자는 프로젝트에 이어 둔 사람.
@@ -107,7 +113,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
         team: profile?.team ?? null,
         name: sender?.name ?? profile?.name ?? null,
       }
-      return { subject: l10nMailSubject(mail), html: l10nMailBody(mail, signatureHtml(koTemplate, { name: null, position: null, phone: null, email: null, l10n: true }, `${window.location.origin}/mail-logo.png`)) }
+      return { subject: withCorpTag(l10nMailSubject(mail), corp), html: l10nMailBody(mail, signatureHtml(koTemplate, { name: null, position: null, phone: null, email: null, l10n: true }, `${window.location.origin}/mail-logo.png`)) }
     }
     const facts = {
       vatZero: zeroRated,
@@ -123,7 +129,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
       sender: { name: sender?.name ?? null, position: sender?.position ?? null, phone: sender?.phone ?? null, email: sender?.email ?? null, l10n: sender?.l10n },
     }
     const sig = sender ? signatureHtml(koTemplate, facts.sender, `${window.location.origin}/mail-logo.png`) : ''
-    return { subject: billingMailSubject(facts), html: billingMailBody(facts, sig) }
+    return { subject: withCorpTag(billingMailSubject(facts), corp), html: billingMailBody(facts, sig) }
   })()
   const mail = mailEdit ?? composed
   const badChips = [...to, ...cc, ...bcc].some((c) => !c.valid)
@@ -170,7 +176,7 @@ export function BillingRequestModal({ projectId, prjCode, onClose, onDone }: Pro
       title={`청구 요청${prjCode ? ` — ${prjCode}` : ''}`}
       onClose={onClose}
       width={600}
-      isDirty={method !== '세금계산서' || basis !== 'supply' || files.length > 0 || amount !== null || !!memo || !!dueDay || mailEdit !== null || cc.length > 0 || bcc.length > 0 || to.map((c) => c.email).join() !== DEFAULT_TO}
+      isDirty={method !== '세금계산서' || basis !== 'supply' || files.length > 0 || amount !== null || (memoTyped !== null && memoTyped !== defaultMemo) || !!dueDay || mailEdit !== null || cc.length > 0 || bcc.length > 0 || to.map((c) => c.email).join() !== DEFAULT_TO}
       footer={
         <>
           {/* 메일을 보내면 반드시 미리보기를 거친다 (팀장님 2026-12-10) — 메일을 끄면 바로 청구 요청. */}

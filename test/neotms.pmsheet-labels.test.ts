@@ -335,6 +335,6 @@ describe("one-click dropdown opens on mouse release, not on a delayed click (202
     const cells = readFileSync(join(__dirname, "../frontend/src/features/pmsheet/sheetCells.tsx"), "utf8");
     expect(cells).not.toContain("setTimeout(() => cell.onQuickPick");
     expect(cells).toContain("onMouseUp={");
-    expect(cells).toContain("cell.onQuickPick?.(r.left, r.bottom)");
+    expect(cells).toContain("quickPick(r.left, r.bottom)");
   });
 });

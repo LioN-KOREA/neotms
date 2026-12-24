@@ -30,7 +30,7 @@ import {
 } from '@/features/imc/imc'
 import { MultiStaffPicker } from '@/features/staff/MultiStaffPicker'
 import { withLead } from './leadPm'
-import { contactGhost, isMiceRole, MICE_ROLE_NAME, teamLeadOf } from './miceForm'
+import { contactGhost, IMC_ROLE_NAME, isMiceRole, MICE_ROLE_NAME, teamLeadOf } from './miceForm'
 import { CodeSelect } from '@/shared/ui/CodeSelect'
 import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
@@ -238,6 +238,10 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
   const defaultLead = mice && !pmTouched ? teamLeadOf(pmCandidates, profile?.team) : null
   const lead = pm ?? defaultLead
   const onlyMice = (row: { roleName?: string | null }) => row.roleName === MICE_ROLE_NAME
+  /* 영업담당 목록 (팀장님 2026-12-24) — IMC 창은 IMC 역할, MICE 창은 MICE 역할, 번역 창은 지금까지대로. */
+  const salesRole = mice ? MICE_ROLE_NAME : kind === 'imc' ? IMC_ROLE_NAME : null
+  const salesFilter = (row: { roleName?: string | null; salesEligible?: boolean }) => (salesRole ? row.roleName === salesRole : row.salesEligible !== false)
+  const [salesTouched, setSalesTouched] = useState(false)
   const [salesManager, setSalesManager] = useState<PickerOption | null>(() => {
     if (project) {
       return project.prjMgrId
@@ -251,6 +255,8 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
     return mine && eligible ? { id: mine, title: profile?.name ?? mine } : null
   })
 
+  // 새 프로젝트에서 자동으로 채운 '나' 는 IMC·MICE 창에서는 그 역할일 때만 남긴다.
+  const salesValue = !project && !defaults?.salesManager && !salesTouched && salesRole && profile?.roleName !== salesRole ? null : salesManager
   const [form, setForm] = useState({
     prjName: project?.prjName ?? defaults?.prjName ?? '',
     coinCode: project?.coinCode ?? 'KRW',
@@ -455,7 +461,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
        * actually differs (see `ProjectUpdateOps`), so saving a typo fix does not re-ask the PM.
        */
       prjPmId: lead?.id ?? null,
-      prjMgrId: salesManager?.id ?? null,
+      prjMgrId: salesValue?.id ?? null,
       // IMC 창 — 총괄PM 한 명 + 담당PM(총괄PM 빼고)을 추가 PM 으로 (팀장님 2026-12-09).
       // MICE 창 — 담당PM 은 고른 그대로 (총괄PM 과 같은 사람이어도 됨, 팀장님 2026-12-10).
       ...(multiPm
@@ -532,8 +538,10 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
         id="prj-sales-manager"
         label="영업담당"
         suggest
-        value={salesManager}
+        value={salesValue}
+        filter={salesFilter}
         onChange={(option) => {
+          setSalesTouched(true)
           setDirty(true)
           setSalesManager(option)
         }}
@@ -1106,7 +1114,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
       {askSheet ? (
         <SalesSheetAssignModal
           prevName={project?.prjMgrName}
-          currentName={salesManager?.title}
+          currentName={salesValue?.title}
           onChoose={(m) => askSheet.resolve(m)}
           onCancel={() => askSheet.resolve(null)}
         />

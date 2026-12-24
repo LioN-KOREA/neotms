@@ -329,7 +329,7 @@ describe("a project's two assignees must carry the matching attribute", () => {
 
   test("영업담당: the 영업담당자 role is eligible as well as the attribute (2026-12-03)", () => {
     const list = AssignableStaffOps(NEOTMS_USER_ATTRIBUTE_PM);
-    expect(flat(list.sql)).toContain("OR (:attribute = :sales_attribute AND EXISTS (SELECT 1 FROM sys_role r WHERE r.id = s.role_id AND r.role_code = :sales_role))");
+    expect(flat(list.sql)).toContain("OR (:attribute = :sales_attribute AND EXISTS (SELECT 1 FROM sys_role r WHERE r.id = s.role_id AND r.role_code IN (:sales_role, :imc_role, :mice_role)))");
     expect(list.parameters?.find((p) => p.name === "sales_role")?.value).toBe("SALES_MGR");
   });
 
@@ -436,7 +436,7 @@ describe("a project's two assignees must carry the matching attribute", () => {
     expect(form).toContain("profile?.attributes.includes(SALES_MANAGER_ATTRIBUTE)");
     // Both seats are always sent, including as null - that is how an assignee is cleared.
     expect(form).toContain("prjPmId: lead?.id ?? null");
-    expect(form).toContain("prjMgrId: salesManager?.id ?? null");
+    expect(form).toContain("prjMgrId: salesValue?.id ?? null");
   });
 });
 

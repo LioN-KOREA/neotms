@@ -21,6 +21,10 @@ export interface MiceDashProject {
   customer: string | null
   pmName: string | null
   extraPmNames: string[]
+  pmId: string | null
+  extraPmIds: string[]
+  /** 작업(보류·취소 제외)이 딱 1건이면 그 번호 — 계약금액을 여기서 고칠 수 있다. */
+  soleJobId: string | null
   sday: string | null
   eday: string | null
   periods: MiceDashPeriod[]

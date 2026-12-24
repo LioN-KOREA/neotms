@@ -60,7 +60,8 @@ export interface ImcSheetPo {
   spender?: string | null
 }
 
-export type ImcDeduct = 'vat' | 'wht' | 'none'
+/** 'etc'(8.8%) 는 MICE PO 줄에만 — 시트에만 적은 줄은 DB 제약(ck_imc_sheet_line_deduct)으로 저장 못 함. */
+export type ImcDeduct = 'vat' | 'wht' | 'none' | 'etc'
 
 export interface ImcSheetLine {
   id: string

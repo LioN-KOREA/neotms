@@ -24,8 +24,8 @@ import type { JobSubtask } from '../../apis/neotms.types'
 import type { PmStyle } from '../../apis/pmsheet.types'
 import { splitInclusive } from '../jobs/vat'
 import { autoUnitPrice, computeMiceTotals, miceCalcLabels, splitMiceRows, type MiceTotals } from '../mice/miceCalc'
-import { toCents } from '../imc/imc'
-import { afterCents, isBlankSpend, poLocked, spendCents, type SpendRow } from './imcSheetCalc'
+import { deduct, toCents } from '../imc/imc'
+import { isBlankSpend, miceAfterCents, poLocked, spendCents, type SpendRow } from './imcSheetCalc'
 import {
   DEDUCT_BG,
   applyFreeValuesAndFormulas,
@@ -42,7 +42,7 @@ import {
 export const MICE_EST_COLS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'] as const
 export const MICE_SPEND_COLS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M'] as const
 export const MICE_EST_WIDTH: Record<string, number> = { A: 110, B: 120, C: 230, D: 100, E: 60, F: 56, G: 60, H: 56, I: 120, J: 220 }
-export const MICE_SPEND_WIDTH: Record<string, number> = { A: 46, B: 120, C: 150, D: 90, E: 130, F: 260, G: 116, H: 92, I: 116, J: 96, K: 80, L: 100, M: 84 }
+export const MICE_SPEND_WIDTH: Record<string, number> = { A: 46, B: 120, C: 150, D: 88, E: 130, F: 260, G: 116, H: 92, I: 116, J: 96, K: 80, L: 100, M: 84 }
 
 /** 산출내역서 세부작업 칸 → MICE 세부작업 값 (miceSubtasks.ts MiceKey). */
 export const MICE_TOP_FIELD: Record<string, 'major' | 'minor' | 'content' | 'unitPrice' | 'qty1' | 'unit1' | 'qty2' | 'unit2' | 'amount' | 'note'> = {
@@ -397,7 +397,7 @@ export interface MiceSpendInput {
 export function miceSpendSummary(rows: readonly SpendRow[], budgetIncl: bigint, viewIncl: boolean): { budget: bigint; used: bigint; left: bigint } {
   const budget = viewIncl ? budgetIncl : splitInclusive(budgetIncl).supply
   let used = 0n
-  for (const r of rows) used += (viewIncl ? spendCents(r) : afterCents(r)) ?? 0n
+  for (const r of rows) used += (viewIncl ? spendCents(r) : miceAfterCents(r)) ?? 0n
   return { budget, used, left: budget - used }
 }
 
@@ -466,7 +466,7 @@ export function buildMiceSpendGrid(input: MiceSpendInput): GridRowModel[] {
     const blank = isBlankSpend(r)
     const live = mayEdit && (!r.po || !poLocked(r.po))
     const amt = spendCents(r)
-    const after = afterCents(r)
+    const after = miceAfterCents(r)
     amountTotal += amt ?? 0n
     afterTotal += after ?? 0n
     if (!blank) seq += 1
@@ -480,14 +480,21 @@ export function buildMiceSpendGrid(input: MiceSpendInput): GridRowModel[] {
     c.F = { text: r.memo, editable: live, base: {} }
     const amountOk = !r.amount.trim() || input.readAmount(r.amount) !== null
     c.G = { text: amt !== null ? money(amt) : r.amount, raw: r.amount, editable: live, base: NUM, bad: !amountOk }
-    const exempt = !blank && r.kind === 'wht' && amt !== null && amt > 0n && after === amt
+    const exempt = !blank && (r.kind === 'wht' || r.kind === 'etc') && amt !== null && amt > 0n && deduct(amt, r.kind).tax === 0n
     c.H = {
-      text: blank ? '' : exempt ? '3.3%' : deductLabel(r.kind),
+      text: blank ? '' : exempt ? (r.kind === 'etc' ? '8.8%' : '3.3%') : deductLabel(r.kind),
       raw: blank ? '' : deductLabel(r.kind),
       editable: live,
       base: { ...CENTER, ...(blank ? {} : { bg: DEDUCT_BG[r.kind] }) },
       role: 'kind',
-      ...(exempt ? { tag: { text: '소액부징수', title: '소액부징수 — 소득세가 1,000원 미만이면 소득세(지방소득세 포함)를 공제하지 않습니다' } } : {}),
+      ...(exempt
+        ? {
+            tag:
+              r.kind === 'etc'
+                ? { text: '과세최저한', title: '과세최저한 — 지급액 125,000원 이하의 기타소득은 공제하지 않습니다' }
+                : { text: '소액부징수', title: '소액부징수 — 소득세가 1,000원 미만이면 소득세(지방소득세 포함)를 공제하지 않습니다' },
+          }
+        : {}),
     }
     c.I = { text: blank ? '' : money(after), editable: false, base: NUM }
     c.J = { text: ext?.pay ?? '', editable: live, base: CENTER, role: 'pay' }

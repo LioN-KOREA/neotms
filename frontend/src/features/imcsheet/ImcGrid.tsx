@@ -16,6 +16,7 @@
  *   품의 진행은 PO 줄도 서식 칸. [등록] = 그 줄 값을 채운 MICE PO 등록창.
  */
 import { CopyMarquee } from '../pmsheet/CopyMarquee'
+import { SheetPresence } from '../pmsheet/SheetPresence'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { createPortal } from 'react-dom'
 import { useQueryClient } from '@tanstack/react-query'
@@ -55,7 +56,7 @@ import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { formatMoney } from '@/shared/utils/money'
 import { todayKst } from '@/shared/utils/format'
 import { normalizeAmount, normalizeDay } from '@/features/payment/settlePaste'
-import { centsToText, DEDUCT_KINDS, isBlankSubtask, toCents, type DeductKind } from '@/features/imc/imc'
+import { centsToText, DEDUCT_KINDS, deductFromText, MICE_DEDUCT_KINDS, isBlankSubtask, toCents, type DeductKind } from '@/features/imc/imc'
 import { ImcPoModal } from '@/features/imc/ImcPoModal'
 import { dayLabel, lineIso, withDay, type Line } from '@/features/imc/poGrid'
 import { cellLink, findUrl, boundLinkText } from '@/shared/sheetLink'
@@ -1096,6 +1097,14 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const minorNames = useMemo(() => [...new Set(subOptions.map((o) => o.minor))], [subOptions])
   const majorNames = useMemo(() => [...new Set(subSource.flatMap(({ list }) => list.map((s) => s.major.trim()).filter(Boolean)))], [subSource])
   const [subPick, setSubPick] = useState<{ key: string; x: number; y: number } | null>(null)
+  // 한 번 눌러 여는 목록 (팀장님 2026-12-24 — 더블클릭해야 열리던 칸, 지출상세내역 대·소항목).
+  const [listPick, setListPick] = useState<{ rowId: string; col: ColId; x: number; y: number; list: readonly string[] } | null>(null)
+  /** 작업에서 정한 소항목 — 대항목을 골랐으면 그 대항목의 것만 (목록에 없는 대항목이면 전부). */
+  const minorsOf = (major: string): string[] => {
+    const all = subSource.flatMap(({ list }) => list.map((s) => ({ major: s.major.trim(), minor: s.minor.trim() }))).filter((s) => s.minor)
+    const hit = major.trim() ? all.filter((s) => s.major === major.trim()) : []
+    return [...new Set((hit.length > 0 ? hit : all).map((s) => s.minor))]
+  }
   const calAnchor = useRef<HTMLElement | null>(null)
   const [calKey, setCalKey] = useState<string | null>(null)
   /** 우클릭 메뉴 — col 이 있으면 칸 우클릭(잘라내기·복사·붙여넣기·메모·서식 + 행), 없으면 행 번호 우클릭. */
@@ -1104,13 +1113,14 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const [statePick, setStatePick] = useState<{ x: number; y: number } | null>(null)
   const popRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
-    if (!menu && !colMenu && !subPick && !statePick) return
+    if (!menu && !colMenu && !subPick && !statePick && !listPick) return
     // 메뉴 바깥을 누르면 닫는다 (팀장님 2026-12-08 — [닫기] 없음).
     const onDown = (e: PointerEvent) => {
       if (popRef.current && popRef.current.contains(e.target as Node)) return
       setMenu(null)
       setColMenu(null)
       setSubPick(null)
+        setListPick(null)
       setStatePick(null)
     }
     const onKey = (e: KeyboardEvent) => {
@@ -1118,6 +1128,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         setMenu(null)
         setColMenu(null)
         setSubPick(null)
+        setListPick(null)
         setStatePick(null)
       }
     }
@@ -1127,7 +1138,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       window.removeEventListener('pointerdown', onDown, true)
       window.removeEventListener('keydown', onKey)
     }
-  }, [menu, colMenu, subPick, statePick])
+  }, [menu, colMenu, subPick, statePick, listPick])
 
   /* --- [등록] / [PO 생성됨] --- */
   const [reg, setReg] = useState<{ key: string; line: Line; memo: string } | null>(null)
@@ -1227,8 +1238,12 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     if (f === 'vendor') return { ...r, ext: { ...e, vendor: t } }
     if (f === 'pay') return { ...r, ext: { ...e, pay: payFromText(t).pay } }
     if (f === 'spender') return { ...r, ext: { ...e, spender: t } }
+    if (f === 'kind') {
+      const hit = deductFromText(t)
+      return hit ? { ...r, kind: hit } : r
+    }
     if (f === 'approval') return { ...r, ext: { ...e, approval: APPROVAL_CHOICES.find((c) => c === t.replace(/\s/g, '')) ?? t } }
-    const imcCol = { subtask: 'B', day: 'C', memo: 'D', amount: 'E', kind: 'F' }[f as string]
+    const imcCol = { subtask: 'B', day: 'C', memo: 'D', amount: 'E' }[f as string]
     return imcCol ? applySpend(r, imcCol, raw) : r
   }
   /** MICE 산출내역서 세부작업 칸 — 숫자 칸은 숫자만, 단가·수량이면 금액 다시 계산 (miceSubtasks.setMiceCells). */
@@ -1324,6 +1339,10 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           if (Object.keys(next).length === 0) delete d.cells[k]
           else d.cells[k] = next
         } else if (row.spend) {
+          if (isMice && MICE_SPEND_FIELD[e.col] === 'kind' && !row.spend.po && deductFromText(e.text) === 'etc') {
+            problems.push('8.8% 공제는 PO 를 만들 때(PO 등록 창) 고를 수 있습니다.')
+            continue
+          }
           const i = d.rows.findIndex((x) => x.key === row.spend!.key)
           if (i >= 0) d.rows[i] = isMice ? applyMiceSpend(d.rows[i]!, e.col, e.text) : applySpend(d.rows[i]!, e.col, e.text)
         } else if (row.kind === 'mtop') {
@@ -2254,6 +2273,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         wrap: s.wrap === 'wrap' || s.wrap === 'clip' ? s.wrap : null,
         note: f?.n,
         addr: `${colLetterOf(col)}${String(n)}`,
+        pos: `${row.id}|${col}`,
         linkStored: linkOfKey(fmtKey(row, col)),
         linkText: linkTextOfKey(fmtKey(row, col)),
         ...(mayEdit ? { onLinkEdit: () => editLink({ rowId: row.id, col }), onLinkRemove: (url: string) => removeLink(row.id, col, url) } : {}),
@@ -2296,11 +2316,21 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
         }
       }
       const r = row.spend
+      const openList = (list: readonly string[]) => (x: number, y: number) => setListPick({ rowId: row.id, col, x, y, list })
       if (m.role === 'subtask' && r && m.editable) {
-        cell.complete = minorNames
-        cell.onCaret = (x, y) => setSubPick({ key: r.key, x, y })
+        if (isMice) {
+          const list = minorsOf(r.ext?.major ?? '')
+          cell.complete = list
+          cell.onCaret = cell.onQuickPick = openList(list)
+        } else {
+          cell.complete = minorNames
+          cell.onCaret = cell.onQuickPick = (x, y) => setSubPick({ key: r.key, x, y })
+        }
       }
-      if (m.role === 'major' && m.editable) cell.complete = majorNames
+      if (m.role === 'major' && m.editable) {
+        cell.complete = majorNames
+        if (r) cell.onCaret = cell.onQuickPick = openList(majorNames)
+      }
       if (m.role === 'minor' && m.editable) cell.complete = minorNames
       if (m.role === 'day' && r && m.editable) {
         cell.onCalendar = (el) => {
@@ -2308,18 +2338,34 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           setCalKey(calKey === r.key ? null : r.key)
         }
       }
-      if (m.role === 'kind' && m.editable && !isBlankSpend(r!)) cell.choices = DEDUCT_KINDS.map((d) => d.label)
+      if (m.role === 'kind' && m.editable && !isBlankSpend(r!)) cell.choices = (r!.po && isMice ? MICE_DEDUCT_KINDS : DEDUCT_KINDS).map((d) => d.label)
       if (m.role === 'pay' && m.editable) cell.choices = [...MICE_PAY_METHODS]
-      if (m.role === 'approval' && r?.po) {
-        // PO 가 생긴 줄은 [품의 기안] 단추 (팀장님 2026-12-14) — 올리면 '✓ 품의 완료'. 다시 누르면 또 올릴 수 있다.
-        const poId = r.po.id
+      if (m.role === 'approval' && r) {
+        // 품의 진행 (팀장님 2026-12-24) — 올린 줄은 '완료', 아니면 [품의 진행]. PO 없는 줄은 PO 등록부터.
         const done = (r.ext?.approval ?? '').replace(/\s/g, '') === '완료'
-        cell.buttonOnly = true
-        cell.onOpen = () => setApprovalIds([poId])
-        cell.openLabel = done ? '✓ 품의 완료' : '품의 기안'
-        cell.openMuted = done
-        cell.tooltip = done ? '품의를 올린 PO — 누르면 다시 올릴 수 있습니다' : '이 PO 로 하이웍스 품의서(지출/예산)를 올립니다 (미리보기에서 확인 후 제출)'
-      } else if (m.role === 'approval' && m.editable) cell.choices = [...APPROVAL_CHOICES]
+        if (r.po) {
+          const poId = r.po.id
+          cell.buttonOnly = true
+          cell.onOpen = () => setApprovalIds([poId])
+          cell.openLabel = done ? '완료' : '품의 진행'
+          cell.openMuted = done
+          cell.tooltip = done ? '품의를 올린 PO — 누르면 다시 올릴 수 있습니다' : '이 PO 로 하이웍스 품의서(지출/예산)를 올립니다 (미리보기에서 확인 후 제출)'
+        } else if (done) {
+          cell.text = '완료'
+          cell.nonEditable = true
+        } else if (mayEdit && !isBlankSpend(r)) {
+          cell.text = ''
+          cell.buttonOnly = true
+          cell.openLabel = '품의 진행'
+          cell.tooltip = '품의는 PO 를 먼저 등록해야 합니다 — 누르면 이 줄 내용으로 PO 등록 창이 열립니다'
+          cell.onOpen = () => {
+            setNotice('품의를 올리려면 PO 를 먼저 등록해 주세요. 등록하면 [품의 진행] 으로 바로 올릴 수 있습니다.')
+            void openRegister(r)
+          }
+        } else {
+          cell.nonEditable = true
+        }
+      }
       if (m.role === 'code') {
         // 프로젝트 코드 → 그 프로젝트 상세 (팀장님 2026-12-08)
         cell.href = `/projects/${projectId}`
@@ -2665,6 +2711,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           enableColumnResizeOnAllHeaders
         />
         <CopyMarquee />
+        <SheetPresence sheet={`imc:${projectId}:${tab}`} />
       </div>
 
       {estCal && st.est ? (
@@ -3135,6 +3182,30 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
             </div>,
             document.body,
           )
+        : null}
+
+      {listPick
+        ? (() => {
+            const now = rowById.get(listPick.rowId)?.cells[listPick.col]?.raw ?? rowById.get(listPick.rowId)?.cells[listPick.col]?.text ?? ''
+            const pickIt = (text: string) => {
+              setListPick(null)
+              if (text !== now) writeCells('칸 고치기', [{ rowId: listPick.rowId, col: listPick.col, text }])
+            }
+            return createPortal(
+              <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(listPick.x, window.innerWidth - 220), top: Math.max(4, Math.min(listPick.y, window.innerHeight - Math.min(260, (listPick.list.length + 1) * 32 + 16))), maxHeight: 260, overflow: 'auto' }} role="listbox">
+                {listPick.list.length === 0 ? <span className={css.ctxEmpty}>작업의 세부작업에 먼저 적어 주세요.</span> : null}
+                <button type="button" role="option" aria-selected={now === ''} style={{ color: '#6b7280' }} onClick={() => pickIt('')}>
+                  (비우기)
+                </button>
+                {listPick.list.map((c) => (
+                  <button key={c} type="button" role="option" aria-selected={c === now} style={c === now ? { fontWeight: 700 } : undefined} onClick={() => pickIt(c)}>
+                    {c}
+                  </button>
+                ))}
+              </div>,
+              document.body,
+            )
+          })()
         : null}
 
       {statePick

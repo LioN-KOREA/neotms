@@ -15,6 +15,8 @@ import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
 import { ReactGrid, type CellChange, type CellLocation, type CellStyle, type Column, type Id, type Range, type Row } from '@silevis/reactgrid'
 import '@silevis/reactgrid/styles.css'
+import { SheetPresence } from '../pmsheet/SheetPresence'
+import { CalendarPopup } from '@/shared/ui/DateField'
 import type { PmStyle } from '@/apis/pmsheet.types'
 import type { ImcExtraRow, ImcSheetFormat } from '@/apis/imcSheet.api'
 import { patchImcDashFormat, postImcDashHistory } from '@/apis/imcDashboard.api'
@@ -75,6 +77,8 @@ interface UndoEntry {
   label: string
   before: Draft
   after: Draft
+  /** 프로젝트·작업에 저장한 고치기 — 있으면 문서 대신 이것으로 되돌리고 다시 한다. */
+  run?: DashApiRun
 }
 interface ViewPref {
   zoom?: number
@@ -184,6 +188,18 @@ const rowGlyph = (name: keyof typeof TOOL_ICONS | undefined, off = false) => (
   </span>
 )
 
+export interface DashApiRun {
+  undo: () => Promise<void>
+  redo: () => Promise<void>
+}
+export interface DashApiEdit {
+  rowId: string
+  field: string
+  text: string
+}
+/** 저장하고 되돌리는 방법을 돌려준다. 바뀐 것이 없으면 null, 못 하면 throw. */
+export type DashApiEditor = (edits: DashApiEdit[]) => Promise<DashApiRun | null>
+
 export function ImcDashGrid({
   data,
   dataUpdatedAt,
@@ -193,6 +209,7 @@ export function ImcDashGrid({
   apiRef,
   rowMenuItems,
   onTypedEdit,
+  onApiEdit,
 }: {
   data: DashSheetData
   dataUpdatedAt: number
@@ -202,6 +219,7 @@ export function ImcDashGrid({
   apiRef?: MutableRefObject<DashGridApi | null>
   rowMenuItems?: DashRowMenuItems
   onTypedEdit?: DashTypedEdit
+  onApiEdit?: DashApiEditor
 }) {
   const VIEW_KEY = `neotms.${spec.id}Dash.view`
   const navigate = useNavigate()
@@ -370,7 +388,8 @@ export function ImcDashGrid({
   const undo = () => {
     const e = undoStack[undoStack.length - 1]
     if (!e) return
-    restore(e.before)
+    if (e.run) void e.run.undo().catch((err: unknown) => setError(err))
+    else restore(e.before)
     setUndoStack(undoStack.slice(0, -1))
     setRedoStack([...redoStack, e])
     setNotice(`실행 취소: ${e.label}`)
@@ -378,7 +397,8 @@ export function ImcDashGrid({
   const redo = () => {
     const e = redoStack[redoStack.length - 1]
     if (!e) return
-    restore(e.after)
+    if (e.run) void e.run.redo().catch((err: unknown) => setError(err))
+    else restore(e.after)
     setRedoStack(redoStack.slice(0, -1))
     setUndoStack([...undoStack, e])
     setNotice(`다시 실행: ${e.label}`)
@@ -418,7 +438,7 @@ export function ImcDashGrid({
     model.forEach((row, i) => {
       for (const c of fullCols) {
         const cell = row.cells[c]
-        if (!cell?.editable) continue
+        if (!cell?.editable || cell.api) continue
         map.set(dashKey(row, c), { v: cell.raw ?? cell.text, addr: `${colIndexToLetter(fullCols.indexOf(c))}${String(row.no ?? i + 1)}` })
       }
     })
@@ -518,7 +538,23 @@ export function ImcDashGrid({
     }
   const writeCells = (label: string, rawEdits: { rowId: string; col: string; text: string }[]) => {
     const fixed = spec.fixEdits ? spec.fixEdits(rawEdits, values) : { edits: rawEdits }
-    const edits = fixed.edits
+    const apiOf = (e: { rowId: string; col: string }) => rowById.get(e.rowId)?.cells[e.col]?.api
+    // 여러 칸을 한꺼번에 비우는 것(Delete·잘라내기)은 프로젝트·작업 값을 지우지 않는다 — 한 칸씩 지울 때만.
+    const external = fixed.edits.filter((e) => apiOf(e) && !(fixed.edits.length > 1 && e.text === ''))
+    const edits = fixed.edits.filter((e) => !apiOf(e))
+    if (external.length > 0 && onApiEdit && mayEdit) {
+      setError(null)
+      void onApiEdit(external.map((e) => ({ rowId: e.rowId, field: apiOf(e)!, text: e.text })))
+        .then((run) => {
+          if (!run) return
+          const same = stRef.current
+          setUndoStack((u) => [...u.slice(-99), { label, before: same, after: same, run }])
+          setRedoStack([])
+        })
+        .catch((err: unknown) => setError(err))
+    }
+    // 고칠 수 있는 문서 칸이 하나도 없으면 빈 실행취소를 쌓지 않는다.
+    if (fixed.edits.some((e) => apiOf(e)) && !edits.some((e) => rowById.get(e.rowId)?.cells[e.col]?.free)) return
     act(label, (d) => {
       for (const [k, v] of Object.entries(fixed.keys ?? {})) setKeyValue(d, k, v)
       for (const e of edits) {
@@ -678,6 +714,8 @@ export function ImcDashGrid({
   const [menu, setMenu] = useState<{ rowId: string; x: number; y: number; col?: string; inSel?: boolean } | null>(null)
   const [colMenu, setColMenu] = useState<{ colId: string; x: number; y: number } | null>(null)
   /** 목록 칸(구분 등) — 한 번 누르면 바로 뜨는 목록 (팀장님 2026-12-14, 말풍선 추천창 금지). */
+  const calAnchor = useRef<HTMLElement | null>(null)
+  const [cal, setCal] = useState<{ rowId: string; col: string } | null>(null)
   const [choicePick, setChoicePick] = useState<{ rowId: string; col: string; x: number; y: number } | null>(null)
   const popRef = useRef<HTMLDivElement | null>(null)
   useEffect(() => {
@@ -1078,6 +1116,7 @@ export function ImcDashGrid({
         wrap: s.wrap === 'wrap' || s.wrap === 'clip' ? s.wrap : null,
         note: f?.n,
         addr: `${colLetterOf(col)}${String(n)}`,
+        pos: `${row.id}|${col}`,
         addrList: model.some((r) => Object.values(r.cells).some((c) => c.fold)),
         linkStored: linkOfKey(dashKey(row, col)),
         linkText: linkTextOfKey(dashKey(row, col)),
@@ -1097,7 +1136,22 @@ export function ImcDashGrid({
         if (m.caretEdge) cell.caretEdge = true
       }
       if (m.tag) cell.badge = { text: m.tag.text, title: m.tag.title, tone: 'tag' } // 보이기만 하는 꼬리표 (데일리리스트 ⓟ ⓙ)
-      if (m.complete && m.editable) cell.complete = m.complete
+      if (m.complete && m.editable) {
+        cell.complete = m.complete
+        cell.completeMulti = m.multi
+        if (m.api) {
+          // 한 번 누르면 목록 (직접 치면 회색 자동완성).
+          const open = (x: number, y: number) => setChoicePick({ rowId: row.id, col, x, y })
+          cell.onQuickPick = open
+          cell.onCaret = open
+          cell.caretEdge = true
+        }
+      }
+      if (m.date && m.editable && m.api)
+        cell.onCalendar = (el) => {
+          calAnchor.current = el
+          setCal({ rowId: row.id, col })
+        }
       if (m.quick && m.editable && onCellAction) {
         const action = m.quick
         cell.onQuickPick = (x, y) => onCellAction({ rowId: row.id, col, action, x, y, values })
@@ -1402,19 +1456,35 @@ export function ImcDashGrid({
           enableColumnResizeOnAllHeaders
         />
         <CopyMarquee />
+        <SheetPresence sheet={`dash:${spec.id}:${team}`} />
       </div>
 
+      {cal ? (
+        <CalendarPopup
+          key={`${cal.rowId}:${cal.col}`}
+          anchor={calAnchor}
+          value={rowById.get(cal.rowId)?.cells[cal.col]?.raw ?? ''}
+          onPick={(next) => {
+            setCal(null)
+            writeCells('날짜 고치기', [{ rowId: cal.rowId, col: cal.col, text: next }])
+          }}
+          onClose={() => setCal(null)}
+        />
+      ) : null}
       {choicePick
         ? (() => {
             const cur = rowById.get(choicePick.rowId)?.cells[choicePick.col]
-            const list = cur?.choices ?? []
+            const list = cur?.choices ?? cur?.complete ?? []
             const now = cur?.text ?? ''
-            const pickIt = (text: string) => {
+            const chosen = now.split(',').map((x) => x.trim()).filter(Boolean)
+            const pickIt = (picked: string) => {
               setChoicePick(null)
+              // 여러 명 칸 — 고르면 넣고, 다시 고르면 뺀다.
+              const text = cur?.multi && picked ? (chosen.includes(picked) ? chosen.filter((x) => x !== picked) : [...chosen, picked]).join(', ') : picked
               if (text !== now) writeCells('칸 고치기', [{ rowId: choicePick.rowId, col: choicePick.col, text }])
             }
             return createPortal(
-              <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(choicePick.x, window.innerWidth - 220), top: Math.min(choicePick.y, window.innerHeight - (list.length + 1) * 32 - 16) }} role="listbox">
+              <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(choicePick.x, window.innerWidth - 220), top: Math.max(8, Math.min(choicePick.y, window.innerHeight - (list.length + 1) * 32 - 16)), maxHeight: 'calc(100vh - 16px)', overflowY: 'auto' }} role="listbox">
                 <button type="button" role="option" aria-selected={now === ''} style={{ color: '#6b7280' }} onClick={() => pickIt('')}>
                   (비우기)
                 </button>

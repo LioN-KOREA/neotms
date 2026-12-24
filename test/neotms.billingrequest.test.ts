@@ -20,7 +20,7 @@ import {
 import { settleSheetText } from "../frontend/src/features/pmsheet/settle";
 import { groupNumber } from "../frontend/src/apis/jobGroupCode";
 import { addMonths, dayOfThisMonthKst } from "../frontend/src/shared/utils/format";
-import { billingMailBody, billingMailSubject, dueDayLabel, methodVerb, signatureHtml } from "../frontend/src/features/projects/billingRequestMail";
+import { billingMailBody, billingMailSubject, billingMemoDefault, dueDayLabel, methodVerb, signatureHtml, withCorpTag } from "../frontend/src/features/projects/billingRequestMail";
 import { confirmLines, draftFromLines, emptyDraft, hasUnconfirmed, lineStates, linesFromDraft } from "../frontend/src/features/projects/billingDraft";
 
 const who = (roleCode: string | null, perms: string[] = [], attrs: string[] = []) => ({
@@ -353,5 +353,18 @@ describe("청구액 공급가 ⇄ 부·포 (팀장님 2026-12-10)", () => {
     expect(m).toContain("const [basis, setBasis] = useState<BillingBasis>('supply')");
     expect(m).toContain("{zeroRated ? '영세율' : inclInput ? '부·포' : '공급가'}");
     expect(m).toContain("amount: String(amt),");
+  });
+});
+
+describe("청구 요청 메일 — 법인명·비고 기본값 (팀장님 2026-12-24)", () => {
+  it("제목 앞에 [법인명] ", () => {
+    expect(withCorpTag("세금계산서 발행 - 라이온", "(주)워드캣")).toBe("[워드캣] 세금계산서 발행 - 라이온");
+    expect(withCorpTag("세금계산서 발행 - 라이온", null)).toBe("세금계산서 발행 - 라이온");
+  });
+  it("비고 기본값은 세금계산서이고 담당자 메일이 있을 때만", () => {
+    expect(billingMemoDefault("세금계산서", "홍길동", "a@b.com")).toBe("세금계산서 발행 메일 주소: 홍길동 <a@b.com>");
+    expect(billingMemoDefault("세금계산서", null, "a@b.com")).toBe("세금계산서 발행 메일 주소: <a@b.com>");
+    expect(billingMemoDefault("나라빌", "홍길동", "a@b.com")).toBe("");
+    expect(billingMemoDefault("세금계산서", "홍길동", "")).toBe("");
   });
 });

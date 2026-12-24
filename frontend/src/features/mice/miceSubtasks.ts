@@ -3,11 +3,11 @@
  *
  *   열: 대분류 | 소분류 | 내용 | 산출내용(단가 · 수량 · 단위 [· 수량 · 단위]) | 금액(공급가 ⇄ 부·포) | 비고
  *   - 둘째 수량·단위는 넣고 뺄 수 있다(시트 단위).
- *   - 단가 ⇄ 금액 자동 계산 (팀장님 2026-12-14) — 수량·단위(둘째 수량·단위를 쓰면 그것까지)가 다 차 있을 때만:
+ *   - 단가 ⇄ 금액 자동 계산 (팀장님 2026-12-14) — 수량(둘째 수량을 적었으면 그것까지)이 차 있을 때:
  *     단가를 넣으면 금액 = 단가 × 수량 [× 둘째 수량] (원 미만 반올림),
  *     금액을 넣으면 단가 = 금액 ÷ 수량 [÷ 둘째 수량] (원 단위 반올림, 자연수),
  *     수량·단위를 바꾸면 단가가 있으면 금액을, 단가가 비었으면 금액에서 단가를 다시 낸다.
- *     수량이나 단위가 비어 있으면 아무것도 자동으로 바꾸지 않는다.
+ *     수량이 비어 있으면 아무것도 자동으로 바꾸지 않는다. 단위는 계산에 상관없다 (팀장님 2026-12-24).
  *   - 대분류 · 소분류 · 내용 빈칸 자동 채우기: 아래 줄에 값을 넣으면, 바로 위 값이 있는 줄과 그 사이의
  *     빈칸을 위 값으로 채운다. 소분류는 같은 대분류 안에서만, 내용은 같은 대분류·소분류 안에서만.
  *     아무것도 없는 빈 줄은 채우지 않는다.
@@ -116,15 +116,14 @@ export function computeMiceAmount(row: JobSubtask, withQty2: boolean): string | 
 }
 
 /**
- * 수량·단위가 다 찼는가 (팀장님 2026-12-14) — 수량1·단위1 은 꼭, 둘째 수량·단위는 열을 쓰고 둘 중 하나라도 적었으면 둘 다.
- * 다 찼으면 계산에 쓸 둘째 수량(안 쓰면 null), 아니면 undefined.
+ * 수량이 찼는가 (팀장님 2026-12-24 — 단위는 없어도 된다). 수량1 은 꼭, 둘째 수량은 열을 쓰고 적었을 때만 곱한다.
+ * 찼으면 계산에 쓸 둘째 수량(안 쓰면 null), 아니면 undefined.
  */
 function qtyReady(row: JobSubtask, withQty2: boolean): { qty2: string | null } | undefined {
-  if (toCents(row.qty1) === null || !(row.unit1 ?? '').trim()) return undefined
+  if (toCents(row.qty1) === null) return undefined
   const q2 = (row.qty2 ?? '').trim()
-  const u2 = (row.unit2 ?? '').trim()
-  if (!withQty2 || (!q2 && !u2)) return { qty2: null }
-  if (toCents(q2) === null || !u2) return undefined
+  if (!withQty2 || !q2) return { qty2: null }
+  if (toCents(q2) === null) return undefined
   return { qty2: q2 }
 }
 
@@ -133,7 +132,7 @@ function qtyReady(row: JobSubtask, withQty2: boolean): { qty2: string | null } |
  * 단가를 고쳤으면 금액을, 금액만 고쳤으면 단가를, 수량·단위만 고쳤으면 단가가 있으면 금액·없으면 단가를 다시 낸다.
  */
 export function recalcMiceRow(row: JobSubtask, withQty2: boolean, edited: ReadonlySet<MiceKey>): JobSubtask {
-  const touched = ['unitPrice', 'qty1', 'unit1', 'qty2', 'unit2', 'amount'].some((k) => edited.has(k as MiceKey))
+  const touched = ['unitPrice', 'qty1', 'qty2', 'amount'].some((k) => edited.has(k as MiceKey))
   if (!touched) return row
   const ready = qtyReady(row, withQty2)
   if (!ready) return row

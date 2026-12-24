@@ -15,6 +15,7 @@ import pm from '@/features/pmsheet/PmSheet.module.css'
 import { dashTotals } from '@/features/imcdash/imcDashModel'
 import { ImcDashGrid } from '@/features/imcdash/ImcDashGrid'
 import { miceDashSpec } from './miceDashModel'
+import { useMiceDashEditor } from './useMiceDashEditor'
 
 const INCL_KEY = 'neotms.miceDash.incl'
 const won = (c: bigint) => formatMoney(centsToText(c))
@@ -35,7 +36,8 @@ export function MiceDashboardView() {
     else next.delete(k)
     setParams(next, { replace: true })
   }
-  const spec = useMemo(() => (data ? miceDashSpec(data) : null), [data])
+  const editor = useMiceDashEditor(data?.projects ?? [])
+  const spec = useMemo(() => (data ? miceDashSpec(data, editor.rights) : null), [data, editor.rights])
   const t = data ? dashTotals(data.projects, incl) : null
   const basis = incl ? '부·포' : '공급가'
 
@@ -98,7 +100,7 @@ export function MiceDashboardView() {
       </div>
       {data && spec ? (
         <div className={ui.card} style={{ flex: '1 1 auto', display: 'flex', flexDirection: 'column', minHeight: 520 }}>
-          <ImcDashGrid key={String(data.year)} data={data} dataUpdatedAt={q.dataUpdatedAt} incl={incl} spec={spec} />
+          <ImcDashGrid key={String(data.year)} data={data} dataUpdatedAt={q.dataUpdatedAt} incl={incl} spec={spec} onApiEdit={editor.apply} />
         </div>
       ) : null}
     </div>

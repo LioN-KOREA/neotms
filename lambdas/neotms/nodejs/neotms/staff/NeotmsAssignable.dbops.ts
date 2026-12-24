@@ -28,6 +28,7 @@
 
 import {
   param,
+  readBool,
   readId,
   readInt,
   readText,
@@ -59,6 +60,8 @@ export type AssignableStaff = {
   roleName: string | null;
   team: string | null;
   position: string | null;
+  /** 영업담당 속성 또는 영업담당자 역할 — 번역 프로젝트 창의 영업담당 목록. */
+  salesEligible: boolean;
 };
 
 /**
@@ -78,6 +81,9 @@ export type AssignableStaff = {
  * (팀장님 2026-12-03 — 영업 업무 워크시트가 역할 기준이고, 영업담당자가 프로젝트를 등록하면 자신이 기본 영업담당).
  */
 const SALES_ROLE_CODE = "SALES_MGR";
+/** IMC·MICE 프로젝트 창의 영업담당 = 그 역할의 사람 (팀장님 2026-12-24). 화면이 창에 맞는 역할만 거른다. */
+const IMC_ROLE_CODE = "NEOTMS_IMC";
+const MICE_ROLE_CODE = "NEOTMS_MICE";
 
 export const AssignableStaffOps: (attribute: string) => SqlOps<AssignableStaff[]> = (
   attribute,
@@ -88,7 +94,9 @@ export const AssignableStaffOps: (attribute: string) => SqlOps<AssignableStaff[]
            s.mgr_id   AS mgr_id,
            (SELECT r.role_name FROM sys_role r WHERE r.id = s.role_id) AS role_name,
            s.mgr_team AS team,
-           s.mgr_position AS position
+           s.mgr_position AS position,
+           (EXISTS (SELECT 1 FROM staff_attribute a WHERE a.staff_id = s.id AND a.attribute = :sales_attribute)
+            OR EXISTS (SELECT 1 FROM sys_role r WHERE r.id = s.role_id AND r.role_code = :sales_role)) AS sales_eligible
       FROM staff s
      WHERE s.deleted = false
        AND s.active = true
@@ -103,7 +111,7 @@ export const AssignableStaffOps: (attribute: string) => SqlOps<AssignableStaff[]
                        OR (:attribute = :pm_attribute AND a.attribute IN (:imc_attribute, :mice_attribute)))
              )
           OR (:attribute = :sales_attribute
-              AND EXISTS (SELECT 1 FROM sys_role r WHERE r.id = s.role_id AND r.role_code = :sales_role))
+              AND EXISTS (SELECT 1 FROM sys_role r WHERE r.id = s.role_id AND r.role_code IN (:sales_role, :imc_role, :mice_role)))
            )
      ORDER BY s.mgr_name NULLS LAST, s.mgr_id
   `,
@@ -114,6 +122,8 @@ export const AssignableStaffOps: (attribute: string) => SqlOps<AssignableStaff[]
     param("mice_attribute", NEOTMS_USER_ATTRIBUTE_MICE, "text"),
     param("sales_attribute", NEOTMS_USER_ATTRIBUTE_SALES_MANAGER, "text"),
     param("sales_role", SALES_ROLE_CODE, "text"),
+    param("imc_role", IMC_ROLE_CODE, "text"),
+    param("mice_role", MICE_ROLE_CODE, "text"),
   ],
   mapper: (rows) =>
     rows.map((row) => ({
@@ -123,6 +133,7 @@ export const AssignableStaffOps: (attribute: string) => SqlOps<AssignableStaff[]
       roleName: readText(row, "role_name"),
       team: readText(row, "team"),
       position: readText(row, "position"),
+      salesEligible: readBool(row, "sales_eligible") ?? false,
     })),
 });
 
@@ -169,7 +180,7 @@ export const ProjectAssigneeCheckOps: (
           AND (EXISTS (SELECT 1 FROM staff_attribute a
                         WHERE a.staff_id = s.id AND a.attribute = :mgr_attribute)
                OR EXISTS (SELECT 1 FROM sys_role r
-                           WHERE r.id = s.role_id AND r.role_code = :sales_role))) AS mgr_eligible
+                           WHERE r.id = s.role_id AND r.role_code IN (:sales_role, :imc_role, :mice_role)))) AS mgr_eligible
   `,
   parameters: [
     param("pm_id", pmId, "id"),
@@ -179,6 +190,8 @@ export const ProjectAssigneeCheckOps: (
     param("mice_attribute", NEOTMS_USER_ATTRIBUTE_MICE, "text"),
     param("mgr_attribute", NEOTMS_USER_ATTRIBUTE_SALES_MANAGER, "text"),
     param("sales_role", SALES_ROLE_CODE, "text"),
+    param("imc_role", IMC_ROLE_CODE, "text"),
+    param("mice_role", MICE_ROLE_CODE, "text"),
   ],
   mapper: (rows) => {
     const row = rows[0] ?? {};

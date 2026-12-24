@@ -151,6 +151,12 @@ export interface DashCellModel extends GridCellModel {
   choices?: string[]
   /** 드롭다운 ▾ 를 칸 오른쪽 끝에 띄운다 (글자는 칸 정렬 그대로). */
   caretEdge?: boolean
+  /** 시트 문서가 아니라 프로젝트·작업에 바로 저장하는 칸 (MICE 대시보드, 2026-12-24) — 값은 화면의 onApiEdit 이 처리. */
+  api?: string
+  /** 날짜 칸 — 달력 아이콘. */
+  date?: boolean
+  /** complete 목록에서 쉼표로 여러 명. */
+  multi?: boolean
   /** 마우스를 올리면 오른쪽 복사 단추 — 복사할 글. */
   copy?: string
   /** 직접 입력 + 회색 자동완성(Tab) 목록 (데일리리스트 업체명, 2026-12-15). */

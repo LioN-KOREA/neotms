@@ -26,6 +26,7 @@ import { GhostInput } from './GhostInput'
 import { CalendarGlyph } from '@/shared/ui/DateField'
 import { PersonEditor } from './PersonEditor'
 import css from './PmSheet.module.css'
+import { openChoiceMenu } from '@/shared/ui/choiceMenu'
 import { cellLink, type FoundLink } from '@/shared/sheetLink'
 import { attachRefPicker } from './refPicker'
 import { hideNoteHover, openLinkCard, rememberCell, showNoteHover } from './sheetPopups'
@@ -122,7 +123,11 @@ export interface SheetCell extends Cell {
    * 직접 입력 + 자동완성 (IMC 시트 소분류, 팀장님 2026-12-08): 치는 글과 앞부분이 맞는 항목이 있으면 나머지를 회색으로
    * 보이고, Tab 을 누르면 그 글로 채운다.
    */
+  /** '행|열' — 다른 사람이 고른 칸 표시(SheetPresence)가 찾는 자리. */
+  pos?: string
   complete?: string[]
+  /** complete 를 쉼표로 여러 개. */
+  completeMulti?: boolean
   /** 달력 단추 (IMC 시트 지출일자) — 누르면 그 단추를 기준으로 달력을 연다. */
   onCalendar?: (anchor: HTMLElement) => void
   /** 단추만 있는 칸 — 글자 자리를 두지 않아 단추가 칸 정렬(가운데 등)을 따른다 (IMC 시트 TMS 등록, 팀장님 2026-12-08). */
@@ -281,12 +286,21 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           {cell.muted ? <span style={{ color: '#9aa0a6' }}>{cell.text ? ' ' : ''}{cell.muted}</span> : null}
         </span>
       )
+      // 드롭다운 칸은 어디든 한 번 누르면 목록 (팀장님 2026-12-24) — 화면이 따로 정한 것이 없으면 공용 목록.
+      const quickPick =
+        cell.onQuickPick ??
+        (cell.choices && !cell.nonEditable && !cell.step
+          ? (x: number, y: number) =>
+              openChoiceMenu(x, y, cell.choices!, cell.raw ?? cell.text, (text) => onCellChanged(this.getCompatibleCell({ ...cell, text, raw: text }), true))
+          : undefined)
+      const caretShown = !!cell.onCaret && (!cell.nonEditable || !!cell.caretAlways)
+      const hasIcon = (!!cell.onCalendar && !cell.nonEditable) || (caretShown ? !cell.caretEdge : !!cell.choices && !cell.nonEditable && !cell.step)
       return (
         <div
-          className={css.cellInner}
+          className={`${css.cellInner} ${hasIcon ? css.hasCaret : ''} ${cell.step ? css.hasStep : ''}`}
           style={cell.inner}
           title={cell.tooltip}
-          data-addr={cell.addr} data-a1={cell.addrA1}
+          data-addr={cell.addr} data-a1={cell.addrA1} data-pos={cell.pos}
           data-addr-list={cell.addrList ? '' : undefined}
           onMouseEnter={cell.note ? (e) => showNoteHover(cell.note!, e.currentTarget.getBoundingClientRect()) : undefined}
           onMouseLeave={cell.note ? hideNoteHover : undefined}
@@ -308,7 +322,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           onMouseDown={(e) => {
             hideNoteHover()
             linkDown = e.button === 0 && (e.target as Element).closest('[data-link]') ? { x: e.clientX, y: e.clientY } : null
-            if (cell.onQuickPick) quickDown = e.button === 0 ? { x: e.clientX, y: e.clientY, n: e.detail } : null
+            if (quickPick) quickDown = e.button === 0 ? { x: e.clientX, y: e.clientY, n: e.detail } : null
           }}
           onMouseUp={(e) => {
             const at = linkDown
@@ -319,14 +333,14 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
               openCellLink(cell, link, e.currentTarget)
               return
             }
-            if (!cell.onQuickPick) return
+            if (!quickPick) return
             const down = quickDown
             quickDown = null
             if (!down || e.button !== 0 || down.n > 1 || e.detail > 1) return
             if (Math.abs(e.clientX - down.x) > 4 || Math.abs(e.clientY - down.y) > 4) return
             const r = e.currentTarget.getBoundingClientRect()
             if (down.x < r.left || down.x > r.right || down.y < r.top || down.y > r.bottom) return
-            cell.onQuickPick?.(r.left, r.bottom)
+            quickPick(r.left, r.bottom)
           }}
         >
           {cell.step ? (
@@ -482,6 +496,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
         <GhostInput
           initial={initial}
           options={cell.complete}
+            multi={cell.completeMulti}
           onChange={(text) => onCellChanged(this.getCompatibleCell({ ...cell, text, raw: text }), false)}
           onCommit={(text) => onCellChanged(this.getCompatibleCell({ ...cell, text, raw: text }), true)}
           onCancel={() => onCellChanged(cell, false)}

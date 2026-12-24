@@ -21,7 +21,7 @@
  */
 import type { ImcDeduct, ImcExtraRow, ImcSheetJob } from '../../apis/imcSheet.types'
 import type { PmStyle } from '../../apis/pmsheet.types'
-import { DEDUCT_KINDS, centsToText } from '../imc/imc'
+import { MICE_DEDUCT_KINDS, centsToText } from '../imc/imc'
 import { asNumber, formatNumber } from '../pmsheet/sheetFormat'
 import { decodeRowRefs, evaluateImcFormula, isFormula, type FormulaValue } from './imcFormula'
 import { afterCents, poLocked, shownMoney, spendCents, summary, topRows, topTotals, type SpendRow } from './imcSheetCalc'
@@ -64,8 +64,8 @@ export const SPEND_FIELD: Partial<Record<BaseColId, 'subtask' | 'day' | 'memo' |
 /** 세부작업 열 → 세부작업 값. */
 export const TOP_FIELD: Partial<Record<BaseColId, 'major' | 'minor' | 'face' | 'real'>> = { A: 'major', B: 'minor', C: 'face', D: 'real' }
 
-export const DEDUCT_BG: Record<ImcDeduct, string> = { vat: '#FFC8AA', wht: '#FFE5A0', none: '#E8EAED' }
-export const deductLabel = (k: ImcDeduct) => DEDUCT_KINDS.find((d) => d.value === k)?.label ?? ''
+export const DEDUCT_BG: Record<ImcDeduct, string> = { vat: '#FFC8AA', wht: '#FFE5A0', etc: '#D9D2E9', none: '#E8EAED' }
+export const deductLabel = (k: ImcDeduct) => MICE_DEDUCT_KINDS.find((d) => d.value === k)?.label ?? ''
 
 const BAND: PmStyle = { bg: '#3F3F3F', fg: '#FFFFFF', bold: true, align: 'center' }
 const HEAD: PmStyle = { bg: '#0070C0', fg: '#FFFFFF', bold: true, align: 'center' }

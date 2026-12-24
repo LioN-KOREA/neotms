@@ -596,11 +596,11 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   const saveJobTimes = useSaveViewTimes('jobTimes')
   const saveImcVat = useSaveImcVat()
   const imcVatPref = myPrefs.data?.view?.imcVat
-  const [vatSeeded, setVatSeeded] = useState(!!job || !!groupList)
-  if (!vatSeeded && imcForm && myPrefs.data) {
-    setVatSeeded(true)
-    // 기억한 값이 없으면 부가세 포함가가 기본 (팀장님 2026-12-08).
-    const want = imcVatPref?.price ?? true
+  // 새 작업만 기본값을 넣는다. 단추를 손으로 누른 뒤에는 그대로.
+  const [vatTouched, setVatTouched] = useState(!!job || !!groupList)
+  if (!vatTouched && imcForm && myPrefs.data) {
+    // MICE 매출액은 늘 공급가가 기본 (팀장님 2026-12-24). IMC 는 기억한 값, 없으면 부가세 포함가 (2026-12-08).
+    const want = miceForm ? false : (imcVatPref?.price ?? true)
     if (want !== vatIncl) setVatIncl(want)
   }
   const rememberImcVat = (patch: { price?: boolean; face?: boolean; real?: boolean; diff?: boolean }) => {
@@ -963,8 +963,9 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
   const changeVatIncl = (on: boolean) => {
     if (on === vatIncl) return
     setVatIncl(on)
-    setVatSeeded(true)
-    rememberImcVat({ price: on })
+    setVatTouched(true)
+    // MICE 에서 고른 것은 기억하지 않는다 — IMC 의 기억값을 덮지 않게.
+    if (!miceForm) rememberImcVat({ price: on })
     setDirty(true)
     setMoneyTouched(true)
     // 세팅 칸은 기준이 바뀌었으니 비운다(맞춘 할인·합계는 그대로).

@@ -27,7 +27,8 @@ import { StoredAccount } from '@/shared/ui/StoredAccount'
 import ui from '@/shared/ui/ui.module.css'
 import { CcFavorites } from './CcFavorites'
 import { composeRequestMail } from './billingMailCompose'
-import { dueDayLabel, type BillingBasis } from './billingRequestMail'
+import { corpNameOf } from './corps'
+import { billingMemoDefault, dueDayLabel, type BillingBasis } from './billingRequestMail'
 import { requestDefaults } from './billingRequestMath'
 
 const DEFAULT_TO = 'biz@lion-korea.com'
@@ -94,11 +95,17 @@ export function BulkBillingRequestModal({ projectIds, onClose, onDone }: { proje
   const pending = rows.filter((r) => !done.has(r.id))
   const step1Ok = !loading && !!method && pending.length > 0 && pending.every((r) => r.amount > 0)
 
+  const contactOf = (r: (typeof rows)[number]) => customers[customerIds.indexOf(r.p?.customerId ?? '')]?.data?.contacts?.find((c) => c.id && c.id === r.p?.customerContactId)
+  /** 프로젝트마다 비고 = 세금계산서 발행 메일 주소 기본값 + 창에 적은 메모. */
+  const memoOf = (r: (typeof rows)[number]) => {
+    const contact = contactOf(r)
+    return [billingMemoDefault(method, contact?.name ?? r.p?.cusMgrName, contact?.email), memo.trim()].filter(Boolean).join('\n')
+  }
+
   const mailOf = (r: (typeof rows)[number]) => {
     const edited = mailEdits[r.id]
     if (edited) return edited
-    const cust = customers[customerIds.indexOf(r.p?.customerId ?? '')]?.data
-    const contact = cust?.contacts?.find((c) => c.id && c.id === r.p?.customerContactId)
+    const contact = contactOf(r)
     return composeRequestMail({
       l10n,
       method,
@@ -109,7 +116,8 @@ export function BulkBillingRequestModal({ projectIds, onClose, onDone }: { proje
       amount: r.amount,
       basis,
       dueDay: r.day || null,
-      memo,
+      memo: memoOf(r),
+      corp: corpNameOf(r.p?.corpPrefix),
       sender: { name: signature?.name ?? profile?.name ?? null, position: signature?.position ?? null, phone: signature?.phone ?? null, email: signature?.email ?? null, team: profile?.team ?? null, l10n: signature?.l10n },
       contactName: contact?.name ?? r.p?.cusMgrName ?? null,
       contactEmail: contact?.email ?? null,
@@ -140,7 +148,7 @@ export function BulkBillingRequestModal({ projectIds, onClose, onDone }: { proje
             method,
             amount: String(r.amount),
             dueDay: r.day || null,
-            memo: memo.trim() || null,
+            memo: memoOf(r) || null,
             sendMail: true,
             vatZero: zeroRated || undefined,
             files: uploaded.map((f) => ({ key: f.key, name: f.name })),
@@ -248,6 +256,7 @@ export function BulkBillingRequestModal({ projectIds, onClose, onDone }: { proje
             <label className={ui.label} htmlFor="bbr-memo">
               메모 (경영지원부에 전할 말)
             </label>
+            {method === '세금계산서' ? <span className={ui.hint}>프로젝트마다 '세금계산서 발행 메일 주소: 담당자 &lt;메일&gt;' 이 자동으로 함께 들어갑니다.</span> : null}
             <textarea id="bbr-memo" className={ui.textarea} rows={2} value={memo} onChange={(e) => setMemo(e.target.value)} maxLength={2000} />
           </div>
 

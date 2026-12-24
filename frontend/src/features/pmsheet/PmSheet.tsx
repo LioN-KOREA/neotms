@@ -14,6 +14,7 @@
  */
 import { useSelectionStat } from '@/shared/ui/useSelectionStat'
 import { CopyMarquee } from './CopyMarquee'
+import { SheetPresence } from './SheetPresence'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
@@ -3439,6 +3440,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           ...(cell as SheetCell),
           ...(formula ? { raw: shownFormula(formula), tooltip: liveValue(liveId(id), column.key).error ?? (cell as SheetCell).tooltip } : {}),
           addrA1: `${columnLetter(ci - 1)}${String(no)}`,
+          pos: `${id}|${column.key}`,
           addr: sameRow ? `[${column.label}]` : `${columnLetter(ci - 1)}${String(no)}`,
           linkStored: own.link ?? null,
           linkText: own.linkText ?? null,
@@ -4286,6 +4288,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           enableColumnResizeOnAllHeaders
         />
         <CopyMarquee />
+        <SheetPresence sheet={`pm:${mode}:${ownerId}`} />
       </div>
       <PortalJump targets={portalTargets} onJump={jumpToLabel} />
       </div>

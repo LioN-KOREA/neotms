@@ -193,6 +193,11 @@ export function afterCents(r: SpendRow): bigint | null {
   return a === null ? null : deduct(a, r.kind).after
 }
 
+/** MICE 원가 — 3.3%·8.8% 는 지출금액 그대로 (팀장님 2026-12-24, 예전에 공제 후 값으로 저장된 PO 도 같게 보인다). */
+export function miceAfterCents(r: SpendRow): bigint | null {
+  return r.kind === 'wht' || r.kind === 'etc' ? spendCents(r) : afterCents(r)
+}
+
 /** 오른쪽 요약 — 부·포 기준. */
 export function summary(jobs: readonly ImcSheetJob[], rows: readonly SpendRow[]): { budget: bigint; used: bigint; left: bigint } {
   const budget = topTotals(topRows(jobs, true)).face

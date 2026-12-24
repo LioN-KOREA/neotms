@@ -69,6 +69,20 @@ export function billingMailSubject(f: Pick<BillingMailFacts, 'method' | 'prjCode
   return `[${methodVerb(f.method).title}] ${f.prjCode} ${f.customer} — ${won(f.amount)}(공급가액)`.replace(/\s+/g, ' ').trim()
 }
 
+/** 청구 요청 메일 제목 앞의 '[법인명] ' (팀장님 2026-12-24 — 프로젝트에 설정된 법인). */
+export function withCorpTag(subject: string, corp: string | null | undefined): string {
+  // '(주)' 는 뺀다 — 팀장님 예시: [워드캣], [라이온코리아].
+  const name = corp?.replace('(주)', '').trim()
+  return name ? `[${name}] ${subject}` : subject
+}
+
+/** 비고 기본값 (팀장님 2026-12-24) — 세금계산서 요청만, 고객사 담당자 메일이 있을 때. */
+export function billingMemoDefault(method: string, name: string | null | undefined, email: string | null | undefined): string {
+  const mail = email?.trim()
+  if (method !== '세금계산서' || !mail) return ''
+  return `세금계산서 발행 메일 주소: ${name?.trim() ?? ''} <${mail}>`.replace(':  <', ': <')
+}
+
 const P = 'font-family:&quot;맑은 고딕&quot;,sans-serif;font-size:14px;line-height:1.6;margin:0;'
 const para = (html: string) => `<p style="${P}">${html}</p>`
 const blank = para('<br>')

@@ -1,5 +1,6 @@
 /** 직접 입력 + 회색 자동완성 칸 편집기 (IMC 시트 소분류, 팀장님 2026-12-08) — Tab 으로 받아들인다. */
-import { useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { isAlphaNumericKey, isNavigationKey, keyCodes } from '@silevis/reactgrid'
 import css from './PmSheet.module.css'
 import { ghostOf } from './sheetFormat'
@@ -7,16 +8,54 @@ import { ghostOf } from './sheetFormat'
 export function GhostInput(props: {
   initial: string
   options: readonly string[]
+  /** 쉼표로 여러 개 — 마지막 조각만 자동완성한다. */
+  multi?: boolean
   onChange: (text: string) => void
   onCommit: (text: string) => void
   onCancel: () => void
 }) {
   const [value, setValue] = useState(props.initial)
-  const hint = ghostOf(value, props.options)
+  const head = props.multi ? value.slice(0, value.lastIndexOf(',') + 1) : ''
+  const tail = value.slice(head.length).replace(/^\s+/, '')
+  const lead = value.slice(0, value.length - tail.length)
+  const tailHint = ghostOf(tail, props.options)
+  const hint = tailHint ? lead + tailHint : tailHint
+  /** 입력란 아래 후보 목록 (팀장님 2026-12-24 — 말풍선 대신). */
+  const matches = tail.trim() ? props.options.filter((o) => o.toLowerCase().includes(tail.trim().toLowerCase()) && o !== tail).slice(0, 8) : []
+  const box = useRef<HTMLDivElement>(null)
+  const [at, setAt] = useState<{ left: number; top: number; width: number } | null>(null)
+  useLayoutEffect(() => {
+    const r = box.current?.getBoundingClientRect()
+    if (r) setAt({ left: r.left, top: r.bottom, width: r.width })
+  }, [value])
   const escaped = useRef(false)
   const pendingEnter = useRef<{ shift: boolean } | null>(null)
   return (
-    <div style={{ position: 'relative', width: '100%', height: '100%' }}>
+    <div ref={box} style={{ position: 'relative', width: '100%', height: '100%' }}>
+      {matches.length > 0 && at
+        ? createPortal(
+            <div className={css.ctxMenu} style={{ left: at.left, top: at.top, minWidth: at.width }} role="listbox">
+              {matches.map((o) => (
+                <button
+                  key={o}
+                  type="button"
+                  role="option"
+                  aria-selected={false}
+                  // 누르는 순간 입력란이 닫히지 않게.
+                  onPointerDown={(e) => {
+                    e.preventDefault()
+                    e.stopPropagation()
+                    setValue(lead + o)
+                    props.onCommit(lead + o)
+                  }}
+                >
+                  {o}
+                </button>
+              ))}
+            </div>,
+            document.body,
+          )
+        : null}
       <input
         className={css.cellInput}
         style={{ position: 'relative', background: 'transparent', zIndex: 1 }}

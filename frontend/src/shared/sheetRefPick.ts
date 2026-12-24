@@ -36,3 +36,34 @@ export function rangeRef(a: string, b: string): string {
 /** 한 칸은 칸의 주소(추가 열의 같은 행은 [열 이름]), 끌면 A1:C3. */
 export const dragRef = (start: { addr: string; a1?: string }, end: { addr: string; a1?: string }): string =>
   start.addr === end.addr ? start.addr : rangeRef(start.a1 ?? start.addr, end.a1 ?? end.addr)
+
+/** 수식 글 속 주소 — 색 표시용 (팀장님 2026-12-24). `[열 이름]`, `C5`, `$C$5`, `C5:C10`. 따옴표 글과 함수 이름은 뺀다. */
+export interface FormulaRef {
+  start: number
+  end: number
+  text: string
+}
+export function formulaRefs(value: string): FormulaRef[] {
+  if (!value.startsWith('=')) return []
+  const out: FormulaRef[] = []
+  const re = /"[^"]*"?|\[[^\]]+\]|\$?(?<![A-Za-z0-9_])[A-Za-z]{1,2}\$?\d+(?::\$?[A-Za-z]{1,2}\$?\d+)?(?![A-Za-z0-9_(])/g
+  for (const m of value.matchAll(re)) {
+    if (m[0].startsWith('"')) continue
+    out.push({ start: m.index, end: m.index + m[0].length, text: m[0] })
+  }
+  return out
+}
+
+/** 'C5'·'$C$5:D7' → 0부터가 아닌 (열, 행) 네모. `[열 이름]` 은 null. */
+export function refRect(ref: string): { c0: number; c1: number; r0: number; r1: number } | null {
+  const [a, b] = ref.replace(/\$/g, '').toUpperCase().split(':')
+  const x = parts(a ?? '')
+  const y = parts(b ?? a ?? '')
+  if (!x || !y) return null
+  return { c0: Math.min(x.col, y.col), c1: Math.max(x.col, y.col), r0: Math.min(x.row, y.row), r1: Math.max(x.row, y.row) }
+}
+
+export const inRect = (addr: string, rect: { c0: number; c1: number; r0: number; r1: number }): boolean => {
+  const p = parts(addr)
+  return !!p && p.col >= rect.c0 && p.col <= rect.c1 && p.row >= rect.r0 && p.row <= rect.r1
+}

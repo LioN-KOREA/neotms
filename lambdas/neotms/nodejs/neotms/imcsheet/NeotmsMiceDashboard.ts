@@ -50,6 +50,9 @@ export type MiceDashProject = {
   customer: string | null;
   /** 총괄PM. */
   pmName: string | null;
+  pmId: string | null;
+  extraPmIds: string[];
+  soleJobId: string | null;
   /** 담당PM (prj_pm_extra) — 추가 순서. */
   extraPmNames: string[];
   sday: string | null;
@@ -93,6 +96,14 @@ const ProjectsOps = (year: number): SqlOps<MiceDashProject[]> => ({
                JOIN staff s ON s.id = x.sid
               ORDER BY x.n
            ) AS extra_names,
+           p.prj_pm_id,
+           ARRAY(
+             SELECT s.id::text
+               FROM unnest(COALESCE(p.prj_pm_extra, '{}')) WITH ORDINALITY AS x(sid, n)
+               JOIN staff s ON s.id = x.sid
+              ORDER BY x.n
+           ) AS extra_ids,
+           js.sole_job_id,
            (SELECT COALESCE(jsonb_agg(jsonb_build_object('start', q.s, 'end', q.e) ORDER BY q.s, q.e), '[]'::jsonb)
               FROM (
                 SELECT COALESCE(per->>'start', '') AS s,
@@ -115,7 +126,8 @@ const ProjectsOps = (year: number): SqlOps<MiceDashProject[]> => ({
       FROM project p
       LEFT JOIN customer_contact cc ON cc.id = p.customer_contact_id
       LEFT JOIN LATERAL (
-        SELECT COALESCE(SUM(COALESCE(j.job_price_ksum, 0)), 0) AS supply, COALESCE(SUM(COALESCE(j.job_price_vat, 0)), 0) AS vat
+        SELECT COALESCE(SUM(COALESCE(j.job_price_ksum, 0)), 0) AS supply, COALESCE(SUM(COALESCE(j.job_price_vat, 0)), 0) AS vat,
+               CASE WHEN COUNT(*) = 1 THEN MIN(j.id::text) END AS sole_job_id
           FROM job j
          WHERE j.project_id = p.id AND j.deleted = false AND j.job_state IS DISTINCT FROM :job_cancelled
       ) js ON true
@@ -152,6 +164,7 @@ const toPeriods = (raw: unknown): MiceDashPeriod[] => {
 
 const toProject = (r: SqlRow): MiceDashProject => {
   const names = r["extra_names"];
+  const ids = r["extra_ids"];
   const hasContact = r["has_contact"] === true || r["has_contact"] === "t";
   return {
     id: readId(r, "id") ?? "",
@@ -162,6 +175,9 @@ const toProject = (r: SqlRow): MiceDashProject => {
     extraPmNames: Array.isArray(names) ? names.filter((n): n is string => typeof n === "string") : [],
     sday: readText(r, "prj_sday"),
     eday: readText(r, "prj_eday"),
+    pmId: readId(r, "prj_pm_id") ?? null,
+    extraPmIds: Array.isArray(ids) ? ids.filter((n): n is string => typeof n === "string") : [],
+    soleJobId: readText(r, "sole_job_id") ?? null,
     periods: toPeriods(r["periods"]),
     path: readText(r, "prj_path"),
     contact: hasContact

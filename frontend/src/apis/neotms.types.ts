@@ -919,6 +919,8 @@ export interface AssignableStaff {
   roleName?: string | null
   team?: string | null
   position?: string | null
+  /** 영업담당 속성 또는 영업담당자 역할 (팀장님 2026-12-24 — IMC·MICE 역할이 영업담당 목록에 함께 오므로 번역 창은 이것으로 거른다). */
+  salesEligible?: boolean
 }
 
 export interface AssignableStaffView {

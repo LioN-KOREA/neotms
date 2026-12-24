@@ -40,6 +40,7 @@ import {
 } from "./NeotmsStaff.dbops.js";
 import {
   NEOTMS_USER_ATTRIBUTE_SUPERUSER,
+  withLeadReport,
   type NeotmsPermission,
 } from "./NeotmsAuthorities.js";
 
@@ -293,7 +294,7 @@ const toCaller = (
   roleId: staff.roleId,
   roleCode: staff.roleCode,
   roleName: staff.roleName,
-  permissions,
+  permissions: withLeadReport(staff, permissions),
   attributes,
   isSuperuser:
     attributes.has(NEOTMS_USER_ATTRIBUTE_SUPERUSER) || holdsBootstrapAuthority(account),

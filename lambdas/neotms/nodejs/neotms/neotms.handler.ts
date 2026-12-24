@@ -89,6 +89,7 @@ import {
 import { badRequest, parseBody } from "./NeotmsResult.js";
 import { clientInet, type WriteContext } from "./NeotmsWrite.js";
 import {
+  PresenceSchema,
   CodeCreateSchema,
   CodeUpdateSchema,
   CustomerContactSchema,
@@ -275,6 +276,7 @@ import {
 } from "./imcsheet/NeotmsImcSheet.js";
 import { ImcDashHistoryPostSchema, listImcDashHistory, patchImcDashFormat, postImcDashHistory, readImcDashboard } from "./imcsheet/NeotmsImcDashboard.js";
 import { listMiceDashHistory, patchMiceDashFormat, postMiceDashHistory, readMiceDashboard } from "./imcsheet/NeotmsMiceDashboard.js";
+import { beatPresence } from "./presence/NeotmsPresence.js";
 import { listSalesDailyHistory, patchSalesDailyFormat, postSalesDailyHistory, readSalesDaily } from "./imcsheet/NeotmsSalesDaily.js";
 import {
   answerKakaoHandovers,
@@ -1178,6 +1180,11 @@ const handlePostImcDashHistory: RRHandler = async (request) => {
 };
 const handleListImcDashHistory: RRHandler = async (request) => listImcDashHistory(callerOf(request), request);
 // 대시보드(MICE) (팀장님 2026-12-14, db/043). 모든 MICE 프로젝트 한 장 — 고치기는 MICE 사람·관리자 (매니저가 본다).
+// 다른 사람이 고른 칸 표시 (팀장님 2026-12-24). 시트별 보기 권한은 beatPresence 가 본다.
+const handlePresence: RRHandler = async (request) => {
+  const parsed = parseBody(PresenceSchema, request.body);
+  return parsed.ok ? beatPresence(callerOf(request), parsed.value) : parsed.response;
+};
 const MICE_DASHBOARD = "/api/v0/mice-dashboard";
 const handleReadMiceDashboard: RRHandler = async (request) => readMiceDashboard(callerOf(request), request);
 const handlePatchMiceDashFormat: RRHandler = async (request) => {
@@ -2123,6 +2130,7 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   // is what makes reading a colleague's credential unexpressible rather than merely refused.
   // 메뉴 숫자 배지 (팀장님 2026-12-10). anyStaff - 첫 번째 사람 자원, 세는 것은 모두 부르는 사람 본인 것.
   { path: "/api/v0/me/badges", method: "GET", handler: handleGetBadges, anyStaff: true },
+  { path: "/api/v0/presence", method: "POST", handler: handlePresence, anyStaff: true },
   { path: "/api/v0/me/mail-signature", method: "GET", handler: handleGetMailSignature, anyStaff: true },
   { path: "/api/v0/me/mail-signature", method: "PATCH", handler: handleSetMailSignatureNameEng, anyStaff: true },
   /*

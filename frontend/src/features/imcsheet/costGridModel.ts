@@ -22,7 +22,7 @@ import type { JobSubtask } from '../../apis/neotms.types'
 import type { PmStyle } from '../../apis/pmsheet.types'
 import { splitInclusive, vatOf } from '../jobs/vat'
 import { rowSupply, splitMiceRows } from '../mice/miceCalc'
-import { afterCents, isBlankSpend, type SpendRow } from './imcSheetCalc'
+import { isBlankSpend, miceAfterCents, type SpendRow } from './imcSheetCalc'
 import { applyFreeValuesAndFormulas, labelRowCells, makeEmpty, money, spendFmtRow, type ColId, type GridCellModel, type GridRowModel } from './imcGridModel'
 import { contactNameText, contactPhoneText, dotDate, miceJobTotals, miceManagerText, periodText } from './miceGridModel'
 
@@ -236,7 +236,7 @@ const spendItems = (rows: readonly SpendRow[]): SpendItem[] =>
       vendor: (r.ext?.vendor ?? '').trim(),
       pay: (r.ext?.pay ?? '').trim(),
       day: r.iso ?? r.day,
-      cost: afterCents(r) ?? 0n,
+      cost: miceAfterCents(r) ?? 0n,
     }))
 
 /** 같은 업체는 한 번, 다르면 줄바꿈 (팀장님 2026-12-10). */

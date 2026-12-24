@@ -1591,3 +1591,6 @@ export type WorkspaceCellWrite = v.InferOutput<typeof WorkspaceCellSchema>;
 export type WorkspaceLayoutInput = v.InferOutput<typeof WorkspaceLayoutSchema>;
 export type WorkspaceStyleInput = v.InferOutput<typeof WorkspaceStyleApplySchema>;
 export type HiworksCredentialSave = v.InferOutput<typeof HiworksCredentialSaveSchema>;
+
+/** 다른 사람이 고른 칸 표시 (팀장님 2026-12-24). */
+export const PresenceSchema = v.object({ sheet: v.pipe(v.string(), v.maxLength(120)), cell: v.nullable(v.pipe(v.string(), v.maxLength(200))) });

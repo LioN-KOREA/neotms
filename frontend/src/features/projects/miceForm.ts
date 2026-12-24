@@ -4,6 +4,8 @@
 
 /** 'MICE 역할' = 사용자 관리의 역할 이름이 'MICE' 인 사람 (팀장님 2026-12-10). */
 export const MICE_ROLE_NAME = 'MICE'
+/** 'IMC 역할' = 역할 이름이 'IMC' 인 사람 (팀장님 2026-12-24 — 영업담당). */
+export const IMC_ROLE_NAME = 'IMC'
 
 export function isMiceRole(roleName: string | null | undefined): boolean {
   return (roleName ?? '').trim() === MICE_ROLE_NAME

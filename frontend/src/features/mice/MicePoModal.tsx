@@ -34,7 +34,7 @@ import { useCopyMark } from '@/shared/ui/useCopyMark'
 import { isMultiCellPaste } from '@/features/imc/subtaskGrid'
 import { PoJobPicker } from '@/features/purchaseorders/PoPickers'
 import { PoKindToggle, type PoKind } from '@/features/imc/ImcPoModal'
-import { centsToText, deductFromText, DEDUCT_KINDS, visibleSubtasks, type DeductKind } from '@/features/imc/imc'
+import { centsToText, deductFromText, MICE_DEDUCT_KINDS, visibleSubtasks, type DeductKind } from '@/features/imc/imc'
 import {
   blankMiceLine,
   checkMiceLines,
@@ -54,7 +54,7 @@ const START_ROWS = 8
 const COLS = ['대분류', '소분류', '지출일자', '협력업체', '지출내역', '지출금액(부가세 포함)', '공제방식', '공제 후 금액', '결제방식', '지출자명'] as const
 /** 칠 수 있는 열 (공제 후 금액은 자동). */
 const EDIT_COLS = [0, 1, 2, 3, 4, 5, 6, 8, 9]
-const DEDUCT_BG: Record<DeductKind, string> = { vat: '#FFC8AA', wht: '#FFE5A0', none: '#E8EAED' }
+const DEDUCT_BG: Record<DeductKind, string> = { vat: '#FFC8AA', wht: '#FFE5A0', etc: '#D9D2E9', none: '#E8EAED' }
 const CUSTOM = '__custom'
 /** 합계 줄의 '합계' 칸이 덮는 열 수 (A~E) · 끝의 빈 칸 수 (I·J). */
 const SUM_LABEL_COLS = 5
@@ -181,7 +181,7 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
   const cellText = (r: number, c: number): string => {
     const l = lines[r]
     if (!l) return ''
-    return [l.major, l.minor, l.day, l.vendor, l.memo, amountText(l.amount), DEDUCT_KINDS.find((d) => d.value === l.kind)?.label ?? '', '', l.pay, l.spender][c] ?? ''
+    return [l.major, l.minor, l.day, l.vendor, l.memo, amountText(l.amount), MICE_DEDUCT_KINDS.find((d) => d.value === l.kind)?.label ?? '', '', l.pay, l.spender][c] ?? ''
   }
   const applyPaste = (r: number, c: number, raw: string) => {
     const data = parseClipboard(raw)
@@ -641,14 +641,14 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
                       </td>
                       <td className={copy.isCopied(r, 6) ? sub.copied : undefined}>
                         <select {...cellProps(r, 6)} className={sub.cell} value={l.kind} style={{ background: DEDUCT_BG[l.kind] }} onChange={(e) => patch(r, { kind: e.target.value as DeductKind })}>
-                          {DEDUCT_KINDS.map((d) => (
+                          {MICE_DEDUCT_KINDS.map((d) => (
                             <option key={d.value} value={d.value}>
                               {d.label}
                             </option>
                           ))}
                         </select>
                       </td>
-                      <td className={sub.calc} data-fx-pos={`${String(r)}:7`} title={c && l.kind === 'wht' ? `소득세 ${view(c.incomeTax)} + 지방소득세 ${view(c.localTax)}` : undefined}>
+                      <td className={sub.calc} data-fx-pos={`${String(r)}:7`} title={c && (l.kind === 'wht' || l.kind === 'etc') ? `소득세 ${view(c.incomeTax)} + 지방소득세 ${view(c.localTax)} · 실지급액 ${view(c.amount - c.tax)}` : undefined}>
                         {c ? view(c.after) : ''}
                       </td>
                       <td
@@ -730,7 +730,7 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
             {(
               [
                 ['공제 후 합계', totals.after, 'PO 비용(마진 계산)으로 잡히는 금액'],
-                ['세액 합계', totals.tax, '부가세 공제는 지출 − 지출÷1.1(원 미만 반올림), 3.3% 는 소득세 3%·지방소득세 0.3% 각각 10원 미만 절사'],
+                ['세액 합계', totals.tax, '부가세 공제는 지출 − 지출÷1.1(원 미만 반올림), 3.3% 는 소득세 3%·지방소득세 0.3%, 8.8% 는 8%·0.8% (10원 미만 절사, 8.8% 는 125,000원 이하 면제). 3.3%·8.8% 의 공제 후 금액은 지출금액 그대로'],
                 ['공제 전 합계', totals.before, '지출금액(부가세 포함) 합계'],
               ] as const
             ).map(([label, v, hint]) => (
