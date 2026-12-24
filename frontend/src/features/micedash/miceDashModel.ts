@@ -21,7 +21,7 @@ export const MICE_COLS = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K',
 const BASE_SET = new Set<string>(MICE_COLS)
 export const isMiceBaseCol = (c: string) => BASE_SET.has(c)
 export const MICE_WIDTH: Record<string, number> = {
-  A: 48, B: 80, C: 70, D: 160, E: 240, F: 110, G: 92, H: 92, I: 160, J: 80, K: 80, L: 120,
+  A: 48, B: 110, C: 70, D: 160, E: 240, F: 110, G: 92, H: 92, I: 160, J: 80, K: 80, L: 120,
   M: 110, N: 120, O: 120, P: 170, Q: 200, R: 100, S: 100, T: 100, U: 100, V: 160, W: 110,
 }
 /** 구분 드롭다운 (팀장님 2026-12-14). */
