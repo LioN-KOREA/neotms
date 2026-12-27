@@ -16,11 +16,11 @@ import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import * as v from "valibot";
 import { param, pgExecute, pgQuery, readBool, readId, readText, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
-import { NEOTMS_PERMISSION_ERROR_REPORT_READ, NEOTMS_USER_ATTRIBUTE_SUPERUSER } from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
+import { NEOTMS_PERMISSION_ERROR_REPORT_READ, NEOTMS_USER_ATTRIBUTE_SUPERUSER } from "../../auth/NeotmsAuthorities.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
-import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
+import { NeotmsEnv } from "../../env/NeotmsEnv.js";
 
 const MAX_SHOT_BYTES = 8 * 1024 * 1024;
 const MAX_LOG = 30;

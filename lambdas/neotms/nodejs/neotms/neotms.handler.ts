@@ -31,7 +31,7 @@ import {
   requireNeotmsAccess,
   type LpxIdentity,
   type NeotmsCaller,
-} from "../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+} from "../auth/NeotmsAuthGuard.js";
 import {
   NEOTMS_PERMISSION_CUSTOMER_CREATE,
   NEOTMS_PERMISSION_CUSTOMER_DELETE,
@@ -77,9 +77,9 @@ import {
   NEOTMS_PERMISSION_TRANSLATOR_READ,
   NEOTMS_PERMISSION_TRANSLATOR_UPDATE,
   type NeotmsPermission,
-} from "../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
-import { completeLogin, endSession, refreshSession, startLogin } from "../../../common/layers/nodejs/auth/NeotmsSessionManager.js";
-import { NEOTMS_ALLOWED_ORIGINS } from "../../../common/layers/nodejs/env/NeotmsEnv.js";
+} from "../auth/NeotmsAuthorities.js";
+import { completeLogin, endSession, refreshSession, startLogin } from "../auth/NeotmsSessionManager.js";
+import { NEOTMS_ALLOWED_ORIGINS } from "../env/NeotmsEnv.js";
 import type { RRHandler, RequestData, ResponseData } from "../../../common/layers/nodejs/reqres/RequestResponse.js";
 import {
   CORS_HEADERS_REJECTED,

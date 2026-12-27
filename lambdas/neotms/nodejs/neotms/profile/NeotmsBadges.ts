@@ -19,8 +19,8 @@
 // Under 계정 전환 the caller IS the person being viewed as, which is what the badges should show.
 
 import { param, pgQuery, readInt, type SqlOps } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
-import { NEOTMS_PERMISSION_BILLING_REQUEST_READ, NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS } from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
+import { NEOTMS_PERMISSION_BILLING_REQUEST_READ, NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS } from "../../auth/NeotmsAuthorities.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { ok, runDb } from "../NeotmsResult.js";
 import { mayReadErrorReports, OpenErrorReportCountOps } from "../errorreport/NeotmsErrorReport.js";

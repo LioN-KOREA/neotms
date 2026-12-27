@@ -21,8 +21,8 @@ import {
   type SqlOps,
   type SqlRow,
 } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
-import { NEOTMS_PERMISSION_PREPAYMENT_WRITE } from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
+import { NEOTMS_PERMISSION_PREPAYMENT_WRITE } from "../../auth/NeotmsAuthorities.js";
 import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { codeExpression, type CodeMint } from "../NeotmsCodes.js";
 import { badRequest, created, notFound, ok, runDb } from "../NeotmsResult.js";

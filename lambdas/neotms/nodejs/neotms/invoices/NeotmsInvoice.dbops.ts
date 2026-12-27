@@ -46,7 +46,7 @@ import {
   type SqlOps,
   type SqlRow,
 } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { INVOICE_TRAN_CODE, codeExpression } from "../NeotmsCodes.js";
 import {
   EMPTY_CLAUSE,

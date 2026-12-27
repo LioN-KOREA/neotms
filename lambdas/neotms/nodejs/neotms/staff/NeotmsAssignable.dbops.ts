@@ -39,7 +39,7 @@ import {
   NEOTMS_USER_ATTRIBUTE_MICE,
   NEOTMS_USER_ATTRIBUTE_PM,
   NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
-} from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
+} from "../../auth/NeotmsAuthorities.js";
 
 /** One person a project may be assigned to. The whole shape - see the module header. */
 export type AssignableStaff = {

@@ -14,7 +14,7 @@
 // person then presses Send again, which is the correct recovery and the only one available.
 
 import { SendMessageCommand, SQSClient } from "@aws-sdk/client-sqs";
-import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
+import { NeotmsEnv } from "../../env/NeotmsEnv.js";
 import { MAIL_JOB_VERSION, type MailJob } from "./NeotmsMailJob.js";
 
 let client: SQSClient | null = null;

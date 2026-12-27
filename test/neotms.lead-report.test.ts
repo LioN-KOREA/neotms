@@ -1,5 +1,5 @@
 // 리포트를 MICE 팀장 이상에게 (팀장님 2026-12-24).
-import { withLeadReport } from "../lambdas/common/layers/nodejs/auth/NeotmsAuthorities";
+import { withLeadReport } from "../lambdas/neotms/nodejs/auth/NeotmsAuthorities";
 
 const R = "NEOTMS_PERMISSION_REPORT_READ";
 const has = (roleCode: string | null, position: string | null) => withLeadReport({ roleCode, position }, new Set<string>()).has(R);

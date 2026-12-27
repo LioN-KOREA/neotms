@@ -44,7 +44,7 @@ import {
   toQuotes,
 } from "../lambdas/neotms/nodejs/neotms/fx/NeotmsFxFetcher.js";
 import { JOB_KRW, JOB_KRW_JOIN, PO_KRW, PO_KRW_JOIN } from "../lambdas/neotms/nodejs/neotms/NeotmsMoney.js";
-import type { NeotmsCaller } from "../lambdas/common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { NeotmsCaller } from "../lambdas/neotms/nodejs/auth/NeotmsAuthGuard.js";
 
 /** Whitespace collapsed, so an assertion is about the SQL and not about its indentation. */
 const flat = (sql: string) => sql.replace(/\s+/g, " ").trim();

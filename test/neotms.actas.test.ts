@@ -4,7 +4,7 @@ import { join } from "node:path";
 // 토큰 검증기(jose, ESM)는 이 시험과 상관없어 가짜로 둔다.
 jest.mock("../lambdas/neotms/nodejs/auth/NeotmsTokenVerifier", () => ({ verifyAccessToken: jest.fn(), _resetTokenVerifier: jest.fn() }));
 
-import { ACT_AS_HEADER, actAsTarget, mayActAs, resolveActAs, type NeotmsCaller } from "../lambdas/common/layers/nodejs/auth/NeotmsAuthGuard";
+import { ACT_AS_HEADER, actAsTarget, mayActAs, resolveActAs, type NeotmsCaller } from "../lambdas/neotms/nodejs/auth/NeotmsAuthGuard";
 
 const src = (rel: string) => readFileSync(join(__dirname, "../lambdas/neotms/nodejs", rel), "utf8");
 const caller = (roleCode: string | null, attrs: string[] = [], isSuperuser = false): NeotmsCaller => ({

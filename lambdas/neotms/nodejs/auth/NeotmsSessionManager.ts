@@ -30,14 +30,14 @@ import { createHash, randomBytes } from "node:crypto";
 import * as client from "openid-client";
 import * as v from "valibot";
 import { NeotmsEnv, isAuthConfigComplete } from "../env/NeotmsEnv.js";
-import type { RequestData, ResponseData, RRSetCookie } from "../reqres/RequestResponse.js";
+import type { RequestData, ResponseData, RRSetCookie } from "../../../common/layers/nodejs/reqres/RequestResponse.js";
 import {
   dynamoDBDelete,
   dynamoDBGet,
   dynamoDBPut,
   dynamoDBUpdate,
   isConditionalCheckFailure,
-} from "../utils/DynamoDBUtils.js";
+} from "../../../common/layers/nodejs/utils/DynamoDBUtils.js";
 import { lookupAccount, mayOpenNeotms } from "./NeotmsAuthGuard.js";
 import { verifyAccessToken } from "./NeotmsTokenVerifier.js";
 import {

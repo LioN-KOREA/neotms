@@ -36,11 +36,11 @@ import {
   resolveRegistration,
   type LpxIdentity,
   type NeotmsCaller,
-} from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+} from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { ok, runDb } from "../NeotmsResult.js";
 import { MenuTreeOps, type MenuNode } from "./NeotmsProfile.dbops.js";
-import { NEOTMS_PERMISSIONS } from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
+import { NEOTMS_PERMISSIONS } from "../../auth/NeotmsAuthorities.js";
 
 /**
  * One menu as the console needs it: where it sits in the tree.

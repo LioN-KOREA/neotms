@@ -39,7 +39,7 @@ import { HANDOVER_FORMATS, HANDOVER_LAYOUTS } from "./handover/NeotmsHandoverMai
 import {
   NEOTMS_PERMISSIONS,
   NEOTMS_USER_ATTRIBUTES,
-} from "../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
+} from "../auth/NeotmsAuthorities.js";
 
 /* -------------------------------------------------------------------------- */
 /* Primitives                                                                 */

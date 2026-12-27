@@ -34,7 +34,7 @@ import {
   type HiworksDocumentApproverUser,
 } from "./HiworksClient.js";
 import { pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import { PoGetOps, type PurchaseOrderRow } from "../purchase-orders/NeotmsPurchaseOrder.dbops.js";

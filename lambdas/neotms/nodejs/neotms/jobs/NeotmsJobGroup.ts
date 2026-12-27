@@ -9,7 +9,7 @@
 // 사용자가 코드를 직접 지어 넣을 수는 없다. 주는 코드는 "같은 프로젝트에 이미 있는 그룹" 이어야 한다.
 
 import { pgExecute, pgQuery, pgTransaction, param, readText, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import { ProjectVisibleOps } from "../projects/NeotmsProject.dbops.js";

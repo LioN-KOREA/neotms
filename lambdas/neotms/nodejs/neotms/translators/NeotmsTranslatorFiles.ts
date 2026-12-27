@@ -30,7 +30,7 @@ import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 import { dynamoDBGet } from "../../../../common/layers/nodejs/utils/DynamoDBUtils.js";
-import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
+import { NeotmsEnv } from "../../env/NeotmsEnv.js";
 import {
   param,
   pgExecute,
@@ -43,7 +43,7 @@ import {
 } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import { headS3Object } from "../../../../common/layers/nodejs/utils/NeotmsS3Objects.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
-import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { AttachmentGetOps } from "../attachments/NeotmsAttachment.dbops.js";
 import {
   MAX_TRANSLATOR_FILES,

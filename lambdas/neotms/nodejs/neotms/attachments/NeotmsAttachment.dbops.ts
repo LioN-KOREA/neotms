@@ -29,7 +29,7 @@
 // timestamp, not at it - so a row that has outlived its welcome is refused before it is swept.
 
 import type { AttributeValue } from "@aws-sdk/client-dynamodb";
-import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
+import { NeotmsEnv } from "../../env/NeotmsEnv.js";
 import {
   objToDynamoDBItem,
   type DeleteOps,

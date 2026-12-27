@@ -54,7 +54,7 @@
 
 import { Pool, types, type PoolClient } from "pg";
 import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
-import { NeotmsEnv } from "../env/NeotmsEnv.js";
+import { NeotmsEnv } from "../../../../neotms/nodejs/env/NeotmsEnv.js";
 
 /* -------------------------------------------------------------------------- */
 /* Descriptors                                                                */

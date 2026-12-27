@@ -28,8 +28,8 @@
 
 import { pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import { dynamoDBGet } from "../../../../common/layers/nodejs/utils/DynamoDBUtils.js";
-import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
-import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import { NeotmsEnv } from "../../env/NeotmsEnv.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { PoRequestMailSend } from "../neotms.schemas.js";

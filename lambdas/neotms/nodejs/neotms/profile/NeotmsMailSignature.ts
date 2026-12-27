@@ -8,7 +8,7 @@
 // staffId; there is no way to name somebody else.
 
 import { param, pgQuery, readText, type SqlOps } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { notFound, ok, runDb } from "../NeotmsResult.js";
 

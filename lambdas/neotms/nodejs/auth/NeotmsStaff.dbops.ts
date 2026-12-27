@@ -17,7 +17,7 @@
 // themselves any role. That is the defect being closed, and it is closed by there being no code
 // path anywhere in NEOTMS that accepts either value from a caller.
 
-import { param, readBool, readId, readText, type SqlOps, type SqlRow } from "../utils/PostgresUtils.js";
+import { param, readBool, readId, readText, type SqlOps, type SqlRow } from "../../../common/layers/nodejs/utils/PostgresUtils.js";
 
 /**
  * What one role may do: the permission names it has been granted.

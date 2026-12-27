@@ -16,14 +16,14 @@
  *
  * Pure apart from `pmSheetAccess`'s one lookup, so the rules are testable without a database.
  */
-import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import {
   NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET,
   NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET,
   NEOTMS_PERMISSION_WORKSPACE_PM_SHEET,
   NEOTMS_PERMISSION_WORKSPACE_SALES_SHEET,
   NEOTMS_USER_ATTRIBUTE_SUPERUSER,
-} from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
+} from "../../auth/NeotmsAuthorities.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { param, pgQuery, readBool, readText, type SqlOps } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 

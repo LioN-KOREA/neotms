@@ -24,8 +24,8 @@
 // do, not that the token presented is genuine for this client. Step 1 is never skipped.
 
 import { NeotmsEnv, isAuthConfigComplete } from "../env/NeotmsEnv.js";
-import type { ResponseData } from "../reqres/RequestResponse.js";
-import { exceptionToErrorResponse, pgQuery } from "../utils/PostgresUtils.js";
+import type { ResponseData } from "../../../common/layers/nodejs/reqres/RequestResponse.js";
+import { exceptionToErrorResponse, pgQuery } from "../../../common/layers/nodejs/utils/PostgresUtils.js";
 import { _resetTokenVerifier, verifyAccessToken } from "./NeotmsTokenVerifier.js";
 import {
   RolePermissionsOps,

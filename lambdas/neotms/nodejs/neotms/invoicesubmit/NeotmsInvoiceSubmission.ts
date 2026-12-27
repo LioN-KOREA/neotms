@@ -20,15 +20,15 @@ import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import * as v from "valibot";
 import { param, pgExecute, pgQuery, pgTransaction, readBool, readId, readMoney, readText, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import { openS3ObjectStream } from "../../../../common/layers/nodejs/utils/NeotmsS3Objects.js";
-import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
-import { NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT } from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
+import { NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT } from "../../auth/NeotmsAuthorities.js";
 import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import { DateSchema } from "../neotms.schemas.js";
 import { hiworksLogin, hiworksSendEmail, type HiworksAttachmentSource } from "../hiworks/HiworksClient.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import { mayProcessBilling } from "../projects/NeotmsBillingRequest.js";
-import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
+import { NeotmsEnv } from "../../env/NeotmsEnv.js";
 
 export const SUBMISSION_STATES = ["작성중", "제출", "지급완료", "일부지급", "지급보류"] as const;
 const FINANCE_STATES = ["제출", "지급완료", "일부지급", "지급보류"];

@@ -29,7 +29,7 @@ import {
   type GetOps,
   type PutOps,
   type UpdateOps,
-} from "../utils/DynamoDBUtils.js";
+} from "../../../common/layers/nodejs/utils/DynamoDBUtils.js";
 
 export type NeotmsSession = {
   sub: string;

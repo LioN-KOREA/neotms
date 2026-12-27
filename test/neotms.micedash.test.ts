@@ -2,7 +2,7 @@
 import { buildMiceGrid, contractCents, MICE_KINDS, monthDay, normalizeMiceCols } from "../frontend/src/features/micedash/miceDashModel";
 import type { MiceDashProject } from "../frontend/src/apis/miceDashboard.types";
 import { mayEditMiceDash, MICE_DASH_DOC } from "../lambdas/neotms/nodejs/neotms/imcsheet/NeotmsMiceDashboard";
-import { NEOTMS_PERMISSIONS, NEOTMS_PERMISSION_DASHBOARD_MICE_READ } from "../lambdas/common/layers/nodejs/auth/NeotmsAuthorities";
+import { NEOTMS_PERMISSIONS, NEOTMS_PERMISSION_DASHBOARD_MICE_READ } from "../lambdas/neotms/nodejs/auth/NeotmsAuthorities";
 import { readFileSync } from "node:fs";
 
 const proj = (id: string, extra: Partial<MiceDashProject> = {}): MiceDashProject => ({

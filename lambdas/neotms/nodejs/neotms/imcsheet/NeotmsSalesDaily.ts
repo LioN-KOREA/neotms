@@ -11,7 +11,7 @@
 // 업체명 자동완성용으로 지우지 않은 고객사 이름·id 를 함께 준다.
 
 import { pgQuery, readId, readText, type SqlOps } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, ok, runDb } from "../NeotmsResult.js";
 import { isSheetAdmin, pmSheetAccess } from "../pmsheet/NeotmsSheetAccess.js";

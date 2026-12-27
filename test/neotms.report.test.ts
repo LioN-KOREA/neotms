@@ -50,7 +50,7 @@ import {
   ReportQuerySchema,
   type ReportQuery,
 } from "../lambdas/neotms/nodejs/neotms/neotms.schemas.js";
-import type { NeotmsCaller } from "../lambdas/common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { NeotmsCaller } from "../lambdas/neotms/nodejs/auth/NeotmsAuthGuard.js";
 
 /** A caller restricted to their own rows - the case every scope assertion below is about. */
 const scopedCaller: NeotmsCaller = {
