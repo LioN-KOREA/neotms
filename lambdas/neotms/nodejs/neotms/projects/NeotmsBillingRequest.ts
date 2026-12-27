@@ -27,7 +27,7 @@ import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
 import { DateSchema, MoneySchema } from "../neotms.schemas.js";
 import { hiworksLogin, hiworksSendEmail, type HiworksAttachmentSource } from "../hiworks/HiworksClient.js";
-import { openS3ObjectStream } from "../../../../common/layers/nodejs/utils/NeotmsS3Objects.js";
+import { openS3ObjectStream } from "../../../../common/layers/nodejs/utils/S3Objects.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import { NeotmsEnv } from "../../env/NeotmsEnv.js";
 

@@ -37,7 +37,7 @@ import { hiworksLogin } from "../hiworks/HiworksClient.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import { AttachmentGetOps } from "../attachments/NeotmsAttachment.dbops.js";
 import { PoGetOps, type PurchaseOrderRow } from "./NeotmsPurchaseOrder.dbops.js";
-import { headS3Object } from "../../../../common/layers/nodejs/utils/NeotmsS3Objects.js";
+import { headS3Object } from "../../../../common/layers/nodejs/utils/S3Objects.js";
 import { enqueueMailJob, isMailQueueConfigured } from "../mailsend/NeotmsMailQueue.js";
 import type { MailJobAttachment } from "../mailsend/NeotmsMailJob.js";
 

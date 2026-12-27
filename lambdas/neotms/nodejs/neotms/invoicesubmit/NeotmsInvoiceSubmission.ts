@@ -19,7 +19,7 @@ import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import * as v from "valibot";
 import { param, pgExecute, pgQuery, pgTransaction, readBool, readId, readMoney, readText, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import { openS3ObjectStream } from "../../../../common/layers/nodejs/utils/NeotmsS3Objects.js";
+import { openS3ObjectStream } from "../../../../common/layers/nodejs/utils/S3Objects.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT } from "../../auth/NeotmsAuthorities.js";
 import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";

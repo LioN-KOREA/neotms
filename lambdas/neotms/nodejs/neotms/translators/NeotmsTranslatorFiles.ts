@@ -41,7 +41,7 @@ import {
   type SqlOps,
   type SqlRow,
 } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import { headS3Object } from "../../../../common/layers/nodejs/utils/NeotmsS3Objects.js";
+import { headS3Object } from "../../../../common/layers/nodejs/utils/S3Objects.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { AttachmentGetOps } from "../attachments/NeotmsAttachment.dbops.js";
