@@ -23,6 +23,7 @@
 // second answer that could disagree with the first if the object were replaced in between.
 
 import {
+  CopyObjectCommand,
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
@@ -60,7 +61,7 @@ export interface S3ObjectStream {
  * deletes each object after processing it, so a replayed or duplicated message finds nothing. That
  * reads as "this mail was already handled", and the caller reports it rather than crashing.
  */
-export async function openS3ObjectStream(
+export async function getS3ObjectAsStream(
   bucket: string,
   key: string,
 ): Promise<S3ObjectStream | null> {
@@ -81,6 +82,57 @@ export async function openS3ObjectStream(
     throw error;
   }
 }
+
+/**
+ * Copy an object to a new key and delete the original.
+ *
+ * S3 has no native move. The copy is confirmed before the delete, so a failure leaves the
+ * original intact rather than losing the object.
+ *
+ * LDS should rarely need this — object keys are immutable there, and re-issuing a document
+ * writes a new key rather than moving the old one.
+ */
+export async function moveS3Object(sourceKey: string, destinationKey: string, bucketName : string): Promise<void> {
+  await getClient().send(
+    new CopyObjectCommand({
+      Bucket: bucketName,
+      // CopySource is "<bucket>/<key>" and must be URI-encoded, or any key containing a space or
+      // a Hangul character fails — which is most of this dataset.
+      CopySource: encodeURI(`${bucketName}/${sourceKey}`),
+      Key: destinationKey,
+    }),
+  );
+  await getClient().send(new DeleteObjectCommand({ Bucket: bucketName, Key: sourceKey }));
+}
+
+export async function getS3ObjectAsText(key: string, bucketName : string): Promise<string> {
+  try {
+    const response = await getClient().send(
+      new GetObjectCommand({ Bucket: bucketName, Key: key }),
+    );
+    if (!response.Body) return "";
+    return await response.Body.transformToString("utf-8");
+  } catch (error: any) {
+    if (error?.name === "NoSuchKey") return "";
+    throw error;
+  }
+}
+
+export async function getS3ObjectAsFile(key: string, bucketName : string): Promise<File | null> {
+  try {
+    const response = await getClient().send(
+      new GetObjectCommand({ Bucket: bucketName, Key: key }),
+    );
+    if (!response.Body) return null;
+    const bytes = await response.Body.transformToByteArray();
+    const type = response.ContentType ?? "application/octet-stream";
+    return new File([bytes], key, { type });
+  } catch (error: any) {
+    if (error?.name === "NoSuchKey") return null;
+    throw error;
+  }
+}
+
 
 /**
  * An object's size and type, without fetching it.

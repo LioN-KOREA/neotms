@@ -42,7 +42,7 @@ import {
 } from "./HiworksClient.js";
 import { NeotmsEnv } from "../../env/NeotmsEnv.js";
 import { dynamoDBDelete, dynamoDBGet } from "../../../../common/layers/nodejs/utils/DynamoDBUtils.js";
-import { deleteS3Object, headS3Object, openS3ObjectStream } from "../../../../common/layers/nodejs/utils/S3Objects.js";
+import { deleteS3Object, headS3Object, getS3ObjectAsStream } from "../../../../common/layers/nodejs/utils/S3Utils.js";
 import {
   AttachmentDeleteOps,
   AttachmentGetOps,
@@ -180,7 +180,7 @@ function attachmentSource(attachment: DocumentAttachment): HiworksAttachmentSour
     contentType: attachment.contentType,
     size: attachment.size,
     open: async () => {
-      const object = await openS3ObjectStream(
+      const object = await getS3ObjectAsStream(
         NeotmsEnv.NEOTMS_ATTACHMENT_BUCKET_NAME,
         attachment.objectKey,
       );

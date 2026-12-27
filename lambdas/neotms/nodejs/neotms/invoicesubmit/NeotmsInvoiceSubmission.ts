@@ -19,7 +19,7 @@ import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import * as v from "valibot";
 import { param, pgExecute, pgQuery, pgTransaction, readBool, readId, readMoney, readText, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import { openS3ObjectStream } from "../../../../common/layers/nodejs/utils/S3Objects.js";
+import { getS3ObjectAsStream } from "../../../../common/layers/nodejs/utils/S3Utils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT } from "../../auth/NeotmsAuthorities.js";
 import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
@@ -521,7 +521,7 @@ async function sendInvoiceMail(
   const html = input.mailHtml?.trim() ? input.mailHtml : fallback.html;
   const files: HiworksAttachmentSource[] = [];
   if (bucket && fileKey) {
-    const head = await openS3ObjectStream(bucket, fileKey.key);
+    const head = await getS3ObjectAsStream(bucket, fileKey.key);
     if (head) {
       // 크기를 알려고 연 몸통은 닫고, 실제 첨부 때 다시 연다 (HiworksAttachmentSource.open 은 늦게 연다).
       head.body.destroy();
@@ -530,7 +530,7 @@ async function sendInvoiceMail(
         contentType: head.contentType,
         size: head.size,
         open: async () => {
-          const again = await openS3ObjectStream(bucket, fileKey.key);
+          const again = await getS3ObjectAsStream(bucket, fileKey.key);
           if (!again) throw new Error("invoice file vanished");
           return again.body;
         },

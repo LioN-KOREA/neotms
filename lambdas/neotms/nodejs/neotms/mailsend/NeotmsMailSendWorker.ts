@@ -36,7 +36,7 @@
 import { pgExecute } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import { dynamoDBDelete } from "../../../../common/layers/nodejs/utils/DynamoDBUtils.js";
 import { NeotmsEnv } from "../../env/NeotmsEnv.js";
-import { deleteS3Object, openS3ObjectStream } from "../../../../common/layers/nodejs/utils/S3Objects.js";
+import { deleteS3Object, getS3ObjectAsStream } from "../../../../common/layers/nodejs/utils/S3Utils.js";
 import {
   hiworksSendEmail,
   type HiworksAttachmentSource,
@@ -175,7 +175,7 @@ function attachmentSource(attachment: MailJobAttachment): HiworksAttachmentSourc
     contentType: attachment.contentType,
     size: attachment.size,
     open: async () => {
-      const object = await openS3ObjectStream(
+      const object = await getS3ObjectAsStream(
         NeotmsEnv.NEOTMS_ATTACHMENT_BUCKET_NAME,
         attachment.objectKey,
       );

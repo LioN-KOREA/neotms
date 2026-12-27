@@ -27,7 +27,7 @@ import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
 import { DateSchema, MoneySchema } from "../neotms.schemas.js";
 import { hiworksLogin, hiworksSendEmail, type HiworksAttachmentSource } from "../hiworks/HiworksClient.js";
-import { openS3ObjectStream } from "../../../../common/layers/nodejs/utils/S3Objects.js";
+import { getS3ObjectAsStream } from "../../../../common/layers/nodejs/utils/S3Utils.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import { NeotmsEnv } from "../../env/NeotmsEnv.js";
 
@@ -338,7 +338,7 @@ async function mailAttachments(projectId: string, files: readonly { key: string;
   const out: HiworksAttachmentSource[] = [];
   if (!bucket) return out;
   for (const f of ownMailFiles(projectId, files)) {
-    const head = await openS3ObjectStream(bucket, f.key);
+    const head = await getS3ObjectAsStream(bucket, f.key);
     if (!head) continue;
     // 크기를 알려고 연 몸통은 닫고, 실제 첨부 때 다시 연다 (HiworksAttachmentSource.open 은 늦게 연다).
     head.body.destroy();
@@ -347,7 +347,7 @@ async function mailAttachments(projectId: string, files: readonly { key: string;
       contentType: head.contentType,
       size: head.size,
       open: async () => {
-        const again = await openS3ObjectStream(bucket, f.key);
+        const again = await getS3ObjectAsStream(bucket, f.key);
         if (!again) throw new Error("billing mail attachment vanished");
         return again.body;
       },
