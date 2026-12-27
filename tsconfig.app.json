@@ -25,6 +25,6 @@
     "moduleResolution": "bundler",
     "noEmit": true
   },
-  "include": ["infra/**/*.ts", "lambdas/neotms/**/*.ts", "test/**/*.ts"],
-  "exclude": ["node_modules", "cdk.out", "sample-backend-app", "lambdas/common"]
+  "include": ["infra/**/*.ts", "lambdas/**/*.ts", "test/**/*.ts"],
+  "exclude": ["node_modules", "cdk.out"]
 }
