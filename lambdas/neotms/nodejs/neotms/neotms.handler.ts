@@ -276,7 +276,7 @@ import {
 } from "./imcsheet/NeotmsImcSheet.js";
 import { ImcDashHistoryPostSchema, listImcDashHistory, patchImcDashFormat, postImcDashHistory, readImcDashboard } from "./imcsheet/NeotmsImcDashboard.js";
 import { listMiceDashHistory, patchMiceDashFormat, postMiceDashHistory, readMiceDashboard } from "./imcsheet/NeotmsMiceDashboard.js";
-import { beatPresence } from "./presence/NeotmsPresence.js";
+import { beatPresence } from "./presence/NeotmsPresenceManager.js";
 import { listSalesDailyHistory, patchSalesDailyFormat, postSalesDailyHistory, readSalesDaily } from "./imcsheet/NeotmsSalesDaily.js";
 import {
   answerKakaoHandovers,
