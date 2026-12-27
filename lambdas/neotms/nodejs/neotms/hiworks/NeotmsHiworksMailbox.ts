@@ -29,8 +29,8 @@
 
 import * as v from "valibot";
 import { hiworksLogin, getHiworksEmailItem, getHiworksEmailList, WRAP_ORIGINAL_EMAIL } from "./HiworksClient.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, ok, runDb } from "../NeotmsResult.js";
 import { resolveHiworksCredentials } from "./NeotmsHiworksManager.js";
 

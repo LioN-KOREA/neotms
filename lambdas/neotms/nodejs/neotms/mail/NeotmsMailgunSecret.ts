@@ -28,7 +28,7 @@
 // CloudFormation template, and cannot be rotated faster than a release.
 
 import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
-import { NeotmsEnv } from "../../env/NeotmsEnv.js";
+import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
 
 /** The two fields of the secret document. */
 export const MAILGUN_SECRET_FIELDS = { apiKey: "apiKey", domain: "domain" } as const;

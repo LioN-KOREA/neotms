@@ -33,13 +33,13 @@ import {
   readInt,
   readText,
   type SqlOps,
-} from "../../utils/PostgresUtils.js";
+} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import {
   NEOTMS_USER_ATTRIBUTE_IMC,
   NEOTMS_USER_ATTRIBUTE_MICE,
   NEOTMS_USER_ATTRIBUTE_PM,
   NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
-} from "../../auth/NeotmsAuthorities.js";
+} from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
 
 /** One person a project may be assigned to. The whole shape - see the module header. */
 export type AssignableStaff = {

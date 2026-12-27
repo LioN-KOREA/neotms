@@ -31,7 +31,7 @@
 import {
   toPositional,
   type SqlParameter,
-} from "../lambdas/neotms/nodejs/utils/PostgresUtils.js";
+} from "../lambdas/common/layers/nodejs/utils/PostgresUtils.js";
 import { JOB_SCOPE_COLUMNS } from "../lambdas/neotms/nodejs/neotms/jobs/NeotmsJob.dbops.js";
 import {
   JOB_KRW,
@@ -50,7 +50,7 @@ import {
   ReportQuerySchema,
   type ReportQuery,
 } from "../lambdas/neotms/nodejs/neotms/neotms.schemas.js";
-import type { NeotmsCaller } from "../lambdas/neotms/nodejs/auth/NeotmsAuthGuard.js";
+import type { NeotmsCaller } from "../lambdas/common/layers/nodejs/auth/NeotmsAuthGuard.js";
 
 /** A caller restricted to their own rows - the case every scope assertion below is about. */
 const scopedCaller: NeotmsCaller = {

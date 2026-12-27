@@ -14,9 +14,9 @@
 // `recordSearch` therefore answers 204 either way and logs the failure. That is the opposite of
 // how every other write in this codebase behaves, which is why it is argued rather than assumed.
 
-import { pgExecute, pgQuery, pgTransaction } from "../../utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
+import { pgExecute, pgQuery, pgTransaction } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { ok, runDb } from "../NeotmsResult.js";
 import type { RecentSearchForget, RecentSearchRecord } from "../neotms.schemas.js";
 import {

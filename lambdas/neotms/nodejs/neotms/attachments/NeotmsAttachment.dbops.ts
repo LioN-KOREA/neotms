@@ -29,13 +29,13 @@
 // timestamp, not at it - so a row that has outlived its welcome is refused before it is swept.
 
 import type { AttributeValue } from "@aws-sdk/client-dynamodb";
-import { NeotmsEnv } from "../../env/NeotmsEnv.js";
+import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
 import {
   objToDynamoDBItem,
   type DeleteOps,
   type GetOps,
   type PutOps,
-} from "../../utils/DynamoDBUtils.js";
+} from "../../../../common/layers/nodejs/utils/DynamoDBUtils.js";
 
 /**
  * How long an upload waits to be sent. ONE day, where this used to be 21.

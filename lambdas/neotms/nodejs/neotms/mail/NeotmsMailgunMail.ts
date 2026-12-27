@@ -11,7 +11,7 @@
 // shows the pattern for large files (S3 + a tokenised link), and a no-reply notification should not
 // carry files at all.
 
-import { NeotmsEnv } from "../../env/NeotmsEnv.js";
+import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
 import { readMailgunCredentials } from "./NeotmsMailgunSecret.js";
 
 const MAILGUN_API_BASE = "https://api.mailgun.net/v3";

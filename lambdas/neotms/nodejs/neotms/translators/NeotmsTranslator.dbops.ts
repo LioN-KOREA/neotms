@@ -18,7 +18,7 @@ import {
   type SortTarget,
   type SqlOps,
   type SqlRow,
-} from "../../utils/PostgresUtils.js";
+} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import { TRANSLATOR_CODE, codeExpression } from "../NeotmsCodes.js";
 import {
   EMPTY_CLAUSE,

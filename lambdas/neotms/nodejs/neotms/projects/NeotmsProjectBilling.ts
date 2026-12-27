@@ -10,8 +10,8 @@
 //   * 읽기: 프로젝트 읽기 권한.   * 쓰기: 프로젝트 수정 권한 (라우트에서 건다).
 
 import * as v from "valibot";
-import { param, pgExecute, pgQuery, pgTransaction, readMoney, readText, type SqlOps } from "../../utils/PostgresUtils.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
+import { param, pgExecute, pgQuery, pgTransaction, readMoney, readText, type SqlOps } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { notFound, ok, runDb } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
 import { DateSchema, IdSchema, MoneySchema } from "../neotms.schemas.js";

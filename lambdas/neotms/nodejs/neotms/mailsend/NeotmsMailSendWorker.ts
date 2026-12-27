@@ -33,10 +33,10 @@
 // a failed send is re-driven by the person pressing Send again, which re-uploads, and leaving the
 // old objects behind would mean the bucket accumulates exactly the files whose send went wrong.
 
-import { pgExecute } from "../../utils/PostgresUtils.js";
-import { dynamoDBDelete } from "../../utils/DynamoDBUtils.js";
-import { NeotmsEnv } from "../../env/NeotmsEnv.js";
-import { deleteS3Object, openS3ObjectStream } from "../../utils/NeotmsS3Objects.js";
+import { pgExecute } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { dynamoDBDelete } from "../../../../common/layers/nodejs/utils/DynamoDBUtils.js";
+import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
+import { deleteS3Object, openS3ObjectStream } from "../../../../common/layers/nodejs/utils/NeotmsS3Objects.js";
 import {
   hiworksSendEmail,
   type HiworksAttachmentSource,

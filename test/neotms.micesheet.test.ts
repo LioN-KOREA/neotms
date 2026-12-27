@@ -15,7 +15,7 @@ import { isBlankExt, isBlankSpend, poRow, readExt, type SpendRow } from "../fron
 import type { ImcSheetJob, ImcSheetMiceInfo, ImcSheetPo } from "../frontend/src/apis/imcSheet.types";
 import { canUseSheetKind, readSheetKind } from "../lambdas/neotms/nodejs/neotms/imcsheet/NeotmsImcSheet";
 import { canUseImcSheet, canUseMiceSheet } from "../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsSheetAccess";
-import { NEOTMS_USER_ATTRIBUTE_IMC, NEOTMS_USER_ATTRIBUTE_MICE } from "../lambdas/neotms/nodejs/auth/NeotmsAuthorities";
+import { NEOTMS_USER_ATTRIBUTE_IMC, NEOTMS_USER_ATTRIBUTE_MICE } from "../lambdas/common/layers/nodejs/auth/NeotmsAuthorities";
 import { SHEET_KINDS } from "../frontend/src/shared/sheetKinds";
 
 const info: ImcSheetMiceInfo = {

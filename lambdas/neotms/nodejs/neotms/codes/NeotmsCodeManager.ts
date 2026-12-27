@@ -35,8 +35,8 @@
 // these two states, and only these two, are caught per-endpoint; everything else is rethrown and
 // gets the shared mapping.
 
-import { pgExecute, pgQuery, sqlState } from "../../utils/PostgresUtils.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
+import { pgExecute, pgQuery, sqlState } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { CodeCreate, CodeUpdate } from "../neotms.schemas.js";
 import {

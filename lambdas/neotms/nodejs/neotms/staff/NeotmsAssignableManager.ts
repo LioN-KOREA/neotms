@@ -13,9 +13,9 @@
 // needs it too, and so would the job form the day its PM field is wired up, so the gate would have
 // to be widened to a union of permissions that between them mean "is a user of this system".
 
-import { pgQuery } from "../../utils/PostgresUtils.js";
-import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
-import { NEOTMS_ASSIGNABLE_ATTRIBUTES } from "../../auth/NeotmsAuthorities.js";
+import { pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
+import { NEOTMS_ASSIGNABLE_ATTRIBUTES } from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
 import { badRequest, ok, runDb } from "../NeotmsResult.js";
 import { AssignableStaffOps, type AssignableStaff } from "./NeotmsAssignable.dbops.js";
 

@@ -63,7 +63,7 @@
 //   * **It does not ask for a historical date.** There is no "rate as at" anywhere in this design -
 //     see NeotmsMoney's header - so a backfill of past rates would be data nothing reads.
 
-import { pgExecuteCount, pgQuery } from "../../utils/PostgresUtils.js";
+import { pgExecuteCount, pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import { FX_CURRENCY_CODES } from "../NeotmsCurrency.js";
 import { FxRateAnyOps, FxRateUpsertManyOps, type FxQuote } from "./NeotmsFxRate.dbops.js";
 import { readFxApiKey } from "./NeotmsFxSecret.js";

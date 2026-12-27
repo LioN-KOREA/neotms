@@ -15,9 +15,9 @@
 
 import { randomBytes } from "node:crypto";
 import * as v from "valibot";
-import { param, pgQuery, readBool, readId, readText, type SqlRow } from "../../utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
+import { param, pgQuery, readBool, readId, readText, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 
 const name = (max: number) => v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(max));

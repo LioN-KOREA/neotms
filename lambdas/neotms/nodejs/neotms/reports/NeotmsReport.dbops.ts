@@ -82,8 +82,8 @@ import {
   type SqlOps,
   type SqlParameter,
   type SqlRow,
-} from "../../utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
+} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
 import { mergeClauses, rangeClause, scopeClause, type SqlClause } from "../NeotmsQuery.js";
 import { JOB_TYPE_LINGUISTIC } from "../NeotmsJobTypes.js";
 import { JOB_STATE_CANCELLED } from "../NeotmsJobStates.js";

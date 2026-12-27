@@ -29,7 +29,7 @@
 // asserts a synthesised CloudFormation template and reads `db/*.sql` as text, this one imports the
 // Lambda's own runtime. The migration FILE's own assertions live there, next to the other SQL text.
 
-import type { SqlParameter } from "../lambdas/neotms/nodejs/utils/PostgresUtils.js";
+import type { SqlParameter } from "../lambdas/common/layers/nodejs/utils/PostgresUtils.js";
 import {
   JOB_TYPE_LINGUISTIC,
   isLinguistic,
@@ -60,7 +60,7 @@ import {
 } from "../lambdas/neotms/nodejs/neotms/purchase-orders/NeotmsPurchaseOrder.dbops.js";
 import type { ListQuery } from "../lambdas/neotms/nodejs/neotms/NeotmsQuery.js";
 import type { WriteContext } from "../lambdas/neotms/nodejs/neotms/NeotmsWrite.js";
-import type { NeotmsCaller } from "../lambdas/neotms/nodejs/auth/NeotmsAuthGuard.js";
+import type { NeotmsCaller } from "../lambdas/common/layers/nodejs/auth/NeotmsAuthGuard.js";
 
 /** A caller restricted to their own rows - the scope the unscoped detail ops rely on being checked. */
 const caller: NeotmsCaller = {

@@ -46,7 +46,7 @@ import {
   type SortTarget,
   type SqlOps,
   type SqlRow,
-} from "../../utils/PostgresUtils.js";
+} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import {
   cursorClause,
   limitClause,

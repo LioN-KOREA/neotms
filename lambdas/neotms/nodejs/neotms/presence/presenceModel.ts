@@ -4,7 +4,7 @@ import {
   NEOTMS_PERMISSION_DASHBOARD_MICE_READ,
   NEOTMS_PERMISSION_WORKSPACE_READ,
   type NeotmsPermission,
-} from "../../auth/NeotmsAuthorities.js";
+} from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
 
 /** 이 시간 동안 소식이 없으면 나간 것으로 본다. */
 export const PRESENCE_STALE_MS = 20_000;

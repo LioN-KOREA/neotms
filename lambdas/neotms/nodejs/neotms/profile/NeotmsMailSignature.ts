@@ -7,9 +7,9 @@
 // Private by identity like the Hiworks credential: every statement takes the caller's own
 // staffId; there is no way to name somebody else.
 
-import { param, pgQuery, readText, type SqlOps } from "../../utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
+import { param, pgQuery, readText, type SqlOps } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { notFound, ok, runDb } from "../NeotmsResult.js";
 
 export type MailSignature = {

@@ -43,7 +43,7 @@ import {
   NEOTMS_USER_ATTRIBUTE_PM,
   NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
   NEOTMS_USER_ATTRIBUTES,
-} from "../lambdas/neotms/nodejs/auth/NeotmsAuthorities.js";
+} from "../lambdas/common/layers/nodejs/auth/NeotmsAuthorities.js";
 // Likewise importable for free - a frozen list of seven strings with no imports of its own. It is
 // the third member of a set of three lists that have to agree and that nothing reconciles at
 // runtime; see `describe("the currency seed")`.

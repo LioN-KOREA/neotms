@@ -17,13 +17,13 @@
 // 저장 표(imc_sheet_line·imc_sheet_format·imc_cell_history)는 둘이 함께 쓴다 — DB 구조 변경 없음.
 
 import * as v from "valibot";
-import { param, pgExecute, pgExecuteCount, pgQuery, readBool, readId, readMoney, readText, sqlState, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
+import { param, pgExecute, pgExecuteCount, pgQuery, readBool, readId, readMoney, readText, sqlState, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, created, notFound, ok, runDb } from "../NeotmsResult.js";
 import { DateSchema, IdSchema, MoneySchema, staffRank } from "../neotms.schemas.js";
 import { canUseImcSheet, canUseMiceSheet, isSheetAdmin } from "../pmsheet/NeotmsSheetAccess.js";
-import { NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET, NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET } from "../../auth/NeotmsAuthorities.js";
+import { NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET, NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET } from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
 
 /** 직위 서열에서 '팀장' 의 자리 (매니저 0 · 파트장 1 · 팀장 2 · 이사 3 · 대표 4). */
 const TEAM_LEADER_RANK = 2;

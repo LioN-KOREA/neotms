@@ -23,8 +23,8 @@
 // an upstream feed that can be hours behind - and a single response could not carry the one thing
 // that difference requires, which is a per-row `effectiveDate` the console can show.
 
-import { pgQuery } from "../../utils/PostgresUtils.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
+import { pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { ok, runDb } from "../NeotmsResult.js";
 import { FxRateLatestOps, type FxRateRow } from "./NeotmsFxRate.dbops.js";
 

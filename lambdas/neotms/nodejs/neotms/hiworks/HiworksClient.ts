@@ -24,7 +24,7 @@
 // endpoint would have become the authority to mail anybody under the company's name.
 
 import { pipeline, Readable } from "node:stream";
-import { multipartStream } from "../../utils/MultipartStream.js";
+import { multipartStream } from "../../../../common/layers/nodejs/utils/MultipartStream.js";
 import https from 'node:https';
 import http from 'node:http';
 

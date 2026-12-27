@@ -13,14 +13,14 @@ import {
   pgQuery,
   pgTransaction,
   type SqlRow,
-} from "../../utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
+} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { CustomerNameOps } from "../customers/NeotmsCustomer.dbops.js";
 import {
   NEOTMS_USER_ATTRIBUTE_PM,
   NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
-} from "../../auth/NeotmsAuthorities.js";
+} from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
 import { ExtraPmEligibleCountOps, ProjectAssigneeCheckOps } from "../staff/NeotmsAssignable.dbops.js";
 import { readListQuery, sortAlias } from "../NeotmsQuery.js";
 import { created, notFound, ok, runDb, type ListPage } from "../NeotmsResult.js";

@@ -26,10 +26,10 @@
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { randomBytes } from "node:crypto";
-import { NeotmsEnv } from "../../env/NeotmsEnv.js";
-import { dynamoDBGet, dynamoDBPut } from "../../utils/DynamoDBUtils.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
+import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
+import { dynamoDBGet, dynamoDBPut } from "../../../../common/layers/nodejs/utils/DynamoDBUtils.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok } from "../NeotmsResult.js";
 import type { AttachmentUploadInput, TranslatorFileUploadInput } from "../neotms.schemas.js";
 import {

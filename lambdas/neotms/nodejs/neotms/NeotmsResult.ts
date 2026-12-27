@@ -12,8 +12,8 @@
 // try again. LKTMS answered 500 for all three (and often 200 with an error page), so nobody could
 // tell a deploy problem from a cold database from a genuine permission refusal.
 
-import type { ResponseData } from "../reqres/RequestResponse.js";
-import { exceptionToErrorResponse } from "../utils/PostgresUtils.js";
+import type { ResponseData } from "../../../common/layers/nodejs/reqres/RequestResponse.js";
+import { exceptionToErrorResponse } from "../../../common/layers/nodejs/utils/PostgresUtils.js";
 import * as v from "valibot";
 
 /* -------------------------------------------------------------------------- */

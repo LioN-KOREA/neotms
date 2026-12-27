@@ -25,10 +25,10 @@ import {
   type SqlParamKind,
   type SortTarget,
   type SqlParameter,
-} from "../utils/PostgresUtils.js";
-import { NEOTMS_PAGE_SIZE_DEFAULT, NEOTMS_PAGE_SIZE_MAX } from "../env/NeotmsEnv.js";
-import type { NeotmsCaller } from "../auth/NeotmsAuthGuard.js";
-import type { RequestData } from "../reqres/RequestResponse.js";
+} from "../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { NEOTMS_PAGE_SIZE_DEFAULT, NEOTMS_PAGE_SIZE_MAX } from "../../../common/layers/nodejs/env/NeotmsEnv.js";
+import type { NeotmsCaller } from "../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { RequestData } from "../../../common/layers/nodejs/reqres/RequestResponse.js";
 
 /* -------------------------------------------------------------------------- */
 /* Sorting                                                                    */

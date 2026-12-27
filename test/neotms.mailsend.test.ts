@@ -26,7 +26,7 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, test } from "@jest/globals";
 
-import { multipartStream } from "../lambdas/neotms/nodejs/utils/MultipartStream.js";
+import { multipartStream } from "../lambdas/common/layers/nodejs/utils/MultipartStream.js";
 import {
   MAIL_JOB_MAX_AGE_MS,
   MAIL_JOB_VERSION,

@@ -30,9 +30,9 @@
 // menu gate is emphatically not a substitute for that - a sales grant does not mean "see every
 // project's sales figures", it means "see the sales view of your own".
 
-import { pgQuery } from "../../utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
+import { pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { ok, runDb } from "../NeotmsResult.js";
 import {
   DashboardAcceptanceOps,

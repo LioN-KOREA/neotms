@@ -42,15 +42,15 @@
 import {
   StaffSelfRegisterBootstrapOps,
   StaffSelfRegisterOps,
-} from "../../auth/NeotmsStaff.dbops.js";
+} from "../../../../common/layers/nodejs/auth/NeotmsStaff.dbops.js";
 import {
   holdsBootstrapAuthority,
   resolveRegistration,
   type LpxIdentity,
-} from "../../auth/NeotmsAuthGuard.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
-import { NeotmsEnv } from "../../env/NeotmsEnv.js";
-import { pgQuery } from "../../utils/PostgresUtils.js";
+} from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
+import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
+import { pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { SelfProfile } from "../neotms.schemas.js";
 import { runDb } from "../NeotmsResult.js";
 import { getProfile, type ProfileView } from "./NeotmsProfileManager.js";

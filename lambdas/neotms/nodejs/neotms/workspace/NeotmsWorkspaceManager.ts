@@ -27,9 +27,9 @@
 // columns belong to one person by definition. `NeotmsWorkspace.dbops`'s header has the full
 // argument for why the sheet needs no `scopeClause`.
 
-import { paginate, pgExecute, pgQuery, pgTransaction } from "../../utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
+import { paginate, pgExecute, pgQuery, pgTransaction } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { readListQuery, sortAlias } from "../NeotmsQuery.js";
 import { badRequest, notFound, ok, runDb, type ListPage } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";

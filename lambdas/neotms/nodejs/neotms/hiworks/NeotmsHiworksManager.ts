@@ -49,11 +49,11 @@
 // staff id is logged instead: it identifies the person for support without being a secret.
 
 import { hiworksLogin } from "./HiworksClient.js";
-import { isHiworksVaultConfigured, NeotmsEnv } from "../../env/NeotmsEnv.js";
-import { openSecret, sealSecret, type KmsEncryptionContext } from "../../utils/KmsEnvelopeUtils.js";
-import { pgExecute, pgQuery } from "../../utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
+import { isHiworksVaultConfigured, NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
+import { openSecret, sealSecret, type KmsEncryptionContext } from "../../../../common/layers/nodejs/utils/KmsEnvelopeUtils.js";
+import { pgExecute, pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, ok, runDb } from "../NeotmsResult.js";
 import type { HiworksCredentialSave } from "../neotms.schemas.js";
 import {

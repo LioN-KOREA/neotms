@@ -12,8 +12,8 @@
 //   * 금액은 공급가(원화). 청구할 수 있는 금액 = 매출액 − 선결제 소진액 − 이미 한 요청(반려 제외).
 
 import * as v from "valibot";
-import { param, pgExecute, pgQuery, pgTransaction, readBool, readId, readMoney, readText, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
+import { param, pgExecute, pgQuery, pgTransaction, readBool, readId, readMoney, readText, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
 import {
   NEOTMS_PERMISSION_BILLING_REQUEST_READ,
   NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS,
@@ -21,15 +21,15 @@ import {
   NEOTMS_PERMISSION_SETTLEMENT_READ,
   NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT,
   NEOTMS_USER_ATTRIBUTE_SUPERUSER,
-} from "../../auth/NeotmsAuthorities.js";
-import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
+} from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
+import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
 import { DateSchema, MoneySchema } from "../neotms.schemas.js";
 import { hiworksLogin, hiworksSendEmail, type HiworksAttachmentSource } from "../hiworks/HiworksClient.js";
-import { openS3ObjectStream } from "../../utils/NeotmsS3Objects.js";
+import { openS3ObjectStream } from "../../../../common/layers/nodejs/utils/NeotmsS3Objects.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
-import { NeotmsEnv } from "../../env/NeotmsEnv.js";
+import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
 
 export const REQUEST_METHODS = ["세금계산서", "나라빌", "현금영수증", "카드결제"] as const;
 export const REQUEST_STATES = ["요청", "발행", "입금", "반려"] as const;

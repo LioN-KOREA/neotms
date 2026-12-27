@@ -5,10 +5,10 @@
  * 읽지 못해도 업무에는 지장이 없으므로 실패하면 빈 목록을 돌려준다.
  */
 import { DeleteItemCommand, PutItemCommand, QueryCommand } from "@aws-sdk/client-dynamodb";
-import { hasPermission, type NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import { NeotmsEnv } from "../../env/NeotmsEnv.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
-import { getClient } from "../../utils/DynamoDBUtils.js";
+import { hasPermission, type NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
+import { getClient } from "../../../../common/layers/nodejs/utils/DynamoDBUtils.js";
 import { othersOf, presencePermission, type PresenceEntry } from "./presenceModel.js";
 
 export async function beatPresence(

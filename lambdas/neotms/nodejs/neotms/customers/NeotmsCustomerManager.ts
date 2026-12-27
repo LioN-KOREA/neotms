@@ -13,8 +13,8 @@ import {
   pgQuery,
   pgTransaction,
   type SqlRow,
-} from "../../utils/PostgresUtils.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
+} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { readListQuery, sortAlias } from "../NeotmsQuery.js";
 import { created, notFound, ok, runDb, type ListPage } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
@@ -33,7 +33,7 @@ import {
   type CustomerContactRow,
   type CustomerRow,
 } from "./NeotmsCustomer.dbops.js";
-import type { RequestData } from "../../reqres/RequestResponse.js";
+import type { RequestData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 
 export async function listCustomers(
   request: RequestData,

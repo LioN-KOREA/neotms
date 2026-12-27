@@ -26,18 +26,18 @@
 // account, so this endpoint performs on their behalf something they could do by signing in to
 // Hiworks directly; there is no shared company sender whose use would need separate authority.
 
-import { pgQuery } from "../../utils/PostgresUtils.js";
-import { dynamoDBGet } from "../../utils/DynamoDBUtils.js";
-import { NeotmsEnv } from "../../env/NeotmsEnv.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
+import { pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { dynamoDBGet } from "../../../../common/layers/nodejs/utils/DynamoDBUtils.js";
+import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { PoRequestMailSend } from "../neotms.schemas.js";
 import { hiworksLogin } from "../hiworks/HiworksClient.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import { AttachmentGetOps } from "../attachments/NeotmsAttachment.dbops.js";
 import { PoGetOps, type PurchaseOrderRow } from "./NeotmsPurchaseOrder.dbops.js";
-import { headS3Object } from "../../utils/NeotmsS3Objects.js";
+import { headS3Object } from "../../../../common/layers/nodejs/utils/NeotmsS3Objects.js";
 import { enqueueMailJob, isMailQueueConfigured } from "../mailsend/NeotmsMailQueue.js";
 import type { MailJobAttachment } from "../mailsend/NeotmsMailJob.js";
 

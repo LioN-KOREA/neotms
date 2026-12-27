@@ -21,7 +21,7 @@ import type {
 import {
   apiGatewayRequestEventToRouterRequest,
   responseDataToApiGatewayResult,
-} from "./reqres/RequestResponse.js";
+} from "../../common/layers/nodejs/reqres/RequestResponse.js";
 import { handleRequest } from "./neotms/neotms.handler.js";
 
 export async function handler(

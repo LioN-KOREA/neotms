@@ -45,9 +45,9 @@ import {
   NEOTMS_USER_ATTRIBUTE_PM,
   NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
   NEOTMS_USER_ATTRIBUTE_SUPERUSER,
-} from "../lambdas/neotms/nodejs/auth/NeotmsAuthorities.js";
+} from "../lambdas/common/layers/nodejs/auth/NeotmsAuthorities.js";
 import type { WriteContext } from "../lambdas/neotms/nodejs/neotms/NeotmsWrite.js";
-import type { NeotmsCaller } from "../lambdas/neotms/nodejs/auth/NeotmsAuthGuard.js";
+import type { NeotmsCaller } from "../lambdas/common/layers/nodejs/auth/NeotmsAuthGuard.js";
 
 const caller: NeotmsCaller = {
   sub: "sub-1",

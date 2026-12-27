@@ -16,7 +16,7 @@
  * 화면은 기록을 시트와 함께 읽지 않는다 — 칸을 우클릭해 [수정 기록 보기] 를 누를 때만 그 칸 것을 읽는다.
  */
 import type { PoolClient } from "pg";
-import { param, readText, pgExecute, pgQuery, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
+import { param, readText, pgExecute, pgQuery, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import { isReviewWork } from "../NeotmsWorkCodes.js";
 
 export type CellHistorySource = "sheet" | "job" | "po";

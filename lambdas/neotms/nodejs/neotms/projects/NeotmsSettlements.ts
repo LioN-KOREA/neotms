@@ -13,14 +13,14 @@
 //                                                   dryRun 이면 검사만. 문제 줄(없는 PRCODE·업체, 정산 잔액 초과 등)은 빼고 나머지만 저장.
 
 import * as v from "valibot";
-import { param, pgExecute, pgQuery, pgTransaction, readText, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
+import { param, pgExecute, pgQuery, pgTransaction, readText, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
 import { DateSchema, MoneySchema } from "../neotms.schemas.js";
 import { PROJECT_STATE_CANCELLED } from "../NeotmsProjectStates.js";
-import { NEOTMS_PERMISSION_SETTLEMENT_DELETE } from "../../auth/NeotmsAuthorities.js";
+import { NEOTMS_PERMISSION_SETTLEMENT_DELETE } from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
 import { isAdmin, mayHandleSettlements } from "./NeotmsBillingRequest.js";
 import { SETTLE_METHODS } from "./NeotmsProjectBilling.js";
 import {

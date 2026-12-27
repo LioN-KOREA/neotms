@@ -45,7 +45,7 @@ import {
   HiworksCredentialStatusOps,
 } from "../lambdas/neotms/nodejs/neotms/hiworks/NeotmsHiworks.dbops.js";
 import { maskHiworksId } from "../lambdas/neotms/nodejs/neotms/hiworks/NeotmsHiworksManager.js";
-import { param, toPositional } from "../lambdas/neotms/nodejs/utils/PostgresUtils.js";
+import { param, toPositional } from "../lambdas/common/layers/nodejs/utils/PostgresUtils.js";
 import { NeotmsMenu } from "../lambdas/neotms/nodejs/neotms/NeotmsMenus.js";
 
 const here = path.dirname(fileURLToPath(import.meta.url));

@@ -27,8 +27,8 @@ import {
   readText,
   type SqlOps,
   type SqlRow,
-} from "../../utils/PostgresUtils.js";
-import type { SealedSecret } from "../../utils/KmsEnvelopeUtils.js";
+} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { SealedSecret } from "../../../../common/layers/nodejs/utils/KmsEnvelopeUtils.js";
 
 /** What the settings screen is told. No secret column is read to build this. */
 export type HiworksCredentialStatus = {

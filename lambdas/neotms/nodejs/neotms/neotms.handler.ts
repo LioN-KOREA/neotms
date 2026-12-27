@@ -31,7 +31,7 @@ import {
   requireNeotmsAccess,
   type LpxIdentity,
   type NeotmsCaller,
-} from "../auth/NeotmsAuthGuard.js";
+} from "../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
 import {
   NEOTMS_PERMISSION_CUSTOMER_CREATE,
   NEOTMS_PERMISSION_CUSTOMER_DELETE,
@@ -77,15 +77,15 @@ import {
   NEOTMS_PERMISSION_TRANSLATOR_READ,
   NEOTMS_PERMISSION_TRANSLATOR_UPDATE,
   type NeotmsPermission,
-} from "../auth/NeotmsAuthorities.js";
-import { completeLogin, endSession, refreshSession, startLogin } from "../auth/NeotmsSessionManager.js";
-import { NEOTMS_ALLOWED_ORIGINS } from "../env/NeotmsEnv.js";
-import type { RRHandler, RequestData, ResponseData } from "../reqres/RequestResponse.js";
+} from "../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
+import { completeLogin, endSession, refreshSession, startLogin } from "../../../common/layers/nodejs/auth/NeotmsSessionManager.js";
+import { NEOTMS_ALLOWED_ORIGINS } from "../../../common/layers/nodejs/env/NeotmsEnv.js";
+import type { RRHandler, RequestData, ResponseData } from "../../../common/layers/nodejs/reqres/RequestResponse.js";
 import {
   CORS_HEADERS_REJECTED,
   generateCorsHeadersActual,
   generateCorsHeadersPreflight,
-} from "../utils/CorsUtils.js";
+} from "../../../common/layers/nodejs/utils/CorsUtils.js";
 import { badRequest, parseBody } from "./NeotmsResult.js";
 import { clientInet, type WriteContext } from "./NeotmsWrite.js";
 import {

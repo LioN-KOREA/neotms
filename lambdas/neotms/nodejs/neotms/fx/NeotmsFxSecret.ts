@@ -19,7 +19,7 @@
 // release. The same rule PostgresUtils follows for the database password.
 
 import { GetSecretValueCommand, SecretsManagerClient } from "@aws-sdk/client-secrets-manager";
-import { NeotmsEnv } from "../../env/NeotmsEnv.js";
+import { NeotmsEnv } from "../../../../common/layers/nodejs/env/NeotmsEnv.js";
 
 /** The field inside the secret document. Set by the user when they created it. */
 const FX_SECRET_FIELD = "exchangeRateApiKey";

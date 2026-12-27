@@ -16,16 +16,16 @@
  *
  * Pure apart from `pmSheetAccess`'s one lookup, so the rules are testable without a database.
  */
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
 import {
   NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET,
   NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET,
   NEOTMS_PERMISSION_WORKSPACE_PM_SHEET,
   NEOTMS_PERMISSION_WORKSPACE_SALES_SHEET,
   NEOTMS_USER_ATTRIBUTE_SUPERUSER,
-} from "../../auth/NeotmsAuthorities.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
-import { param, pgQuery, readBool, readText, type SqlOps } from "../../utils/PostgresUtils.js";
+} from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
+import { param, pgQuery, readBool, readText, type SqlOps } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 
 export const SYSADMIN_ROLE = "NEOTMS_SYSADMIN";
 export const PM_ROLE = "PRJ_MGR";

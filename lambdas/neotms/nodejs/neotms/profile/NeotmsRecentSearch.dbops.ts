@@ -27,7 +27,7 @@ import {
   readText,
   type SqlOps,
   type SqlRow,
-} from "../../utils/PostgresUtils.js";
+} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 
 /** How many terms are kept, and offered, per person per screen. */
 export const RECENT_SEARCH_LIMIT = 5;

@@ -274,7 +274,18 @@ ALTER ROLE postgres SET statement_timeout = '30s';
 -- ---------------------------------------------------------------------
 -- =====================================================================
 
-
+SELECT setval('seq_customer_code', 100000);
+SELECT setval('seq_invoice_tran_code', 100000);
+SELECT setval('seq_job_code', 100000);
+SELECT setval('seq_po_code', 250000);
+SELECT setval('seq_prepay_code', 250000);
+SELECT setval('seq_project_code', 100000);
+SELECT setval('seq_project_code_bpj', 100000);
+SELECT setval('seq_project_code_jpj', 100000);
+SELECT setval('seq_project_code_lpj', 100000);
+SELECT setval('seq_project_code_trj', 100000);
+SELECT setval('seq_project_code_wpj', 100000);
+SELECT setval('seq_translator_code', 100000);
 CREATE SEQUENCE IF NOT EXISTS job_group_seq AS bigint START WITH 6000 INCREMENT BY 1 MINVALUE 6000 NO CYCLE;
 CREATE SEQUENCE IF NOT EXISTS seq_customer_code AS bigint START WITH 1 INCREMENT BY 1 NO CYCLE;
 CREATE SEQUENCE IF NOT EXISTS seq_invoice_tran_code AS bigint START WITH 1 INCREMENT BY 1 NO CYCLE;

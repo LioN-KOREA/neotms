@@ -9,9 +9,9 @@
 // `ix_job_eday`, which is why these figures can be computed per request instead of overnight.
 // Unbounded, it is the legacy system's slowest screen rebuilt.
 
-import { pgQuery } from "../../utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import type { RequestData, ResponseData } from "../../reqres/RequestResponse.js";
+import { pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { ok, parseBody, runDb } from "../NeotmsResult.js";
 import { ReportQuerySchema, type ReportQuery } from "../neotms.schemas.js";
 import {

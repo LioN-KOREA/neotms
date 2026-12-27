@@ -41,7 +41,7 @@ import {
   readText,
   type SqlOps,
   type SqlRow,
-} from "../../utils/PostgresUtils.js";
+} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { FieldSpec } from "../NeotmsWrite.js";
 import {
   insertFragments,

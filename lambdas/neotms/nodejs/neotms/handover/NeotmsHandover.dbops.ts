@@ -21,7 +21,7 @@
 // The call order is therefore the authorization. Read the project first; if it cannot be read,
 // execution never arrives here.
 
-import { param, readText, type SqlOps, type SqlRow } from "../../utils/PostgresUtils.js";
+import { param, readText, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 
 /**
  * One job, as far as the mail is concerned. Not every column of a job - only the ones that appear

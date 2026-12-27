@@ -29,10 +29,10 @@
 // counting it used to need the unconfirmed ROLE_1..ROLE_5 flag mapping. With a flat permission list
 // there is no mapping to be wrong about, so it is implemented here - see `AdminReachCountsOps`.
 
-import { pgExecute, pgQuery, pgTransaction, sqlState } from "../../utils/PostgresUtils.js";
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import { NEOTMS_USER_ATTRIBUTE_SUPERUSER } from "../../auth/NeotmsAuthorities.js";
-import type { ResponseData } from "../../reqres/RequestResponse.js";
+import { pgExecute, pgQuery, pgTransaction, sqlState } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { NeotmsCaller } from "../../../../common/layers/nodejs/auth/NeotmsAuthGuard.js";
+import { NEOTMS_USER_ATTRIBUTE_SUPERUSER } from "../../../../common/layers/nodejs/auth/NeotmsAuthorities.js";
+import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type {
   RoleAdminCreate,

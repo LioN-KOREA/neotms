@@ -28,7 +28,7 @@ import {
   type SqlOps,
   type SqlParameter,
   type SqlWriteOps,
-} from "../../utils/PostgresUtils.js";
+} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 
 /* -------------------------------------------------------------------------- */
 /* Shape                                                                      */

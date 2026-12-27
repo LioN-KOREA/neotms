@@ -24,7 +24,7 @@ import {
   type SortTarget,
   type SqlOps,
   type SqlRow,
-} from "../../utils/PostgresUtils.js";
+} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import { CUSTOMER_CODE, codeExpression } from "../NeotmsCodes.js";
 import {
   cursorClause,
