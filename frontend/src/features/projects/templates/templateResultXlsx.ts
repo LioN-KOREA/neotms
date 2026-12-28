@@ -10,7 +10,7 @@ export const statusLabel = (r: Pick<TaskResult, 'status' | 'projectExisted'>): s
   r.status === 'done' ? (r.projectExisted ? '완료(기존 프로젝트 이어서)' : '완료') : r.status === 'failed' ? '실패' : r.status === 'running' ? '진행 중' : '대기'
 
 export async function buildTemplateResultXlsx(rows: readonly TaskResult[]): Promise<Blob> {
-  const ExcelJS = (await import('exceljs')).default
+  const ExcelJS = (await import('exceljs-community')).default
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet('템플릿 프로젝트 생성')
   ws.columns = [{ width: 16 }, { width: 18 }, { width: 38 }, { width: 16 }, { width: 14 }, { width: 40 }, { width: 22 }, { width: 60 }]

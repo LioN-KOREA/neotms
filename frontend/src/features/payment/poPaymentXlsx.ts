@@ -28,7 +28,7 @@ const moneyFmt = (coin: string, n: number | null) =>
 export const PO_PAYMENT_HEADERS = ['PO 코드', '담당PM', '번역가', '프로젝트명', '시작일', '마감일', '지급일', '총액', '지급액', '승인', '지급'] as const
 
 export async function buildPoPaymentXlsx(rows: readonly PurchaseOrderRow[]): Promise<Blob> {
-  const ExcelJS = (await import('exceljs')).default
+  const ExcelJS = (await import('exceljs-community')).default
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet('PO 승인·정산')
   ws.columns = [

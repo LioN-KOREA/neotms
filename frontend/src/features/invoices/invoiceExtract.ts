@@ -195,13 +195,13 @@ function drawSheet(layout: SheetLayout): HTMLCanvasElement {
 
 async function fromXlsx(file: File, onStep?: (s: ExtractStep) => void): Promise<Extracted> {
   onStep?.('xlsx')
-  const ExcelJS = (await import('exceljs')).default
+  const ExcelJS = (await import('exceljs-community')).default
   const wb = new ExcelJS.Workbook()
   await wb.xlsx.load(await file.arrayBuffer())
   const lines: string[] = []
   const pages: InvoicePage[] = []
   const tokens: Token[] = []
-  const sheets: import('exceljs').Worksheet[] = []
+  const sheets: import('exceljs-community').Worksheet[] = []
   wb.eachSheet((ws) => sheets.push(ws))
   for (const ws of sheets) {
     const cells: SheetCell[] = []

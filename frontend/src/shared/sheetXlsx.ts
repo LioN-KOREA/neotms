@@ -12,7 +12,7 @@ export async function downloadSheetXlsx(fileName: string, sheet: XSheetIn): Prom
 
 /** 엑셀 파일 내용 (화면 없이 — Node 시험에서도 부른다). */
 export async function buildSheetXlsx(sheet: XSheetIn): Promise<ArrayBuffer> {
-  const ExcelJS = (await import('exceljs')).default
+  const ExcelJS = (await import('exceljs-community')).default
   const wb = new ExcelJS.Workbook()
   wb.creator = 'neoTMS'
   const ws = wb.addWorksheet(safeSheetName(sheet.name), {

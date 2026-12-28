@@ -33,7 +33,6 @@
     "@aws-sdk/s3-request-presigner": "^3.1157.0",
     "aws-cdk-lib": "^2.263.0",
     "constructs": "^10.5.0",
-    "exceljs": "^4.4.0",
     "jose": "^6.2.13",
     "openid-client": "^6.8.8",
     "pg": "^8.23.1",

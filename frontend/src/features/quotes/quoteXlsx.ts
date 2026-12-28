@@ -24,7 +24,7 @@ async function dataUrl(url: string): Promise<string> {
 }
 
 export async function buildQuoteXlsx(doc: QuoteDoc): Promise<Blob> {
-  const ExcelJS = (await import('exceljs')).default
+  const ExcelJS = (await import('exceljs-community')).default
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet('견적서', {
     views: [{ showGridLines: false }],
