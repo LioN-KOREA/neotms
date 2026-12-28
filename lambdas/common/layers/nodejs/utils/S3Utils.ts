@@ -32,7 +32,10 @@ import {
 } from "@aws-sdk/client-s3";
 import type { Readable } from "node:stream";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { randomUUID } from "node:crypto";
+
+export type S3SuccessfulResponse<T> = { success: true, data: T }
+export type S3FailedResponse = { success: false, status: number, message: string }
+export type S3Response<T> = S3SuccessfulResponse<T> | S3FailedResponse
 
 let client: S3Client | null = null;
 
@@ -67,22 +70,24 @@ export interface S3ObjectStream {
 export async function getS3ObjectAsStream(
   bucket: string,
   key: string,
-): Promise<S3ObjectStream | null> {
+): Promise<S3Response<S3ObjectStream>> {
   try {
     const response = await getClient().send(
       new GetObjectCommand({ Bucket: bucket, Key: key }),
     );
-    if (!response.Body || response.ContentLength === undefined) return null;
+    if (!response.Body || response.ContentLength === undefined) return { success: false, message: "The response body and/or content length is not valid.", status: 500 };
     return {
-      size: response.ContentLength,
-      contentType: response.ContentType ?? "application/octet-stream",
-      // `Body` is a Node Readable under the Node SDK. Typed as the SDK's union, narrowed here once
-      // rather than at every call site.
-      body: response.Body as Readable,
+      success: true, data: {
+        size: response.ContentLength,
+        contentType: response.ContentType ?? "application/octet-stream",
+        // `Body` is a Node Readable under the Node SDK. Typed as the SDK's union, narrowed here once
+        // rather than at every call site.
+        body: response.Body as Readable,
+      }
     };
   } catch (error) {
-    if (error instanceof Error && error.name === "NoSuchKey") return null;
-    throw error;
+    if (error instanceof Error && error.name === "NoSuchKey") return { success: false, message: "Unable to find an object with the specified key.", status: 404 };
+    return { success: false, message: `An error occurred while fetching the S3 object with the specified key: ${error}.`, status: 500 };
   }
 }
 
@@ -91,48 +96,66 @@ export async function getS3ObjectAsStream(
  *
  * S3 has no native move. The copy is confirmed before the delete, so a failure leaves the
  * original intact rather than losing the object.
- *
- * LDS should rarely need this — object keys are immutable there, and re-issuing a document
- * writes a new key rather than moving the old one.
  */
-export async function moveS3Object(sourceKey: string, destinationKey: string, bucketName : string): Promise<void> {
-  await getClient().send(
-    new CopyObjectCommand({
-      Bucket: bucketName,
-      // CopySource is "<bucket>/<key>" and must be URI-encoded, or any key containing a space or
-      // a Hangul character fails — which is most of this dataset.
-      CopySource: encodeURI(`${bucketName}/${sourceKey}`),
-      Key: destinationKey,
-    }),
-  );
-  await getClient().send(new DeleteObjectCommand({ Bucket: bucketName, Key: sourceKey }));
-}
-
-export async function getS3ObjectAsText(key: string, bucketName : string): Promise<string> {
+export async function moveS3Object(sourceKey: string, destinationKey: string, bucketName: string): Promise<S3Response<null>> {
   try {
-    const response = await getClient().send(
-      new GetObjectCommand({ Bucket: bucketName, Key: key }),
+    const copy = await getClient().send(
+      new CopyObjectCommand({
+        Bucket: bucketName,
+        // CopySource is "<bucket>/<key>" and must be URI-encoded, or any key containing a space or
+        // a Hangul character fails — which is most of this dataset.
+        CopySource: encodeURI(`${bucketName}/${sourceKey}`),
+        Key: destinationKey,
+      }),
     );
-    if (!response.Body) return "";
-    return await response.Body.transformToString("utf-8");
-  } catch (error: any) {
-    if (error?.name === "NoSuchKey") return "";
-    throw error;
+    if (copy.$metadata.httpStatusCode !== 200) {
+      return { success: false, message: `An error occurred while copying the S3 object with the specified key : non-200 response`, status: copy.$metadata.httpStatusCode ?? -1 };
+    }
+  } catch (err) {
+    if (err instanceof Error && err.name === "NoSuchKey") return { success: false, message: "Unable to find an object with the specified key.", status: 404 };
+    return { success: false, message: `An error occurred while moving the S3 object with the specified key: ${err}.`, status: 500 };
+  }
+  try {
+    const del = await getClient().send(new DeleteObjectCommand({ Bucket: bucketName, Key: sourceKey }));
+    if (del.$metadata.httpStatusCode !== 200) {
+      return { success: false, message: `An error occurred while copying the S3 object with the specified key : non-200 response`, status: del.$metadata.httpStatusCode ?? -1 };
+    }
+    return { success: true, data: null }
+  } catch (err) {
+    // An important caveat here : a NoSuchKey HERE is NOT a client fault(NoSuchKey), as the object with the specified key was copied in the previous step.
+    // Therefore, all the errors that occur here should be treated as a server-side error, and AS AN URGENT ONE, since there is a duplicated S3 object (with the previous name)
+    // that MUST be manually cleaned up, or will result in cluttering of the bucket.
+    return { success: false, message: `An error occurred while moving the S3 object with the specified key: ${err}.`, status: 500 };
   }
 }
 
-export async function getS3ObjectAsFile(key: string, bucketName : string): Promise<File | null> {
+export async function getS3ObjectAsText(key: string, bucketName: string): Promise<S3Response<string>> {
   try {
     const response = await getClient().send(
       new GetObjectCommand({ Bucket: bucketName, Key: key }),
     );
-    if (!response.Body) return null;
+    if (!response.Body) return { success: false, message: "The response body is not valid", status: 500 };
+    const data = await response.Body.transformToString("utf-8");
+    return { data, success: true };
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === "NoSuchKey") return { success: false, message: "Unable to find an object with the specified key.", status: 404 };
+    return { success: false, message: `An error occurred while fetching the S3 object with the specified key: ${err}.`, status: 500 };
+  }
+}
+
+export async function getS3ObjectAsFile(key: string, bucketName: string): Promise<S3Response<File>> {
+  try {
+    const response = await getClient().send(
+      new GetObjectCommand({ Bucket: bucketName, Key: key }),
+    );
+    if (!response.Body) return { success: false, status: 500, message: "The response body is not valid." };
     const bytes = await response.Body.transformToByteArray();
     const type = response.ContentType ?? "application/octet-stream";
-    return new File([bytes], key, { type });
-  } catch (error: any) {
-    if (error?.name === "NoSuchKey") return null;
-    throw error;
+    const file = new File([bytes], key, { type });
+    return { data: file, success: true }
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === "NoSuchKey") return { success: false, message: "Unable to find an object with the specified key.", status: 404 };
+    return { success: false, message: `An error occurred while fetching the S3 object with the specified key: ${err}.`, status: 500 };
   }
 }
 
@@ -145,27 +168,25 @@ export async function getS3ObjectAsFile(key: string, bucketName : string): Promi
  * refuses a mail naming an upload that never completed - the token row can exist before the browser
  * finishes its presigned PUT.
  */
+export type S3FileBasicMetadata = { size: number; contentType: string }
 export async function headS3Object(
   bucket: string,
   key: string,
-): Promise<{ size: number; contentType: string } | null> {
+): Promise<S3Response<S3FileBasicMetadata>> {
   try {
     const response = await getClient().send(
       new HeadObjectCommand({ Bucket: bucket, Key: key }),
     );
-    if (response.ContentLength === undefined) return null;
+    if (!response.ContentLength) return { success: false, status: 500, message: "The response metadata is not valid; content-data is missing" };
     return {
-      size: response.ContentLength,
-      contentType: response.ContentType ?? "application/octet-stream",
+      success: true, data: {
+        size: response.ContentLength,
+        contentType: response.ContentType ?? "application/octet-stream",
+      }
     };
-  } catch (error) {
-    // HeadObject reports a missing key as 404/NotFound rather than NoSuchKey - both are checked
-    // because the SDK's choice has differed between versions and the distinction is not worth
-    // depending on.
-    if (error instanceof Error && (error.name === "NotFound" || error.name === "NoSuchKey")) {
-      return null;
-    }
-    throw error;
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === "NoSuchKey") return { success: false, message: "Unable to find an object with the specified key.", status: 404 };
+    return { success: false, message: `An error occurred while fetching the metadata for the object with the specified key: ${err}.`, status: 500 };
   }
 }
 
@@ -177,25 +198,17 @@ export async function headS3Object(
  * must not mask the error that actually mattered. The object has a one-day lifecycle rule behind it
  * (NeotmsStorage), so the worst case of a lost delete is that S3 does it tomorrow.
  */
-export async function deleteS3Object(bucket: string, key: string): Promise<void> {
+export async function deleteS3Object(bucket: string, key: string): Promise<S3Response<null>> {
   try {
-    await getClient().send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
-  } catch (error) {
-    console.warn(
-      `[mailsend] could not delete the processed attachment ${key}: ` +
-        `${error instanceof Error ? error.name : "unknown"}. The bucket's one-day lifecycle rule ` +
-        `will remove it.`,
-    );
+    const res = await getClient().send(new DeleteObjectCommand({ Bucket: bucket, Key: key }));
+    if (res.$metadata.httpStatusCode !== 200) {
+      return { success: false, message: `An error occurred while deleting the S3 object with the specified key : non-200 response`, status: res.$metadata.httpStatusCode ?? -1 };
+    }
+    return { success: true, data: null }
+  } catch (err: unknown) {
+    if (err instanceof Error && err.name === "NoSuchKey") return { success: false, message: "Unable to find an object with the specified key.", status: 404 };
+    return { success: false, message: `An error occurred while deleting the metadata for the object with the specified key: ${err}.`, status: 500 };
   }
-}
-
-/* S3 Presigned-URL generators, both for uploads and downloads */
-
-export interface S3PresignedURLObject {
-  /** The endpoint the client sends its PUT (upload) or GET (download) request to. */
-  url: string;
-  /** The S3 key the object lives at — the value to persist alongside the domain record. */
-  fileKey: string;
 }
 
 /** Default validity for a presigned upload URL. Generous because files can be large and slow. */
@@ -223,25 +236,27 @@ const DEFAULT_PRESIGN_DOWNLOAD_TTL_SEC = 60;
  * verify the size with headS3Object before committing the domain record.
  */
 export async function generateS3PresignedUploadURL(
-  fileKey : string,
-  contentType : string,
-  bucketName : string,
-  expiresInSec : number = DEFAULT_PRESIGN_UPLOAD_TTL_SEC,
-): Promise<S3PresignedURLObject> {
-  if (!bucketName) {
-    throw new Error("generateS3PresignedUploadURL: bucketName is required.");
+  fileKey: string,
+  contentType: string,
+  bucketName: string,
+  expiresInSec: number = DEFAULT_PRESIGN_UPLOAD_TTL_SEC,
+): Promise<S3Response<string>> {
+  try {
+    if (!bucketName) {
+      return { success: false, message: "Missing bucket name.", status: 400 };
+    }
+    const generatedURL = await getSignedUrl(getClient(), new PutObjectCommand({
+      Bucket: bucketName,
+      Key: fileKey,
+      ContentType: contentType,
+    }), { expiresIn: expiresInSec });
+    return {
+      success: true,
+      data: generatedURL
+    };
+  } catch (err) {
+    return { success: false, message: `An error occurred while generating pre-signed URL: ${err}.`, status: 500 };
   }
-
-  const command = new PutObjectCommand({
-    Bucket: bucketName,
-    Key: fileKey,
-    ContentType: contentType,
-  });
-
-  return {
-    url : await getSignedUrl(getClient(), command, { expiresIn: expiresInSec }),
-    fileKey : fileKey,
-  };
 }
 
 /**
@@ -256,35 +271,39 @@ export async function generateS3PresignedUploadURL(
  * `disposition: "inline"` is what the in-page PDF/image preview needs; "attachment" forces a save.
  */
 export async function generateS3PresignedGetURL(
-  fileKey : string,
-  bucketName : string,
-  options? : {
-    fileName? : string;
-    disposition? : "inline" | "attachment";
-    contentType? : string;
-    expiresInSec? : number;
+  fileKey: string,
+  bucketName: string,
+  options?: {
+    fileName?: string;
+    disposition?: "inline" | "attachment";
+    contentType?: string;
+    expiresInSec?: number;
   },
-): Promise<S3PresignedURLObject> {
-  if (!bucketName) {
-    throw new Error("generateS3PresignedGetURL: bucketName is required.");
-  }
+): Promise<S3Response<string>> {
+  try {
+    if (!bucketName) {
+      return { success: false, message: "Missing bucket name.", status: 400 };
+    }
 
-  const disposition = options?.disposition ?? "attachment";
-  const responseContentDisposition = options?.fileName
-    ? `${disposition}; filename*=UTF-8''${encodeURIComponent(options.fileName)}`
-    : disposition;
+    const disposition = options?.disposition ?? "attachment";
+    const responseContentDisposition = options?.fileName
+      ? `${disposition}; filename*=UTF-8''${encodeURIComponent(options.fileName)}`
+      : disposition;
 
-  const command = new GetObjectCommand({
-    Bucket: bucketName,
-    Key: fileKey,
-    ResponseContentDisposition: responseContentDisposition,
-    ...(options?.contentType && { ResponseContentType: options.contentType }),
-  });
-
-  return {
-    url : await getSignedUrl(getClient(), command, {
+    const command = await getSignedUrl(getClient(), new GetObjectCommand({
+      Bucket: bucketName,
+      Key: fileKey,
+      ResponseContentDisposition: responseContentDisposition,
+      ...(options?.contentType && { ResponseContentType: options.contentType }),
+    }), {
       expiresIn: options?.expiresInSec ?? DEFAULT_PRESIGN_DOWNLOAD_TTL_SEC,
-    }),
-    fileKey : fileKey,
-  };
+    })
+
+    return {
+      data: command,
+      success: true
+    };
+  } catch (err) {
+    return { success: false, message: `An error occurred while generating pre-signed URL: ${err}.`, status: 500 };
+  }
 }
