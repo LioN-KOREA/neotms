@@ -27,9 +27,12 @@ import {
   DeleteObjectCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 import type { Readable } from "node:stream";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import { randomUUID } from "node:crypto";
 
 let client: S3Client | null = null;
 
@@ -184,4 +187,109 @@ export async function deleteS3Object(bucket: string, key: string): Promise<void>
         `will remove it.`,
     );
   }
+}
+
+/* S3 Presigned-URL generators, both for uploads and downloads */
+
+export interface S3PresignedURLObject {
+  /** The endpoint the client sends its PUT (upload) or GET (download) request to. */
+  url: string;
+  /** The S3 key the object lives at — the value to persist alongside the domain record. */
+  fileKey: string;
+}
+
+/** Default validity for a presigned upload URL. Generous because files can be large and slow. */
+const DEFAULT_PRESIGN_UPLOAD_TTL_SEC = 900;
+/**
+ * Default validity for a presigned download URL. Short on purpose: the URL is handed straight to
+ * the browser as a redirect and used immediately, and anyone holding it can read the object
+ * without further authorisation.
+ */
+const DEFAULT_PRESIGN_DOWNLOAD_TTL_SEC = 60;
+
+/**
+ * Presign a PUT so the client can upload straight to S3, bypassing the Lambda entirely.
+ *
+ * `fileKey` should be supplied by the caller wherever the object belongs to a domain record —
+ * LDS uses `documents/<companyId>/<docId>/<filename>`, which keeps keys immutable and makes an
+ * orphaned object traceable back to its owner. When omitted, a random key under `uploads/` is
+ * generated, which is only appropriate for staging.
+ *
+ * ⚠️ The client MUST send exactly the `contentType` signed here, or S3 rejects the upload with
+ * SignatureDoesNotMatch — a mismatch here is the usual cause of "the presigned URL doesn't work".
+ *
+ * ⚠️ A presigned PUT carries no size limit. If an upload cap matters (the legacy app enforced
+ * 15 MB), enforce it with a presigned POST policy carrying a content-length-range condition, or
+ * verify the size with headS3Object before committing the domain record.
+ */
+export async function generateS3PresignedUploadURL(
+  fileName : string,
+  contentType : string,
+  bucketName : string,
+  fileKey? : string,
+  expiresInSec : number = DEFAULT_PRESIGN_UPLOAD_TTL_SEC,
+): Promise<S3PresignedURLObject> {
+  if (!bucketName) {
+    throw new Error("generateS3PresignedUploadURL: bucketName is required.");
+  }
+
+  // A UUID in the key prevents duplicate filenames and unintentional overwrites
+  // (e.g. uploads/<uuid>-report.pptx).
+  const key = fileKey ?? `uploads/${randomUUID()}-${fileName}`;
+
+  const command = new PutObjectCommand({
+    Bucket: bucketName,
+    Key: key,
+    ContentType: contentType,
+  });
+
+  return {
+    url : await getSignedUrl(getClient(), command, { expiresIn: expiresInSec }),
+    fileKey : key,
+  };
+}
+
+/**
+ * Presign a GET so the browser can download or preview the object directly.
+ *
+ * `fileName` and `disposition` matter more than they look. Without an explicit
+ * ResponseContentDisposition the browser names the saved file after the S3 key, so a document
+ * stored as `documents/<uuid>/<uuid>` downloads under that name instead of 국세완납증명서.pdf.
+ * The filename is emitted in RFC 5987 form, which is what preserves Hangul — the same reason the
+ * legacy FastAPI handlers built `filename*=UTF-8''` headers by hand.
+ *
+ * `disposition: "inline"` is what the in-page PDF/image preview needs; "attachment" forces a save.
+ */
+export async function generateS3PresignedGetURL(
+  fileKey : string,
+  bucketName : string,
+  options? : {
+    fileName? : string;
+    disposition? : "inline" | "attachment";
+    contentType? : string;
+    expiresInSec? : number;
+  },
+): Promise<S3PresignedURLObject> {
+  if (!bucketName) {
+    throw new Error("generateS3PresignedGetURL: bucketName is required.");
+  }
+
+  const disposition = options?.disposition ?? "attachment";
+  const responseContentDisposition = options?.fileName
+    ? `${disposition}; filename*=UTF-8''${encodeURIComponent(options.fileName)}`
+    : disposition;
+
+  const command = new GetObjectCommand({
+    Bucket: bucketName,
+    Key: fileKey,
+    ResponseContentDisposition: responseContentDisposition,
+    ...(options?.contentType && { ResponseContentType: options.contentType }),
+  });
+
+  return {
+    url : await getSignedUrl(getClient(), command, {
+      expiresIn: options?.expiresInSec ?? DEFAULT_PRESIGN_DOWNLOAD_TTL_SEC,
+    }),
+    fileKey : fileKey,
+  };
 }
