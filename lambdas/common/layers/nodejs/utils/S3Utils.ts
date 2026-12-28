@@ -223,29 +223,24 @@ const DEFAULT_PRESIGN_DOWNLOAD_TTL_SEC = 60;
  * verify the size with headS3Object before committing the domain record.
  */
 export async function generateS3PresignedUploadURL(
-  fileName : string,
+  fileKey : string,
   contentType : string,
   bucketName : string,
-  fileKey? : string,
   expiresInSec : number = DEFAULT_PRESIGN_UPLOAD_TTL_SEC,
 ): Promise<S3PresignedURLObject> {
   if (!bucketName) {
     throw new Error("generateS3PresignedUploadURL: bucketName is required.");
   }
 
-  // A UUID in the key prevents duplicate filenames and unintentional overwrites
-  // (e.g. uploads/<uuid>-report.pptx).
-  const key = fileKey ?? `uploads/${randomUUID()}-${fileName}`;
-
   const command = new PutObjectCommand({
     Bucket: bucketName,
-    Key: key,
+    Key: fileKey,
     ContentType: contentType,
   });
 
   return {
     url : await getSignedUrl(getClient(), command, { expiresIn: expiresInSec }),
-    fileKey : key,
+    fileKey : fileKey,
   };
 }
 
