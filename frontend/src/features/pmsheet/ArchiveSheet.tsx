@@ -8,6 +8,8 @@
  * 단추로 [내 업무 이동]·[추가 업무] (팀장님 2026-12-02, archiveActions.ts).
  */
 import { LinkText } from './LinkText'
+import { fetchProjects } from '@/apis/neotms.api'
+import { useNavigate } from 'react-router'
 import { useEffect, useState, type CSSProperties } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
@@ -35,6 +37,7 @@ import { BLANK, compareValues, type Filters } from './sheetModel'
 import { TOOL_ICONS } from './menuIcons'
 import { buildColumns, mergeStyle, type SheetMode } from './sheetColumns'
 import css from './PmSheet.module.css'
+import ui from '@/shared/ui/ui.module.css'
 import { archiveLabelOf, withWholeGroups } from './archiveLabel'
 import { labelSpans } from './labels'
 import { layoutPositions, liveFreeRows, slotsOf } from './freeRows'
@@ -92,6 +95,7 @@ export function ArchiveSheet(props: {
   const sheetMode: SheetMode = props.mode ?? 'pm'
   const sheet = useSheetOf(sheetMode, props.staffId)
   const qc = useQueryClient()
+  const navigate = useNavigate()
   const [picked, setPicked] = useState<Set<string>>(() => new Set())
   const [anchor, setAnchor] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -163,6 +167,17 @@ export function ArchiveSheet(props: {
       window.removeEventListener('keydown', close)
     }
   }, [unitMenu])
+
+  /* PRCODE → 그 프로젝트 상세 (팀장님 2026-12-29). 보관 행에는 코드 글자만 있어 코드가 같은 프로젝트를 찾는다. 못 찾으면 목록 검색. */
+  const openProject = async (code: string) => {
+    try {
+      const page = await fetchProjects({ q: code, limit: 20 })
+      const hit = page.items.find((x) => x.prjCode.trim().toLowerCase() === code.toLowerCase())
+      void navigate(hit ? `/projects/${encodeURIComponent(hit.id)}` : `/projects?q=${encodeURIComponent(code)}`)
+    } catch (err) {
+      props.onError?.(messageOf(err))
+    }
+  }
 
   if (archive.isLoading || sheet.isLoading) return <p style={{ padding: 16 }}>완료 업무를 불러오는 중…</p>
   if (archive.error) return <ErrorNotice error={archive.error} sticky />
@@ -483,7 +498,13 @@ export function ArchiveSheet(props: {
                           }}
                           title={text.length > 12 ? text : undefined}
                         >
-                          <LinkText text={text} />
+                          {c.key === 'prjCode' && text.trim() ? (
+                            <button type="button" className={ui.btnLink} title="누르면 프로젝트 상세" onClick={() => void openProject(text.trim())}>
+                              {text}
+                            </button>
+                          ) : (
+                            <LinkText text={text} />
+                          )}
                         </td>
                       )
                       return ci === moveAfter ? [td, moveCell(row)] : [td]
