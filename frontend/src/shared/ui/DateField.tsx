@@ -760,7 +760,7 @@ const DEFAULT_TIMES = ['12:00', '18:00'] as const
 const timeLabel = (v: string) => (v.endsWith(':00') ? `${String(Number(v.slice(0, 2)))}시` : v)
 
 /** 시각 칸 아래 두 단추 — 누르면 그 시각, 우클릭하면 단추의 시각을 바꾼다. */
-function TimePresets({
+export function TimePresets({
   time,
   className,
   disabled,

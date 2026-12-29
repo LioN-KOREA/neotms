@@ -652,3 +652,9 @@ th:has(> .gapArrow), td:has(> .gapArrow) { position: relative; }
 .pickBtn.tone_green { background: #e6f4ea; border-color: #b4dfc0; color: #1e6b34; }
 .pickBtn.tone_purple { background: #f1ebfa; border-color: #d3c2ee; color: #5b3a99; }
 .pickBtn[class*='tone_']:hover { filter: brightness(0.96); }
+
+/* 편집업무 등록 창 (팀장님 2026-12-29) */
+.editTaskGrid { display: grid; grid-template-columns: 76px 1fr; gap: 12px 10px; align-items: start; font-size: 13px; }
+.editTaskGrid > span { padding-top: 5px; font-weight: 600; }
+.editTaskRow { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
+.editTaskGrid > span + .editTaskRow { margin-top: 0; }

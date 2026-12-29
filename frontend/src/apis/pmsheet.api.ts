@@ -145,6 +145,9 @@ export interface PmViewPref {
   merges?: Record<string, string>
   /** 끌어서 정한 행 높이 — 행 id(작업 id·빈 줄 id) → px(100% 기준) (나만 적용, 팀장님 2026-12-22). 글이 더 길면 자동으로 더 키운다. */
   rowHeights?: Record<string, number>
+  /** 편집업무 등록 창의 시간 단추·담당자 단추 (나만 적용, 팀장님 2026-12-29). */
+  editTimes?: string[]
+  editPersons?: string[]
   /** PO 창 시간 단추 두 개 'HH:MM' (나만 적용, 팀장님 2026-12-16). */
   poTimes?: string[]
   /** 작업 등록 창 시간 단추 두 개 'HH:MM' (나만 적용, 화면마다 따로 — 팀장님 2026-12-17). */

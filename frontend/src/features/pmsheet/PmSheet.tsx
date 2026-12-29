@@ -174,6 +174,8 @@ import {
   type LabelSpan,
   type SlotInfo,
 } from './labels'
+import { EditTaskModal } from './EditTaskModal'
+import { insertEditTask } from './editTask'
 import css from './PmSheet.module.css'
 import { ARCHIVE_LABEL_KEY, labelCell } from './archiveLabel'
 import { hiddenGaps } from '@/shared/sheetHide'
@@ -362,6 +364,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const [modal, setModal] = useState<'cf' | 'shortcuts' | 'columns' | 'states' | null>(null)
   const [stateMenu, setStateMenu] = useState<{ jobId: string; x: number; y: number } | null>(null)
   /** 행 머리 우클릭 메뉴. */
+  /** [편집업무 등록] 창이 열린 행 (작업 id 또는 빈 줄 id). */
+  const [editTaskRow, setEditTaskRow] = useState<string | null>(null)
   const [rowMenu, setRowMenu] = useState<{ rowId: string; x: number; y: number } | null>(null)
   /** 라벨 시작 행의 ⚙ 옵션 창, 시작 행 상태 목록 (팀장님 2026-11-30). */
   const [labelOptions, setLabelOptions] = useState<{ id: string; x: number; y: number } | null>(null)
@@ -3955,6 +3959,43 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     return base
   }
 
+  /* [편집업무 등록] (팀장님 2026-12-29) — 내 업무의 작업 행·직접 입력 행. 구분선·라벨 시작/끝 줄은 뺀다. */
+  /** 비고가 실제로 보이는 행 — 세로로 합친 칸에 가려졌으면 그 첫 행, 다른 열에 가려 비고가 안 보이면 null. */
+  const remarkRowOf = (rowId: string): string | null => {
+    const ids = gridRows.map((r) => String(r.rowId))
+    const at = ids.indexOf(rowId)
+    for (let i = at; i >= 0; i -= 1) {
+      for (const column of columns) {
+        const m = mergeAt(ids[i]!, column.key)
+        if (m && i + m.h > at && m.cols.includes('remark')) return column.key === 'remark' ? ids[i]! : null
+      }
+    }
+    return rowId
+  }
+  const canEditTask = (clicked: string): boolean => {
+    const rowId = remarkRowOf(clicked)
+    if (mode !== 'pm' || ownerId || !rowId) return false
+    if (rowById.has(rowId)) return true
+    const role = labelOf.get(rowId)?.role
+    return isFreeRowId(rowId) && !dividerAt.has(rowId) && role !== 'start' && role !== 'end'
+  }
+  const openEditTask = (rowId: string) => {
+    setRowMenu(null)
+    setColMenu(null)
+    setEditTaskRow(remarkRowOf(rowId))
+  }
+  /** 저장하는 순간의 비고를 다시 읽어 끼워 넣는다 — 한 번의 실행취소로 되돌아간다. */
+  const addEditTask = (rowId: string, line: string) => {
+    setEditTaskRow(null)
+    if (isFreeRowId(rowId)) {
+      void writeFree([{ pos: freePosOf(rowId), colKey: 'remark', text: insertEditTask(freeAt(rowId)?.values.remark ?? '', line) }])
+      return
+    }
+    const row = rowById.get(rowId)
+    const column = buildColumns({ ...(prefs.columns ?? {}), hidden: [] }, mode).find((c) => c.key === 'remark')
+    if (row && column) void applyValues([{ row, column, text: insertEditTask(currentRaw(row, column), line) }])
+  }
+
   const insertRows = async (rowId: string, below: boolean) => {
     setRowMenu(null)
     if (slotEditBlocked()) return
@@ -4516,6 +4557,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           anyFilter={Object.values(filters).some((v) => v.length > 0)}
           value={menuValue(colMenu)}
           onClose={() => setColMenu(null)}
+          onEditTask={colMenu.key === 'remark' && colMenu.rowId && canEditTask(colMenu.rowId) ? () => openEditTask(colMenu.rowId!) : undefined}
           onSort={(dir) => {
             setSort(dir ? { key: colMenu.key, dir } : null)
             setColMenu(null)
@@ -4719,6 +4761,16 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           }}
         />
       ) : null}
+      {editTaskRow ? (
+        <EditTaskModal
+          times={prefs.view?.editTimes}
+          onTimes={(editTimes) => void savePref('view', { ...(prefs.view ?? {}), editTimes })}
+          persons={prefs.view?.editPersons}
+          onPersons={(editPersons) => void savePref('view', { ...(prefs.view ?? {}), editPersons })}
+          onClose={() => setEditTaskRow(null)}
+          onSave={(line) => addEditTask(editTaskRow, line)}
+        />
+      ) : null}
       {rowMenu ? (
         <RowMenu
           x={rowMenu.x}
@@ -4727,6 +4779,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           count={rowsForMenu(rowMenu.rowId).length}
           insertCount={rowsForInsert(rowMenu.rowId).length}
           onClose={() => setRowMenu(null)}
+          onEditTask={canEditTask(rowMenu.rowId) ? () => openEditTask(rowMenu.rowId) : undefined}
           onInsert={(below) => void insertRows(rowMenu.rowId, below)}
           onDelete={() => void deleteRows(rowMenu.rowId)}
           onHide={() => {
@@ -4973,6 +5026,8 @@ function RowMenu(props: {
   insertCount: number
   onClose: () => void
   onInsert: (below: boolean) => void
+  /** PM 내 업무 [편집업무 등록] (팀장님 2026-12-29). */
+  onEditTask?: () => void
   onDelete: () => void
   onHide: () => void
   hiddenRowCount: number
@@ -5027,6 +5082,9 @@ function RowMenu(props: {
   const ins = props.insertCount > 1 ? `${String(props.insertCount)}개 ` : ''
   return (
     <div ref={box} className={css.stateMenu} style={{ left: Math.min(props.x, window.innerWidth - 220), top: Math.min(props.y + 2, window.innerHeight - 260), minWidth: 220 }}>
+      {props.onEditTask ? (
+        <button type="button" className={css.stateItem} onClick={props.onEditTask}><MenuGlyph kind="add">✎</MenuGlyph> 편집업무 등록</button>
+      ) : null}
       {/* 아이콘: 열 메뉴의 ⇤ ⇥ 처럼 (팀장님 2026-11-30). */}
       <button type="button" className={css.stateItem} onClick={() => props.onInsert(false)}><MenuGlyph kind="add">⤒</MenuGlyph> 위에 행 {ins}추가</button>
       <button type="button" className={css.stateItem} onClick={() => props.onInsert(true)}><MenuGlyph kind="add">⤓</MenuGlyph> 아래에 행 {ins}추가</button>
@@ -5458,6 +5516,7 @@ function ColumnMenu(props: {
   cellTools?: { hasNote: boolean; onNote: () => void; onNoteDelete: () => void; hasLink: boolean; onLink: () => void; onLinkRemove: () => void }
   /** 작업 행의 칸이면 [수정 기록 보기] (팀장님 2026-12-02). */
   onHistory?: () => void
+  onEditTask?: () => void
   /** 추가한 열의 서식 — true 날짜 / false 일반, 기본 열이면 null (메뉴 없음, 팀장님 2026-12-03). */
   dateFormat?: boolean | null
   onDateFormat?: (on: boolean) => void
@@ -5479,11 +5538,14 @@ function ColumnMenu(props: {
     }
   }, [onClose])
   const left = Math.min(props.x, window.innerWidth - 240)
-  const top = Math.min(props.y, window.innerHeight - 510)
+  const top = Math.min(props.y, window.innerHeight - 545)
   const short = (v: string) => (v.length > 16 ? `${v.slice(0, 16)}…` : v)
   return (
     <div ref={box} className={css.ctxMenu} style={{ left, top }} onContextMenu={(e) => e.preventDefault()}>
       <div className={css.ctxHead}>{props.label}</div>
+      {props.onEditTask ? (
+        <button type="button" className={css.ctxItem} onClick={props.onEditTask}>✎ 편집업무 등록</button>
+      ) : null}
       {props.onMerge ? (
         <button type="button" className={css.ctxItem} onClick={props.onMerge}>⧉ 셀 합치기</button>
       ) : null}
