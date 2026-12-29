@@ -321,7 +321,8 @@ function Shell({ onLogout }: { onLogout: () => void }) {
         <header className={styles.top}>
           <span className={styles.topBrand}>
             {SERVICE_PRODUCT_NAME}
-            <em>{SERVICE_ORG_NAME}</em>
+            {/* 함께 쓰는 법인 이름을 나란히 (팀장님 2026-12-29). 로그인 화면·탭 제목은 그대로. */}
+            <em>{SERVICE_ORG_NAME} | 워드캣 | 제이제이커뮤니케이션즈</em>
           </span>
 
           <div className={styles.topRight}>
