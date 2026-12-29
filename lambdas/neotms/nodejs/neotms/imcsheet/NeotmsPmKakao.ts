@@ -3,7 +3,8 @@
 // PM 공용시트 "카카오" (팀장님 2026-12-16).
 //
 // 시트 한 장을 PM 모두가 함께 쓴다. 저장은 대시보드와 같은 표(imc_dash_sheet) — 표 구조 변경 없음:
-//   team '@KAKAO'    = 시트 칸·꾸밈 (셀 수정 기록도 imc_dash_history)
+//   team '@KAKAO'    = 1행·추가 행·열 너비 등 (셀 수정 기록도 이 이름으로 imc_dash_history)
+//   team '@KAKAO#n'  = 줄의 칸 200줄씩 (NeotmsKakaoChunk.ts)
 //   team '@KAKAO-HO' = 인계 한 건마다 열쇠 '<줄>|<열>' → { to, toName, from, fromName, sig, status, values, at, reply }
 //
 // 인계는 작업(job)을 만들지 않는다 — 받는 PM 이 [인계 받기] 하면 화면이 그 PM 시트의 '카카오' 라벨에 직접 입력 행을 만든다.
@@ -18,13 +19,16 @@ import type { RequestData, ResponseData } from "../../../../common/layers/nodejs
 import { badRequest, ok, runDb } from "../NeotmsResult.js";
 import { canUsePmSheet } from "../pmsheet/NeotmsSheetAccess.js";
 import { NoticeInsertOps, PmLeaderStaffOps } from "../pmsheet/NeotmsPmSheet.dbops.js";
-import type { ImcSheetFormatPatch } from "./NeotmsImcSheet.js";
+import { splitPatch, type ImcSheetFormatPatch } from "./NeotmsImcSheet.js";
 import type { ImcSheetFormat } from "./NeotmsImcSheet.dbops.js";
-import { type DashResolver, type ImcDashHistoryEntry, type ImcDashHistoryPost, listImcDashHistory, patchImcDashFormat, postImcDashHistory } from "./NeotmsImcDashboard.js";
-import { FormatOps } from "./NeotmsImcDashboard.dbops.js";
+import { type DashResolver, type ImcDashHistoryEntry, type ImcDashHistoryPost, listImcDashHistory, postImcDashHistory } from "./NeotmsImcDashboard.js";
+import { ImcDashFormatSaveOps, readDashFormat } from "./NeotmsImcDashboard.dbops.js";
+import { changedKakaoDocs, KAKAO_DOC, splitKakaoCells } from "./NeotmsKakaoChunk.js";
 import {
   HandoversOps,
   KakaoDocEnsureOps,
+  KakaoDocsOps,
+  KakaoVersionsOps,
   KakaoHandover,
   KakaoHandoverAddOps,
   KakaoHandoverReplyOps,
@@ -32,7 +36,7 @@ import {
   Staff,
 } from "./NeotmsPmKakao.dbops.js";
 
-export const KAKAO_DOC = "@KAKAO";
+export { KAKAO_DOC };
 const DENIED = { status: 403, body: "카카오 공용시트는 PM·시스템관리자만 쓸 수 있습니다." };
 
 export const KakaoSendSchema = v.object({
@@ -75,6 +79,9 @@ export type KakaoView = {
   year: number;
   mayEdit: boolean;
   format: ImcSheetFormat;
+  versions?: Record<string, string>;
+  parts?: Record<string, ImcSheetFormat>;
+  more?: boolean;
   updatedAt: string | null;
   updatedByName: string | null;
   staff: Staff[];
@@ -83,18 +90,45 @@ export type KakaoView = {
   me: string;
 };
 
-/* GET /api/v0/pm-kakao */
-export async function readKakao(caller: NeotmsCaller, _request: RequestData, today = new Date()): Promise<ResponseData<KakaoView | string>> {
+/** 한 번에 실어 보내는 문서 수 — 응답 한도(6MB) 안에 늘 들어가게. */
+const PARTS_PER_READ = 6;
+
+const readHave = (raw: string | null | undefined): Record<string, string> | null => {
+  if (raw === null || raw === undefined) return null;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return parsed && typeof parsed === "object" ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+};
+
+/* GET /api/v0/pm-kakao?have={"문서":"판"} — 판이 다른 문서만 parts 로. have 가 없으면(옛 화면) 전부 합쳐 format 으로. */
+export async function readKakao(caller: NeotmsCaller, request: RequestData, today = new Date()): Promise<ResponseData<KakaoView | string>> {
   if (!canUsePmSheet(caller)) return DENIED;
   return runDb("kakao sheet read", async () => {
-    const [format, staff, handovers] = await Promise.all([pgQuery(FormatOps(KAKAO_DOC)), pgQuery(PmStaffListOps()), pgQuery(HandoversOps())]);
+    const have = readHave(request.queryParams["have"]);
+    const [list, staff, handovers] = await Promise.all([pgQuery(KakaoVersionsOps()), pgQuery(PmStaffListOps()), pgQuery(HandoversOps())]);
+    const versions = Object.fromEntries(list.data.map((d) => [d.doc, d.ver]));
+    const changed = changedKakaoDocs(versions, have ?? {});
+    const take = have ? changed.slice(0, PARTS_PER_READ) : changed;
+    const rows = take.length > 0 ? (await pgQuery(KakaoDocsOps(take))).data : [];
+    const parts: Record<string, ImcSheetFormat> = {};
+    for (const r of rows) {
+      parts[r.doc] = readDashFormat(r.data);
+      versions[r.doc] = r.ver;
+    }
+    const format = readDashFormat(have ? undefined : rows.find((r) => r.doc === KAKAO_DOC)?.data);
+    if (!have) format.cells = Object.assign({}, ...rows.map((r) => parts[r.doc]!.cells)) as ImcSheetFormat["cells"];
+    const last = [...list.data].sort((a, b) => (b.updatedAt ?? "").localeCompare(a.updatedAt ?? ""))[0];
     return ok({
       team: "kakao",
       year: Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric" }).format(today)),
       mayEdit: true,
-      format: format.data.format,
-      updatedAt: format.data.updatedAt,
-      updatedByName: format.data.updatedByName,
+      format,
+      ...(have ? { versions, parts, more: changed.length > take.length } : {}),
+      updatedAt: last?.updatedAt ?? null,
+      updatedByName: last?.updatedByName ?? null,
       staff: staff.data,
       me: caller.staffId ?? "",
       handovers: Object.fromEntries(Object.entries(handovers.data).map(([k, h]) => [k, { status: h.status, toName: h.toName, sig: h.sig }])),
@@ -102,8 +136,28 @@ export async function readKakao(caller: NeotmsCaller, _request: RequestData, tod
   });
 }
 
-export const patchKakaoFormat = (caller: NeotmsCaller, request: RequestData, input: ImcSheetFormatPatch): Promise<ResponseData<ImcSheetFormat | string>> =>
-  patchImcDashFormat(caller, request, input, resolveKakao);
+/* PATCH /api/v0/pm-kakao/format — 고친 칸이 담긴 문서만 저장한다. 응답 본문은 화면이 쓰지 않아 비워 보낸다. */
+export async function patchKakaoFormat(caller: NeotmsCaller, _request: RequestData, input: ImcSheetFormatPatch): Promise<ResponseData<ImcSheetFormat | string>> {
+  if (!canUsePmSheet(caller)) return DENIED;
+  if (input.estimate !== undefined || input.blankTail !== undefined) return badRequest("카카오 시트에는 산출내역서·끝 빈 줄이 없습니다.");
+  return runDb("kakao sheet format", async () => {
+    const byDoc = splitKakaoCells(input.cells ?? {});
+    const { cells: _cells, ...rest } = input;
+    if (Object.values(rest).some((x) => x !== undefined) && !byDoc.has(KAKAO_DOC)) byDoc.set(KAKAO_DOC, {});
+    await pgTransaction(async (client) => {
+      // 늘 같은 순서로 잠근다 — 두 사람이 여러 블록을 한꺼번에 고쳐도 서로 막히지 않게.
+      for (const doc of [...byDoc.keys()].sort()) {
+        const main = doc === KAKAO_DOC;
+        await pgExecuteCount(
+          ImcDashFormatSaveOps(doc, main ? input : {}, splitPatch(byDoc.get(doc)), splitPatch(main ? input.cols : undefined), splitPatch(main ? input.rowH : undefined), caller.mgrId),
+          client,
+        );
+      }
+    });
+    return ok(readDashFormat(undefined));
+  });
+}
+
 export const postKakaoHistory = (caller: NeotmsCaller, request: RequestData, input: ImcDashHistoryPost): Promise<ResponseData<string>> =>
   postImcDashHistory(caller, request, input, resolveKakao);
 export const listKakaoHistory = (caller: NeotmsCaller, request: RequestData): Promise<ResponseData<{ items: ImcDashHistoryEntry[] } | string>> =>

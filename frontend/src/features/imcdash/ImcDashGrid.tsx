@@ -270,6 +270,7 @@ export function ImcDashGrid({
   // 같은 팀 사람이 고친 것 받기 (팀장님 2026-12-09 '다른 사람의 수정도 내가 볼 수 있게').
   // 내가 저장하는 중이면 잠깐 뒤에 다시 본다 — 저장 중인 칸을 옛 값으로 덮지 않게.
   const [syncTick, setSyncTick] = useState(0)
+  const seenFormat = useRef<ImcSheetFormat | null>(data.format)
   useEffect(() => {
     if (pending.current > 0) {
       const t = window.setTimeout(() => setSyncTick((n) => n + 1), 1500)
@@ -277,6 +278,9 @@ export function ImcDashGrid({
     }
     // 내 저장 전에 읽은 값 — 저장 뒤 새로 읽을 때까지 기다린다.
     if (dataUpdatedAt < savedAt.current) return
+    // 내용이 그대로면 큰 시트를 다시 견주지 않는다.
+    if (data.format === seenFormat.current) return
+    seenFormat.current = data.format
     const server = fromServer(data.format, team, spec)
     const shared = sharedOf(server)
     if (shared === lastShared.current) return
@@ -311,7 +315,7 @@ export function ImcDashGrid({
   const persist = (from: Draft, to: Draft) => {
     const cells: Record<string, Cells[string] | null> = {}
     for (const k of new Set([...Object.keys(from.cells), ...Object.keys(to.cells)])) {
-      if (JSON.stringify(from.cells[k] ?? null) !== JSON.stringify(to.cells[k] ?? null)) cells[k] = to.cells[k] ?? null
+      if (from.cells[k] !== to.cells[k] && JSON.stringify(from.cells[k] ?? null) !== JSON.stringify(to.cells[k] ?? null)) cells[k] = to.cells[k] ?? null
     }
     const cols: Record<string, number | null> = {}
     for (const k of new Set([...Object.keys(from.cols), ...Object.keys(to.cols)])) if (from.cols[k] !== to.cols[k]) cols[k] = to.cols[k] ?? null
@@ -338,7 +342,11 @@ export function ImcDashGrid({
       },
       spec.apiBase,
     )
-      .catch((err: unknown) => setError(err))
+      .catch((err: unknown) => {
+        // 저장이 안 됐으면 다음에 읽은 서버 값으로 되돌린다.
+        seenFormat.current = null
+        setError(err)
+      })
       .finally(() => {
         pending.current -= 1
         if (pending.current === 0) {
@@ -367,7 +375,8 @@ export function ImcDashGrid({
     recordNext.current = true
     // quiet = 실행취소 목록에 올리지 않는다 (프로젝트·작업을 만든 기록 — 되돌리면 같은 프로젝트를 또 만들게 된다).
     if (!opts?.quiet) {
-      setUndoStack((u) => [...u.slice(-99), { label, before, after: d }])
+      // 칸이 아주 많은 시트(카카오)는 사본이 커서 단계 수를 줄인다.
+      setUndoStack((u) => [...u.slice(Object.keys(before.cells).length > 5000 ? -29 : -99), { label, before, after: d }])
       setRedoStack([])
     }
     setError(null)

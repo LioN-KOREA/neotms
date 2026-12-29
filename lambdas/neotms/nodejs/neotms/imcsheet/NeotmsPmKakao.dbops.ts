@@ -6,6 +6,7 @@ import { type SqlOps, param, readId, readText } from "../../../../common/layers/
 import { PM_ROLE } from "../pmsheet/NeotmsSheetAccess.js";
 import { SYSADMIN_ROLE } from "../pmsheet/NeotmsSheetAccess.dbops.js";
 import { readJson } from "../pmsheet/NeotmsPmSheet.dbops.js";
+import { KAKAO_DOC } from "./NeotmsKakaoChunk.js";
 
 export const KAKAO_HANDOVER_DOC = "@KAKAO-HO";
 
@@ -89,4 +90,26 @@ export const KakaoHandoverReplyOps = (
     param("by", actor, "text"),
   ],
   mapper: () => null,
+});
+
+export type KakaoDocVersion = { doc: string; ver: string; updatedAt: string | null; updatedByName: string | null };
+
+/** 시트 문서들의 판(마이크로초까지의 저장 시각) — 내용은 읽지 않는다. */
+export const KakaoVersionsOps = (): SqlOps<KakaoDocVersion[]> => ({
+  sql: `
+    SELECT d.team, CAST(d.updated_at AS text) AS ver,
+           to_char(d.updated_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI:SS') AS updated_at,
+           (SELECT s.mgr_name FROM staff s WHERE s.mgr_id = d.updated_by AND s.deleted = false LIMIT 1) AS updated_by_name
+      FROM imc_dash_sheet d
+     WHERE d.team = :main OR d.team LIKE :chunks
+  `,
+  parameters: [param("main", KAKAO_DOC, "text"), param("chunks", `${KAKAO_DOC}#%`, "text")],
+  mapper: (rows) =>
+    rows.map((r) => ({ doc: readText(r, "team") ?? "", ver: readText(r, "ver") ?? "", updatedAt: readText(r, "updated_at"), updatedByName: readText(r, "updated_by_name") })),
+});
+
+export const KakaoDocsOps = (docs: string[]): SqlOps<{ doc: string; ver: string; data: unknown }[]> => ({
+  sql: `SELECT team, CAST(updated_at AS text) AS ver, data FROM imc_dash_sheet WHERE team = ANY(:docs)`,
+  parameters: [param("docs", docs, "textArray")],
+  mapper: (rows) => rows.map((r) => ({ doc: readText(r, "team") ?? "", ver: readText(r, "ver") ?? "", data: readJson<unknown>(r, "data", {}) })),
 });

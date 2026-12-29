@@ -2,9 +2,10 @@
  * PM 공용시트 "카카오" API (팀장님 2026-12-16) — 서버 `imcsheet/NeotmsPmKakao.ts` 와 짝.
  * 칸·꾸밈·수정 기록은 대시보드(IMC)와 같은 모양이라 imcDashboard.api 의 함수에 길만 바꿔 쓴다.
  */
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { neotmsApi } from './neotms.client'
 import type { ImcSheetFormat } from './imcSheet.types'
+import { haveOf, mergeKakao } from '@/features/kakao/kakaoSync'
 import type { KakaoHandoverState, KakaoSendItem, KakaoStaff } from '@/features/kakao/kakaoModel'
 
 export const PM_KAKAO_BASE = '/api/v0/pm-kakao'
@@ -14,6 +15,10 @@ export interface PmKakaoView {
   year: number
   mayEdit: boolean
   format: ImcSheetFormat
+  /** 나눠 받은 문서들 (kakaoSync). */
+  versions?: Record<string, string>
+  parts?: Record<string, ImcSheetFormat>
+  more?: boolean
   updatedAt: string | null
   updatedByName: string | null
   staff: KakaoStaff[]
@@ -32,9 +37,20 @@ export interface KakaoInboxItem {
 export const pmKakaoKeys = { view: ['pm-kakao', 'view'] as const, inbox: ['pm-kakao-inbox'] as const }
 
 export function usePmKakao() {
+  const qc = useQueryClient()
   return useQuery({
     queryKey: pmKakaoKeys.view,
-    queryFn: ({ signal }) => neotmsApi<PmKakaoView>(PM_KAKAO_BASE, { signal }),
+    // 가진 판을 보내 바뀐 문서만 받는다. 남은 문서가 있으면 마저 받은 뒤에 돌려준다 — 반쪽 시트를 띄우지 않는다.
+    queryFn: async ({ signal }) => {
+      let data = qc.getQueryData<PmKakaoView>(pmKakaoKeys.view)
+      for (let i = 0; i < 40; i++) {
+        const res: PmKakaoView = await neotmsApi<PmKakaoView>(`${PM_KAKAO_BASE}?have=${encodeURIComponent(JSON.stringify(haveOf(data)))}`, { signal })
+        data = mergeKakao(data, res)
+        if (!res.more) break
+      }
+      return data!
+    },
+    structuralSharing: false,
     refetchInterval: 20_000,
     refetchOnWindowFocus: true,
   })
