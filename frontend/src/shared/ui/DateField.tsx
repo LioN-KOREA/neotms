@@ -764,12 +764,15 @@ export function TimePresets({
   time,
   className,
   disabled,
+  defaults = DEFAULT_TIMES,
 }: {
+  /** 단추 시각의 기본값 — 개수만큼 단추가 생긴다. */
+  defaults?: readonly string[]
   time: { onChange: (v: string) => void; presets?: readonly string[]; onPresetsChange?: (next: string[]) => void }
   className: string
   disabled?: boolean
 }) {
-  const values = DEFAULT_TIMES.map((d, i) => time.presets?.[i] || d)
+  const values = defaults.map((d, i) => time.presets?.[i] || d)
   const [edit, setEdit] = useState<{ i: number; x: number; y: number; value: string } | null>(null)
   const open = !!edit
   // Esc 는 이 작은 창만 닫는다 — 포커스가 어디 있든 뒤의 PO 창까지 가지 않게 먼저 받는다.

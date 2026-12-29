@@ -4,6 +4,9 @@ import { normalizeDay } from '../payment/settlePaste'
 
 export type EditKind = '선' | '후'
 
+/** [진행상태 수정] 을 켰을 때 바꾸는 진행 상태. */
+export const editState = (kind: EditKind) => `${kind}편집 중` as const
+
 const WEEKDAYS = ['일', '월', '화', '수', '목', '금', '토']
 const weekday = (iso: string) => WEEKDAYS[new Date(`${iso}T00:00:00Z`).getUTCDay()]!
 

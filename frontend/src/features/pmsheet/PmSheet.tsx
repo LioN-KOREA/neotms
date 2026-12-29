@@ -3984,16 +3984,27 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     setColMenu(null)
     setEditTaskRow(remarkRowOf(rowId))
   }
-  /** 저장하는 순간의 비고를 다시 읽어 끼워 넣는다 — 한 번의 실행취소로 되돌아간다. */
-  const addEditTask = (rowId: string, line: string) => {
+  /** 저장하는 순간의 비고를 다시 읽어 끼워 넣는다 — 진행 상태까지 한 번의 실행취소로 되돌아간다. */
+  const addEditTask = (rowId: string, line: string, state: string | null) => {
     setEditTaskRow(null)
     if (isFreeRowId(rowId)) {
-      void writeFree([{ pos: freePosOf(rowId), colKey: 'remark', text: insertEditTask(freeAt(rowId)?.values.remark ?? '', line) }])
+      const pos = freePosOf(rowId)
+      const remark = insertEditTask(freeAt(rowId)?.values.remark ?? '', line)
+      void writeFree([{ pos, colKey: 'remark', text: remark }, ...(state ? [{ pos, colKey: 'pmState', text: state }] : [])])
       return
     }
     const row = rowById.get(rowId)
-    const column = buildColumns({ ...(prefs.columns ?? {}), hidden: [] }, mode).find((c) => c.key === 'remark')
-    if (row && column) void applyValues([{ row, column, text: insertEditTask(currentRaw(row, column), line) }])
+    if (!row) return
+    // 열을 숨겼어도 저장할 수 있게 전체 열에서 찾는다.
+    const all = buildColumns({ ...(prefs.columns ?? {}), hidden: [] }, mode)
+    const changes = [
+      { key: 'remark', text: (column: SheetColumn) => insertEditTask(currentRaw(row, column), line) },
+      ...(state ? [{ key: 'pmState', text: () => state }] : []),
+    ].flatMap((c) => {
+      const column = all.find((x) => x.key === c.key)
+      return column ? [{ row, column, text: c.text(column) }] : []
+    })
+    void applyValues(changes)
   }
 
   const insertRows = async (rowId: string, below: boolean) => {
@@ -4768,7 +4779,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           persons={prefs.view?.editPersons}
           onPersons={(editPersons) => void savePref('view', { ...(prefs.view ?? {}), editPersons })}
           onClose={() => setEditTaskRow(null)}
-          onSave={(line) => addEditTask(editTaskRow, line)}
+          onSave={(line, state) => addEditTask(editTaskRow, line, state)}
         />
       ) : null}
       {rowMenu ? (

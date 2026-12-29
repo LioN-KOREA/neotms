@@ -1,4 +1,5 @@
-import { editTaskLine, insertEditTask, inputDay, readEditDay, readEditTime } from "../frontend/src/features/pmsheet/editTask";
+import { BUILTIN_STATES } from "../frontend/src/features/pmsheet/pmStates";
+import { editState, editTaskLine, insertEditTask, inputDay, readEditDay, readEditTime } from "../frontend/src/features/pmsheet/editTask";
 
 /* PM 시트 [편집업무 등록] (팀장님 2026-12-29). */
 test("날짜 — 해를 안 적으면 오늘에서 가까운 해", () => {
@@ -28,4 +29,8 @@ test("비고에 넣는 자리", () => {
 test("시간 읽기", () => {
   expect(["15", "15시", "15시 30분", "1530", "15:30", ""].map(readEditTime)).toEqual(["15:00", "15:00", "15:30", "15:30", "15:30", ""]);
   expect(readEditTime("오후")).toBeNull();
+});
+
+test("진행 상태 이름은 목록에 있는 것", () => {
+  for (const kind of ["선", "후"] as const) expect(BUILTIN_STATES).toContain(editState(kind));
 });

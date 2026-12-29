@@ -4,10 +4,12 @@ import { Modal } from '@/shared/ui/Modal'
 import { CalendarGlyph, CalendarPopup, TimePresets } from '@/shared/ui/DateField'
 import ui from '@/shared/ui/ui.module.css'
 import { todayKst } from '@/shared/utils/format'
-import { editTaskLine, inputDay, readEditDay, readEditTime, type EditKind } from './editTask'
+import { editState, editTaskLine, inputDay, readEditDay, readEditTime, type EditKind } from './editTask'
 import css from './PmSheet.module.css'
 
-const DEFAULT_EDITORS = ['민혜인', '모아름']
+const DEFAULT_EDITORS = ['민혜인', '모아름', '이창우']
+/** 납기 시간 단추 (팀장님 2026-12-29). */
+const EDIT_TIMES = ['11:00', '13:00', '15:00', '17:00', '18:00']
 
 export function EditTaskModal(props: {
   times?: string[]
@@ -15,9 +17,11 @@ export function EditTaskModal(props: {
   persons?: string[]
   onPersons: (next: string[]) => void
   onClose: () => void
-  onSave: (line: string) => void
+  /** state 는 [진행상태 수정] 을 켰을 때의 새 진행 상태, 끄면 null. */
+  onSave: (line: string, state: string | null) => void
 }) {
   const [kind, setKind] = useState<EditKind>('선')
+  const [withState, setWithState] = useState(true)
   const [dayText, setDayText] = useState('')
   const [day, setDay] = useState('')
   const [bad, setBad] = useState(false)
@@ -65,7 +69,7 @@ export function EditTaskModal(props: {
     const iso = readDay()
     const at = readTime()
     if (iso === null || at === null) return
-    props.onSave(editTaskLine({ kind, day: iso, time: at, person }))
+    props.onSave(editTaskLine({ kind, day: iso, time: at, person }), withState ? editState(kind) : null)
   }
   const saveName = () => {
     if (!rename) return
@@ -93,6 +97,10 @@ export function EditTaskModal(props: {
           {(['선', '후'] as const).map((v) => (
             <button key={v} type="button" className={toggle(v)} aria-pressed={kind === v} onClick={() => setKind(v)}>{v}</button>
           ))}
+          <label className={css.editTaskCheck}>
+            <input type="checkbox" checked={withState} onChange={(e) => setWithState(e.target.checked)} />
+            진행상태 수정({kind}편집 중)
+          </label>
         </div>
 
         <span>납기 날짜</span>
@@ -153,7 +161,7 @@ export function EditTaskModal(props: {
             }}
           />
           <div className={css.editTaskRow}>
-            <TimePresets time={{ onChange: pickTime, presets: props.times, onPresetsChange: props.onTimes }} className={small} />
+            <TimePresets defaults={EDIT_TIMES} time={{ onChange: pickTime, presets: props.times?.length === EDIT_TIMES.length ? props.times : undefined, onPresetsChange: props.onTimes }} className={small} />
           </div>
         </div>
 
