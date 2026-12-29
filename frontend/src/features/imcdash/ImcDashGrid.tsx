@@ -1084,6 +1084,8 @@ export function ImcDashGrid({
     return n
   }
   const rowHeightOf = (row: DashRowModel) => (row.kind === 'title' ? rowBaseOf(row) : finalRowHeight(rowBaseOf(row), autoLinesOf(row), st.rowH[row.id], z))
+  // 칸마다 전체를 훑으면 줄이 많은 시트(카카오 2,800줄)가 멈춘다 — 한 번만 본다.
+  const hasFold = model.some((r) => Object.values(r.cells).some((c) => c.fold))
   /** 칸 만들기 — `hs` 숨긴 열 (엑셀 다운로드는 빈 집합으로 모든 열을, 2026-12-09). */
   const buildRows = (hideSet: Set<string>): Row<SheetCell | SheetHeaderCell>[] => model.map((row) => {
     const n = rowNo.get(row.id) ?? 0
@@ -1139,7 +1141,7 @@ export function ImcDashGrid({
         note: f?.n,
         addr: `${colLetterOf(col)}${String(n)}`,
         pos: `${row.id}|${col}`,
-        addrList: model.some((r) => Object.values(r.cells).some((c) => c.fold)),
+        addrList: hasFold,
         linkStored: linkOfKey(dashKey(row, col)),
         linkText: linkTextOfKey(dashKey(row, col)),
         ...(m.looseLink ? { looseLink: true } : {}),
