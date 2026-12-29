@@ -404,9 +404,9 @@ describe("the Hiworks credential vault", () => {
      */
     expect(NeotmsMenu.MY_INFO).toBe("MY_INFO");
     // `\s*,` because the seed block pads the columns so that the Korean labels line up.
-    expect(sql("002_initial_seeding.sql")).toMatch(/\('MY_INFO'\s*,\s*'내 정보'/);
+    expect(sql("004_initial_seeding.sql")).toMatch(/\('MY_INFO'\s*,\s*'내 정보'/);
 
-    const grants = sql("003_access_control.sql")
+    const grants = sql("005_access_control.sql")
       .replace(/\/\*[\s\S]*?\*\//g, " ")
       .replace(/--[^\n]*/g, " ");
     /*

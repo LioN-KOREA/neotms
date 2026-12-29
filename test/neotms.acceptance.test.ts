@@ -256,7 +256,7 @@ describe("the database refuses what the application cannot send", () => {
      * checked and would be false. This is the assertion that stops it being added later as a
      * tidy-up, in the schema or in the seed.
      */
-    for (const file of ["001_schemas.sql", "002_initial_seeding.sql"]) {
+    for (const file of ["001_schemas.sql", "004_initial_seeding.sql"]) {
       expect(repoFile("db", file)).not.toMatch(/UPDATE\s+project\s+SET\s+acceptance_status/i);
     }
   });

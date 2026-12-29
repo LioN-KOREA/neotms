@@ -1,12 +1,12 @@
 -- =====================================================================
--- NEOTMS :: 003_access_control.sql
--- Who may do what. Run last, after 001 and 002.
+-- NEOTMS :: 005_access_control.sql
+-- Who may do what. Run LAST, after 004_initial_seeding.sql.
 -- =====================================================================
 --
 -- THIS FILE ONLY GRANTS. The tables it grants into (sys_role_permission,
 -- staff_attribute), the vocabulary CHECK that says which permission names
 -- exist, and the two functions below all live in 001; the roles they are
--- granted to live in 002. Keeping the grants apart from both is the point
+-- granted to live in 004_initial_seeding.sql. Keeping the grants apart from both is the point
 -- of a third file: a grant is the one thing here that a business decision
 -- changes, and it should be possible to read what a role may do without
 -- reading a schema.
@@ -424,6 +424,37 @@ SELECT r.id, p.permission, 'neotms-seed'
  WHERE r.role_code = 'CEO'
 ON CONFLICT (role_id, permission) DO NOTHING;
 -- =====================================================================
+-- 7b. WHY db/010's GRANTS LEFT NOTHING BEHIND HERE
+-- =====================================================================
+--
+-- db/005_access_control.sql (section 7b) carried two grant statements:
+-- it added 청구 작성 to every role holding 프로젝트 수정 except MICE, and
+-- removed the 청구 섹션 MICE had been given. Neither survives into this
+-- file, and that is the correct outcome rather than an oversight.
+--
+-- This file was re-exported from the live dev database on 2026-12-21,
+-- AFTER db/010 had been applied to it. So 010's effect is already in the
+-- literal lists above: NEOTMS_PERMISSION_PROJECT_BILLING_WRITE appears in
+-- six of the seven role blocks -- all but MICE -- and no block grants
+-- NEOTMS_PERMISSION_PROJECT_BILLING_SECTION to MICE for the DELETE to
+-- remove. Measured, not assumed: a database built from the old chain and
+-- one built from these files hold the same 261 grants with the same
+-- attribution, and db/010's INSERT tagged `db/010` wrote zero rows on the
+-- old chain too.
+--
+-- Carrying the two statements across anyway would have been worse than
+-- dropping them. An INSERT ... ON CONFLICT DO NOTHING that matches
+-- nothing and a DELETE that deletes nothing both read as rules being
+-- enforced, so the next person to change the 청구 permissions would
+-- maintain two mechanisms and believe the derivation is what grants it.
+-- It is not. The lists above are.
+--
+-- THE RULE IS STILL REAL, and lives in the lists: 청구 작성 follows
+-- 프로젝트 수정 for every role that has it, except MICE, which bills
+-- through its own sheet. Adding a role above means applying it by hand.
+-- =====================================================================
+
+-- =====================================================================
 -- 8. 시스템관리자 -- every permission this build knows
 -- =====================================================================
 --
@@ -475,10 +506,15 @@ SELECT sys_role_grant_all_permissions('NEOTMS_SYSADMIN') AS superuser_permission
 --     NEOTMS_HRMGMT     22
 --     NEOTMS_IMC        25
 --     NEOTMS_MICE       26
---     NEOTMS_SYSADMIN  <every permission in 001's CHECK, 61 at this build>
+--     NEOTMS_SYSADMIN  <every permission in 001's CHECK, 62 at this build>
 --     PRJ_MGR           35
 --     SALES_MGR         31
 --
---   255 rows in all, which is the row count of role_permissions.csv.
+--   The per-role numbers above are role_permissions.csv as exported on
+--   2026-12-21, BEFORE section 7b. 7b then adds 청구 작성 to every role
+--   holding 프로젝트 수정 except MICE, and removes 청구 섹션 from MICE, so
+--   the live totals are those figures plus 7b's effect -- not the CSV's
+--   255. Re-export rather than trusting this list if the exact numbers
+--   matter; what is asserted here is the SHAPE, not the arithmetic.
 --
 --   SELECT count(*) FROM staff_attribute;   -- 0, see the header

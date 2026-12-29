@@ -1,0 +1,123 @@
+-- =====================================================================
+-- NEOTMS :: 002_extensions_common.sql
+-- Extensions every deployment needs, whatever serves Korean search.
+-- =====================================================================
+--
+-- RUN ORDER
+--   001_schemas.sql                 tables, views, functions, triggers
+--   002_extensions_common.sql       <- this file
+--   002_extensions_<backend>.sql    pgroonga OR pgbigm (pick exactly one)
+--   003_index_common.sql
+--   003_index_<backend>.sql         the matching one
+--   004_initial_seeding.sql
+--   005_access_control.sql
+--
+--   001 comes first on purpose: nothing it creates references an
+--   extension, so the tables can exist before the extensions do. The
+--   indexes in 003 are the only consumers, which is why the split falls
+--   here and not earlier.
+--
+-- HOW TO RUN
+--   psql, not the Data API. Over a socket a file of many statements is
+--   just a file of many statements:
+--
+--     export NEOTMS_DB_PASSWORD=...      # from Secrets Manager
+--     PGPASSWORD=$NEOTMS_DB_PASSWORD psql \
+--       -h <database-endpoint> -p <port> \
+--       -U <database-user> -d <database> -f db/002_extensions_common.sql
+--
+--   On Supabase the endpoint is the Supavisor host from the dashboard's
+--   Connect dialog, the port is 6543 and the user is `postgres.<ref>`.
+--   The host is not derivable from the region.
+--
+-- WHICH SEARCH BACKEND
+--   This file does NOT choose one. See 002_extensions_pgroonga.sql for
+--   the default and 002_extensions_pgbigm.sql for the alternative; the
+--   trade-offs, and the reason the choice is not free, are written up in
+--   each. Exactly one must be installed, and 003 must match it.
+--
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- The `extensions` schema, and why it matters here
+-- ---------------------------------------------------------------------
+-- Supabase keeps extensions out of `public` by convention, and its own
+-- documentation installs PGroonga with `WITH SCHEMA extensions`. Doing the
+-- same keeps `public` holding only this application's tables.
+--
+-- The consequence is a search_path dependency: the operators PGroonga
+-- defines (`&@~`, `%%`) and the operator CLASSES the indexes in
+-- 003_index_common.sql name all live in that schema, not in `public`.
+--
+-- 003_index_common.sql therefore SCHEMA-QUALIFIES every operator class
+-- (`extensions.pgroonga_text_regexp_ops_v2`). This is not defensive
+-- styling; applying these files to a PGroonga-enabled Postgres whose role
+-- search_path did not include `extensions` failed on the very first index
+-- with:
+--
+--   ERROR: operator class "pgroonga_text_regexp_ops_v2" does not exist
+--          for access method "pgroonga"
+--
+-- which reads as "PGroonga is broken" and mentions nothing about the
+-- search_path. Qualifying removes the dependency rather than documenting
+-- it, and matters especially over the pooler, where a session-level
+-- `SET search_path` is not guaranteed to survive to the next statement.
+--
+-- The OPERATORS are a separate matter and are NOT qualified anywhere,
+-- because nothing in this project names one: the application emits plain
+-- `LIKE` and PGroonga rewrites it internally (see below), so there is no
+-- `%%` or `&@~` token for the parser to resolve. If a future query ever
+-- spells an operator out by hand, it needs `extensions` on the search_path
+-- or an OPERATOR(extensions.%%) form.
+CREATE SCHEMA IF NOT EXISTS extensions;
+
+-- ---------------------------------------------------------------------
+-- pg_trgm. ASCII identifier and contact columns only.
+-- ---------------------------------------------------------------------
+-- po_code, prj_code, job_code, phone, email - terms always longer than 3
+-- characters. Trigram indexes are materially smaller than the equivalent
+-- full-text index on the same column, and pg_trgm gives us similarity()
+-- for fuzzy ranking.
+CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA extensions;
+
+-- ---------------------------------------------------------------------
+-- What is deliberately NOT here: aws_s3 / aws_commons
+-- ---------------------------------------------------------------------
+-- The Aurora variant installed both, for one reason: the RDS Data API
+-- caps a single result set at 1 MiB, so any report export larger than
+-- that had to leave the database through aws_s3.query_export_to_s3() and
+-- be collected from an SSE-KMS bucket. That dragged in an IAM role on the
+-- cluster, a KMS key, and a key policy - all of it machinery to work
+-- around a transport limit.
+--
+-- Over a socket there is no such cap, and these extensions do not exist
+-- outside RDS anyway. A large report is now rendered by the Lambda and, if
+-- it exceeds the 6MB response payload, written to the export bucket by the
+-- FUNCTION and handed back as a presigned URL. No database involvement.
+
+-- ---------------------------------------------------------------------
+-- Statement timeout, set on the ROLE rather than per session
+-- ---------------------------------------------------------------------
+-- A runaway query is the legacy system's signature failure, and the
+-- backstop against it has to be set here rather than in the application.
+-- In transaction mode the pooler returns the server connection to the
+-- pool at COMMIT, so session-level state does not survive: a `SET
+-- statement_timeout` issued by the function applies to that transaction
+-- and is then lost, and a `SET` outside a transaction may not even land on
+-- the connection the next statement gets. ALTER ROLE persists in the
+-- catalogue, so every backend picks it up at login regardless.
+--
+-- 30 seconds, matched to the function's own 29-second timeout: a statement
+-- the caller can no longer receive should not keep burning database CPU.
+-- Run as a superuser/owner; harmless to re-run.
+ALTER ROLE postgres SET statement_timeout = '30s';
+
+-- ---------------------------------------------------------------------
+-- Post-install verification
+-- ---------------------------------------------------------------------
+-- pg_trgm, plus whichever search backend 002_extensions_<backend>.sql
+-- installed. Expect 2 rows.
+--
+-- SELECT extname, extversion FROM pg_extension
+--  WHERE extname IN ('pg_trgm', 'pgroonga', 'pg_bigm')
+--  ORDER BY extname;

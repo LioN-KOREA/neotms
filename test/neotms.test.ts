@@ -252,7 +252,7 @@ const dbDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "db"
 const sql = (file: string) => readFileSync(path.join(dbDir, file), "utf8");
 
 /**
- * Every `USING pgroonga (...)` in 003_indexes.sql, as (index, table, column, opclass).
+ * Every `USING pgroonga (...)` in 003_index_pgroonga.sql, as (index, table, column, opclass).
  *
  * The operator class is OPTIONAL in this pattern, and that is deliberate: it is the thing the test
  * below checks for. Requiring it here would mean an index that omits it simply did not appear in
@@ -268,7 +268,7 @@ function pgroongaIndexes(): {
 }[] {
   const pattern =
     /CREATE\s+INDEX\s+(\w+)\s+ON\s+(\w+)\s+USING\s+pgroonga\s*\(\s*(\w+)(?:\s+([\w.]+))?\s*\)/gi;
-  return [...sql("001_schemas.sql").matchAll(pattern)].map((m) => ({
+  return [...sql("003_index_pgroonga.sql").matchAll(pattern)].map((m) => ({
     index: m[1],
     table: m[2],
     column: m[3],
@@ -312,9 +312,18 @@ describe("Korean full-text search", () => {
     // regex that silently stopped matching would turn them into assertions about nothing.
     const indexes = pgroongaIndexes();
     expect(indexes.length).toBeGreaterThanOrEqual(16);
-    // Comment-stripped: the extensions prose NAMES pg_bigm as the alternative it rejected.
-    expect(sqlCode("001_schemas.sql")).not.toMatch(/gin_bigm_ops|pg_bigm/);
-    expect(sql("001_schemas.sql")).toContain("CREATE EXTENSION IF NOT EXISTS pgroonga");
+    /*
+     * Since 2026-12-29 pg_bigm is a SUPPORTED alternative rather than a rejected one, so the old
+     * rule here ("the string pg_bigm must not appear") is gone. What replaces it is the property
+     * that actually matters: the two backends live in separate files and neither leaks into the
+     * other. Installing both would index the same 13 columns twice and pay for it on every write.
+     */
+    expect(sqlCode("003_index_pgroonga.sql")).not.toMatch(/gin_bigm_ops|pg_bigm/);
+    expect(sqlCode("003_index_pgbigm.sql")).not.toMatch(/USING\s+pgroonga|pgroonga_text_regexp_ops/);
+    expect(sql("002_extensions_pgroonga.sql")).toContain("CREATE EXTENSION IF NOT EXISTS pgroonga");
+    expect(sql("002_extensions_pgbigm.sql")).toContain("CREATE EXTENSION IF NOT EXISTS pg_bigm");
+    /* 001 holds neither any more - both sections moved out. */
+    expect(sqlCode("001_schemas.sql")).not.toMatch(/CREATE EXTENSION|USING\s+pgroonga/);
   });
 
   test("every PGroonga index uses the regexp operator class", () => {
@@ -351,9 +360,11 @@ describe("Korean full-text search", () => {
      *
      * The trigram indexes are checked by the same rule and for the same reason.
      */
-    const unqualified = [
-      ...sql("001_schemas.sql").matchAll(/USING\s+(?:pgroonga|gin)\s*\([^)]*?\s+(\w+_ops\w*)\s*\)/gi),
-    ].map((m) => m[1]);
+    const unqualified = ["003_index_common.sql", "003_index_pgroonga.sql", "003_index_pgbigm.sql"]
+      .flatMap((file) => [
+        ...sql(file).matchAll(/USING\s+(?:pgroonga|gin)\s*\([^)]*?\s+(\w+_ops\w*)\s*\)/gi),
+      ])
+      .map((m) => m[1]);
 
     expect(unqualified).toEqual([]);
   });
@@ -369,8 +380,8 @@ describe("Korean full-text search", () => {
      * so "tidy this column up to match the old system" is a realistic and completely silent
      * regression.
      *
-     * db/004_verify_search.sql asserts the query PLAN against a live database, which is the only
-     * complete check. This one runs in CI without one.
+     * db/verify_search_<backend>.sql asserts the query PLAN against a live database, which is the
+     * only complete check. This one runs in CI without one.
      */
     const types = columnTypes();
     const offenders = pgroongaIndexes()
@@ -1003,24 +1014,32 @@ describe("the LPX access authority", () => {
  *
  * These assertions used to name the migration that introduced each rule - 011 for the
  * job-type split, 015 for the approval gate, and so on. Those sixteen files were
- * consolidated into `001_schemas.sql` and `002_initial_seeding.sql` once every one of
+ * consolidated into `001_schemas.sql` and `004_initial_seeding.sql` once every one of
  * them had been applied everywhere, so what is pinned now is that THE RULE IS STILL IN
  * THE SCHEMA. Which of the two files carries it is not a fact worth asserting, and a
  * test that cared would break every time a statement moved between sections.
  */
 /**
- * The three files a new database is built from, comment-stripped.
+ * The files a new database is built from, comment-stripped.
  *
- * 003 is in here because the grants moved there in the squash: 001 declares the vocabulary and the
- * grant function, 002 seeds the roles, 003 grants. A question about "the bootstrap" is a question
- * about all three, and asking it of two of them would pass on the strength of what the third does.
+ * 005 is in here because the grants live there: 001 declares the vocabulary and the grant
+ * function, 004 seeds the roles, 005 grants. A question about "the bootstrap" is a question about
+ * all of them, and asking it of some would pass on the strength of what the rest do.
+ *
+ * 003_index_common.sql joined the list in the 2026-12-29 split, when the indexes left 001. The
+ * per-backend files (003_index_pgroonga.sql / 003_index_pgbigm.sql) are deliberately NOT here:
+ * exactly one of them is installed on any given database, so concatenating both would let an
+ * assertion pass on an index that the target does not have. The Korean-search indexes have their
+ * own tests above, which read the right file directly.
  */
 const sqlAll = () =>
   sqlCode("001_schemas.sql") +
   "\n" +
-  sqlCode("002_initial_seeding.sql") +
+  sqlCode("003_index_common.sql") +
   "\n" +
-  sqlCode("003_access_control.sql");
+  sqlCode("004_initial_seeding.sql") +
+  "\n" +
+  sqlCode("005_access_control.sql");
 
 const sqlCode = (file: string) =>
   sql(file)
@@ -1028,13 +1047,13 @@ const sqlCode = (file: string) =>
     .replace(/--[^\n]*/g, " ");
 
 /*
- * db/003_access_control.sql grants the permissions. It used to do much more - it was the file that
+ * db/005_access_control.sql grants the permissions. It used to do much more - it was the file that
  * moved a live database off the legacy menu x action matrix - and the squash removed that, because
  * against a new database the translation matched no rows. What is left is the part a business
  * decision changes, and these tests pin the decisions that are silent when they are wrong.
  */
 describe("the permission grants", () => {
-  const GRANTS = "003_access_control.sql";
+  const GRANTS = "005_access_control.sql";
 
   /** The file with its prose removed, so an assertion cannot be satisfied by a comment. */
   const code = (): string =>
@@ -1069,7 +1088,7 @@ describe("the permission grants", () => {
      * 403s with nothing logged.
      */
     const seeded = new Set(
-      [...sql("002_initial_seeding.sql").matchAll(/\('([A-Z][A-Z0-9_]*)'\s*,\s*'[^']*'\s*,\s*true,\s*'neotms-seed'\)/g)].map(
+      [...sql("004_initial_seeding.sql").matchAll(/\('([A-Z][A-Z0-9_]*)'\s*,\s*'[^']*'\s*,\s*true,\s*'neotms-seed'\)/g)].map(
         (m) => m[1]!,
       ),
     );
@@ -1155,7 +1174,7 @@ describe("the permission grants", () => {
     // sys_role_auth does not exist in this schema at all, so a surviving reference is a statement
     // that silently selects nothing - or fails, depending on how it is written. Comment-stripped:
     // 001's header NAMES the table, as one of the things the squash dropped.
-    for (const file of ["001_schemas.sql", "002_initial_seeding.sql", GRANTS]) {
+    for (const file of ["001_schemas.sql", "004_initial_seeding.sql", GRANTS]) {
       expect(sqlCode(file)).not.toMatch(/sys_role_auth/);
     }
   });
@@ -1183,7 +1202,7 @@ describe("the permission grants", () => {
      * lpx.admin.access authority, so the right comes from the account system - where it can be
      * taken away again - rather than from a row somebody inserted here.
      */
-    for (const file of ["002_initial_seeding.sql", GRANTS]) {
+    for (const file of ["004_initial_seeding.sql", GRANTS]) {
       expect(sqlCode(file)).not.toMatch(/INSERT INTO staff_attribute/i);
     }
   });
@@ -1215,7 +1234,7 @@ describe("the empty-database bootstrap", () => {
      */
     const seeded = new Set(
       // `\s*,` because the seed block pads the columns so that the Korean labels line up.
-      [...sqlCode("002_initial_seeding.sql").matchAll(/^\s*\('([A-Z_]+)'\s*,/gm)].map((m) => m[1]),
+      [...sqlCode("004_initial_seeding.sql").matchAll(/^\s*\('([A-Z_]+)'\s*,/gm)].map((m) => m[1]),
     );
     for (const menuId of Object.values(NeotmsMenu)) {
       expect([...seeded]).toContain(menuId);
@@ -1278,7 +1297,7 @@ describe("the empty-database bootstrap", () => {
      * all, so any INSERT into it would simply fail - the assertion is here so that it fails in a
      * test rather than at bootstrap.
      */
-    for (const file of ["002_initial_seeding.sql", "003_access_control.sql"]) {
+    for (const file of ["004_initial_seeding.sql", "005_access_control.sql"]) {
       expect(sqlCode(file)).not.toMatch(/INSERT INTO sys_role_auth\s*\(/);
     }
 
@@ -1392,11 +1411,25 @@ describe("the empty-database bootstrap", () => {
      * executes them, the Supabase SQL editor does not, and the editor is what the operator is
      * actually using.
      *
-     * 004_verify_search.sql is excluded BY NAME rather than by a pattern, because it is genuinely
-     * psql-only (it needs `\set ON_ERROR_STOP on` to stop on a failed assertion) and its header says
-     * so. Naming it means a second psql-only file cannot join it silently.
+     * The verify_search_* files are excluded BY NAME rather than by a pattern, because they are
+     * genuinely psql-only (they need `\set ON_ERROR_STOP on` to stop on a failed assertion) and
+     * their headers say so. Naming them means a third psql-only file cannot join them silently.
+     *
+     * Every other file an operator pastes is listed here, including the per-backend ones added in
+     * the 2026-12-29 split -- the operator pastes exactly one 002_extensions_<backend> and one
+     * 003_index_<backend>, and BOTH are checked because either may be the one they paste.
      */
-    const editorFiles = ["001_schemas.sql", "002_initial_seeding.sql", "003_access_control.sql"];
+    const editorFiles = [
+      "001_schemas.sql",
+      "002_extensions_common.sql",
+      "002_extensions_pgroonga.sql",
+      "002_extensions_pgbigm.sql",
+      "003_index_common.sql",
+      "003_index_pgroonga.sql",
+      "003_index_pgbigm.sql",
+      "004_initial_seeding.sql",
+      "005_access_control.sql",
+    ];
     for (const file of editorFiles) {
       const code = sqlCode(file);
       expect(code).not.toMatch(/^\s*\\\w+/m);
@@ -1404,7 +1437,9 @@ describe("the empty-database bootstrap", () => {
       // is not either.
       expect(code).not.toMatch(/(^|[^:]):[a-z_][a-z0-9_]*/m);
     }
-    expect(sql("verify_search.sql")).toContain("\\set ON_ERROR_STOP on");
+    for (const file of ["verify_search_pgroonga.sql", "verify_search_pgbigm.sql"]) {
+      expect(sql(file)).toContain("\\set ON_ERROR_STOP on");
+    }
   });
 
   test("the bootstrap seed is idempotent at every statement, having no transaction around it", () => {
@@ -1989,7 +2024,7 @@ describe("the PO request mail and its attachments", () => {
   test("sending is gated on the PO_EMAIL permission, which nothing granted before", () => {
     /*
      * `NEOTMS_PERMISSION_PO_EMAIL` was defined with the rest of the vocabulary and deliberately
-     * granted to nobody - db/003_access_control.sql says so in as many words, because granting a
+     * granted to nobody - db/005_access_control.sql says so in as many words, because granting a
      * permission with no feature behind it reads, later, as a right somebody chose to hand out.
      *
      * It has a feature now. The migration's reasoning still holds for databases migrated before
@@ -4739,7 +4774,7 @@ describe("the 분야 / 세부 분야 split", () => {
      * does not need this test edited - only breaking the shape does.
      */
     const rows = [
-      ...sqlCode("002_initial_seeding.sql").matchAll(
+      ...sqlCode("004_initial_seeding.sql").matchAll(
         /\(\s*'([A-Za-z0-9_]+)'\s*,\s*'[^']*'\s*,\s*(?:NULL|'[^']*')\s*,\s*(NULL|'[A-Za-z0-9_]+')\s*,\s*-?\d+\s*,\s*(?:true|false)\s*\)/g,
       ),
     ].map((m) => ({ code: m[1]!, parent: m[2] === "NULL" ? null : m[2]!.slice(1, -1) }));

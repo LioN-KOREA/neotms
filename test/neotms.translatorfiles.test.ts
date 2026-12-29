@@ -226,7 +226,7 @@ describe("번역가 등록 창 — the fields the legacy form actually has", () 
      * `tran_work_con` is a foreign key to sys_code. A console offering a value the seed does not
      * contain produces a constraint violation naming a column the user has never heard of.
      */
-    const seed = read("db", "002_initial_seeding.sql");
+    const seed = read("db", "004_initial_seeding.sql");
     const codes = read("frontend", "src", "apis", "neotms.codes.ts");
     const block = /export const WORKCON_CODES[\s\S]*?\n\]/.exec(codes)?.[0] ?? "";
     expect(block).toBeTruthy();
