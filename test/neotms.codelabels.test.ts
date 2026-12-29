@@ -330,11 +330,16 @@ describe("지급 방법 · 지급 기준 · 소득세율 (팀장님 2026-12-21)"
     expect(src).toContain("BANK_TRANSFER_ICTAX");
     expect(src).toContain("PAYPAL_ICTAX");
 
-    const migration = read("db", "005_translator_give_basis.sql");
-    expect(migration).toContain("ADD COLUMN IF NOT EXISTS tran_give_basis text");
-    expect(migration).toContain("REFERENCES sys_code (code)");
+    /*
+     * db/005_translator_give_basis.sql 은 2026-12-29 스쿼시 때 001 로 접혔다. 칼럼은 이제
+     * CREATE TABLE translator 안에 있다 — ALTER 가 아니라.
+     */
+    const schema = read("db", "001_schemas.sql");
+    expect(schema).toMatch(
+      /CREATE TABLE translator \([\s\S]*?tran_give_basis text REFERENCES sys_code \(code\) ON DELETE RESTRICT/,
+    );
     /* 옮겨 올 값이 없다는 사실은 칼럼 설명에 남는다 — 비어 있는 것이 정상이고 빠뜨린 게 아니다. */
-    expect(migration).toMatch(/NOT legacy/);
+    expect(schema).toMatch(/Not legacy: TRANTB_MAIN has no such column/);
   });
 
   test("지급 기준은 비워 둘 수 있다 — 옮겨 온 번역가는 전부 비어 있으므로", () => {
@@ -363,7 +368,7 @@ describe("지급 방법 · 지급 기준 · 소득세율 (팀장님 2026-12-21)"
     expect(src).toContain('list="tran-ictax-rates"');
     expect(src).not.toContain("domain={CODE_DOMAIN.ICTAX}");
     /* ICTAX 코드는 은퇴시킬지 따로 정하기로 했다 — 아직 씨드에 남아 있어야 한다. */
-    expect(read("db", "002_initial_seeding.sql")).toContain("('ICTAX_000002', '3.3'");
+    expect(read("db", "004_initial_seeding.sql")).toContain("('ICTAX_000002', '3.3'");
   });
 
   test("번역가 목록은 세 칸 모두 읽히는 글자로 보여 준다", () => {

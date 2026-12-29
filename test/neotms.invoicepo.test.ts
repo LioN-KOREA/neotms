@@ -34,9 +34,16 @@ describe("인보이스 ↔ PO 연결 (db/004, 팀장님 2026-12-21)", () => {
   });
 
   test("연결 표를 만드는 DB 파일이 있다", () => {
-    const sql = readFileSync(path.join(here, "..", "db", "004_invoice_po.sql"), "utf8");
-    expect(sql).toContain("CREATE TABLE IF NOT EXISTS invoice_po");
+    /*
+     * db/004_invoice_po.sql 은 2026-12-29 스쿼시 때 001 로 접혔다. 한 번만 돌던 backfill
+     * (FROM purchase_order po) 은 새 DB 에선 한 줄도 건드리지 않으므로 함께 지웠다.
+     */
+    const sql = readFileSync(path.join(here, "..", "db", "001_schemas.sql"), "utf8");
+    expect(sql).toContain("CREATE TABLE invoice_po");
     expect(sql).toContain("PRIMARY KEY (invoice_id, po_id)");
-    expect(sql).toContain("FROM purchase_order po");
+    expect(sql).toMatch(/invoice_id\s+bigint\s+NOT NULL REFERENCES invoice_translator \(id\) ON DELETE CASCADE/);
+    /* 역방향 색인은 backend 와 무관하므로 003_index_common 이다. */
+    expect(readFileSync(path.join(here, "..", "db", "003_index_common.sql"), "utf8"))
+      .toContain("CREATE INDEX ix_invoice_po_po ON invoice_po");
   });
 });

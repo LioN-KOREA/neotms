@@ -33,7 +33,7 @@
 --
 -- ## Order
 --
--- db/009_prjcat_relist.sql FIRST. Section 0 refuses to run without it.
+-- db/repair_prjcat_relist.sql FIRST. Section 0 refuses to run without it.
 --
 -- ## Running it twice
 --
@@ -54,7 +54,7 @@ SET LOCAL statement_timeout = 0;
 -- ---------------------------------------------------------------------
 -- 0. PRJCAT must already carry the service-line list
 -- ---------------------------------------------------------------------
--- db/009_prjcat_relist.sql has to have run. Checked by NAME and not by
+-- db/repair_prjcat_relist.sql has to have run. Checked by NAME and not by
 -- existence, because the rows exist either way: a database seeded before
 -- 2026-12-23 has PRJCAT_000001 = 기술·공학, and mapping legacy 광고
 -- (FIELD2_000001) onto it would file every advertising project under an
@@ -77,7 +77,7 @@ BEGIN
    WHERE c.code_name IS DISTINCT FROM v.want;
 
   IF wrong IS NOT NULL THEN
-    RAISE EXCEPTION 'PRJCAT does not carry the service-line list yet (%). Run db/009_prjcat_relist.sql first -- re-running db/002 will NOT fix it, its INSERT is ON CONFLICT DO NOTHING.', wrong;
+    RAISE EXCEPTION 'PRJCAT does not carry the service-line list yet (%). Run db/repair_prjcat_relist.sql first -- re-running db/002 will NOT fix it, its INSERT is ON CONFLICT DO NOTHING.', wrong;
   END IF;
   RAISE NOTICE 'PRJCAT carries the service-line list; safe to map 대분류 onto it';
 END $$;

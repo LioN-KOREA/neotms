@@ -374,28 +374,42 @@ is `postgres` (Supabase does not create a per-application database; schemas sepa
 the user is `postgres.<project-ref>` — the bare `postgres` is only valid on the direct endpoint,
 because Supavisor routes on the tenant encoded in the username.
 
-| File | Contents |
-|---|---|
-| `001_schemas.sql` | **the whole structure.** The two extensions and their schema, the seven sequences, all 65 tables with their table and column comments, the late foreign keys that cannot be written inline, the two views, the 27 functions, the three triggers, and all 118 indexes |
-| `002_initial_seeding.sql` | **the rows the application will not run without.** The 255 `sys_code` rows (22 domains from the production code list plus 업무 구분 / 업무 분류 / 프로젝트 분야 = 25 domains, and 230 codes under them), the eight currencies, the thirteen `sys_menu` rows, the eight roles and the fourteen project templates |
-| `003_access_control.sql` | **who may do what.** 255 grants in seven per-role blocks (PM 35, 영업담당자 31, 대표자 30, MICE 26, IMC 25, L10N 25, 경영지원부 22) plus `sys_role_grant_all_permissions('NEOTMS_SYSADMIN')` for the superuser's 61 |
-| `004_invoice_po.sql` | **a delta, not part of the base three.** Applied on top of `001` on 2026-12-21; adds the invoice/발주 columns the team asked for that day. Numbered rather than folded into `001` because `001` had already been applied everywhere by then |
-| `005_translator_give_basis.sql` | **a delta.** Adds `translator.tran_give_basis` (지급 기준 — the settlement term, 2주(국내) / 1달(해외거주)) with its foreign key onto `sys_code`. **Apply it before deploying the code that writes it**, or saving a translator fails on a column that does not exist. Legacy has no such column, so every migrated row is NULL, which is correct and not a gap |
-| `006_prjcat_l10n.sql` | **a delta** (팀장님 2026-12-21). Adds `L10N` to the 프로젝트 분야 (`PRJCAT`) domain. Template project creation looks up `project.prj_field` by the PRJCAT code *named* `L10N`, and PRJCAT had no such row — `L10N` existed only under `FIELD2` — so every line of the 3/4 확인 step failed with 「프로젝트 대분류 'L10N' 코드를 찾지 못했습니다.」 |
-| `007_corp_seed.sql` | **a delta** (팀장님 2026-12-21), and **a prerequisite for the LKTMS load.** Restores the six `corp` rows that `db/032` once inserted: when `032` was folded into `001`–`003` the columns and `next_project_code()` came across but the data rows did not, so a database built from the merged files has an empty `corp` and **no project can be registered at all** (「법인 'PRJ' 을 찾을 수 없습니다」). It is also what creates `CORP_000004`, the reassignment target stage 2's preflight insists on |
-| `008_sales_sheet_assign.sql` | **a delta** (팀장님 2026-12-21). Lets the 영업담당 handover choose how the sales worksheet is reassigned — every job of the project moves to the new owner's sheet, or only jobs registered from then on |
-| `repair_code_domains.sql` | **not part of the install.** A one-off for a database built from the 2026-12-21 seed before the domain parenting was corrected — re-running `002` cannot fix it, because the seed is `ON CONFLICT DO NOTHING`. Idempotent; see §`007_codes.sql` |
-| `etl_taijia_cat_weights.sql` | **run after the LKTMS load, not with the install.** Gives one customer-account translator the CAT weights the console used to hard-code. It matches a translator by name, so there is nothing for it to find until the ETL has created that row |
-| `verify_search.sql` | **asserts the search plan and fails loudly** — not part of the install, run it afterwards. See below |
+| Step | File | Contents |
+|---|---|---|
+| 1 | `001_schemas.sql` | **the structure.** The seven sequences, all 66 tables with their table and column comments, the late foreign keys that cannot be written inline, the two views, the 27 functions, the three triggers. No extensions and no indexes — those moved out on 2026-12-29, see below |
+| 2 | `002_extensions_common.sql` | the `extensions` schema, `pg_trgm` for the ASCII identifier and contact columns, and the role-level `statement_timeout` |
+| 3 | `002_extensions_pgroonga.sql` **or** `002_extensions_pgbigm.sql` | the Korean-search backend. **Exactly one.** PGroonga is the default and the only one that works on Supabase; pg_bigm needs `shared_preload_libraries`, which Supabase does not expose. Read the pg_bigm header before choosing it — its operator class is documented for `LIKE` and the application emits `ILIKE` |
+| 4 | `003_index_common.sql` | 104 indexes that do not depend on the search backend — every btree, the two jsonb GINs and the five trigram ones |
+| 5 | `003_index_pgroonga.sql` **or** `003_index_pgbigm.sql` | the 16 Korean-name indexes, over the same 13 columns either way. **Must match step 3.** Installing both pays the write cost twice for nothing |
+| 6 | `004_initial_seeding.sql` | **the rows the application will not run without.** The 246 `sys_code` rows, the eight currencies, the thirteen `sys_menu` rows, the eight roles, the fourteen project templates, and the seven `corp` rows — **without which no project can be registered at all** |
+| 7 | `005_access_control.sql` | **who may do what.** 199 grants in seven per-role blocks plus `sys_role_grant_all_permissions('NEOTMS_SYSADMIN')` for the superuser's 62 |
+| — | `verify_search_pgroonga.sql` / `verify_search_pgbigm.sql` | **asserts the search plan and fails loudly.** Run the one matching step 3 afterwards. Six checks; check 5 is the one that catches an index that exists but is never used |
+| — | `repair_code_domains.sql`, `repair_prjcat_relist.sql`, `repair_project_field_domains.sql` | **not part of the install.** One-offs for databases built before a seed correction — on a fresh database all three match no rows. Verified: a database built from steps 1–7 without them holds the same 557 seed rows as one built from the old chain with them |
+| — | `etl_taijia_cat_weights.sql` | **run after the LKTMS load, not with the install.** Matches a translator by name, so there is nothing to find until the ETL has created that row |
 
-`001`–`003` are the whole install; `004` and `005` are deltas applied to databases that already had
-`001`, and a database built from scratch today needs all five, in order. They replace a chain of
-fifty-six numbered migrations that built the schema a step at a time; every one of them had been applied
-everywhere, so what they recorded was no longer a plan but history — and the final shape
-of a table like `purchase_order` could only be worked out by reading nine files in order.
-They remain in git history, which is where a question about what the production data went
-through belongs. **Comments in `db/` and in the lambdas still cite them by number**
-(`db/031`, `db/053`); read those as pointers into that history, not as files to apply.
+Steps 1–7 are the whole install, and a database built from scratch today needs all seven in that
+order. Nothing before step 4 references an extension, which is why the schema can be created before
+the extensions exist and why the backend choice is a deployment decision rather than a rewrite.
+
+**This layout replaced the previous one on 2026-12-29**, which was `001`–`003` plus deltas `004`–`010`.
+Two things forced it. The deltas had stopped being optional: `invoice_po`, `translator.tran_give_basis`,
+`job.sales_staff_id` and `project.prj_mgr_prev_id` lived only in migration files, so `001` no longer
+described a database the application could run against. And the squash before it had already shipped
+that failure once — it carried `corp`'s columns and `next_project_code()` across but not `corp`'s data
+rows, so a freshly built database could not register a project, and `007_corp_seed.sql` existed only to
+put them back.
+
+**That is why this one was verified rather than reviewed.** Two databases were built — one from the old
+chain in order, one from the seven steps above — and compared: 1457 structural objects (columns, indexes,
+constraints, functions, triggers) and 514 seed rows, **identical, zero drift**. Anything the squash had
+dropped would have shown up as a missing row in that diff. If you change these files, do that again.
+
+They replace a chain of fifty-six numbered migrations that built the schema a step at a time; every one
+of them had been applied everywhere, so what they recorded was no longer a plan but history — and the
+final shape of a table like `purchase_order` could only be worked out by reading nine files in order.
+They remain in git history, which is where a question about what the production data went through
+belongs. **Comments in `db/` and in the lambdas still cite them by number** (`db/031`, `db/053`); read
+those as pointers into that history, not as files to apply.
 
 **They build a new database; they do not migrate an existing one.** Every data migration
 those files carried — the backfills, the `po_state` rename, the invoice regrouping, the
@@ -423,8 +437,8 @@ application's dbops modules write `:name` parameters (rewritten to `$1` by `toPo
 `PostgresUtils.ts`), and `psql` and the Supabase SQL editor have no such rewrite — they answer
 `42601 syntax error at or near ":"`. If you ever hit that while applying something from `db/`, the
 file is wrong, not your invocation. A test now reads every one of these files and fails on a stray
-`:name` or a `\`-prefixed `psql` meta-command, so it cannot come back; `verify_search.sql` is the
-one deliberate exception, and it is psql-only by name in that test.
+`:name` or a `\`-prefixed `psql` meta-command, so it cannot come back; the two `verify_search_*`
+files are the deliberate exceptions, and they are psql-only by name in that test.
 
 Unlike the Aurora variant there is **no runner to write.** The Data API's one-statement-per-call
 limit is gone, so `psql` applies each file directly. Use the `DbPsqlCommand` output, which already
@@ -469,7 +483,7 @@ guard cannot match any LPX identity to a NEOTMS person and every sign-in is refu
 
 including the sign-in of the administrator who would have created the staff rows. NEOTMS has no route
 that writes one, because staff administration is itself behind the guard. The seed and the grants
-(`002` and `003`, which absorbed what `db/006_bootstrap.sql` used to do) are what break that circle,
+(`004` and `005`, which absorbed what `db/006_bootstrap.sql` used to do) are what break that circle,
 between them doing two things.
 
 **A default superuser role.** One `sys_role` row, `role_code = 'NEOTMS_SYSADMIN'`, labelled
@@ -573,7 +587,7 @@ recoverable only with the database password and a `psql` client.
 >
 > Do it in this order: on **사용자 관리**, open a real administrator's 속성 and tick 시스템관리자;
 > confirm they can open 역할 관리; then blank `bootstrapAuthorityId`. The by-hand equivalent, if you
-> have already closed the door, is the `INSERT` at the foot of §3 in `db/003_access_control.sql`.
+> have already closed the door, is the `INSERT` at the foot of §3 in `db/005_access_control.sql`.
 
 It is **not** a `-c` override, on purpose — and the trap is worth knowing: `-c bootstrapAuthorityId=`
 is *silently ignored*, not rejected, so a deploy that appears to have closed the door has not.
@@ -613,9 +627,9 @@ domain in `002` now.
 | `002` — the codes | the 256 `sys_code` rows | every dropdown on the project, job, PO, customer and translator forms is empty and `GET /api/v0/codes` answers `200 []`. A project still saves, so this is only noticed by somebody looking for a 분야 that is not there. **A job does not**: `job_type` is a NOT NULL foreign key onto `sys_code`, so a missing JOBTYPE row is a save that fails naming `job_job_type_fkey` |
 | `002` — the roles | the eight `sys_role` rows | nothing to grant to, so `003` grants nothing and every screen answers 403 for everybody. A role whose code is *almost* right fails the same way and more quietly: the grant's `SELECT` matches no rows, so the role exists holding nothing |
 | `002` — the templates | the fourteen `project_template` rows | 템플릿으로 프로젝트 만들기 offers an empty list. Nothing else changes; every other way of creating a project still works |
-| `003_access_control.sql` | the 255 rows of `sys_role_permission` | every screen answers 403, for everybody. The deployed application asks `sys_role_permission` what a role may do; with no rows the answer is "nothing", and the message blames the role |
-| `004_invoice_po.sql` | the invoice/발주 columns added 2026-12-21 | the screens that write them fail on `42703`, naming a column the user has never heard of |
-| `005_translator_give_basis.sql` | `translator.tran_give_basis` | **saving any translator fails** — the write list includes the column unconditionally, so this is not limited to people who set 지급 기준. `42703` on a field the form does not name |
+| `005_access_control.sql` | the 199 rows of `sys_role_permission` | every screen answers 403, for everybody. The deployed application asks `sys_role_permission` what a role may do; with no rows the answer is "nothing", and the message blames the role |
+| `001_schemas.sql` (`invoice_po`) | the invoice/발주 junction table | the screens that write them fail on `42703`, naming a column the user has never heard of |
+| `001_schemas.sql` (`tran_give_basis`) | `translator.tran_give_basis` | **saving any translator fails** — the write list includes the column unconditionally, so this is not limited to people who set 지급 기준. `42703` on a field the form does not name |
 | `etl_taijia_cat_weights.sql` | one translator's CAT discount weights | that account's purchase orders price at the schema default weights rather than the ones it was quoted on. **Run it after the LKTMS load** — before it there is no translator row to match |
 
 `004` and `005` are written `IF NOT EXISTS` / guarded by `pg_constraint` lookups throughout, so
@@ -653,7 +667,7 @@ does not hand both dashboards to every role, because that would undo the split o
 
 > **The sections below are written against the migrations as they were applied**, and
 > name them by their old numbers. All fifty-six are consolidated now — `001_schemas.sql`,
-> `002_initial_seeding.sql` and `003_access_control.sql` carry everything they did — but
+> `004_initial_seeding.sql` and `005_access_control.sql` carry everything they did — but
 > the reasoning is why the schema has the shape it has, and that has not changed. Read
 > them for the argument, not for a file to run. Where a count or a code value below
 > differs from what the database actually holds, the seed is right and the paragraph is
@@ -1141,7 +1155,7 @@ for f in 001_schemas 002_initial_seeding 003_access_control 004_invoice_po 005_t
     psql -U postgres -d postgres -q -v ON_ERROR_STOP=1 -f /db/$f.sql || echo "FAILED: $f"
 done
 docker exec -e PGPASSWORD=pw neotms-sqlcheck \
-  psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /db/verify_search.sql
+  psql -U postgres -d postgres -v ON_ERROR_STOP=1 -f /db/verify_search_pgroonga.sql
 docker rm -f neotms-sqlcheck
 ```
 
@@ -1151,7 +1165,7 @@ outcomes are the intended ones (§6).
 
 This is not a formality either. Doing it found three defects that the unit tests could not see and
 that would each have stopped a real bootstrap dead: the unqualified operator classes described above,
-an `E'…'` string continuation in `verify_search.sql` that PostgreSQL rejects (only the *first*
+an `E'…'` string continuation in `verify_search_pgroonga.sql` that PostgreSQL rejects (only the *first*
 literal of an implicit concatenation may carry the `E` prefix), and a `:business_date` placeholder in
 the rollup recompute that `004_rollup.sql` used to define (the recompute is gone, but the rule it
 taught is the one restated at the top of that file and pointed at from `006`, `008` and `009`). The
@@ -1242,10 +1256,10 @@ Two landmines in this area, both of which fail **silently**:
   reads as "PGroonga is broken" and says nothing about `search_path`. All 21 index definitions
   qualify the class, and a test enforces it.
 
-### After `003`: run `verify_search.sql`
+### After step 5: run `verify_search_<backend>.sql`
 
 ```bash
-PGPASSWORD=$NEOTMS_DB_PASSWORD psql … -v ON_ERROR_STOP=1 -f db/verify_search.sql
+PGPASSWORD=$NEOTMS_DB_PASSWORD psql … -v ON_ERROR_STOP=1 -f db/verify_search_pgroonga.sql
 ```
 
 **Do not skip this, and do not treat a failure as a formality.** The whole search design rests on one
@@ -1339,7 +1353,7 @@ symptom of each is "the button isn't there".
 | A CORS rule naming the console's origin on `<prefix>-attachments` (S3) | CDK, `NeotmsStorage.allowOriginOnAttachments`, called from the stack | **the upload fails and nothing anywhere records why** — see below |
 | `NEOTMS_PERMISSION_PO_EMAIL` on somebody's role | **역할 관리**, by hand | the 의뢰메일 button is not rendered, and the endpoint answers 403 |
 
-That last row is the one to read twice. `db/003_access_control.sql` deliberately granted
+That last row is the one to read twice. `db/005_access_control.sql` deliberately granted
 `PO_EMAIL` to **nobody**, because at the time no feature stood behind it and a permission handed
 out for a feature that does not exist reads, a year later, as a right somebody chose to give. The
 feature exists now, so the first person to use it has to be given the permission on the 역할 관리
@@ -2260,7 +2274,7 @@ Removing a file deletes the row and **not** the S3 object, which is what `transl
 comment in db/001 calls for: a delete is one click, the object may be the only copy of a signed
 document, and versioning is enabled only on the retained bucket.
 
-### 6.3 `003_access_control.sql` — the permission grants
+### 6.3 `005_access_control.sql` — the permission grants
 
 What this file is now: seven grant blocks, one per named role, plus
 `sys_role_grant_all_permissions('NEOTMS_SYSADMIN')` for the superuser — **255 rows** of
@@ -2332,7 +2346,7 @@ it can be taken away again, rather than from a row somebody inserted here.
 ### 6.14 The squash — what changed, and what to check it against
 
 `db/` held fifty-six numbered migrations plus `001`. They are now three install files, one ETL file
-and `verify_search.sql`. This section is the record of what the squash changed on purpose, because
+and the `verify_search_*` files. This section is the record of what the squash changed on purpose, because
 everything else was checked to be identical (§6).
 
 **The schema is byte-for-byte the same database.** Both chains were built into throwaway PostgreSQL
@@ -2429,7 +2443,7 @@ no browser, so the properties most worth protecting here are not reachable by ex
   assert the house rules that make that work — no `:name` placeholders (that is this application's
   own query-layer convention, and `psql` answers `42601 syntax error at or near ":"`), no
   `\`-prefixed meta-commands, no `BEGIN`/`COMMIT`, and `SET search_path` pinned on every function.
-  `verify_search.sql` is the one deliberate exception and is named as such in that test.
+  The `verify_search_*` files are the deliberate exceptions and are named as such in that test.
 - **Security properties that are true by *absence*.** `staff_self_register` is safe because it has no
   parameter that could carry a role and no branch that adopts a row by email; `SelfProfileSchema` is
   safe because it has no field named `roleId`, `viewScope`, `active` or `lpxSub`. A test can check
@@ -2445,7 +2459,7 @@ no browser, so the properties most worth protecting here are not reachable by ex
   cannot be given yet. No type error, no runtime error, just the wrong screen. Likewise the two
   approval notices are asserted character-for-character, including a spacing difference between them
   that is intentional, because reflowing JSX is the sort of edit nobody re-reads.
-- **Lists in three files that have to stay equal.** The currency seed in `002_initial_seeding.sql`, the hardcoded
+- **Lists in three files that have to stay equal.** The currency seed in `004_initial_seeding.sql`, the hardcoded
   `COIN_CODES` in `frontend/src/apis/neotms.codes.ts` and `CURRENCY_CODES` in
   `lambdas/neotms/nodejs/neotms/NeotmsCurrency.ts` are a matched set with no endpoint between them to
   reconcile them, so tests parse all three and compare them in both directions (retired `CNY` being

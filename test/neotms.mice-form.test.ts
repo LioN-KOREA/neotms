@@ -87,7 +87,7 @@ describe("MICE job form follows the IMC job form", () => {
 
 describe("업무 분류 lists for IMC and MICE job forms", () => {
   const { jobCategoriesFor } = require("../frontend/src/features/jobs/jobCategories");
-  const sql = readFileSync(path.join(__dirname, "../db/002_initial_seeding.sql"), "utf8");
+  const sql = readFileSync(path.join(__dirname, "../db/004_initial_seeding.sql"), "utf8");
   it("MICE shows 수출·연수·행사·홍보·회의, IMC keeps the old four", () => {
     /*
      * CODES, not names. The two used to be the same string (`mice_export`), and the 2026-12-21 code

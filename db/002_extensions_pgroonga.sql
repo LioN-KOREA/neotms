@@ -1,0 +1,81 @@
+-- =====================================================================
+-- NEOTMS :: 002_extensions_pgroonga.sql
+-- Korean substring search. THE DEFAULT. Pair with 003_index_pgroonga.sql.
+-- =====================================================================
+--
+-- Install EITHER this or 002_extensions_pgbigm.sql, never both, and
+-- apply the 003_index_* file that matches. Run 002_extensions_common.sql
+-- first: the `extensions` schema this installs into is created there.
+--
+-- PRE-BUILD CHECK (blocking):
+--   PGroonga availability MUST be confirmed on the target before anything
+--   is built on top of it:
+--       SELECT * FROM pg_available_extensions WHERE name = 'pgroonga';
+--   PGroonga is a first-class Supabase extension, so on Supabase this is
+--   a check rather than a risk. It is NOT available on vanilla
+--   RDS/Aurora. If it is missing, do not silently fall back to pg_trgm --
+--   read the two-character argument below, then 002_extensions_pgbigm.sql.
+--
+-- =====================================================================
+
+-- ---------------------------------------------------------------------
+-- PGroonga. REQUIRED for Korean text search.
+-- ---------------------------------------------------------------------
+-- Korean search terms in LKTMS are very frequently exactly 2 characters
+-- (삼성, 번역, 계약 ...). pg_trgm's GIN operator class cannot index a
+-- pattern shorter than 3 characters: the LIKE '%ab%' predicate produces no
+-- indexable trigram key, the index is skipped, and the planner falls back
+-- to a sequential scan WITHOUT raising any error. That silent fallback is
+-- exactly the legacy performance defect we are here to remove.
+--
+-- PGroonga rather than pg_bigm, which is what the Aurora variant used:
+-- pg_bigm needs an entry in shared_preload_libraries, which on a managed
+-- Supabase project is not ours to set. PGroonga needs no preload, is
+-- shipped and supported by Supabase, and is a strictly stronger tool - it
+-- tokenises CJK text properly instead of taking every 2-character window,
+-- so the index is smaller and the recheck cheaper.
+--
+-- The property this project depends on is PGroonga's LIKE rewrite: it
+-- converts `column LIKE '%KEYWORD%'` into `column %% 'KEYWORD'`
+-- internally, which means the search layer in NeotmsQuery.ts keeps
+-- emitting ordinary LIKE and the ~20 dbops modules are untouched.
+-- Two conditions on that, both load-bearing:
+--
+--   1. THE COLUMN MUST BE `text`, NOT `varchar`. LIKE on a varchar column
+--      is ALWAYS a sequential search - silently, with the index sitting
+--      there unused. Every searched column in 001_schemas.sql is `text` for
+--      this reason, and a test parses the schema to keep it that way.
+--
+--      The mechanism, since "PGroonga cannot index varchar" invites the
+--      reasonable-sounding fix of using a varchar operator class instead:
+--      PGroonga DOES ship `pgroonga_varchar_regexp_ops_v2`, and an index
+--      built with it on a varchar column is created without complaint. It
+--      still is not used, because PostgreSQL resolves `LIKE` on varchar by
+--      casting first - the plan reads
+--
+--        Seq Scan on t
+--          Filter: ((name)::text ~~ '%삼성%'::text)
+--
+--      and that `(name)::text` is an expression, not the indexed column, so
+--      there is nothing for the rewrite to attach to. Measured, not
+--      inferred: 30,000 rows, index present, ANALYZEd, Seq Scan anyway.
+--      Changing a column to varchar(n) re-creates the legacy defect, and no
+--      choice of operator class rescues it.
+--   2. The index must use a LIKE-capable operator class
+--      (`pgroonga_text_regexp_ops_v2` here; see 003_index_common.sql).
+--      The default class does not serve LIKE.
+CREATE EXTENSION IF NOT EXISTS pgroonga WITH SCHEMA extensions;
+
+-- ---------------------------------------------------------------------
+-- Post-install verification
+-- ---------------------------------------------------------------------
+-- SELECT extname, extversion FROM pg_extension WHERE extname = 'pgroonga';
+--
+-- Then smoke-test that a 2-character Korean term really reaches the
+-- index. Run AFTER 003_index_pgroonga.sql. The plan MUST be a Bitmap
+-- Index Scan with a Recheck, not a Seq Scan:
+--
+--   EXPLAIN ANALYZE SELECT id FROM project WHERE prj_name ILIKE '%삼성%';
+--
+-- db/verify_search_pgroonga.sql asserts this and fails loudly rather
+-- than leaving it to be read by eye.

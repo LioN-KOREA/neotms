@@ -1,0 +1,97 @@
+-- =====================================================================
+-- NEOTMS :: 002_extensions_pgbigm.sql
+-- Korean substring search, ALTERNATIVE. Pair with 003_index_pgbigm.sql.
+-- =====================================================================
+--
+-- Install EITHER this or 002_extensions_pgroonga.sql, never both, and
+-- apply the 003_index_* file that matches. Run 002_extensions_common.sql
+-- first: the `extensions` schema this installs into is created there.
+--
+-- This exists so that the search backend is a deployment choice rather
+-- than a rewrite. PGroonga is the default and the better tool; pg_bigm is
+-- here for a target where PGroonga cannot be installed -- a self-hosted
+-- or EC2 Postgres, or an RDS/Aurora instance, where PGroonga is not
+-- offered at all. It is a 2-gram index, so unlike pg_trgm it does serve
+-- the two-character Korean term that this whole design turns on.
+--
+-- ---------------------------------------------------------------------
+-- TWO BLOCKING CONDITIONS. READ BOTH BEFORE CHOOSING THIS BACKEND.
+-- ---------------------------------------------------------------------
+--
+--   1. pg_bigm REQUIRES shared_preload_libraries.
+--
+--      It has to be loaded at server start:
+--
+--        shared_preload_libraries = 'pg_bigm'      # postgresql.conf
+--
+--      which means a restart, and which means a managed platform that
+--      does not expose that parameter cannot run it. Supabase does not
+--      expose it. This is the original reason PGroonga was chosen over
+--      pg_bigm for the Supabase variant, and it has not changed: on
+--      Supabase, this file cannot be used. Confirm availability before
+--      planning around it:
+--
+--        SELECT * FROM pg_available_extensions WHERE name = 'pg_bigm';
+--
+--   2. pg_bigm's operator class serves LIKE, and the application emits
+--      ILIKE.
+--
+--      `gin_bigm_ops` is documented as accelerating `LIKE` (the `~~`
+--      operator). The search layer in NeotmsQuery.ts emits `ILIKE`
+--      (`~~*`) -- case-insensitivity was an explicit requirement
+--      (팀장님 2026-12-18, "taijia" must find "Taijia"), and PGroonga's
+--      `pgroonga_text_regexp_ops_v2` serves `~~*` as well as `~~`, which
+--      is why that requirement cost nothing on the default backend.
+--
+--      If `gin_bigm_ops` does not serve `~~*`, the indexes in
+--      003_index_pgbigm.sql are created without complaint and never
+--      used: a sequential scan on every search, with no error anywhere.
+--      That is precisely the silent failure this project exists to
+--      remove, so it must be MEASURED on a real instance -- not assumed
+--      either way -- before this backend is relied on:
+--
+--        EXPLAIN ANALYZE SELECT id FROM project WHERE prj_name ILIKE '%삼성%';
+--        EXPLAIN ANALYZE SELECT id FROM project WHERE prj_name LIKE  '%삼성%';
+--
+--      If the ILIKE plan is a Seq Scan and the LIKE plan is not, the fix
+--      is NOT in this file. It is a functional index on `lower(column)`
+--      here plus `lower(column) LIKE lower(:search)` in `searchClause`,
+--      and that second half is an application change affecting every list
+--      screen. See the note at the head of 003_index_pgbigm.sql.
+--
+-- ---------------------------------------------------------------------
+-- Why not simply use pg_trgm, which is already installed
+-- ---------------------------------------------------------------------
+-- Because it cannot answer the query people actually type. pg_trgm's GIN
+-- operator class cannot index a pattern shorter than 3 characters: a
+-- `LIKE '%삼성%'` predicate produces no indexable trigram key, the index
+-- is skipped, and the planner falls back to a sequential scan without
+-- raising anything. Korean search terms in LKTMS are very frequently
+-- exactly 2 characters (삼성, 번역, 계약 ...). pg_trgm stays installed by
+-- 002_extensions_common.sql for the ASCII identifier and contact columns,
+-- where terms are always longer; it is not a substitute here.
+--
+-- =====================================================================
+
+CREATE EXTENSION IF NOT EXISTS pg_bigm WITH SCHEMA extensions;
+
+-- ---------------------------------------------------------------------
+-- Recheck, which costs correctness if it is turned off
+-- ---------------------------------------------------------------------
+-- A 2-gram index answers `LIKE '%ab%'` exactly, but for a 1-character
+-- term there is no full bigram to look up and the index returns a
+-- superset. `pg_bigm.enable_recheck` (default on) is what re-filters
+-- those rows. Leave it on: off, a single-character search returns rows
+-- that do not contain the term, which reads as data corruption rather
+-- than as a tuning setting.
+--
+--   SHOW pg_bigm.enable_recheck;        -- expect: on
+--
+-- ---------------------------------------------------------------------
+-- Post-install verification
+-- ---------------------------------------------------------------------
+-- SELECT extname, extversion FROM pg_extension WHERE extname = 'pg_bigm';
+--
+-- Then run db/verify_search_pgbigm.sql, which asserts that a
+-- two-character Korean term reaches the index and fails the deploy if it
+-- does not.

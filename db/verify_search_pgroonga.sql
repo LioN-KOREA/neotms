@@ -1,6 +1,6 @@
 -- =====================================================================
--- NEOTMS :: 004_verify_search.sql
--- Run after 003_indexes.sql. Asserts, and fails loudly.
+-- NEOTMS :: verify_search_pgroonga.sql
+-- Run after 003_index_pgroonga.sql. Asserts, and fails loudly.
 -- =====================================================================
 --
 -- WHY THIS FILE EXISTS
@@ -38,10 +38,10 @@
 --   bite after someone adds a `name` to a query for a performance win.
 --
 -- RUN IT
---   PGPASSWORD=$NEOTMS_DB_PASSWORD psql -h <pooler-host> -p 6543 \
---     -U postgres.<project-ref> -d postgres -f db/004_verify_search.sql
+--   PGPASSWORD=$NEOTMS_DB_PASSWORD psql -h <database-endpoint> -p <port> \
+--     -U <database-user> -d <database> -f db/verify_search_pgroonga.sql
 --
---   Expect four NOTICEs saying OK, then DO. Any ERROR is a real blocker:
+--   Expect SIX NOTICEs saying OK, then DO. Any ERROR is a real blocker:
 --   do not deploy the search feature over it.
 --
 --   Safe and idempotent. It creates one table in a dedicated schema and
@@ -61,7 +61,7 @@ CREATE SCHEMA neotms_verify;
  * varchar column are ALWAYS a sequential search, silently. Declaring the
  * probe column as varchar here would make this script fail, which is
  * correct, but the reason to spell it out is the mirror case: every one of
- * the 13 searched columns in 002_tables.sql is `text` on purpose, and a
+ * the 13 searched columns in 001_schemas.sql is `text` on purpose, and a
  * future "tidy-up" that adds a length limit to one of them would break
  * that column's search with no error anywhere.
  */
@@ -91,7 +91,7 @@ FROM generate_series(1, 30000) AS g(i);
 
 CREATE INDEX ix_probe_name_pgrn
   ON neotms_verify.probe
-  -- Schema-qualified, exactly as in 003_indexes.sql. 001_extensions.sql
+  -- Schema-qualified, exactly as in 003_index_pgroonga.sql. 002_extensions_pgroonga.sql
   -- installs PGroonga `WITH SCHEMA extensions`, so the operator class is not
   -- in `public` and an unqualified name depends on the caller's search_path.
   -- This probe must mirror the real indexes, or it verifies the wrong thing.
@@ -156,7 +156,7 @@ BEGIN
       'on the search_path, (2) the index names pgroonga_text_regexp_ops_v2 and not '
       'the default operator class, (3) the column is `text` and not varchar.', plan;
   END IF;
-  RAISE NOTICE 'OK 1/4  LIKE with a literal pattern uses the PGroonga index.';
+  RAISE NOTICE 'OK 1/6  LIKE with a literal pattern uses the PGroonga index.';
 
   /* ---------------------------------------------------------------- *
    * 2. LIKE ... ESCAPE '\'.
@@ -179,7 +179,7 @@ BEGIN
       'query, and not a "restore the escape for correctness" change to '
       'searchClause.', plan;
   ELSE
-    RAISE NOTICE 'OK 2/4  LIKE ... ESCAPE also uses the index (clause is harmless).';
+    RAISE NOTICE 'OK 2/6  LIKE ... ESCAPE also uses the index (clause is harmless).';
   END IF;
 
   /* ---------------------------------------------------------------- *
@@ -202,7 +202,7 @@ BEGIN
       'for a substring match -- in `searchClause` in NeotmsQuery.ts. That is a '
       'one-function change; do it rather than shipping this.', plan;
   END IF;
-  RAISE NOTICE 'OK 3/4  LIKE with a bound parameter uses the index (custom plan).';
+  RAISE NOTICE 'OK 3/6  LIKE with a bound parameter uses the index (custom plan).';
 
   /* ---------------------------------------------------------------- *
    * 4. Same, but forced onto a GENERIC plan.
@@ -224,8 +224,62 @@ BEGIN
       'on the pg query config) would silently destroy its search performance after '
       'the fifth execution. Do not add one to a searching query.', plan;
   ELSE
-    RAISE NOTICE 'OK 4/4  Even a generic plan uses the index.';
+    RAISE NOTICE 'OK 4/6  Even a generic plan uses the index.';
   END IF;
+
+  /* ---------------------------------------------------------------- *
+   * 5. ILIKE against a literal -- WHAT THE APPLICATION ACTUALLY EMITS.
+   *    `searchClause` in NeotmsQuery.ts emits ILIKE, not LIKE
+   *    (팀장님 2026-12-18: "taijia" must find "Taijia"). Cases 1-4 all
+   *    check LIKE, which is what PGroonga documents; this checks the
+   *    operator the code really sends. They are different operators
+   *    (`~~` and `~~*`) and an operator class may serve one and not the
+   *    other -- which is exactly how the pg_bigm backend differs.
+   * ---------------------------------------------------------------- */
+  EXECUTE $q$EXPLAIN (ANALYZE, COSTS OFF, FORMAT JSON)
+             SELECT id FROM neotms_verify.probe WHERE name ILIKE '%삼성%'$q$ INTO plan;
+  IF plan::text LIKE '%Seq Scan%' THEN
+    RAISE EXCEPTION E'ILIKE did NOT use the index, though LIKE did.\nPlan: %\n'
+      'This is a blocker: the application emits ILIKE on every list screen, so '
+      'the indexes are dead in production even though cases 1-4 passed. Either '
+      'the operator class does not serve `~~*`, or this backend needs functional '
+      'indexes on lower(column) with `searchClause` emitting '
+      'lower(column) LIKE lower(:search) to match. Both halves must change '
+      'together; see the header of db/003_index_pgbigm.sql.', plan;
+  END IF;
+  RAISE NOTICE 'OK 5/6  ILIKE -- the operator the application emits -- uses the index.';
+
+  /* ---------------------------------------------------------------- *
+   * 6. Every searched column in `public` is still `text`.
+   *    The sharpest edge in the whole design, and the only one with no
+   *    error of its own: LIKE on varchar(n) is resolved by casting to
+   *    text first, and `(col)::text` is an expression rather than the
+   *    indexed column, so NO operator class on either backend can serve
+   *    it. The index is built, reported healthy, and never used. This
+   *    runs against the real tables, not the probe.
+   * ---------------------------------------------------------------- */
+  SELECT count(*) INTO row_count
+    FROM pg_index i
+    JOIN pg_class c   ON c.oid = i.indexrelid
+    JOIN pg_class t   ON t.oid = i.indrelid
+    JOIN pg_am   am   ON am.oid = c.relam
+    JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = i.indkey[0]
+   WHERE t.relnamespace = 'public'::regnamespace
+     AND am.amname IN ('pgroonga', 'gin')
+     AND a.atttypid <> 'text'::regtype
+     AND a.attname LIKE '%name%';
+  IF row_count > 0 THEN
+    RAISE EXCEPTION E'% searched column(s) are not `text`.\n'
+      'A name column indexed for substring search must be `text`, never '
+      'varchar(n). Run this to name them:\n'
+      '  SELECT t.relname, a.attname, format_type(a.atttypid, a.atttypmod)\n'
+      '    FROM pg_index i JOIN pg_class c ON c.oid=i.indexrelid\n'
+      '    JOIN pg_class t ON t.oid=i.indrelid JOIN pg_am am ON am.oid=c.relam\n'
+      '    JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum=i.indkey[0]\n'
+      '   WHERE am.amname IN (''pgroonga'',''gin'') AND a.atttypid <> ''text''::regtype;',
+      row_count;
+  END IF;
+  RAISE NOTICE 'OK 6/6  Every indexed name column in public is `text`.';
 
   EXECUTE 'DEALLOCATE probe_bound';
 END $$;
@@ -233,5 +287,5 @@ END $$;
 DROP SCHEMA neotms_verify CASCADE;
 
 -- =====================================================================
--- END 004_verify_search.sql
+-- END verify_search_pgroonga.sql
 -- =====================================================================

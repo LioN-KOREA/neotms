@@ -1,5 +1,5 @@
 -- =====================================================================
--- db/009_prjcat_relist.sql   (팀장님 2026-12-23)
+-- db/repair_prjcat_relist.sql   (팀장님 2026-12-23)
 -- =====================================================================
 -- Re-points the ten PRJCAT rows at the list LKTMS actually used.
 --
@@ -57,7 +57,7 @@
 --
 -- ## Order
 --
---   1. db/009_prjcat_relist.sql           <- this file
+--   1. db/repair_prjcat_relist.sql           <- this file
 --   2. db/repair_project_field_domains.sql
 --
 -- The repair refuses to run until PRJCAT carries the new list, because

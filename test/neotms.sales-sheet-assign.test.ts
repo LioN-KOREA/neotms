@@ -28,8 +28,10 @@ describe("영업 시트 배정", () => {
   });
   test("라우트·DB 파일", () => {
     expect(read("lambdas/neotms/nodejs/neotms/neotms.handler.ts")).toContain("${PROJECTS}/:id/sales-sheet");
-    const sql = read("db/008_sales_sheet_assign.sql");
-    expect(sql).toContain("ADD COLUMN IF NOT EXISTS sales_staff_id");
-    expect(sql).toContain("ADD COLUMN IF NOT EXISTS prj_mgr_prev_id");
+    /* db/008 은 2026-12-29 스쿼시 때 001 로 접혔다 — ALTER 가 아니라 칼럼 선언으로. */
+    const sql = read("db/001_schemas.sql");
+    expect(sql).toMatch(/CREATE TABLE job \([\s\S]*?sales_staff_id\s+bigint REFERENCES staff \(id\)/);
+    expect(sql).toMatch(/CREATE TABLE project \([\s\S]*?prj_mgr_prev_id\s+bigint REFERENCES staff \(id\)/);
+    expect(read("db/003_index_common.sql")).toContain("CREATE INDEX ix_job_sales_staff ON job");
   });
 });
