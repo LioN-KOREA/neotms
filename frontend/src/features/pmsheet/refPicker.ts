@@ -2,6 +2,7 @@
  * 수식 입력칸에 붙이는 '칸 눌러 넣기' — 칸마다 data-addr(주소창과 같은 주소)이 있어야 한다.
  * window 의 capture 단계에서 마우스를 먼저 받아, 입력칸이 저장되며 닫히지 않게 막고 주소를 끼운다.
  */
+import { attachFormulaPopup } from './formulaPopup'
 import { dragRef, putRef, stepAddr, takesRef } from '@/shared/sheetRefPick'
 
 const cellAt = (x: number, y: number) => {
@@ -38,6 +39,8 @@ const attached = new WeakSet<HTMLInputElement>()
 export function attachRefPicker(input: HTMLInputElement): void {
   if (attached.has(input)) return
   attached.add(input)
+  // 함수 안내를 먼저 붙인다 — 목록이 떠 있으면 ↑↓·Enter 는 목록이 쓴다.
+  attachFormulaPopup(input, (value, caret) => setNative(input, value, caret))
   /** 방금 넣은 주소의 자리 — 다른 칸을 다시 누르면 바꿔 끼운다. */
   let last: { from: number; to: number; value: string } | null = null
   let drag: { start: HTMLElement; from: number; to: number } | null = null

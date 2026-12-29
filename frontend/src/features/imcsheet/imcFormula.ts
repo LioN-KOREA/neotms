@@ -178,7 +178,7 @@ export interface ImcFormulaResolver {
   named?: (name: string) => FormulaValue
 }
 
-type ArgItem = { kind: 'single'; value: FormulaValue } | { kind: 'range'; values: FormulaValue[] }
+type ArgItem = { kind: 'single'; value: FormulaValue } | { kind: 'range'; values: FormulaValue[]; width: number }
 
 class Parser {
   private i = 0
@@ -305,7 +305,7 @@ class Parser {
       const next = this.tokens[this.i + 1]
       if (tk?.t === 'range' && next?.t === 'op' && (next.v === ',' || next.v === ')')) {
         this.i += 1
-        list.push({ kind: 'range', values: this.expandRange(tk.from, tk.to) })
+        list.push({ kind: 'range', values: this.expandRange(tk.from, tk.to), width: Math.abs(tk.to.col - tk.from.col) + 1 })
       } else {
         list.push({ kind: 'single', value: this.comparison() })
       }
@@ -341,6 +341,20 @@ class Parser {
       else out.push(it.value)
     }
     return out
+  }
+
+  /** 계산하지 않고 인자 하나를 건너뛴다 — 같은 깊이의 ',' 또는 ')' 앞까지. */
+  private skipArg() {
+    let depth = 0
+    while (this.i < this.tokens.length) {
+      const cur = this.tokens[this.i]!
+      if (cur.t === 'op' && cur.v === '(') depth++
+      else if (cur.t === 'op' && cur.v === ')') {
+        if (depth === 0) break
+        depth--
+      } else if (cur.t === 'op' && cur.v === ',' && depth === 0) break
+      this.i++
+    }
   }
 
   private primary(): FormulaValue {
@@ -381,18 +395,8 @@ class Parser {
           first = this.comparison()
         } catch {
           failed = true
-          // 첫 인자 끝(같은 깊이의 ',' 또는 ')')까지 건너뛴다.
           this.i = start
-          let depth = 0
-          while (this.i < this.tokens.length) {
-            const cur = this.tokens[this.i]!
-            if (cur.t === 'op' && cur.v === '(') depth++
-            else if (cur.t === 'op' && cur.v === ')') {
-              if (depth === 0) break
-              depth--
-            } else if (cur.t === 'op' && cur.v === ',' && depth === 0) break
-            this.i++
-          }
+          this.skipArg()
         }
         this.expect(',')
         const fallback = this.comparison()
@@ -400,6 +404,25 @@ class Parser {
         return failed ? fallback : (first ?? '')
       }
       switch (tk.v) {
+        case 'VLOOKUP': {
+          // VLOOKUP(검색할_값, 표_범위, 열_번호, [범위_검색]) — 범위_검색이 참(기본)이면 첫 열이 오름차순일 때 '그 이하의 마지막 값'.
+          const [key, table, col, approx] = this.argItems()
+          if (key?.kind !== 'single' || table?.kind !== 'range' || col?.kind !== 'single') throw new FormulaError('VLOOKUP(검색할_값, A1:C9 같은 표_범위, 열_번호, [범위_검색])')
+          const n = Math.floor(toNum(col.value))
+          if (n < 1 || n > table.width) throw new FormulaError('VLOOKUP 의 열 번호가 표 범위를 벗어났습니다.')
+          const near = approx?.kind === 'single' ? toBool(approx.value) && toStr(approx.value).toUpperCase() !== 'FALSE' : true
+          let found = -1
+          for (let r = 0; r * table.width < table.values.length; r += 1) {
+            const head = table.values[r * table.width]!
+            if (toStr(head).trim() === '') continue
+            const c = compare(head, key.value)
+            if (near ? c <= 0 : c === 0) found = r
+            if (!near && c === 0) break
+            if (near && c > 0) break
+          }
+          if (found < 0) throw new FormulaError(`VLOOKUP: '${toStr(key.value)}' 을(를) 찾지 못했습니다.`)
+          return table.values[found * table.width + n - 1]!
+        }
         case 'SUM':
           return this.nums(this.argItems()).reduce((s, v) => s + v, 0)
         case 'CONCATENATE':
@@ -447,9 +470,18 @@ class Parser {
           return (n >= 0 ? Math.floor(n * p) : Math.ceil(n * p)) / p
         }
         case 'IF': {
-          const [c, a, b] = this.flatValues(this.argItems())
-          if (c === undefined) throw new FormulaError('IF(조건, 참일 때, 거짓일 때)')
-          return toBool(c) ? (a ?? '') : (b ?? '')
+          // 고른 쪽만 계산한다 (엑셀·구글 시트처럼) — =IF(A1=0,0,100/A1) 이 오류가 되지 않게.
+          this.expect('(')
+          const test = toBool(this.comparison())
+          let out: FormulaValue = ''
+          for (const wanted of [true, false]) {
+            if (!this.isOp(',')) break
+            this.i += 1
+            if (test === wanted && !this.isOp(',') && !this.isOp(')')) out = this.comparison()
+            else this.skipArg()
+          }
+          this.expect(')')
+          return out
         }
         case 'AND':
           return this.flatValues(this.argItems()).every(toBool)
