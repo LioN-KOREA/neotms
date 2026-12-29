@@ -23,8 +23,12 @@ export function mergeKakao<T extends KakaoParts & { staff: unknown; handovers: u
     const cells = Object.assign({}, ...Object.values(parts).map((p) => p.cells ?? {})) as ImcSheetFormat['cells']
     format = { ...(parts[MAIN] ?? res.format), cells }
   }
+  // 내용을 받은 문서의 판만 갱신한다 — 서버는 판을 모두 알려 주지만 내용은 한 번에 몇 개만 보낸다.
+  const versions = { ...(prev?.versions ?? {}) }
+  for (const doc of Object.keys(res.parts)) if (res.versions?.[doc]) versions[doc] = res.versions[doc]
   return {
     ...res,
+    versions,
     parts,
     format,
     staff: prev && same(prev.staff, res.staff) ? prev.staff : res.staff,

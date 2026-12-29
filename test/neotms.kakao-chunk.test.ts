@@ -31,3 +31,10 @@ test("합치기 — 바뀐 블록만 갈아 끼우고, 안 바뀌면 같은 form
   const next: any = mergeKakao(first, view({ "@KAKAO#0": doc({ "d1:B": { v: "9" } }) }, { "@KAKAO": "a", "@KAKAO#0": "c" }));
   expect(Object.keys(next.format.cells).sort()).toEqual(["d1:B", "h1:H"]);
 });
+
+test("한 번에 다 못 받은 문서는 옛 판으로 다시 청한다", () => {
+  const names = ["@KAKAO", "@KAKAO#0", "@KAKAO#1"];
+  const first: any = mergeKakao(undefined, view(Object.fromEntries(names.map((n) => [n, doc({})])), Object.fromEntries(names.map((n) => [n, "old"]))));
+  const next: any = mergeKakao(first, view({ "@KAKAO": doc({}) }, Object.fromEntries(names.map((n) => [n, "new"]))));
+  expect(haveOf(next)).toEqual({ "@KAKAO": "new", "@KAKAO#0": "old", "@KAKAO#1": "old" });
+});
