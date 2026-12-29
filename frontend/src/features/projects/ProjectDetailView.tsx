@@ -4,7 +4,7 @@ import { BillingLinesModal } from './BillingLinesModal'
 import { BillingRequestModal } from './BillingRequestModal'
 import { progressColor, projectMoneyFacts } from './billingRequestMath'
 import { useProjectBilling } from '@/apis/billing.api'
-import { mayHandleBillingRequests, mayRequestBilling, mayViewProjectBillingSection } from '@/shared/billingAccess'
+import { mayHandleBillingRequests, mayRequestBilling, mayViewProjectBillingSection, mayWriteBilling } from '@/shared/billingAccess'
 import { ProjectBillingRequests } from './ProjectBillingRequests'
 import { ProjectSettlements } from './ProjectSettlements'
 import { isImcProject, kindOfField } from '@/features/imc/imc'
@@ -642,8 +642,8 @@ export function ProjectDetailView() {
               청구 요청
             </button>
           ) : null}
-          {/* 청구·정산 등록 (팀장님 2026-12-17) — 아래 청구 확인·정산 확인 칸을 보고 프로젝트를 고칠 수 있는 사람. 청구·정산 입력창이 한 번에 뜬다. */}
-          {mayViewProjectBillingSection(profile) && mayUpdateProject ? (
+          {/* 청구·정산 등록 (팀장님 2026-12-17) — 확인 칸을 보고 프로젝트를 고칠 수 있으며 '청구·정산 등록' 권한도 있는 사람 (팀장님 2026-12-29). 청구·정산 입력창이 한 번에 뜬다. */}
+          {mayViewProjectBillingSection(profile) && mayWriteBilling(profile) && mayUpdateProject ? (
             <button type="button" className={`${ui.btn} ${ui.btnBilling}`} onClick={() => setRegisteringBilling(true)}>
               청구·정산 등록
             </button>
@@ -1782,10 +1782,10 @@ export function ProjectDetailView() {
             projectId={project.id}
             billing={billingQuery.data}
             canProcess={mayHandleBillingRequests(profile)}
-            canAdd={mayUpdateProject}
+            canAdd={mayUpdateProject && mayWriteBilling(profile)}
             loading={billingQuery.isLoading}
           />
-          <ProjectSettlements projectId={project.id} billing={billingQuery.data} canAdd={mayUpdateProject} loading={billingQuery.isLoading} />
+          <ProjectSettlements projectId={project.id} billing={billingQuery.data} canAdd={mayUpdateProject && mayWriteBilling(profile)} loading={billingQuery.isLoading} />
         </>
       ) : null}
 

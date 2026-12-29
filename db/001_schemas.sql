@@ -724,6 +724,7 @@ CREATE TABLE sys_role_permission (
       'NEOTMS_PERMISSION_PROJECT_BILLING_READ',
       'NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST',
       'NEOTMS_PERMISSION_PROJECT_BILLING_SECTION',
+      'NEOTMS_PERMISSION_PROJECT_BILLING_WRITE',
       'NEOTMS_PERMISSION_WORKSPACE_PM_SHEET',
       'NEOTMS_PERMISSION_WORKSPACE_SALES_SHEET',
       'NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS',
@@ -3005,7 +3006,7 @@ CREATE TABLE imc_sheet_line (
   created_by    text,
   updated_at    timestamptz,
   updated_by    text,
-  CONSTRAINT ck_imc_sheet_line_deduct CHECK ((line_deduct IN ('vat', 'wht', 'none')))
+  CONSTRAINT ck_imc_sheet_line_deduct CHECK ((line_deduct IN ('vat', 'wht', 'none', 'etc')))
 );
 
 COMMENT ON TABLE imc_sheet_line IS

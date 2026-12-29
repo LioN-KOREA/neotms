@@ -17,6 +17,7 @@ import {
 } from '@/apis/neotms.codes'
 import { ASSIGNABLE_ATTRIBUTES, type ProjectInput, type ProjectRow } from '@/apis/neotms.types'
 import { useAssignableStaff, useCodes, useCustomer, useProfile } from '@/apis/queries/neotms.query'
+import { mayWriteBilling } from '@/shared/billingAccess'
 import { NEOTMS_PERMISSION_CUSTOMER_UPDATE } from '@/apis/neotms.authorities'
 import { isImcUser, isMiceUser, may } from '@/shared/permissions'
 import { isL10nUser } from '@/shared/billingAccess'
@@ -135,7 +136,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
    * 청구·정산 탭 (팀장님 2026-12-04, db/026). 일반 탭에 있던 정산 방식·정산일은 여기로 옮겼다.
    * 새 프로젝트는 작업(매출)이 아직 없어 탭을 쓸 수 없다 — 등록한 뒤 수정 창에서.
    */
-  const [tab, setTab] = useState<'general' | 'billing'>(isEdit ? initialTab : 'general')
+  const [picked, setTab] = useState<'general' | 'billing'>(isEdit ? initialTab : 'general')
   const billingQuery = useProjectBilling(project?.id ?? null)
   // 청구·정산 입력란 (팀장님 2026-12-07) — [확인] 을 누르면 바로 저장된다. 확인하지 않은 입력이 있으면 닫을 때 묻는다.
   const [billingInputs, setBillingInputs] = useState(emptyDraft)
@@ -177,6 +178,9 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
    * default, which is the honest answer at that moment rather than a guess that may need undoing.
    */
   const { data: profile } = useProfile()
+  // '청구·정산 등록' 권한이 없으면 탭 자체가 없다 (팀장님 2026-12-29) — 영업 시트 정산 칸으로 열어도 일반 탭.
+  const mayBilling = mayWriteBilling(profile)
+  const tab = mayBilling ? picked : 'general'
   /** L10N 역할 — 새 프로젝트 기본값: 법인 LioNKOREA·분야 L10N·진행 상태 '진행' (팀장님 2026-12-17). */
   const l10n = isL10nUser(profile)
   const [pm, setPm] = useState<PickerOption | null>(
@@ -606,7 +610,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
             ['general', PROJECT_KIND_LABEL[kind]],
             ['billing', '청구·정산'],
           ] as const
-        ).map(([key, label]) => (
+        ).filter(([key]) => key === 'general' || mayBilling).map(([key, label]) => (
           <button
             key={key}
             type="button"

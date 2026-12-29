@@ -1339,10 +1339,6 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           if (Object.keys(next).length === 0) delete d.cells[k]
           else d.cells[k] = next
         } else if (row.spend) {
-          if (isMice && MICE_SPEND_FIELD[e.col] === 'kind' && !row.spend.po && deductFromText(e.text) === 'etc') {
-            problems.push('8.8% 공제는 PO 를 만들 때(PO 등록 창) 고를 수 있습니다.')
-            continue
-          }
           const i = d.rows.findIndex((x) => x.key === row.spend!.key)
           if (i >= 0) d.rows[i] = isMice ? applyMiceSpend(d.rows[i]!, e.col, e.text) : applySpend(d.rows[i]!, e.col, e.text)
         } else if (row.kind === 'mtop') {
@@ -2338,7 +2334,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           setCalKey(calKey === r.key ? null : r.key)
         }
       }
-      if (m.role === 'kind' && m.editable && !isBlankSpend(r!)) cell.choices = (r!.po && isMice ? MICE_DEDUCT_KINDS : DEDUCT_KINDS).map((d) => d.label)
+      if (m.role === 'kind' && m.editable && !isBlankSpend(r!)) cell.choices = (isMice ? MICE_DEDUCT_KINDS : DEDUCT_KINDS).map((d) => d.label)
       if (m.role === 'pay' && m.editable) cell.choices = [...MICE_PAY_METHODS]
       if (m.role === 'approval' && r) {
         // 품의 진행 (팀장님 2026-12-24) — 올린 줄은 '완료', 아니면 [품의 진행]. PO 없는 줄은 PO 등록부터.

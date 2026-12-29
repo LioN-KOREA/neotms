@@ -7,7 +7,7 @@
 // 저장한 뒤 neotms_billing_sync_project 를 부르지만, db/046 (2026-12-15) 부터 작업 진행상태는 바꾸지 않는다.
 // 청구상태·정산상태는 저장하지 않고 읽을 때 계산한다 (db/027).
 //   * 금액은 공급가(원화). NULL = 전액 (일부 청구·정산이 아닌 줄).
-//   * 읽기: 프로젝트 읽기 권한.   * 쓰기: 프로젝트 수정 권한 (라우트에서 건다).
+//   * 읽기: 프로젝트 읽기 권한.   * 쓰기: '청구·정산 등록' 권한 (라우트에서 건다, 팀장님 2026-12-29).
 
 import * as v from "valibot";
 import { pgExecute, pgQuery, pgTransaction } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";

@@ -1100,7 +1100,7 @@ describe("the permission grants", () => {
     const vocab = [
       ...new Set([...schema.slice(open, close).matchAll(/'(NEOTMS_PERMISSION_[A-Z_0-9]+)'/g)].map((m) => m[1]!)),
     ];
-    expect(vocab.length).toBe(61);
+    expect(vocab.length).toBe(62);
 
     const granted = new Set(permissionsIn(code()));
     expect([...granted].every((p) => vocab.includes(p))).toBe(true);

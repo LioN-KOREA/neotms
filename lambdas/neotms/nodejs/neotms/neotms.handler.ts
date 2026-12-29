@@ -67,6 +67,7 @@ import {
   NEOTMS_PERMISSION_PROJECT_DELETE,
   NEOTMS_PERMISSION_PROJECT_EMAIL,
   NEOTMS_PERMISSION_PROJECT_READ,
+  NEOTMS_PERMISSION_PROJECT_BILLING_WRITE,
   NEOTMS_PERMISSION_PROJECT_UPDATE,
   NEOTMS_PERMISSION_REPORT_READ,
   NEOTMS_PERMISSION_STAFF_READ,
@@ -1974,8 +1975,8 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   // 견적서 — 읽기는 프로젝트 읽기, 만들기·고치기·지우기는 프로젝트 수정 (팀장님 2026-12-01).
   // 청구·정산 (팀장님 2026-12-04, db/026)
   { path: `${PROJECTS}/:id/billing`, method: "GET", handler: handleGetBilling, permission: NEOTMS_PERMISSION_PROJECT_READ },
-  { path: `${PROJECTS}/:id/billing`, method: "PUT", handler: handleSaveBilling, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
-  { path: `${PROJECTS}/:id/billing/uploads`, method: "POST", handler: handleBillingUpload, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
+  { path: `${PROJECTS}/:id/billing`, method: "PUT", handler: handleSaveBilling, permission: NEOTMS_PERMISSION_PROJECT_BILLING_WRITE },
+  { path: `${PROJECTS}/:id/billing/uploads`, method: "POST", handler: handleBillingUpload, permission: NEOTMS_PERMISSION_PROJECT_BILLING_WRITE },
   { path: `${PROJECTS}/:id/billing/file`, method: "GET", handler: handleBillingFile, permission: NEOTMS_PERMISSION_PROJECT_READ },
   { path: `${PROJECTS}/:id/billing-requests`, method: "POST", handler: handleCreateBillingRequest, permission: NEOTMS_PERMISSION_PROJECT_READ },
   { path: BILLING_REQUESTS, method: "GET", handler: handleListBillingRequests, anyStaff: true },

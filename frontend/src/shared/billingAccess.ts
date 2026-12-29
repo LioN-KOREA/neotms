@@ -10,6 +10,7 @@ import {
   NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS,
   NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST,
   NEOTMS_PERMISSION_PROJECT_BILLING_SECTION,
+  NEOTMS_PERMISSION_PROJECT_BILLING_WRITE,
   NEOTMS_PERMISSION_SETTLEMENT_READ,
 } from '@/apis/neotms.authorities'
 import { isSheetAdmin } from './sheetKinds'
@@ -21,6 +22,8 @@ const has = (p: ProfileView | undefined, permission: string): boolean => p?.perm
 export const mayRequestBilling = (p: ProfileView | undefined): boolean => isSheetAdmin(p) || has(p, NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST)
 /** 프로젝트 상세의 청구 확인·정산 확인 칸을 본다 (예전: PM 역할만 숨김). */
 export const mayViewProjectBillingSection = (p: ProfileView | undefined): boolean => isSheetAdmin(p) || has(p, NEOTMS_PERMISSION_PROJECT_BILLING_SECTION)
+/** 청구·정산을 적는다 — 수정 창의 [청구·정산] 탭, 상세의 등록·추가 버튼 (팀장님 2026-12-29: MICE 는 뺌). */
+export const mayWriteBilling = (p: ProfileView | undefined): boolean => isSheetAdmin(p) || has(p, NEOTMS_PERMISSION_PROJECT_BILLING_WRITE)
 export const mayProcessBilling = (p: ProfileView | undefined): boolean => isSheetAdmin(p) || has(p, NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS)
 
 /**

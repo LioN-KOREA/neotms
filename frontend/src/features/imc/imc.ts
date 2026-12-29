@@ -136,7 +136,7 @@ export function isBlankSubtask(s: JobSubtask): boolean {
 /* IMC PO 공제 (팀장님 2026-12-07 — 홈택스 방식)                                 */
 /* -------------------------------------------------------------------------- */
 
-/** 'etc' = 8.8% 공제(기타소득) — MICE PO 만 (팀장님 2026-12-24). */
+/** 'etc' = 8.8% 공제(기타소득) — MICE 만: PO 와 PO 없는 지출 줄 (팀장님 2026-12-24·29). */
 export type DeductKind = 'none' | 'vat' | 'wht' | 'etc'
 
 export const DEDUCT_KINDS: readonly { value: DeductKind; label: string; rate: string }[] = [

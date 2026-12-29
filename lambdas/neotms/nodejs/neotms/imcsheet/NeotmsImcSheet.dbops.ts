@@ -21,7 +21,7 @@ export type ImcSheetMiceInfo = {
   contactEmail: string | null;
 };
 
-export const DEDUCTS = ["vat", "wht", "none"] as const;
+export const DEDUCTS = ["vat", "wht", "none", "etc"] as const;
 
 /** 시트 종류 (팀장님 2026-12-10) — 프로젝트 분야 이름(PRJCAT code_name)과 같다. */
 export type SheetKind = "IMC" | "MICE";
@@ -102,7 +102,7 @@ export type ImcSheetLine = {
   day: string | null;
   memo: string | null;
   amount: string | null;
-  kind: "vat" | "wht" | "none";
+  kind: "vat" | "wht" | "none" | "etc";
   /** 이어진 PO — 지워진 PO 면 null(다시 PO 없는 줄). */
   poId: string | null;
 };

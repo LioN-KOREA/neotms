@@ -4,7 +4,7 @@ import { Link } from 'react-router'
 import { billingKeys, fetchProjectBilling } from '@/apis/billing.api'
 import { useProfile, useProjects } from '@/apis/queries/neotms.query'
 import { codeOptions, PROJECT_STATES } from '@/apis/neotms.codes'
-import { isL10nUser } from '@/shared/billingAccess'
+import { isL10nUser, mayWriteBilling } from '@/shared/billingAccess'
 import { LIST_PAGE_SIZE } from '@/shared/config'
 import { ErrorNotice, LoadMore, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { StatusChip } from '@/shared/ui/StatusChip'
@@ -51,6 +51,7 @@ export function ProjectBillingView() {
   const [applied, setApplied] = useState(draft)
   const [picked, setPicked] = useState<string[]>([])
   const [modal, setModal] = useState<Modal>(null)
+  const mayBilling = mayWriteBilling(profile) // [청구](청구 줄 적기)는 '청구·정산 등록' 권한 (팀장님 2026-12-29)
   const [notice, setNotice] = useState<string | null>(null)
 
   const query = useProjects({
@@ -90,9 +91,11 @@ export function ProjectBillingView() {
           <button type="button" className={`${ui.btn} ${ui.btnBilling}`} disabled={picked.length === 0} onClick={() => open('request', picked)} title="고른 프로젝트에 청구 요청">
             청구 요청{picked.length > 0 ? ` (${picked.length})` : ''}
           </button>
-          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} disabled={picked.length === 0} onClick={() => open('bill', picked)} title="고른 프로젝트의 청구 줄 적기">
-            청구{picked.length > 0 ? ` (${picked.length})` : ''}
-          </button>
+          {mayBilling ? (
+            <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} disabled={picked.length === 0} onClick={() => open('bill', picked)} title="고른 프로젝트의 청구 줄 적기">
+              청구{picked.length > 0 ? ` (${picked.length})` : ''}
+            </button>
+          ) : null}
         </div>
       </div>
 
@@ -218,9 +221,11 @@ export function ProjectBillingView() {
                     <button type="button" className={`${ui.btn} ${ui.btnSm} ${ui.btnBilling}`} onClick={() => open('request', [row.id])}>
                       청구 요청
                     </button>{' '}
-                    <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => open('bill', [row.id])}>
-                      청구
-                    </button>
+                    {mayBilling ? (
+                      <button type="button" className={`${ui.btn} ${ui.btnSm}`} onClick={() => open('bill', [row.id])}>
+                        청구
+                      </button>
+                    ) : null}
                   </td>
                 </tr>
                 )
