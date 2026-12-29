@@ -29,7 +29,7 @@ import { askConfirm } from '@/shared/ui/dialogs'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { todayKst } from '@/shared/utils/format'
 import { COPY_REMARK, COPY_STATE, freeRowOfArchive, planRestore } from './archiveActions'
-import { archiveLines, defaultCollapsed, filterLines, visibleLines } from './archiveModel'
+import { archiveLines, collapsedExceptMonth, defaultCollapsed, filterLines, visibleLines } from './archiveModel'
 import { FilterPopover } from './PmSheet'
 import { BLANK, compareValues, type Filters } from './sheetModel'
 import { TOOL_ICONS } from './menuIcons'
@@ -337,6 +337,9 @@ export function ArchiveSheet(props: {
           </button>
           <button type="button" className={css.iconTool} onClick={() => save(new Set(groupIds))} title="모든 월 묶음을 접습니다">
             {TOOL_ICONS.collapseAll}모두 접기
+          </button>
+          <button type="button" className={css.iconTool} onClick={() => save(collapsedExceptMonth(lines, new Date()))} title="이번 달만 펼치고 다른 월 묶음은 접습니다">
+            {TOOL_ICONS.collapseAll}당월 외 모두 접기
           </button>
         </span>
       </div>

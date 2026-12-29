@@ -106,6 +106,13 @@ export function defaultCollapsed<T extends ArchiveLike>(lines: readonly ArchiveL
   return new Set(lines.filter((l) => l.kind === 'half').map((l) => l.id))
 }
 
+/** [당월 외 모두 접기] — `now` 가 속한 달(한국 날짜)만 펼치고 다른 월·반기 줄은 접는다 (팀장님 2026-12-29). */
+export function collapsedExceptMonth<T extends ArchiveLike>(lines: readonly ArchiveLine<T>[], now: Date): Set<string> {
+  const ym = kstYearMonth(now.toISOString())
+  const keep = ym ? monthId(ym.year, ym.month) : ''
+  return new Set(lines.filter((l) => l.kind !== 'row' && l.id !== keep).map((l) => l.id))
+}
+
 /**
  * 열 필터 (팀장님 2026-12-16) — 접힌 묶음 안의 행까지 모두 찾는다. 별도관리 프로젝트(`groupOf`)는 한 행만 맞아도
  * 묶음 전체(끝 띠 포함). 걸러진 뒤 비는 월·반기 줄은 빼고, 건수는 보이는 것으로 다시 센다. 행 번호는 그대로.
