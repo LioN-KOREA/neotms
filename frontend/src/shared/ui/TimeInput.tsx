@@ -18,6 +18,8 @@ export function TimeInput(props: {
   disabled?: boolean
   /** 빈 칸에 보일 글 — 기본 '00:00', IMC·MICE 프로젝트 창은 '-' (팀장님 2026-12-10). */
   emptyText?: string
+  /** 주면 못 읽는 글을 되돌리지 않고 남긴 채 알려 준다 — 몰래 빠진 채 저장되지 않게. */
+  onBad?: (bad: boolean) => void
 }) {
   const { value, onChange, ariaLabel, disabled } = props
   const [text, setText] = useState(value)
@@ -30,8 +32,10 @@ export function TimeInput(props: {
 
   const commit = () => {
     const next = parseTimeText(text)
-    if (next === null) setText(value)
-    else {
+    props.onBad?.(next === null)
+    if (next === null) {
+      if (!props.onBad) setText(value)
+    } else {
       setText(next)
       if (next !== value) onChange(next)
     }
@@ -53,7 +57,10 @@ export function TimeInput(props: {
         placeholder={props.emptyText ?? '00:00'}
         disabled={disabled}
         value={text}
-        onChange={(e) => setText(e.target.value)}
+        onChange={(e) => {
+          setText(e.target.value)
+          props.onBad?.(false)
+        }}
         onFocus={(e) => e.currentTarget.select()}
         onBlur={commit}
         onKeyDown={(e) => {

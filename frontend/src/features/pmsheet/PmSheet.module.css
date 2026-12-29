@@ -659,8 +659,3 @@ th:has(> .gapArrow), td:has(> .gapArrow) { position: relative; }
 .editTaskRow { display: flex; gap: 6px; align-items: center; margin-top: 4px; }
 .editTaskCheck { display: inline-flex; gap: 5px; align-items: center; margin-left: 10px; cursor: pointer; }
 .editTaskGrid > span + .editTaskRow { margin-top: 0; }
-.editTaskGrid > span:empty + .editTaskRow { margin-top: -8px; }
-.editTaskStep { display: flex; gap: 4px; align-items: stretch; }
-.editTaskStep > :not(button) { flex: 1; min-width: 0; }
-.editTaskArrow { width: 28px; flex: none; border: 1px solid #c6cbd2; border-radius: 6px; background: #fff; color: #5f6368; font-size: 15px; cursor: pointer; }
-.editTaskArrow:hover { border-color: #1a73e8; color: #1a73e8; }

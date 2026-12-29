@@ -9,7 +9,8 @@
  *   23 → 23:00 · 9 → 09:00 · 930 → 09:30 · 2330 → 23:30 · 9:5 → 09:05 · 18.30 → 18:30
  */
 export function parseTimeText(text: string): string | null {
-  const t = text.trim()
+  // '15시', '15시 30분' 처럼 말로 적은 것도 (팀장님 2026-12-29).
+  const t = text.trim().replace(/\s*시\s*/, ':').replace(/\s*분$/, '').replace(/:$/, '')
   if (t === '' || t === '-') return '' // '-' = 비움 (IMC·MICE 빈 시각 표시, 2026-12-10)
   let h: number
   let m: number

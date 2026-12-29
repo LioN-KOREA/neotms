@@ -9,6 +9,7 @@ import {
   shiftMonth,
   todayKst,
   WEEKDAY_HEADS,
+  type DateFieldParse,
 } from '@/shared/utils/format'
 import { TimeInput } from './TimeInput'
 import ui from './ui.module.css'
@@ -93,6 +94,9 @@ interface TextProps {
   onCancel?: () => void
   /** 오른쪽 안에 다른 단추(달력 아이콘)가 있을 때 › 를 그만큼 안쪽으로 — DateField 가 준다. */
   iconSpace?: boolean
+  /** 칸에 보일 모양 (기본 2026-11-11(수)) 과 읽는 법 — 바꿀 때는 둘을 함께 (편집업무 창 'm/d(요일)'). */
+  format?: (value: string) => string
+  parse?: (text: string) => DateFieldParse
 }
 
 /**
@@ -114,8 +118,10 @@ export function DateTextInput({
   onDone,
   onCancel,
   iconSpace = false,
+  format = formatDateField,
+  parse = parseDateField,
 }: TextProps) {
-  const [text, setText] = useState(() => formatDateField(value))
+  const [text, setText] = useState(() => format(value))
   const [error, setError] = useState<string | null>(null)
 
   /*
@@ -132,7 +138,7 @@ export function DateTextInput({
   const [synced, setSynced] = useState(value)
   if (synced !== value) {
     setSynced(value)
-    setText(formatDateField(value))
+    setText(format(value))
     setError(null)
   }
 
@@ -157,7 +163,7 @@ export function DateTextInput({
 
   /** 해석에 성공했으면 true. 실패하면 오류를 띄우고 글자를 **그대로 둔다.** */
   const commit = () => {
-    const parsed = parseDateField(text)
+    const parsed = parse(text)
     if (!parsed.ok) {
       setError(parsed.reason)
       return false
@@ -168,7 +174,7 @@ export function DateTextInput({
      * 없다 — 적은 날짜가 지금 값과 같으면(`261111` 을 다시 적은 경우) `onChange` 가 아예
      * 불리지 않고, 그러면 `261111` 이 칸에 그대로 남는다.
      */
-    setText(formatDateField(parsed.value))
+    setText(format(parsed.value))
     setSynced(parsed.value)
     if (parsed.value !== value) onChange(parsed.value)
     return true
@@ -178,7 +184,7 @@ export function DateTextInput({
     if (e.key === 'Escape' && onCancel) {
       cancelled.current = true
       // 적은 글자를 버리고 들어온 값으로 되돌린다. 다시 열었을 때 옛 오타가 남아 있지 않게.
-      setText(formatDateField(value))
+      setText(format(value))
       setError(null)
       onCancel()
       return
@@ -198,12 +204,12 @@ export function DateTextInput({
    * 누를 때 입력칸의 포커스를 빼앗지 않는다(mousedown 을 막음) — 표 안 칸이 blur 로 닫히지 않게.
    */
   const baseDay = () => {
-    const parsed = parseDateField(text)
+    const parsed = parse(text)
     return parsed.ok && parsed.value ? parsed.value : value || todayKst()
   }
   const put = (next: string) => {
     if (!next) return
-    setText(formatDateField(next))
+    setText(format(next))
     setSynced(next)
     setError(null)
     if (next !== value) onChange(next)
@@ -581,6 +587,8 @@ interface Props {
   noLabel?: boolean
   /** 단추 줄(오늘 +2 +4 +7)을 날짜 칸 **위**에 둔다 (이월금 등록 내역 검색 줄, 팀장님 2026-12-15). */
   buttonsFirst?: boolean
+  /** 날짜 칸의 모양·읽는 법, 벗어날 때 읽기 성공 여부. */
+  text?: Pick<TextProps, 'format' | 'parse' | 'onBlur'>
   /** 달력 팝오버에 «전년 … 명년» 단추를 더한다 (리포트 전용). */
   yearNav?: boolean
   /** 시각 칸. 주면 날짜 줄 오른쪽에 붙는다 — 아래 주석 참고. */
@@ -594,6 +602,10 @@ interface Props {
     presets?: readonly string[]
     /** 주면 단추 우클릭으로 그 단추의 시각을 바꾼다 (팀장님 2026-12-16). */
     onPresetsChange?: (next: string[]) => void
+    /** 단추 기본 시각 — 개수만큼 단추가 생기고, 셋 이상이면 시각 칸을 넓힌다. */
+    defaults?: readonly string[]
+    /** 주면 못 읽는 글을 되돌리지 않고 남긴 채 알려 준다. */
+    onBad?: (bad: boolean) => void
   }
 }
 
@@ -656,7 +668,7 @@ const DAY_STEPS = [2, 4, 7] as const
  * 높이에 선다. 넘치지도 겹치지도 않아 오류로는 안 보이고 그냥 어수선해 보인다 — 줄을 마크업이
  * 정하면 두 칸은 모달 폭과 상관없이 같은 모양이 된다.
  */
-export function DateField({ yearNav = false, value, onChange, id, label, disabled = false, children, time, quick, quietLabel = false, noButtons = false, noLabel = false, buttonsFirst = false, flash = null }: Props) {
+export function DateField({ yearNav = false, value, onChange, id, label, disabled = false, children, time, quick, quietLabel = false, noButtons = false, noLabel = false, buttonsFirst = false, flash = null, text }: Props) {
   const [open, setOpen] = useState(false)
   const iconRef = useRef<HTMLButtonElement>(null)
 
@@ -682,10 +694,13 @@ export function DateField({ yearNav = false, value, onChange, id, label, disable
        *   [  날짜  ] [ 시간 ]
        *   오늘 +1 +3 +7   12시 18시
        */}
-      <div className={`${ui.dateGrid} ${time ? ui.dateGridTime : ''}`}>
+      <div
+        className={`${ui.dateGrid} ${time ? ui.dateGridTime : ''}`}
+        style={time?.defaults && time.defaults.length > 2 ? { gridTemplateColumns: 'minmax(0, 1fr) 230px' } : undefined}
+      >
         {/* 달력은 칸 오른쪽 안의 아이콘으로 연다 (팀장님 2026-11-25 — 따로 있던 '달력' 단추 대신). */}
         <div className={ui.dateInputWrap}>
-          <DateTextInput id={id} value={value} onChange={onChange} disabled={disabled} iconSpace />
+          <DateTextInput {...text} id={id} value={value} onChange={onChange} disabled={disabled} iconSpace />
           <button
             ref={iconRef}
             type="button"
@@ -702,7 +717,7 @@ export function DateField({ yearNav = false, value, onChange, id, label, disable
 
         {time ? (
           <div className={ui.dateTimeCell}>
-            <TimeInput value={time.value} onChange={time.onChange} ariaLabel={time.ariaLabel} disabled={disabled} emptyText={time.emptyText} />
+            <TimeInput value={time.value} onChange={time.onChange} ariaLabel={time.ariaLabel} disabled={disabled} emptyText={time.emptyText} onBad={time.onBad} />
           </div>
         ) : null}
 
@@ -731,8 +746,11 @@ export function DateField({ yearNav = false, value, onChange, id, label, disable
         )}
 
         {time ? (
-          <div className={`${ui.dateBtns} ${ui.dateTimeBtns}`}>
-            <TimePresets time={time} className={small} disabled={disabled} />
+          <div
+            className={`${ui.dateBtns} ${ui.dateTimeBtns}`}
+            style={time.defaults && time.defaults.length > 2 ? { gridTemplateColumns: `repeat(${String(time.defaults.length)}, 1fr)` } : undefined}
+          >
+            <TimePresets time={time} defaults={time.defaults} className={small} disabled={disabled} />
           </div>
         ) : null}
 

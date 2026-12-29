@@ -1,11 +1,10 @@
 /* 편집업무 등록 창 (팀장님 2026-12-29). */
 import { useRef, useState } from 'react'
 import { Modal } from '@/shared/ui/Modal'
-import { CalendarGlyph, CalendarPopup, TimePresets } from '@/shared/ui/DateField'
+import { DateField } from '@/shared/ui/DateField'
 import ui from '@/shared/ui/ui.module.css'
-import { nowTimeKst, todayKst } from '@/shared/utils/format'
-import { shiftHour } from '@/shared/utils/inputText'
-import { editState, editTaskLine, inputDay, readEditDay, readEditTime, type EditKind } from './editTask'
+import { addDays, todayKst } from '@/shared/utils/format'
+import { editState, editTaskLine, inputDay, readEditDay, type EditKind } from './editTask'
 import css from './PmSheet.module.css'
 
 const DEFAULT_EDITORS = ['민혜인', '모아름', '이창우']
@@ -23,71 +22,20 @@ export function EditTaskModal(props: {
 }) {
   const [kind, setKind] = useState<EditKind>('선')
   const [withState, setWithState] = useState(true)
-  const [dayText, setDayText] = useState('')
   const [day, setDay] = useState('')
-  const [bad, setBad] = useState(false)
   const [time, setTime] = useState('')
-  const [badTime, setBadTime] = useState(false)
   const [person, setPerson] = useState('')
-  const [calendar, setCalendar] = useState(false)
   const [rename, setRename] = useState<{ i: number; value: string } | null>(null)
-  const icon = useRef<HTMLButtonElement>(null)
   const persons = DEFAULT_EDITORS.map((d, i) => props.persons?.[i] || d)
-
+  /* 못 읽는 날짜·시간이 남아 있으면 저장하지 않는다 — 칸이 벗어날 때 알려 준다. */
+  const bad = useRef({ day: false, time: false })
   const pickDay = (iso: string) => {
+    bad.current.day = false
     setDay(iso)
-    setDayText(iso ? inputDay(iso) : '')
-    setBad(false)
   }
-  /** 적은 날짜를 읽는다 — 못 읽으면 글은 두고 빨간 표시, null. */
-  const readDay = (): string | null => {
-    if (!dayText.trim()) {
-      pickDay('')
-      return ''
-    }
-    // 보이는 글이 지금 날짜 그대로면 해를 지킨다.
-    if (day && dayText === inputDay(day)) return day
-    const iso = readEditDay(dayText, todayKst())
-    if (!iso) {
-      setBad(true)
-      return null
-    }
-    pickDay(iso)
-    return iso
-  }
-  const pickTime = (value: string) => {
-    setTime(value)
-    setBadTime(false)
-  }
-  /** 적은 시간을 읽는다 — 못 읽으면 글은 두고 빨간 표시, null (몰래 빠진 채 저장되지 않게). */
-  const readTime = (): string | null => {
-    const value = readEditTime(time)
-    if (value === null) setBadTime(true)
-    else pickTime(value)
-    return value
-  }
-  /* ‹ › — 날짜는 하루씩(빈 칸은 오늘 기준), 시간은 한 시간씩(빈 칸은 지금 시) (팀장님 2026-12-29). */
-  const plusDays = (from: string, delta: number) => {
-    const next = new Date(`${from}T00:00:00Z`)
-    next.setUTCDate(next.getUTCDate() + delta)
-    pickDay(next.toISOString().slice(0, 10))
-  }
-  /** 칸에 적힌 날짜에서 delta 일 — 비었거나 못 읽으면 마지막 날짜, 그것도 없으면 오늘. */
-  const stepDay = (delta: number) => {
-    const typed = day && dayText === inputDay(day) ? day : readEditDay(dayText, todayKst())
-    plusDays(typed || day || todayKst(), delta)
-  }
-  const stepTime = (delta: number) => pickTime(shiftHour(readEditTime(time) || '', delta, nowTimeKst()))
-  const arrow = (label: string, sign: string, onClick: () => void) => (
-    <button type="button" className={css.editTaskArrow} aria-label={label} title={label} onClick={onClick}>
-      {sign}
-    </button>
-  )
   const save = () => {
-    const iso = readDay()
-    const at = readTime()
-    if (iso === null || at === null) return
-    props.onSave(editTaskLine({ kind, day: iso, time: at, person }), withState ? editState(kind) : null)
+    if (bad.current.day || bad.current.time) return
+    props.onSave(editTaskLine({ kind, day, time, person }), withState ? editState(kind) : null)
   }
   const saveName = () => {
     if (!rename) return
@@ -100,7 +48,7 @@ export function EditTaskModal(props: {
   return (
     <Modal
       title="편집업무 등록"
-      width={420}
+      width={580}
       onClose={props.onClose}
       footer={
         <>
@@ -121,84 +69,41 @@ export function EditTaskModal(props: {
           </label>
         </div>
 
-        <span>납기 날짜</span>
-        <div className={css.editTaskStep}>
-          {arrow('하루 앞으로', '‹', () => stepDay(-1))}
-        <div className={ui.dateInputWrap}>
-          <input
-            className={css.toolSelect}
-            style={{ width: '100%', ...(bad ? { borderColor: '#b3261e', color: '#b3261e' } : {}) }}
-            aria-label="납기 날짜"
-            aria-invalid={bad || undefined}
-            autoComplete="off"
-            placeholder="m/d"
-            value={dayText}
-            onChange={(e) => {
-              setDayText(e.target.value)
-              setBad(false)
-            }}
-            onBlur={readDay}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                readDay()
-              }
-            }}
-          />
-          <button ref={icon} type="button" className={ui.dateIcon} aria-label="납기 달력" title="달력" onClick={() => setCalendar((v) => !v)}>
-            <CalendarGlyph />
-          </button>
-          {calendar ? (
-            <CalendarPopup
-              anchor={icon}
-              value={day}
-              onPick={(next) => {
-                pickDay(next)
-                setCalendar(false)
-              }}
-              onClose={() => setCalendar(false)}
-            />
-          ) : null}
-        </div>
-          {arrow('하루 뒤로', '›', () => stepDay(1))}
-        </div>
-
-        {/* 날짜 칸 바로 아래 (팀장님 2026-12-29). */}
-        <span />
-        <div className={css.editTaskRow}>
-          <button type="button" className={small} onClick={() => pickDay(todayKst())}>오늘</button>
-          {[2, 4, 7].map((n) => (
-            <button key={n} type="button" className={small} onClick={() => stepDay(n)}>+{n}</button>
-          ))}
-        </div>
-
-        <span>납기 시간</span>
-        <div>
-          <div className={css.editTaskStep}>
-            {arrow('한 시간 앞으로', '‹', () => stepTime(-1))}
-          <input
-            className={css.toolSelect}
-            style={{ width: '100%', ...(badTime ? { borderColor: '#b3261e', color: '#b3261e' } : {}) }}
-            aria-label="납기 시간"
-            aria-invalid={badTime || undefined}
-            autoComplete="off"
-            placeholder="15 · 15:30"
-            value={time}
-            onChange={(e) => pickTime(e.target.value)}
-            onBlur={readTime}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
-                e.preventDefault()
-                readTime()
-              }
-            }}
-          />
-            {arrow('한 시간 뒤로', '›', () => stepTime(1))}
-          </div>
-          <div className={css.editTaskRow}>
-            <TimePresets defaults={EDIT_TIMES} time={{ onChange: pickTime, presets: props.times?.length === EDIT_TIMES.length ? props.times : undefined, onPresetsChange: props.onTimes }} className={small} />
-          </div>
-        </div>
+        <span>납기</span>
+        <DateField
+          id="edit-task-due"
+          label="납기"
+          noLabel
+          value={day}
+          onChange={pickDay}
+          text={{
+            format: (iso) => (iso ? inputDay(iso) : ''),
+            parse: (typed) => {
+              if (!typed.trim()) return { ok: true, value: '' }
+              const iso = readEditDay(typed, todayKst())
+              return iso ? { ok: true, value: iso } : { ok: false, reason: '날짜를 알아볼 수 없습니다. 예: 1/5, 0105' }
+            },
+            onBlur: (ok) => {
+              bad.current.day = !ok
+            },
+          }}
+          quick={[
+            { label: '오늘', pick: () => todayKst() },
+            ...[2, 4, 7].map((n) => ({ label: `+${String(n)}`, pick: (current: string) => addDays(current || todayKst(), n) })),
+          ]}
+          time={{
+            value: time,
+            onChange: setTime,
+            ariaLabel: '납기 시간',
+            emptyText: '-',
+            defaults: EDIT_TIMES,
+            presets: props.times?.length === EDIT_TIMES.length ? props.times : undefined,
+            onPresetsChange: props.onTimes,
+            onBad: (value) => {
+              bad.current.time = value
+            },
+          }}
+        />
 
         <span>담당자</span>
         <div>

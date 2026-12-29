@@ -1,5 +1,4 @@
 /* 편집업무 등록 — 비고에 `* 선편집: 01.05(화) 15시 / 민혜인` 한 줄을 넣는다 (팀장님 2026-12-29). */
-import { parseTimeText } from '../../shared/utils/inputText'
 import { normalizeDay } from '../payment/settlePaste'
 
 export type EditKind = '선' | '후'
@@ -28,11 +27,6 @@ export function readEditDay(raw: string, today: string): string | null {
 
 /** 입력칸에 보이는 모양 `1/5(화)`. */
 export const inputDay = (iso: string) => `${String(Number(iso.slice(5, 7)))}/${String(Number(iso.slice(8, 10)))}(${weekday(iso)})`
-
-/** 적은 시간 → 'HH:MM' ('15', '15시', '15시 30분', '1530'). 빈 글은 '', 못 읽으면 null. */
-export function readEditTime(raw: string): string | null {
-  return parseTimeText(raw.trim().replace(/\s*시\s*/, ':').replace(/\s*분$/, '').replace(/:$/, ''))
-}
 
 export function editTaskLine(v: { kind: EditKind; day: string; time: string; person: string }): string {
   const day = v.day ? `${v.day.slice(5, 7)}.${v.day.slice(8, 10)}(${weekday(v.day)})` : ''
