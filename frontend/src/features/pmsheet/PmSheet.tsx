@@ -5093,9 +5093,6 @@ function RowMenu(props: {
   const ins = props.insertCount > 1 ? `${String(props.insertCount)}개 ` : ''
   return (
     <div ref={box} className={css.stateMenu} style={{ left: Math.min(props.x, window.innerWidth - 220), top: Math.min(props.y + 2, window.innerHeight - 260), minWidth: 220 }}>
-      {props.onEditTask ? (
-        <button type="button" className={css.stateItem} onClick={props.onEditTask}><MenuGlyph kind="add">✎</MenuGlyph> 편집업무 등록</button>
-      ) : null}
       {/* 아이콘: 열 메뉴의 ⇤ ⇥ 처럼 (팀장님 2026-11-30). */}
       <button type="button" className={css.stateItem} onClick={() => props.onInsert(false)}><MenuGlyph kind="add">⤒</MenuGlyph> 위에 행 {ins}추가</button>
       <button type="button" className={css.stateItem} onClick={() => props.onInsert(true)}><MenuGlyph kind="add">⤓</MenuGlyph> 아래에 행 {ins}추가</button>
@@ -5113,6 +5110,9 @@ function RowMenu(props: {
       >
         🗑 행 {n}삭제{props.linked ? ' (작업 연결 행 — 불가)' : ''}
       </button>
+      {props.onEditTask ? (
+        <button type="button" className={css.stateItem} onClick={props.onEditTask}><MenuGlyph kind="add">✎</MenuGlyph> 편집업무 등록</button>
+      ) : null}
       {props.onArchive ? (
         <button type="button" className={css.stateItem} onClick={props.onArchive} title="고른 행을 완료 업무 시트로 옮깁니다 (확인 창이 먼저 뜹니다)">
           <span aria-hidden="true" style={{ display: 'inline-flex', justifyContent: 'center', minWidth: '1.15em', verticalAlign: 'middle' }}>{TOOL_ICONS.archive}</span> 선택 행 {n}아카이빙

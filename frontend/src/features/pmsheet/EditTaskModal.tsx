@@ -3,7 +3,8 @@ import { useRef, useState } from 'react'
 import { Modal } from '@/shared/ui/Modal'
 import { CalendarGlyph, CalendarPopup, TimePresets } from '@/shared/ui/DateField'
 import ui from '@/shared/ui/ui.module.css'
-import { todayKst } from '@/shared/utils/format'
+import { nowTimeKst, todayKst } from '@/shared/utils/format'
+import { shiftHour } from '@/shared/utils/inputText'
 import { editState, editTaskLine, inputDay, readEditDay, readEditTime, type EditKind } from './editTask'
 import css from './PmSheet.module.css'
 
@@ -65,6 +66,23 @@ export function EditTaskModal(props: {
     else pickTime(value)
     return value
   }
+  /* ‹ › — 날짜는 하루씩(빈 칸은 오늘 기준), 시간은 한 시간씩(빈 칸은 지금 시) (팀장님 2026-12-29). */
+  const plusDays = (from: string, delta: number) => {
+    const next = new Date(`${from}T00:00:00Z`)
+    next.setUTCDate(next.getUTCDate() + delta)
+    pickDay(next.toISOString().slice(0, 10))
+  }
+  /** 칸에 적힌 날짜에서 delta 일 — 비었거나 못 읽으면 마지막 날짜, 그것도 없으면 오늘. */
+  const stepDay = (delta: number) => {
+    const typed = day && dayText === inputDay(day) ? day : readEditDay(dayText, todayKst())
+    plusDays(typed || day || todayKst(), delta)
+  }
+  const stepTime = (delta: number) => pickTime(shiftHour(readEditTime(time) || '', delta, nowTimeKst()))
+  const arrow = (label: string, sign: string, onClick: () => void) => (
+    <button type="button" className={css.editTaskArrow} aria-label={label} title={label} onClick={onClick}>
+      {sign}
+    </button>
+  )
   const save = () => {
     const iso = readDay()
     const at = readTime()
@@ -104,6 +122,8 @@ export function EditTaskModal(props: {
         </div>
 
         <span>납기 날짜</span>
+        <div className={css.editTaskStep}>
+          {arrow('하루 앞으로', '‹', () => stepDay(-1))}
         <div className={ui.dateInputWrap}>
           <input
             className={css.toolSelect}
@@ -140,9 +160,22 @@ export function EditTaskModal(props: {
             />
           ) : null}
         </div>
+          {arrow('하루 뒤로', '›', () => stepDay(1))}
+        </div>
+
+        {/* 날짜 칸 바로 아래 (팀장님 2026-12-29). */}
+        <span />
+        <div className={css.editTaskRow}>
+          <button type="button" className={small} onClick={() => pickDay(todayKst())}>오늘</button>
+          {[2, 4, 7].map((n) => (
+            <button key={n} type="button" className={small} onClick={() => stepDay(n)}>+{n}</button>
+          ))}
+        </div>
 
         <span>납기 시간</span>
         <div>
+          <div className={css.editTaskStep}>
+            {arrow('한 시간 앞으로', '‹', () => stepTime(-1))}
           <input
             className={css.toolSelect}
             style={{ width: '100%', ...(badTime ? { borderColor: '#b3261e', color: '#b3261e' } : {}) }}
@@ -160,6 +193,8 @@ export function EditTaskModal(props: {
               }
             }}
           />
+            {arrow('한 시간 뒤로', '›', () => stepTime(1))}
+          </div>
           <div className={css.editTaskRow}>
             <TimePresets defaults={EDIT_TIMES} time={{ onChange: pickTime, presets: props.times?.length === EDIT_TIMES.length ? props.times : undefined, onPresetsChange: props.onTimes }} className={small} />
           </div>
