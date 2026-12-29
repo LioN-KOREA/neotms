@@ -29,7 +29,7 @@ import { askConfirm } from '@/shared/ui/dialogs'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { todayKst } from '@/shared/utils/format'
 import { COPY_REMARK, COPY_STATE, freeRowOfArchive, planRestore } from './archiveActions'
-import { archiveLines, collapsedExceptMonth, defaultCollapsed, filterLines, visibleLines } from './archiveModel'
+import { PAST_UNITS, archiveLines, collapsedExceptMonth, defaultCollapsed, filterLines, visibleLines, type PastUnit } from './archiveModel'
 import { FilterPopover } from './PmSheet'
 import { BLANK, compareValues, type Filters } from './sheetModel'
 import { TOOL_ICONS } from './menuIcons'
@@ -43,6 +43,16 @@ import { useTableHide } from './useTableHide'
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e))
 
 const STORE = 'neotms.pmArchive.collapsed'
+/** [전년 라벨링] 에서 고른 단위 — 이 브라우저에 기억. */
+const UNIT_STORE = 'neotms.pmArchive.pastUnit'
+function readUnit(): PastUnit | null {
+  try {
+    const v = window.localStorage.getItem(UNIT_STORE)
+    return PAST_UNITS.find((u) => u.value === v)?.value ?? null
+  } catch {
+    return null
+  }
+}
 const MONTH_COLOR = '#FF6D01'
 /** 지난해의 월 라벨 — 올해 달과 다른 색 (팀장님 2026-11-26). */
 const PAST_MONTH_COLOR = '#3D85C6'
@@ -138,6 +148,22 @@ export function ArchiveSheet(props: {
     return stored ? new Set(stored) : null
   })
 
+  const [pastUnit, setPastUnit] = useState<PastUnit | null>(readUnit)
+  const [unitMenu, setUnitMenu] = useState<{ x: number; y: number } | null>(null)
+  useEffect(() => {
+    if (!unitMenu) return
+    const close = (e: Event) => {
+      if (e instanceof KeyboardEvent && e.key !== 'Escape') return
+      setUnitMenu(null)
+    }
+    window.addEventListener('mousedown', close)
+    window.addEventListener('keydown', close)
+    return () => {
+      window.removeEventListener('mousedown', close)
+      window.removeEventListener('keydown', close)
+    }
+  }, [unitMenu])
+
   if (archive.isLoading || sheet.isLoading) return <p style={{ padding: 16 }}>완료 업무를 불러오는 중…</p>
   if (archive.error) return <ErrorNotice error={archive.error} sticky />
 
@@ -145,7 +171,7 @@ export function ArchiveSheet(props: {
   const columns = allColumns.filter((c) => !hide.cols.has(c.key))
   const rows: PmArchiveRow[] = archive.data ?? []
   const isBand = (r: PmArchiveRow) => archiveLabelOf(r.cells)?.role === 'end'
-  const lines = archiveLines(rows, thisYear, isBand)
+  const lines = archiveLines(rows, thisYear, isBand, pastUnit)
   const shut = collapsed ?? defaultCollapsed(lines)
   const textOf = (r: PmArchiveRow, key: string) => r.cells[key]?.t || BLANK
   // 필터 중에는 접기·행 숨기기와 상관없이 맞는 것을 모두 보여 준다.
@@ -171,6 +197,18 @@ export function ArchiveSheet(props: {
     if (next.has(id)) next.delete(id)
     else next.add(id)
     save(next)
+  }
+  // 지난해 묶음을 다시 짠 뒤에는 처음 열 때처럼 접어 둔다.
+  const relabel = (unit: PastUnit) => {
+    setUnitMenu(null)
+    setPastUnit(unit)
+    try {
+      window.localStorage.setItem(UNIT_STORE, unit)
+    } catch {
+      /* 저장이 막힌 브라우저 — 이번 화면에서만 기억한다. */
+    }
+    const past = archiveLines(rows, thisYear, isBand, unit).filter((l) => l.kind === 'half' || (l.kind === 'month' && l.past))
+    save(new Set([...shut, ...past.map((l) => l.id)]))
   }
   const groupIds = lines.filter((l) => l.kind !== 'row').map((l) => l.id)
   const firstWidth = Math.max(columns[0]?.width ?? 56, 56)
@@ -332,6 +370,15 @@ export function ArchiveSheet(props: {
             {TOOL_ICONS.addCopy}추가 업무
           </button>
           <span className={css.archiveSep} />
+          <button
+            type="button"
+            className={css.iconTool}
+            title="지난해의 묶음을 반기·분기·월 단위로 다시 만듭니다"
+            onClick={(e) => setUnitMenu({ x: Math.min(e.clientX + 2, window.innerWidth - 130), y: e.clientY + 2 })}
+          >
+            {TOOL_ICONS.collapseAll}전년 라벨링
+          </button>
+          <span className={css.archiveSep} />
           <button type="button" className={css.iconTool} onClick={() => save(new Set())} title="모든 월 묶음을 펼칩니다">
             {TOOL_ICONS.expandAll}모두 펼치기
           </button>
@@ -379,7 +426,7 @@ export function ArchiveSheet(props: {
                   const isHalf = line.kind === 'half'
                   return (
                     <tr key={line.id} className={css.archiveLabel}>
-                      <td colSpan={columns.length + 2} style={{ background: isHalf ? HALF_COLOR : line.kind === 'month' && line.parent ? PAST_MONTH_COLOR : MONTH_COLOR }}>
+                      <td colSpan={columns.length + 2} style={{ background: isHalf ? HALF_COLOR : line.kind === 'month' && line.past ? PAST_MONTH_COLOR : MONTH_COLOR }}>
                         <button
                           type="button"
                           className={css.archiveToggle}
@@ -449,6 +496,15 @@ export function ArchiveSheet(props: {
         </div>
       )}
       {hide.menu}
+      {unitMenu ? (
+        <div className={css.stateMenu} style={{ left: unitMenu.x, top: unitMenu.y, minWidth: 120 }} onMouseDown={(e) => e.stopPropagation()}>
+          {PAST_UNITS.map((u) => (
+            <button key={u.value} type="button" className={`${css.stateItem} ${pastUnit === u.value ? css.stateItemOn : ''}`} onClick={() => relabel(u.value)}>
+              {u.label}
+            </button>
+          ))}
+        </div>
+      ) : null}
       {pop ? (
         <FilterPopover
           key={pop.key}

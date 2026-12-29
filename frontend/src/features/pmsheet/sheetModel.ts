@@ -255,7 +255,8 @@ export function cellValue(
     if (visiting.has(column.key)) return { raw, shown: '#오류', tooltip: '수식이 자기 자신을 가리킵니다.' }
     visiting.add(column.key)
     const result = evaluateFormula(raw, (name): FormulaValue => {
-      const target = ctx.columns.find((c) => c.label === name)
+      // 바꾼 이름이 먼저, 없으면 원래 이름 — 이름을 바꾸기 전에 적은 수식도 계산된다.
+        const target = ctx.columns.find((c) => c.label === name) ?? ctx.columns.find((c) => c.spec.label === name)
       if (!target) throw new Error(`열 [${name}] 이 없습니다.`)
       const v = cellValue(row, target, ctx, null, visiting)
       const n = asNumber(v.raw)

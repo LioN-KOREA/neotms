@@ -116,6 +116,8 @@ export interface PmColumnsPref {
   styles?: Record<string, PmStyle>
   custom?: PmCustomColumn[]
   hidden?: string[]
+  /** 기본 열의 바꾼 이름 (본인 시트, 팀장님 2026-12-29). 기능은 열 키로 돌아가므로 이름과 상관없다. */
+  labels?: Record<string, string>
   /** 진행 상태 목록·색·연동 (개인 설정). 없으면 기본 목록. */
   states?: PmStateDef[]
 }

@@ -522,6 +522,23 @@ export function ColumnsModal(props: { mode?: SheetMode; pref: PmColumnsPref; onC
   const custom = pref.custom ?? []
   const fixedKeys = new Set(fixedColumnsOf(props.mode).map((c) => c.key))
 
+  const originalOf = new Map(fixedColumnsOf(props.mode).map((c) => [c.key, c.label]))
+  /* 기본 열의 새 이름 — 비우거나 원래 이름이면 지운다. 같은 이름·대괄호는 수식의 [열 이름] 이 헷갈려 막는다 (팀장님 2026-12-29). */
+  const save = () => {
+    const labels: Record<string, string> = {}
+    for (const [key, value] of Object.entries(pref.labels ?? {})) {
+      const name = value.trim()
+      if (name && name !== originalOf.get(key)) labels[key] = name
+    }
+    const next = { ...pref, labels }
+    const named = buildColumns({ ...next, hidden: [] }, props.mode)
+    const clash = Object.entries(labels).find(
+      ([key, name]) => /[[\]]/.test(name) || named.some((c) => c.key !== key && (c.label === name || c.spec.label === name)),
+    )
+    if (clash) return void showAlert({ title: '열 이름', message: `'${clash[1]}' 은(는) 쓸 수 없는 이름입니다.`, detail: '다른 열의 이름과 겹치거나 [ ] 가 들어 있습니다.', tone: 'warn' })
+    props.onSave(next)
+  }
+
   const move = (key: string, d: -1 | 1) => {
     const order = all.map((c) => c.key)
     const i = order.indexOf(key)
@@ -547,10 +564,13 @@ export function ColumnsModal(props: { mode?: SheetMode; pref: PmColumnsPref; onC
         <>
           <button type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={() => setPref({ ...pref, order: [], widths: {}, hidden: [] })}>순서·너비 초기화</button>
           <button type="button" className={`${ui.btn} ${ui.btnGhost}`} onClick={props.onClose}>취소</button>
-          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={() => props.onSave(pref)}>저장</button>
+          <button type="button" className={`${ui.btn} ${ui.btnPrimary}`} onClick={save}>저장</button>
         </>
       }
     >
+      <p className={css.small}>
+        열 이름은 눌러서 바꿀 수 있습니다(내 시트에만 적용). 이름을 바꿔도 PO 발행·조건부 서식 같은 기능은 그대로이고, 비우면 원래 이름으로 돌아갑니다.
+      </p>
       <p className={css.small}>
         추가 열(가제 열)에는 자유롭게 적거나 수식을 쓸 수 있습니다. 수식은 <code>=</code> 으로 시작하고 같은 행의 다른 열을 <code>[열 이름]</code> 으로 가리킵니다.
         예: <code>=[원본 분량]*1.1</code>, <code>=IF([진행 상태]="납품 완료","끝","")</code>
@@ -569,7 +589,15 @@ export function ColumnsModal(props: { mode?: SheetMode; pref: PmColumnsPref; onC
               onChange={(e) => setPref({ ...pref, hidden: e.target.checked ? [...hidden].filter((k) => k !== c.key) : [...hidden, c.key] })}
             />
             {fixedKeys.has(c.key) ? (
-              <span style={{ flex: 1 }}>{c.label}</span>
+              <input
+                className={css.toolSelect}
+                style={{ flex: 1 }}
+                aria-label={`${originalOf.get(c.key) ?? c.key} 열 이름`}
+                maxLength={30}
+                placeholder={originalOf.get(c.key)}
+                value={pref.labels?.[c.key] ?? originalOf.get(c.key) ?? ''}
+                onChange={(e) => setPref({ ...pref, labels: { ...(pref.labels ?? {}), [c.key]: e.target.value } })}
+              />
             ) : (
               <input
                 className={css.toolSelect}

@@ -17,7 +17,7 @@ export interface ArchiveLike {
 
 export type ArchiveLine<T extends ArchiveLike> =
   | { kind: 'half'; id: string; label: string; count: number; depth: 0 }
-  | { kind: 'month'; id: string; label: string; count: number; depth: 0 | 1; parent: string | null }
+  | { kind: 'month'; id: string; label: string; count: number; depth: 0 | 1; parent: string | null; past?: boolean }
   | { kind: 'row'; id: string; row: T; no: number; parents: string[] }
 
 /** ISO 시각의 한국 날짜의 연·월. */
@@ -42,52 +42,67 @@ const byId = (a: string, b: string): number => {
   return a < b ? -1 : a > b ? 1 : 0
 }
 
+/** [전년 라벨링] (팀장님 2026-12-29) — 지난해를 고른 단위 줄 하나로만 묶는다. 안 고르면 반기 줄 안에 월 줄. */
+export type PastUnit = 'half' | 'quarter' | 'month'
+export const PAST_UNITS: readonly { value: PastUnit; label: string }[] = [
+  { value: 'half', label: '반기별' },
+  { value: 'quarter', label: '분기별' },
+  { value: 'month', label: '월별' },
+]
+
+/** 지난해 행이 들어갈 반기·분기 묶음. */
+function pastGroup(unit: 'half' | 'quarter', year: number, month: number): { id: string; label: string } {
+  if (unit === 'half') return { id: halfId(year, month), label: `${String(year)}년 ${month <= 6 ? '상반기' : '하반기'}` }
+  const q = Math.ceil(month / 3)
+  return { id: `q:${String(year)}-${String(q)}`, label: `${String(year)}년 ${String(q)}분기` }
+}
+
 /** 줄 목록을 만든다. `thisYear` 보다 앞선 해만 반기 줄이 생긴다. */
 export function archiveLines<T extends ArchiveLike>(
   rows: readonly T[],
   thisYear: number,
   /** 별도관리 프로젝트의 끝 띠 — 행으로 세지 않는다 (팀장님 2026-12-16). */
   isBand: (row: T) => boolean = () => false,
+  pastUnit: PastUnit | null = null,
 ): ArchiveLine<T>[] {
   const dated = rows
     .map((row) => ({ row, ym: kstYearMonth(row.handoverAt ?? row.archivedAt) ?? { year: thisYear, month: 1 }, at: row.handoverAt ?? row.archivedAt }))
     .sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : byId(a.row.id, b.row.id)))
-  const out: ArchiveLine<T>[] = []
+  /** 그 달의 행이 들어갈 윗줄(반기·분기)과 월 줄. 월 줄이 없으면 month = null. */
+  const placeOf = (ym: { year: number; month: number }) => {
+    const past = ym.year < thisYear
+    const top = past && pastUnit !== 'month' ? pastGroup(pastUnit ?? 'half', ym.year, ym.month) : null
+    const month = !past || pastUnit === null || pastUnit === 'month' ? monthId(ym.year, ym.month) : null
+    return { past, top, month }
+  }
   const counts = new Map<string, number>()
   for (const { row, ym } of dated) {
     if (isBand(row)) continue
-    const m = monthId(ym.year, ym.month)
-    counts.set(m, (counts.get(m) ?? 0) + 1)
-    if (ym.year < thisYear) {
-      const h = halfId(ym.year, ym.month)
-      counts.set(h, (counts.get(h) ?? 0) + 1)
-    }
+    const { top, month } = placeOf(ym)
+    for (const id of [top?.id, month]) if (id) counts.set(id, (counts.get(id) ?? 0) + 1)
   }
-  let half: string | null = null
-  let month: string | null = null
+  const out: ArchiveLine<T>[] = []
+  let topNow: string | null = null
+  let monthNow: string | null = null
   let no = 0
   for (const { row, ym } of dated) {
-    const past = ym.year < thisYear
-    const h = past ? halfId(ym.year, ym.month) : null
-    if (h && h !== half) {
-      half = h
-      out.push({ kind: 'half', id: h, label: `${String(ym.year)}년 ${ym.month <= 6 ? '상반기' : '하반기'}`, count: counts.get(h) ?? 0, depth: 0 })
-    }
-    if (!h) half = null
-    const m = monthId(ym.year, ym.month)
-    if (m !== month) {
-      month = m
+    const { past, top, month } = placeOf(ym)
+    if (top && top.id !== topNow) out.push({ kind: 'half', id: top.id, label: top.label, count: counts.get(top.id) ?? 0, depth: 0 })
+    topNow = top?.id ?? null
+    if (month && month !== monthNow) {
       out.push({
         kind: 'month',
-        id: m,
+        id: month,
         label: `${String(ym.year)}년 ${String(ym.month).padStart(2, '0')}월`,
-        count: counts.get(m) ?? 0,
-        depth: h ? 1 : 0,
-        parent: h,
+        count: counts.get(month) ?? 0,
+        depth: top ? 1 : 0,
+        parent: top?.id ?? null,
+        ...(past ? { past: true } : {}),
       })
     }
+    monthNow = month
     if (!isBand(row)) no += 1
-    out.push({ kind: 'row', id: row.id, row, no, parents: h ? [h, m] : [m] })
+    out.push({ kind: 'row', id: row.id, row, no, parents: [top?.id, month].filter((x): x is string => !!x) })
   }
   return out
 }

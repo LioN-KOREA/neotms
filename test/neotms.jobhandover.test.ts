@@ -625,7 +625,7 @@ describe("sheet undo + archive undo/compaction + past-year month colour (2026-11
   });
   it("past-year month labels use their own colour", () => {
     const a = read("frontend/src/features/pmsheet/ArchiveSheet.tsx");
-    expect(a).toContain("line.kind === 'month' && line.parent ? PAST_MONTH_COLOR : MONTH_COLOR");
+    expect(a).toContain("line.kind === 'month' && line.past ? PAST_MONTH_COLOR : MONTH_COLOR");
   });
 });
 

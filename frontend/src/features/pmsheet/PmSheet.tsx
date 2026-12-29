@@ -2628,7 +2628,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         colKey: (i) => columns[i]?.key,
         rowId: rowIdAt,
         named: (label) => {
-          const key = columns.find((c) => c.label === label)?.key
+          const key = (columns.find((c) => c.label === label) ?? columns.find((c) => c.spec.label === label))?.key
           return key ? refToken(key, free ? `r:${ensureRid(freePosOf(rowId))}` : rowId) : undefined
         },
         // 정렬·필터 중에는 보이는 칸만 — 범위를 그대로 두면 그 사이의 안 보이는 행까지 들어간다.
@@ -2663,7 +2663,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       self: rowNo === null || col < 0 ? null : { col, row: rowNo - 1, label: columns[col]!.label },
       cell: shownAt,
       named: (label) => {
-        const i = columns.findIndex((c) => c.label === label)
+        const now = columns.findIndex((c) => c.label === label)
+        const i = now >= 0 ? now : columns.findIndex((c) => c.spec.label === label)
         return i < 0 || rowNo === null ? null : shownAt(i, rowNo - 1)
       },
     })
