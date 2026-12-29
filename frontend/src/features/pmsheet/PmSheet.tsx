@@ -5009,6 +5009,7 @@ export function FormulaBar(props: {
         className={css.fxInput}
         aria-label="칸 내용"
         value={shown}
+        data-self-addr={props.address}
         readOnly={!props.editable}
         placeholder={props.address ? (props.editable ? '' : '이 칸은 여기서 고칠 수 없습니다') : '칸을 고르면 내용이 여기에 보입니다'}
         onFocus={(e) => attachRefPicker(e.currentTarget)}

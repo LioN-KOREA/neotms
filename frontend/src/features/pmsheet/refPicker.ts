@@ -2,7 +2,7 @@
  * 수식 입력칸에 붙이는 '칸 눌러 넣기' — 칸마다 data-addr(주소창과 같은 주소)이 있어야 한다.
  * window 의 capture 단계에서 마우스를 먼저 받아, 입력칸이 저장되며 닫히지 않게 막고 주소를 끼운다.
  */
-import { dragRef, putRef, takesRef } from '@/shared/sheetRefPick'
+import { dragRef, putRef, stepAddr, takesRef } from '@/shared/sheetRefPick'
 
 const cellAt = (x: number, y: number) => {
   for (const el of document.elementsFromPoint(x, y)) {
@@ -43,9 +43,60 @@ export function attachRefPicker(input: HTMLInputElement): void {
   let drag: { start: HTMLElement; from: number; to: number } | null = null
   let swallow = false
 
+  const refOf = (start: HTMLElement, end: HTMLElement) =>
+    end === start ? end.dataset.addr! : start.dataset.addrList !== undefined ? listRef(start, end) : dragRef({ addr: start.dataset.addr!, a1: start.dataset.a1 }, { addr: end.dataset.addr!, a1: end.dataset.a1 })
+
+  /* 방향키로 칸 고르기 (팀장님 2026-12-29, 구글 시트처럼) — F2 로 '칸 고르기 ↔ 커서 이동'. */
+  let pointing = true
+  let point: { from: number; to: number; value: string; anchor: string; focus: string } | null = null
+  const cellOf = (a1: string) => {
+    const grid: ParentNode = input.closest('.reactgrid') ?? document
+    return grid.querySelector<HTMLElement>(`[data-a1="${a1}"]`) ?? grid.querySelector<HTMLElement>(`[data-addr="${a1}"]`)
+  }
+  /** 숨긴 행·합친 칸은 건너뛰어 다음 칸. */
+  const nextCell = (from: string, dc: number, dr: number): { a1: string; el: HTMLElement } | null => {
+    let a1: string | null = from
+    for (let i = 0; i < 40; i += 1) {
+      a1 = stepAddr(a1, dc, dr)
+      if (!a1) return null
+      const el = cellOf(a1)
+      if (el) return { a1, el }
+    }
+    return null
+  }
+  const ARROWS: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }
+  const onKey = (e: KeyboardEvent) => {
+    if (!input.value.startsWith('=') || e.isComposing) return
+    if (e.key === 'F2') {
+      pointing = !pointing
+      point = null
+      stop(e)
+      return
+    }
+    const move = ARROWS[e.key]
+    if (!move || e.ctrlKey || e.altKey || e.metaKey || !pointing) return
+    const caret = input.selectionStart ?? input.value.length
+    const again = point && point.value === input.value && caret === point.to ? point : null
+    if (!again && !takesRef(input.value, caret)) return
+    // 시작점은 지금 고치는 칸.
+    const self = input.dataset.selfAddr
+    if (!self) return
+    const hit = nextCell(again ? again.focus : self, ...move)
+    stop(e)
+    if (!hit) return
+    const anchor = again && e.shiftKey ? again.anchor : hit.a1
+    const start = cellOf(anchor) ?? hit.el
+    const from = again ? again.from : caret
+    const next = putRef(input.value, from, again ? again.to : (input.selectionEnd ?? caret), refOf(start, hit.el))
+    setNative(input, next.value, next.caret)
+    point = { from, to: next.caret, value: next.value, anchor, focus: hit.a1 }
+    hit.el.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }
+  input.addEventListener('keydown', onKey)
+
   const write = (end: HTMLElement) => {
     if (!drag) return
-    const ref = end === drag.start ? end.dataset.addr! : drag.start.dataset.addrList !== undefined ? listRef(drag.start, end) : dragRef({ addr: drag.start.dataset.addr!, a1: drag.start.dataset.a1 }, { addr: end.dataset.addr!, a1: end.dataset.a1 })
+    const ref = refOf(drag.start, end)
     const next = putRef(input.value, drag.from, drag.to, ref)
     drag.to = next.caret
     setNative(input, next.value, next.caret)

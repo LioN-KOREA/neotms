@@ -563,6 +563,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           }}
           list={listId}
           defaultValue={initial}
+          data-self-addr={cell.addrA1 ?? cell.addr}
           onChange={(e) => onCellChanged(this.getCompatibleCell({ ...cell, text: e.currentTarget.value, raw: e.currentTarget.value }), false)}
           onBlur={(e) =>
             onCellChanged(this.getCompatibleCell({ ...cell, text: e.currentTarget.value, raw: e.currentTarget.value }), !escaped)

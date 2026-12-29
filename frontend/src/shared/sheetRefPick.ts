@@ -25,6 +25,13 @@ const parts = (addr: string) => {
 }
 const letters = (col: number): string => (col <= 0 ? '' : letters(Math.floor((col - 1) / 26)) + String.fromCharCode(65 + ((col - 1) % 26)))
 
+/** 'C5' 에서 한 칸 옮긴 주소 — 왼쪽·위 끝을 넘거나 주소가 아니면 null. */
+export function stepAddr(addr: string, dc: number, dr: number): string | null {
+  const p = parts(addr)
+  if (!p || p.col + dc < 1 || p.row + dr < 1) return null
+  return `${letters(p.col + dc)}${String(p.row + dr)}`
+}
+
 /** 두 칸 → 'A1' 또는 'A1:C3' (왼쪽 위 : 오른쪽 아래). */
 export function rangeRef(a: string, b: string): string {
   const x = parts(a)
