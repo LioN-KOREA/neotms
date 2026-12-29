@@ -23,7 +23,6 @@
 // `scopeClause`. This file decides whether the request may run at all; the query decides which rows
 // it may touch.
 
-import { addRoute, createRouter, findRoute } from "rou3";
 import {
   hasPermission,
   permissionRefusal,
@@ -78,16 +77,11 @@ import {
   NEOTMS_PERMISSION_TRANSLATOR_UPDATE,
   type NeotmsPermission,
 } from "../auth/NeotmsAuthorities.js";
-import { completeLogin, endSession, refreshSession, startLogin } from "../auth/NeotmsSessionManager.js";
-import { NEOTMS_ALLOWED_ORIGINS } from "../env/NeotmsEnv.js";
-import type { RRHandler, RequestData, ResponseData } from "../../../common/layers/nodejs/reqres/RequestResponse.js";
 import {
   CORS_HEADERS_REJECTED,
   generateCorsHeadersActual,
   generateCorsHeadersPreflight,
 } from "../../../common/layers/nodejs/utils/CorsUtils.js";
-import { badRequest, parseBody } from "./NeotmsResult.js";
-import { clientInet, type WriteContext } from "./NeotmsWrite.js";
 import {
   PresenceSchema,
   CodeCreateSchema,
@@ -162,10 +156,6 @@ import {
   updateProject,
   assignSalesSheet,
 } from "./projects/NeotmsProjectManager.js";
-import { createJob, deleteJob, getJob, listJobs, updateJob } from "./jobs/NeotmsJobManager.js";
-import { sendHandoverMail } from "./handover/NeotmsHandoverManager.js";
-import { previewJobHandover, sendJobHandover } from "./handover/NeotmsJobHandover.js";
-import { applyJobGroup, peekJobGroup } from "./jobs/NeotmsJobGroup.js";
 import {
   createPurchaseOrder,
   deletePurchaseOrder,
@@ -200,7 +190,6 @@ import {
   listQuotes,
   updateQuote,
 } from "./quotes/NeotmsQuote.js";
-import { BillingSaveSchema, getProjectBilling, saveProjectBilling } from "./projects/NeotmsProjectBilling.js";
 import {
   actOnBillingRequest,
   BillingRequestActionSchema,
@@ -220,11 +209,6 @@ import {
   listInvoiceSubmissions,
   matchInvoicePos,
 } from "./invoicesubmit/NeotmsInvoiceSubmission.js";
-import { billingFileUrl, BillingUploadSchema, createBillingUpload } from "./projects/NeotmsBillingFiles.js";
-import { createProjectTemplate, deleteProjectTemplate, listProjectTemplates, patchProjectTemplate, ProjectTemplateCreateSchema, ProjectTemplatePatchSchema } from "./projecttemplates/NeotmsProjectTemplate.js";
-import { createErrorReport, ErrorReportCreateSchema, ErrorReportPatchSchema, getErrorReport, listErrorReports, patchErrorReport } from "./errorreport/NeotmsErrorReport.js";
-import { addCarry, bulkSettlements, CarrySchema, CarryUpdateSchema, carryCoin, deleteSettlementEntry, listCarries, updateCarry, listSettlementEntries, listSettlements, SettlementBulkSchema, SettlementSuggestSchema, SettlementCoinsSchema, settlementCoins, suggestSettlementCodes } from "./projects/NeotmsSettlements.js";
-import { getDashboard } from "./dashboard/NeotmsDashboardManager.js";
 import {
   createWorkspaceColumn,
   deleteWorkspaceColumn,
@@ -258,8 +242,6 @@ import {
   undoArchivePmRows,
   poPriceSuggestion,
 } from "./pmsheet/NeotmsPmSheetManager.js";
-import { readCellHistory } from "./pmsheet/NeotmsPmSheetManager.js";
-import { pmSheetAccess } from "./pmsheet/NeotmsSheetAccess.js";
 import {
   createImcSheetLine,
   deleteImcSheetLine,
@@ -274,10 +256,6 @@ import {
   readImcSheet,
   updateImcSheetLine,
 } from "./imcsheet/NeotmsImcSheet.js";
-import { ImcDashHistoryPostSchema, listImcDashHistory, patchImcDashFormat, postImcDashHistory, readImcDashboard } from "./imcsheet/NeotmsImcDashboard.js";
-import { listMiceDashHistory, patchMiceDashFormat, postMiceDashHistory, readMiceDashboard } from "./imcsheet/NeotmsMiceDashboard.js";
-import { beatPresence } from "./presence/NeotmsPresenceManager.js";
-import { listSalesDailyHistory, patchSalesDailyFormat, postSalesDailyHistory, readSalesDaily } from "./imcsheet/NeotmsSalesDaily.js";
 import {
   answerKakaoHandovers,
   KakaoAnswerSchema,
@@ -302,9 +280,6 @@ import {
   PmRowStylesSchema,
   PmSeenSchema,
 } from "./pmsheet/NeotmsPmSheet.schemas.js";
-import { getProfile } from "./profile/NeotmsProfileManager.js";
-import { registerSelf } from "./profile/NeotmsRegistrationManager.js";
-import { getWorkload, runReport } from "./reports/NeotmsReportManager.js";
 import {
   createCode,
   deleteCode,
@@ -312,17 +287,11 @@ import {
   listCodesForAdmin,
   updateCode,
 } from "./codes/NeotmsCodeManager.js";
-import { listFxRates } from "./fx/NeotmsFxRateManager.js";
-import { listRoles, listStaff, listStaffHistory, updateStaff } from "./staff/NeotmsStaffAdminManager.js";
-import { listAssignableStaff } from "./staff/NeotmsAssignableManager.js";
 import {
   createTranslatorFileUpload,
   createUpload,
   resolveDownload,
 } from "./attachments/NeotmsAttachmentManager.js";
-import { sendPoRequestMail } from "./purchase-orders/NeotmsPoRequestMailManager.js";
-import { getMailSignature, setMailSignatureNameEng } from "./profile/NeotmsMailSignature.js";
-import { getBadges } from "./profile/NeotmsBadges.js";
 import {
   forgetSearch,
   listRecentSearches,
@@ -356,6 +325,37 @@ import {
   setStaffAttributes,
   updateRole,
 } from "./staff/NeotmsRoleAdminManager.js";
+import { addRoute, createRouter, findRoute } from "rou3";
+import { completeLogin, endSession, refreshSession, startLogin } from "../auth/NeotmsSessionManager.js";
+import { NEOTMS_ALLOWED_ORIGINS } from "../env/NeotmsEnv.js";
+import type { RequestData, ResponseData, RRHandler } from "../../../common/layers/nodejs/reqres/RequestResponse.js";
+import { badRequest, parseBody } from "./NeotmsResult.js";
+import { clientInet, type WriteContext } from "./NeotmsWrite.js";
+import { createJob, deleteJob, getJob, listJobs, updateJob } from "./jobs/NeotmsJobManager.js";
+import { sendHandoverMail } from "./handover/NeotmsHandoverManager.js";
+import { previewJobHandover, sendJobHandover } from "./handover/NeotmsJobHandover.js";
+import { applyJobGroup, peekJobGroup } from "./jobs/NeotmsJobGroup.js";
+import { BillingSaveSchema, getProjectBilling, saveProjectBilling } from "./projects/NeotmsProjectBilling.js";
+import { billingFileUrl, BillingUploadSchema, createBillingUpload } from "./projects/NeotmsBillingFiles.js";
+import { createProjectTemplate, deleteProjectTemplate, listProjectTemplates, patchProjectTemplate, ProjectTemplateCreateSchema, ProjectTemplatePatchSchema } from "./projecttemplates/NeotmsProjectTemplate.js";
+import { createErrorReport, ErrorReportCreateSchema, ErrorReportPatchSchema, getErrorReport, listErrorReports, patchErrorReport } from "./errorreport/NeotmsErrorReport.js";
+import { addCarry, bulkSettlements, carryCoin, CarrySchema, CarryUpdateSchema, deleteSettlementEntry, listCarries, listSettlementEntries, listSettlements, SettlementBulkSchema, settlementCoins, SettlementCoinsSchema, SettlementSuggestSchema, suggestSettlementCodes, updateCarry } from "./projects/NeotmsSettlements.js";
+import { getDashboard } from "./dashboard/NeotmsDashboardManager.js";
+import { readCellHistory } from "./pmsheet/NeotmsPmSheetManager.js";
+import { pmSheetAccess } from "./pmsheet/NeotmsSheetAccess.js";
+import { ImcDashHistoryPostSchema, listImcDashHistory, patchImcDashFormat, postImcDashHistory, readImcDashboard } from "./imcsheet/NeotmsImcDashboard.js";
+import { listMiceDashHistory, patchMiceDashFormat, postMiceDashHistory, readMiceDashboard } from "./imcsheet/NeotmsMiceDashboard.js";
+import { beatPresence } from "./presence/NeotmsPresenceManager.js";
+import { listSalesDailyHistory, patchSalesDailyFormat, postSalesDailyHistory, readSalesDaily } from "./imcsheet/NeotmsSalesDaily.js";
+import { getProfile } from "./profile/NeotmsProfileManager.js";
+import { registerSelf } from "./profile/NeotmsRegistrationManager.js";
+import { getWorkload, runReport } from "./reports/NeotmsReportManager.js";
+import { listFxRates } from "./fx/NeotmsFxRateManager.js";
+import { listRoles, listStaff, listStaffHistory, updateStaff } from "./staff/NeotmsStaffAdminManager.js";
+import { listAssignableStaff } from "./staff/NeotmsAssignableManager.js";
+import { sendPoRequestMail } from "./purchase-orders/NeotmsPoRequestMailManager.js";
+import { getMailSignature, setMailSignatureNameEng } from "./profile/NeotmsMailSignature.js";
+import { getBadges } from "./profile/NeotmsBadges.js";
 
 /* -------------------------------------------------------------------------- */
 /* CORS                                                                       */

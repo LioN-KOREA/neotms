@@ -21,13 +21,7 @@
 // So the write prunes, and the read takes what is there. The two together mean the table's size is
 // a function of the number of people and screens, not of how much anybody uses it.
 
-import {
-  param,
-  readInt,
-  readText,
-  type SqlOps,
-  type SqlRow,
-} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { type SqlOps, type SqlRow, param, readInt, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 
 /** How many terms are kept, and offered, per person per screen. */
 export const RECENT_SEARCH_LIMIT = 5;

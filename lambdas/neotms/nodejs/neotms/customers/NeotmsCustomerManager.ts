@@ -14,11 +14,6 @@ import {
   pgTransaction,
   type SqlRow,
 } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
-import { readListQuery, sortAlias } from "../NeotmsQuery.js";
-import { created, notFound, ok, runDb, type ListPage } from "../NeotmsResult.js";
-import type { WriteContext } from "../NeotmsWrite.js";
-import type { CustomerContactInput, CustomerCreate, CustomerUpdate } from "../neotms.schemas.js";
 import {
   CUSTOMER_SORTS,
   CustomerContactAddOps,
@@ -33,7 +28,11 @@ import {
   type CustomerContactRow,
   type CustomerRow,
 } from "./NeotmsCustomer.dbops.js";
-import type { RequestData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
+import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
+import { readListQuery, sortAlias } from "../NeotmsQuery.js";
+import { created, type ListPage, notFound, ok, runDb } from "../NeotmsResult.js";
+import type { WriteContext } from "../NeotmsWrite.js";
+import type { CustomerContactInput, CustomerCreate, CustomerUpdate } from "../neotms.schemas.js";
 
 export async function listCustomers(
   request: RequestData,

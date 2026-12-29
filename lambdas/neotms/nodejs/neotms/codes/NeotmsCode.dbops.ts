@@ -33,15 +33,7 @@
 // "duplicate key value violates unique constraint sys_code_code_key" does not tell an administrator
 // that the code they want is already in use by a different list.
 
-import {
-  param,
-  readBool,
-  readId,
-  readInt,
-  readText,
-  type SqlOps,
-  type SqlRow,
-} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { type SqlOps, type SqlRow, param, readBool, readId, readInt, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { FieldSpec } from "../NeotmsWrite.js";
 import {
   insertFragments,

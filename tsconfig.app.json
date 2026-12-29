@@ -2,12 +2,18 @@
   // Typecheck gate for the NEOTMS code, and the one `cdk deploy` runs.
   //
   // Separate from tsconfig.json for one reason: that file's `include` picks up the whole
-  // repository, which means `sample-backend-app/` (reference material, kept to show the house
-  // conventions) and `lambdas/common/` (base code lifted from the LPX project, which imports
-  // Cognito and KMS SDK packages NEOTMS does not install). Both fail to typecheck here, neither is
-  // NEOTMS's code, and neither should be able to block a deploy of NEOTMS's code.
+  // repository, which means `sample-backend-app/` - reference material, kept to show the house
+  // conventions, and not code this project ships. It should not be able to block a deploy of
+  // NEOTMS's code.
   //
   // So this config scopes the check to what this project actually owns and ships.
+  //
+  // `lambdas/common/` IS in scope, and used to be the counter-example here. It was base code
+  // lifted from the LPX project, importing Cognito and KMS SDK packages NEOTMS does not install,
+  // so it could not typecheck and was excluded. The dead LPX code has since been removed and what
+  // remains - S3Utils, DynamoDBUtils, PostgresUtils, the KMS envelope - is NEOTMS's own shared
+  // layer, typechecked like the rest. Do not carve it back out: that would silently drop those
+  // four modules and the Hiworks client out of the gate. test/neotms.test.ts asserts it stays in.
   "extends": "./tsconfig.json",
   "compilerOptions": {
     // `module: "preserve"` rather than inheriting NodeNext.

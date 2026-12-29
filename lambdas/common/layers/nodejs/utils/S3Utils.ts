@@ -1,26 +1,40 @@
 // SPDX-License-Identifier: MIT
 //
-// Reading an uploaded attachment out of S3 as a STREAM, and deleting it afterwards.
+// Every S3 access in NEOTMS. Nothing else imports `@aws-sdk/client-s3`.
 //
-// ## Why this is here and not in `lambdas/common/.../S3Utils.ts`
+// ## Why everything goes through here
 //
-// That tree is base code lifted from the LPX project and `tsconfig.app.json` deliberately EXCLUDES
-// it - it imports SDK packages NEOTMS does not install, and it must not be able to block a NEOTMS
-// deploy. Importing from it does two bad things at once: the import drags the file into the
-// typecheck anyway, while the file sits in a directory marked as unchecked, and the next refresh of
-// that base code from LPX would silently replace or delete what NEOTMS depends on. The Hiworks
-// client's header makes the same argument about itself.
+// Three reasons, in the order they bite. The S3 client is a connection pool worth sharing rather
+// than instantiating per module - there were five module-local `new S3Client({})` singletons before
+// this. The presigned-URL details are easy to get subtly wrong and invisible when you do: a GET
+// without `ResponseContentDisposition` saves the file under its S3 key, and the `filename="..."`
+// form cannot carry a Hangul name at all, so 견적서.pdf arrives as underscores. And the error
+// handling is a policy decision, made once, below.
 //
-// It also has `getS3ObjectAsFile`, which is the thing this module exists to avoid: it calls
-// `transformToByteArray()`, so a 100MB attachment becomes 100MB resident and then more again when
-// `FormData` serialises it. See MultipartStream.ts for the measurements.
+// ## Why these functions return a result instead of throwing
 //
-// ## One GetObject, not a HEAD and then a GET
+// `S3Response<T>` is `{ success: true, data }` or `{ success: false, status, message }`. An
+// uncaught `NoSuchKey` from a presign on a request path is a 500 and a stack trace for what is
+// usually a normal outcome - an upload that never finished, or an object a worker has already
+// deleted and is now seeing again on a replayed message. The caller is the only layer that knows
+// which of those it is looking at, so it gets the status and decides.
 //
-// The upload needs the exact size before it can send a byte, because the multipart body carries a
-// Content-Length. `GetObject` returns `ContentLength` on the same response as the body, so the size
-// and the stream arrive together - a separate `HeadObject` would be a second round trip AND a
-// second answer that could disagree with the first if the object were replaced in between.
+// The one thing a caller must NOT do is put `message` in a response body unseen. The 5xx messages
+// interpolate the caught error, and an AWS SDK error stringifies with the bucket, the region and
+// sometimes the request id in it. `s3Failure` in NeotmsResult.ts is the safe translation.
+//
+// ## Streaming, and the one function that does not
+//
+// `getS3ObjectAsStream` is what the mail and attachment paths use, and it returns `ContentLength`
+// alongside the body on purpose: the multipart body carries a Content-Length, so the size is needed
+// before the first byte goes out. `GetObject` answers both on one response, where a separate
+// `HeadObject` would be a second round trip AND a second answer that could disagree with the first
+// if the object were replaced in between. Use `headS3Object` when only the size is wanted.
+//
+// `getS3ObjectAsFile` buffers - `transformToByteArray()`, so a 100MB object is 100MB resident and
+// more again once `FormData` serialises it. It exists for callers that genuinely need the bytes in
+// hand, and must not be used on an attachment path. test/neotms.mailsend.test.ts asserts the mail
+// manager does not import it; MultipartStream.ts has the measurements.
 
 import {
   CopyObjectCommand,

@@ -20,15 +20,7 @@
 // trace, rather than behind a form somebody can reach by accident. If that ever becomes a screen it
 // should be a maintenance-screen one with its own menu right, not an addition to this module.
 
-import {
-  param,
-  readBool,
-  readMoney,
-  readText,
-  type SqlOps,
-  type SqlParameter,
-  type SqlWriteOps,
-} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { type SqlOps, type SqlParameter, type SqlWriteOps, param, readBool, readMoney, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 
 /* -------------------------------------------------------------------------- */
 /* Shape                                                                      */

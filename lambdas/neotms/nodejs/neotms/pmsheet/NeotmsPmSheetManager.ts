@@ -33,7 +33,8 @@ import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
-import { CellValueHistoryOps, listCellHistory, RowValuesHistoryOps, type CellHistoryEntry } from "./NeotmsCellHistory.js";
+import { listCellHistory } from "./NeotmsCellHistory.js";
+import { CellValueHistoryOps, RowValuesHistoryOps, type CellHistoryEntry } from "./NeotmsCellHistory.dbops.js";
 import {
   LastPoPriceOps,
   PmArchiveDeleteOps,

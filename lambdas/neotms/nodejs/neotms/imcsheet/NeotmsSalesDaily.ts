@@ -10,22 +10,17 @@
 //       고치기 = 그 시트 주인과 시스템관리자.
 // 업체명 자동완성용으로 지우지 않은 고객사 이름·id 를 함께 준다.
 
-import { pgQuery, readId, readText, type SqlOps } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, ok, runDb } from "../NeotmsResult.js";
 import { isSheetAdmin, pmSheetAccess } from "../pmsheet/NeotmsSheetAccess.js";
 import { PmStaffNameOps } from "../pmsheet/NeotmsPmSheet.dbops.js";
-import type { ImcSheetFormat, ImcSheetFormatPatch } from "./NeotmsImcSheet.js";
-import {
-  FormatOps,
-  listImcDashHistory,
-  patchImcDashFormat,
-  postImcDashHistory,
-  type DashResolver,
-  type ImcDashHistoryEntry,
-  type ImcDashHistoryPost,
-} from "./NeotmsImcDashboard.js";
+import type { ImcSheetFormatPatch } from "./NeotmsImcSheet.js";
+import type { ImcSheetFormat } from "./NeotmsImcSheet.dbops.js";
+import { listImcDashHistory, patchImcDashFormat, postImcDashHistory, type DashResolver, type ImcDashHistoryEntry, type ImcDashHistoryPost } from "./NeotmsImcDashboard.js";
+import { FormatOps } from "./NeotmsImcDashboard.dbops.js";
+import { CustomerNamesOps } from "./NeotmsSalesDaily.dbops.js";
 
 const ID = /^\d{1,18}$/;
 
@@ -42,17 +37,6 @@ export type SalesDailyView = {
   updatedByName: string | null;
   customers: { id: string; name: string }[];
 };
-
-const CustomerNamesOps = (): SqlOps<{ id: string; name: string }[]> => ({
-  sql: `
-    SELECT c.id, c.cus_name
-      FROM customer c
-     WHERE c.deleted = false AND COALESCE(c.cus_name, '') <> ''
-     ORDER BY c.cus_name
-  `,
-  parameters: [],
-  mapper: (rows) => rows.map((r) => ({ id: readId(r, "id") ?? "", name: readText(r, "cus_name") ?? "" })).filter((c) => c.id && c.name),
-});
 
 /** ?team=<staff id> (없으면 나). 볼 수 있는지 함께 본다. */
 async function ownerOf(caller: NeotmsCaller, request: RequestData): Promise<{ owner: string } | ResponseData<string>> {

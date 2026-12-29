@@ -30,22 +30,13 @@
 // to ship. Every count and list below is therefore a SCALAR SUBQUERY, which cannot fan out, rather
 // than a join plus GROUP BY.
 
-import { randomUUID } from "node:crypto";
-
-import {
-  param,
-  readBool,
-  readId,
-  readInt,
-  readText,
-  type SqlOps,
-  type SqlRow,
-} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import type { FieldSpec } from "../NeotmsWrite.js";
 import {
   setAssignments,
   updateFragments,
 } from "../NeotmsWrite.js";
+import { randomUUID } from "node:crypto";
+import { param, readBool, readId, readInt, readText, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import type { FieldSpec } from "../NeotmsWrite.js";
 import type { RoleAdminCreate, RoleAdminUpdate } from "../neotms.schemas.js";
 
 /**

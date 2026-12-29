@@ -15,16 +15,7 @@
 // Writing it out twice is how the two drift until a created record comes back missing a field that
 // a read of the same record shows.
 
-import {
-  param,
-  readBool,
-  readId,
-  readMoney,
-  readText,
-  type SortTarget,
-  type SqlOps,
-  type SqlRow,
-} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { type SortTarget, type SqlOps, type SqlRow, param, readBool, readId, readMoney, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import { CUSTOMER_CODE, codeExpression } from "../NeotmsCodes.js";
 import {
   cursorClause,

@@ -62,7 +62,7 @@ describe("menu badges", () => {
   });
 
   it("counts partly billed delivered projects, and leaves 정산 out", () => {
-    const sql = readFileSync(path.join(__dirname, "../lambdas/neotms/nodejs/neotms/profile/NeotmsBadges.ts"), "utf8");
+    const sql = readFileSync(path.join(__dirname, "../lambdas/neotms/nodejs/neotms/profile/NeotmsBadges.dbops.ts"), "utf8");
     expect(sql).toContain("IS DISTINCT FROM '전체 청구 요청'");
     expect(sql).toContain("IS DISTINCT FROM '전체 발행'");
     expect(sql).not.toMatch(/settle/i);

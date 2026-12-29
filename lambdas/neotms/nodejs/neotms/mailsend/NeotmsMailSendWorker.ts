@@ -179,17 +179,17 @@ function attachmentSource(attachment: MailJobAttachment): HiworksAttachmentSourc
         NeotmsEnv.NEOTMS_ATTACHMENT_BUCKET_NAME,
         attachment.objectKey,
       );
-      if (!object) {
+      if (!object || !object.success) {
         throw new Error(`the uploaded file ${attachment.fileName} is no longer in storage`);
       }
-      if (object.size !== attachment.size) {
-        object.body.destroy();
+      if (object.data.size !== attachment.size) {
+        object.data.body.destroy();
         throw new Error(
-          `${attachment.fileName} is ${String(object.size)} bytes in storage but the job says ` +
+          `${attachment.fileName} is ${String(object.data.size)} bytes in storage but the job says ` +
             `${String(attachment.size)}; refusing to send a truncated attachment`,
         );
       }
-      return object.body;
+      return object.data.body;
     },
   };
 }

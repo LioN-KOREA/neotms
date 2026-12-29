@@ -49,17 +49,7 @@
 // convention. `invoice_translator_id` is the same arrangement for the opposite reason - the
 // invoicing module owns the grouping, exactly as it already owns `inv_code` and `inv_dt`.
 
-import {
-  param,
-  readBool,
-  readId,
-  readMoney,
-  readText,
-  type SortTarget,
-  type SqlOps,
-  type SqlRow,
-  type SqlWriteOps,
-} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { type SortTarget, type SqlOps, type SqlRow, type SqlWriteOps, param, readBool, readId, readMoney, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { PO_CODE, codeExpression } from "../NeotmsCodes.js";
 import { isLinguistic, poDetailTable, type PoDetailTable } from "../NeotmsJobTypes.js";

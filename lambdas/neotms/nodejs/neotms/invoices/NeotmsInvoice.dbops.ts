@@ -36,16 +36,7 @@
 // them. The PO half reuses `PO_SCOPE_COLUMNS` by import rather than restating the four columns -
 // see `invoiceScopeClause`.
 
-import {
-  param,
-  readId,
-  readInt,
-  readMoney,
-  readText,
-  type SortTarget,
-  type SqlOps,
-  type SqlRow,
-} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { type SortTarget, type SqlOps, type SqlRow, param, readId, readInt, readMoney, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { INVOICE_TRAN_CODE, codeExpression } from "../NeotmsCodes.js";
 import {

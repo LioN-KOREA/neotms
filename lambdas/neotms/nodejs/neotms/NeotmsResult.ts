@@ -13,6 +13,7 @@
 // tell a deploy problem from a cold database from a genuine permission refusal.
 
 import type { ResponseData } from "../../../common/layers/nodejs/reqres/RequestResponse.js";
+import type { S3FailedResponse } from "../../../common/layers/nodejs/utils/S3Utils.js";
 import { exceptionToErrorResponse } from "../../../common/layers/nodejs/utils/PostgresUtils.js";
 import * as v from "valibot";
 
@@ -50,6 +51,30 @@ export const notFound = (what: string): ResponseData<string> => ({
 });
 
 export const badRequest = (message: string): ResponseData<string> => ({ status: 400, body: message });
+
+/**
+ * Turn a failed `S3Utils` call into a response.
+ *
+ * S3Utils stopped throwing and started returning `{ success: false, status, message }`, which is the
+ * right shape for a caller that has to decide something — but it moves one decision to every call
+ * site: how much of `message` the client is allowed to see. The 5xx messages interpolate the caught
+ * error (`...: ${err}`), and an AWS SDK error stringifies with the bucket name, the region and
+ * sometimes the full request id in it. That is detail for the log, not for a browser.
+ *
+ * So the split here is by status and not by wording: a 4xx is a fact about the caller's own request
+ * and is safe to repeat, a 5xx is a fact about our infrastructure and is replaced. Either way the
+ * original reaches CloudWatch, under the same `[neotms] <label>` prefix `runDb` uses, so a support
+ * question about one screen can be answered from one query.
+ *
+ * 404 is special-cased onto `notFound` deliberately: a missing object and a row that is not visible
+ * must read identically, for the enumeration-oracle reason spelled out on `notFound` itself.
+ */
+export function s3Failure(label: string, failure: S3FailedResponse): ResponseData<string> {
+  console.error(`[neotms] ${label} failed : S3 ${String(failure.status)} ${failure.message}`);
+  if (failure.status === 404) return notFound("file");
+  if (failure.status < 500) return { status: failure.status, body: failure.message };
+  return { status: 500, body: "The file store could not be reached. Please try again in a moment." };
+}
 
 /* -------------------------------------------------------------------------- */
 /* Request body validation                                                    */

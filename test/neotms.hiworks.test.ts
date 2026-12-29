@@ -52,6 +52,12 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const sql = (file: string) => readFileSync(path.join(here, "..", "db", file), "utf8");
 const lambda = (...segments: string[]) =>
   readFileSync(path.join(here, "..", "lambdas", "neotms", "nodejs", ...segments), "utf8");
+/**
+ * The shared layer, which is now inside the typecheck gate rather than excluded LPX base code.
+ * KmsEnvelopeUtils lives here, not under `lambdas/neotms/nodejs/utils`.
+ */
+const shared = (...segments: string[]) =>
+  readFileSync(path.join(here, "..", "lambdas", "common", "layers", "nodejs", ...segments), "utf8");
 const client = (...segments: string[]) =>
   readFileSync(path.join(here, "..", "frontend", "src", ...segments), "utf8");
 /** Comments stripped, for assertions that a module does NOT do something it discusses. */

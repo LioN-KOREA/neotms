@@ -4,7 +4,8 @@ import { withLead } from "../frontend/src/features/projects/leadPm";
 import type { ImcDashProject } from "../frontend/src/apis/imcDashboard.types";
 import * as v from "valibot";
 import { ImcSheetFormatPatchSchema } from "../lambdas/neotms/nodejs/neotms/imcsheet/NeotmsImcSheet";
-import { mayEditImcDash, pickTeam, readDashFormat } from "../lambdas/neotms/nodejs/neotms/imcsheet/NeotmsImcDashboard";
+import { mayEditImcDash, pickTeam } from "../lambdas/neotms/nodejs/neotms/imcsheet/NeotmsImcDashboard";
+import { readDashFormat } from "../lambdas/neotms/nodejs/neotms/imcsheet/NeotmsImcDashboard.dbops";
 
 const proj = (id: string, extra: Partial<ImcDashProject> = {}): ImcDashProject => ({
   id,

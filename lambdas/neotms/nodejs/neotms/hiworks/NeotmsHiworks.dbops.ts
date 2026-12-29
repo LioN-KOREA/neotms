@@ -21,13 +21,7 @@
 // resolving credentials for a send that is about to happen. Keeping them apart is what lets the
 // status read be the one that runs often.
 
-import {
-  param,
-  readBytes,
-  readText,
-  type SqlOps,
-  type SqlRow,
-} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { type SqlOps, type SqlRow, param, readBytes, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { SealedSecret } from "../../../../common/layers/nodejs/utils/KmsEnvelopeUtils.js";
 
 /** What the settings screen is told. No secret column is read to build this. */

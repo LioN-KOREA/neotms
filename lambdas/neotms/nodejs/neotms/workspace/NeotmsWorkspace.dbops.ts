@@ -36,17 +36,7 @@
 // values to be paired wrongly; and a document store would put them outside SQL altogether, where
 // the scope predicate above cannot reach.
 
-import {
-  param,
-  readBool,
-  readId,
-  readInt,
-  readMoney,
-  readText,
-  type SortTarget,
-  type SqlOps,
-  type SqlRow,
-} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { type SortTarget, type SqlOps, type SqlRow, param, readBool, readId, readInt, readMoney, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import {
   cursorClause,
   limitClause,

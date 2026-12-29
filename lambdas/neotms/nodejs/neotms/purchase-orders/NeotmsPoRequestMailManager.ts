@@ -106,15 +106,23 @@ async function resolveAttachments(
     }
 
     const head = await headS3Object(NeotmsEnv.NEOTMS_ATTACHMENT_BUCKET_NAME, record.objectKey);
-    if (!head) {
+    if (!head.success) {
       /*
-       * The row exists and the object does not. Either the upload never finished, or this file has
-       * already been mailed - the worker deletes each object once it has processed it. Both mean
+       * 404: the row exists and the object does not. Either the upload never finished, or this file
+       * has already been mailed - the worker deletes each object once it has processed it. Both mean
        * "upload it again", which is also the only thing the sender can do about it.
+       *
+       * Anything else is our problem, not theirs, and the advice has to change with it: their upload
+       * may be intact and re-doing it will not help. Kept apart here because headS3Object used to
+       * answer `null` for both and this branch could only give the one answer.
        */
-      return { error: "An uploaded file was not finished uploading, or has already been sent. Upload it again and retry." };
+      if (head.status === 404) {
+        return { error: "An uploaded file was not finished uploading, or has already been sent. Upload it again and retry." };
+      }
+      console.error(`[neotms] po request mail head failed : S3 ${String(head.status)} ${head.message}`);
+      return { error: `The file store could not be reached while checking ${record.fileName}. Try again in a moment.` };
     }
-    if (head.size === 0) {
+    if (head.data.size === 0) {
       return { error: `The uploaded file ${record.fileName} is empty. Upload it again and retry.` };
     }
 
@@ -123,8 +131,8 @@ async function resolveAttachments(
       /* The name the uploader gave it - NOT the S3 key, which is what the recipient would otherwise
        * see as the attachment's file name. */
       fileName: record.fileName,
-      contentType: record.contentType || head.contentType,
-      size: head.size,
+      contentType: record.contentType || head.data.contentType,
+      size: head.data.size,
       token,
     });
   }

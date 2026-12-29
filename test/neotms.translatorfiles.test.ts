@@ -31,6 +31,9 @@ const code = (text: string) =>
 
 const files = () =>
   read("lambdas", "neotms", "nodejs", "neotms", "translators", "NeotmsTranslatorFiles.ts");
+/* The SQL moved out of the manager into its own dbops module; the rules asserted on it did not. */
+const filesDbops = () =>
+  read("lambdas", "neotms", "nodejs", "neotms", "translators", "NeotmsTranslatorFiles.dbops.ts");
 const manager = () =>
   read("lambdas", "neotms", "nodejs", "neotms", "translators", "NeotmsTranslatorManager.ts");
 const handler = () => read("lambdas", "neotms", "nodejs", "neotms", "neotms.handler.ts");
@@ -84,8 +87,9 @@ describe("번역가 파일첨부 — binding", () => {
     const src = code(files());
     const fn = /async function resolveToken\([\s\S]*?\n\}/.exec(src)?.[0] ?? "";
     expect(fn).toContain("headS3Object");
-    expect(fn).toContain("head.size > MAX_TRANSLATOR_FILE_BYTES");
-    expect(fn).toContain("head.size === 0");
+    /* `head.data.*` since S3Utils answers S3Response<T> rather than the bare value or null. */
+    expect(fn).toContain("head.data.size > MAX_TRANSLATOR_FILE_BYTES");
+    expect(fn).toContain("head.data.size === 0");
   });
 
   test("every file operation matches the translator id as well as the file id", () => {
@@ -93,7 +97,7 @@ describe("번역가 파일첨부 — binding", () => {
      * A file id is a small integer. Without the translator in the WHERE clause, incrementing one
      * walks other people's attachments - and these are CVs and signed NDAs.
      */
-    const src = files();
+    const src = filesDbops();
     for (const ops of ["TranslatorFileKeyOps", "TranslatorFileDeleteOps"]) {
       const block = new RegExp(`const ${ops}[\\s\\S]*?\\n\\}\\);`).exec(src)?.[0] ?? "";
       expect(block).toBeTruthy();
@@ -107,8 +111,8 @@ describe("번역가 파일첨부 — binding", () => {
      * than it looks: one click, the only copy of a signed document, and versioning is on only in
      * production.
      */
-    const src = code(files());
-    expect(src).not.toContain("deleteS3Object");
+    expect(code(files())).not.toContain("deleteS3Object");
+    expect(code(filesDbops())).not.toContain("deleteS3Object");
   });
 });
 

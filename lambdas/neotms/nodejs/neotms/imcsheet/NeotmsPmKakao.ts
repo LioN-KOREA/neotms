@@ -12,25 +12,27 @@
 
 import * as v from "valibot";
 
-import { pgExecuteCount, pgQuery, pgTransaction, param, readId, readText, type SqlOps } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { pgExecuteCount, pgQuery, pgTransaction } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, ok, runDb } from "../NeotmsResult.js";
-import { canUsePmSheet, PM_ROLE, SYSADMIN_ROLE } from "../pmsheet/NeotmsSheetAccess.js";
-import { NoticeInsertOps, PmLeaderStaffOps, readJson } from "../pmsheet/NeotmsPmSheet.dbops.js";
-import type { ImcSheetFormat, ImcSheetFormatPatch } from "./NeotmsImcSheet.js";
+import { canUsePmSheet } from "../pmsheet/NeotmsSheetAccess.js";
+import { NoticeInsertOps, PmLeaderStaffOps } from "../pmsheet/NeotmsPmSheet.dbops.js";
+import type { ImcSheetFormatPatch } from "./NeotmsImcSheet.js";
+import type { ImcSheetFormat } from "./NeotmsImcSheet.dbops.js";
+import { type DashResolver, type ImcDashHistoryEntry, type ImcDashHistoryPost, listImcDashHistory, patchImcDashFormat, postImcDashHistory } from "./NeotmsImcDashboard.js";
+import { FormatOps } from "./NeotmsImcDashboard.dbops.js";
 import {
-  FormatOps,
-  listImcDashHistory,
-  patchImcDashFormat,
-  postImcDashHistory,
-  type DashResolver,
-  type ImcDashHistoryEntry,
-  type ImcDashHistoryPost,
-} from "./NeotmsImcDashboard.js";
+  HandoversOps,
+  KakaoDocEnsureOps,
+  KakaoHandover,
+  KakaoHandoverAddOps,
+  KakaoHandoverReplyOps,
+  PmStaffListOps,
+  Staff,
+} from "./NeotmsPmKakao.dbops.js";
 
 export const KAKAO_DOC = "@KAKAO";
-export const KAKAO_HANDOVER_DOC = "@KAKAO-HO";
 const DENIED = { status: 403, body: "카카오 공용시트는 PM·시스템관리자만 쓸 수 있습니다." };
 
 export const KakaoSendSchema = v.object({
@@ -59,42 +61,12 @@ export const KakaoAnswerSchema = v.object({
 });
 export type KakaoAnswer = v.InferOutput<typeof KakaoAnswerSchema>;
 
-export type KakaoHandover = {
-  to: string;
-  toName: string;
-  from: string;
-  fromName: string;
-  sig: string;
-  status: "pending" | "accepted" | "rejected";
-  values: Record<string, string>;
-  at: string;
-  reply?: string | null;
-};
-type Staff = { id: string; name: string };
-
-const PmStaffListOps = (): SqlOps<Staff[]> => ({
-  sql: `
-    SELECT s.id, s.mgr_name FROM staff s
-      JOIN sys_role r ON r.id = s.role_id AND r.role_code IN ('${PM_ROLE}', '${SYSADMIN_ROLE}')
-     WHERE s.deleted = false AND s.active IS DISTINCT FROM false
-     ORDER BY CASE WHEN r.role_code = '${PM_ROLE}' THEN 0 ELSE 1 END, s.mgr_name
-  `,
-  parameters: [],
-  mapper: (rows) => rows.map((r) => ({ id: readId(r, "id") ?? "", name: readText(r, "mgr_name") ?? "" })).filter((s) => s.id && s.name),
-});
-
 /** 보낼 것만 — 처음이거나, 거절됐거나, 내용(sig)이 바뀐 건. 오래된 화면에서 다시 눌러도 같은 건이 두 번 생기지 않게. */
 export const freshKakaoItems = <I extends { key: string; sig: string }>(items: readonly I[], existing: Readonly<Record<string, { sig: string; status: string } | undefined>>): I[] =>
   items.filter((i) => {
     const before = existing[i.key];
     return !before || before.status === "rejected" || before.sig !== i.sig;
   });
-
-const HandoversOps = (lock = false): SqlOps<Record<string, KakaoHandover>> => ({
-  sql: `SELECT data FROM imc_dash_sheet WHERE team = :team${lock ? " FOR UPDATE" : ""}`,
-  parameters: [param("team", KAKAO_HANDOVER_DOC, "text")],
-  mapper: (rows) => (rows[0] ? readJson<Record<string, KakaoHandover>>(rows[0], "data", {}) : {}),
-});
 
 const resolveKakao: DashResolver = async (caller) => (canUsePmSheet(caller) ? { team: KAKAO_DOC, admin: false, mayEdit: true } : null);
 
@@ -148,20 +120,14 @@ export async function sendKakaoHandovers(caller: NeotmsCaller, _request: Request
     if (input.items.some((i) => !names.has(i.to))) return badRequest("받는 사람은 PM 이어야 합니다.");
     // 인계 문서 한 줄을 잠그고 — 두 사람이 동시에 눌러도 같은 건은 하나만, 서로 지우지 않는다.
     const written = await pgTransaction(async (client) => {
-      await pgExecuteCount(
-        { sql: `INSERT INTO imc_dash_sheet (team, data, updated_at, updated_by) VALUES (:team, '{}'::jsonb, now(), :by) ON CONFLICT (team) DO NOTHING`, parameters: [param("team", KAKAO_HANDOVER_DOC, "text"), param("by", caller.staffId, "text")] },
-        client,
-      );
+      await pgExecuteCount(KakaoDocEnsureOps(caller.staffId), client);
       const items = freshKakaoItems(input.items, (await pgQuery(HandoversOps(true), client)).data);
       if (items.length === 0) return items;
       const add: Record<string, KakaoHandover> = {};
       for (const i of items) {
         add[i.key] = { to: i.to, toName: names.get(i.to)!, from: caller.staffId, fromName: caller.name ?? "", sig: i.sig, status: "pending", values: i.values, at: now.toISOString() };
       }
-      await pgExecuteCount(
-        { sql: `UPDATE imc_dash_sheet SET data = data || :add, updated_at = now(), updated_by = :by WHERE team = :team`, parameters: [param("team", KAKAO_HANDOVER_DOC, "text"), param("add", add, "json"), param("by", caller.staffId, "text")] },
-        client,
-      );
+      await pgExecuteCount(KakaoHandoverAddOps(add, caller.staffId), client);
       return items;
     });
     const perPm = new Map<string, string[]>();
@@ -200,19 +166,7 @@ export async function answerKakaoHandovers(caller: NeotmsCaller, _request: Reque
     const done: string[] = [];
     for (const key of mine) {
       // 대기 중인 것만 바꾼다. 받은 건의 내용(values)은 지워 문서가 커지지 않게.
-      const count = await pgExecuteCount({
-        sql: `
-          UPDATE imc_dash_sheet
-             SET data = jsonb_set(data, ARRAY[CAST(:key AS text)], ((data -> CAST(:key AS text)) - 'values') || :patch), updated_at = now(), updated_by = :by
-           WHERE team = :team AND data -> CAST(:key AS text) ->> 'status' = 'pending' AND data -> CAST(:key AS text) ->> 'to' = :by
-        `,
-        parameters: [
-          param("team", KAKAO_HANDOVER_DOC, "text"),
-          param("key", key, "text"),
-          param("patch", { status, reply }, "json"),
-          param("by", caller.staffId, "text"),
-        ],
-      });
+      const count = await pgExecuteCount(KakaoHandoverReplyOps(key, status, reply, caller.staffId));
       if (count.data > 0) done.push(key);
     }
     const bySender = new Map<string, string[]>();
@@ -231,13 +185,3 @@ export async function answerKakaoHandovers(caller: NeotmsCaller, _request: Reque
   });
 }
 
-/** 메뉴 배지 — 나에게 온 대기 카카오 인계 수. */
-export const KakaoPendingCountOps = (staffId: string): SqlOps<number> => ({
-  sql: `
-    SELECT count(*)::int AS n
-      FROM imc_dash_sheet d, jsonb_each(d.data) e
-     WHERE d.team = :team AND e.value ->> 'to' = :me AND e.value ->> 'status' = 'pending'
-  `,
-  parameters: [param("team", KAKAO_HANDOVER_DOC, "text"), param("me", staffId, "text")],
-  mapper: (rows) => Number(rows[0]?.["n"] ?? 0),
-});

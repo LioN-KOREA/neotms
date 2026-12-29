@@ -24,7 +24,7 @@ import {
   hiworksLogin,
   type HiworksDocumentApproverUser,
 } from "./HiworksClient.js";
-import { param, pgExecuteCount, pgQuery, readMoney, readText, type SqlOps } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { pgExecuteCount, pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
@@ -53,6 +53,7 @@ import {
   uploadDocumentAttachments,
   uploadDeadlineFrom,
 } from "./NeotmsDocumentAttachments.js";
+import { ApprovalCellMarkOps, ContextOps } from "./NeotmsApprovalDocument.dbops.js";
 
 /** 품의서(지출/예산) — the Hiworks form number (팀장님 2026-12-14, read off the 기안하기 form list). */
 export const APPROVAL_FORM_ID = 16540;
@@ -157,22 +158,7 @@ async function markApprovalDone(caller: NeotmsCaller, pos: readonly LoadedPo[]):
     // IMC 도 같이 (팀장님 2026-12-14 — IMC 시트 I열 품의). 두 시트 모두 imc_sheet_format 의 'po:<id>:ext' 칸을 읽는다.
     if ((p.kind !== "MICE" && p.kind !== "IMC") || !p.projectId) continue;
     const key = approvalCellKey(p.poId);
-    await pgExecuteCount({
-      sql: `
-        INSERT INTO imc_sheet_format (project_id, data, updated_at, updated_by)
-        VALUES (:pid, jsonb_build_object('cells', jsonb_build_object(:key::text, jsonb_build_object('v', :val::text))), now(), :by)
-        ON CONFLICT (project_id) DO UPDATE SET
-          data = jsonb_set(
-            imc_sheet_format.data,
-            '{cells}',
-            COALESCE(imc_sheet_format.data->'cells', '{}'::jsonb)
-              || jsonb_build_object(:key::text, COALESCE(imc_sheet_format.data->'cells'->(:key::text), '{}'::jsonb) || jsonb_build_object('v', :val::text))
-          ),
-          updated_at = now(),
-          updated_by = :by
-      `,
-      parameters: [param("pid", p.projectId, "id"), param("key", key), param("val", APPROVAL_DONE_VALUE), param("by", caller.mgrId)],
-    });
+    await pgExecuteCount(ApprovalCellMarkOps(p.projectId, key, APPROVAL_DONE_VALUE, caller.mgrId));
     done.push(p.poId);
   }
   return done;
@@ -180,32 +166,6 @@ async function markApprovalDone(caller: NeotmsCaller, pos: readonly LoadedPo[]):
 
 /** 오늘 (KST), yyyy-mm-dd. */
 const todayKst = (): string => new Date(Date.now() + 9 * 3600 * 1000).toISOString().slice(0, 10);
-
-const ContextOps = (jobId: string): SqlOps<{ corpName: string; customerName: string; budget: string | null; cumulative: string | null } | null> => ({
-  sql: `
-    SELECT co.corp_name, p.cus_code_name, j.job_price_ksum,
-           (SELECT COALESCE(SUM(CASE WHEN NULLIF(trim(po.po_tax::text), '')::numeric = 10
-                                     THEN COALESCE(po.po_price_sum, 0)
-                                     ELSE COALESCE(po.po_tax_sum, 0) END), 0)
-              FROM purchase_order po
-             WHERE po.job_id = j.id AND po.deleted = false) AS cumulative
-      FROM job j
-      JOIN project p ON p.id = j.project_id
-      LEFT JOIN corp co ON co.id = p.corp_id
-     WHERE j.id = :jid
-  `,
-  parameters: [param("jid", jobId, "id")],
-  mapper: (rows) => {
-    const r = rows[0];
-    if (!r) return null;
-    return {
-      corpName: readText(r, "corp_name") ?? "",
-      customerName: readText(r, "cus_code_name") ?? "",
-      budget: readMoney(r, "job_price_ksum"),
-      cumulative: readMoney(r, "cumulative"),
-    };
-  },
-});
 
 const toApprovalPo = (row: PurchaseOrderRow): LoadedPo => ({
   kind: (row.poType ?? "").toUpperCase(),

@@ -35,7 +35,8 @@ import {
   type JobFilters,
   type JobRow,
 } from "./NeotmsJob.dbops.js";
-import { JOB_GROUP_REFUSED, JobGroupRefused, JobGroupSetOps } from "./NeotmsJobGroup.js";
+import { JOB_GROUP_REFUSED, JobGroupRefused } from "./NeotmsJobGroup.js";
+import { JobGroupSetOps } from "./NeotmsJobGroup.dbops.js";
 
 function readFilters(request: RequestData): JobFilters {
   const read = (key: string): string | undefined => {

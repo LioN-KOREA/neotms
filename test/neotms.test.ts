@@ -6409,11 +6409,19 @@ describe("the handover mail", () => {
 
   test("the Hiworks client sits inside the typecheck gate, not in the LPX base code", () => {
     /*
-     * It arrived in `lambdas/common/layers/nodejs/hiworks/`. `tsconfig.app.json` EXCLUDES
-     * `lambdas/common` on purpose - that tree is LPX base code importing SDK packages this project
-     * does not install, and it must not be able to block a NEOTMS deploy. A NEOTMS-only file left
-     * there would be re-synced away the next time that base code is refreshed, and this feature
-     * would go with it.
+     * The client arrived in `lambdas/common/layers/nodejs/hiworks/` and was moved into the NEOTMS
+     * tree, where it still is.
+     *
+     * The reason has changed shape. `tsconfig.app.json` used to EXCLUDE `lambdas/common` - that
+     * tree was LPX base code importing SDK packages this project does not install, so an excluded
+     * file could not block a NEOTMS deploy, and a NEOTMS-only file left there would be re-synced
+     * away the next time the base code was refreshed. The dead LPX code is now gone and the shared
+     * layer is NEOTMS-owned, so it is INCLUDED and typechecked like everything else.
+     *
+     * So the assertion is the same guarantee read the other way round: the gate is satisfied
+     * because `lambdas/**` is in `include` and nothing carves `lambdas/common` back out of it. The
+     * failure this still catches is somebody re-adding that exclusion and silently taking the
+     * Hiworks client, S3Utils and the KMS envelope out of the typecheck with it.
      */
     const appConfig = readFileSync(
       path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tsconfig.app.json"),

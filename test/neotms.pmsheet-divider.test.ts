@@ -340,9 +340,9 @@ describe("의뢰메일 (2026-12-01)", () => {
     expect(w).toContain("NOTICE_MAIL_FAILED");
   });
   test("English name on 내 정보 via /me/mail-signature, own row only", () => {
-    const s = read("lambdas/neotms/nodejs/neotms/profile/NeotmsMailSignature.ts");
+    const s = read("lambdas/neotms/nodejs/neotms/profile/NeotmsMailSignature.dbops.ts");
     expect(s).toContain("WHERE id = :staff_id AND deleted = false");
-    expect(s).toContain("caller.staffId");
+    expect(read("lambdas/neotms/nodejs/neotms/profile/NeotmsMailSignature.ts")).toContain("caller.staffId");
     const h = read("lambdas/neotms/nodejs/neotms/neotms.handler.ts");
     expect(h).toContain('{ path: "/api/v0/me/mail-signature", method: "PATCH", handler: handleSetMailSignatureNameEng, anyStaff: true },');
   });

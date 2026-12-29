@@ -27,19 +27,11 @@
 // lets it answer "you are not registered yet" as a 200 the UI can act on instead of a 403 it can
 // only display.
 
-import { param, pgQuery, readText, type SqlOps } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import {
-  actAsTarget,
-  holdsBootstrapAuthority,
-  mayActAs,
-  resolveActAs,
-  resolveRegistration,
-  type LpxIdentity,
-  type NeotmsCaller,
-} from "../../auth/NeotmsAuthGuard.js";
+import { pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { actAsTarget, holdsBootstrapAuthority, mayActAs, resolveActAs, resolveRegistration, type LpxIdentity } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { ok, runDb } from "../NeotmsResult.js";
-import { MenuTreeOps, type MenuNode } from "./NeotmsProfile.dbops.js";
+import { MenuTreeOps, ProfileMoreOps, type MenuNode } from "./NeotmsProfile.dbops.js";
 import { NEOTMS_PERMISSIONS } from "../../auth/NeotmsAuthorities.js";
 
 /**
@@ -270,17 +262,3 @@ export async function getProfile(
   });
 }
 
-/** 내 정보의 영문 이름·전화·팀·직위 (팀장님 2026-12-09). */
-const ProfileMoreOps = (staffId: string): SqlOps<{ nameEng: string | null; phone: string | null; team: string | null; position: string | null } | null> => ({
-  sql: `SELECT mgr_name_eng, mgr_phone, btrim(mgr_team) AS mgr_team, mgr_position FROM staff WHERE id = :staff_id`,
-  parameters: [param("staff_id", staffId, "id")],
-  mapper: (rows) =>
-    rows[0]
-      ? {
-          nameEng: readText(rows[0], "mgr_name_eng"),
-          phone: readText(rows[0], "mgr_phone"),
-          team: readText(rows[0], "mgr_team") || null,
-          position: readText(rows[0], "mgr_position"),
-        }
-      : null,
-});

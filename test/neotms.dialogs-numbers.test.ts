@@ -206,7 +206,7 @@ describe("셀 수정 기록 (2026-12-02)", () => {
     expect(read("lambdas/neotms/nodejs/neotms/neotms.handler.ts")).toContain('path: "/api/v0/pm-sheet/history", method: "GET"');
   });
   test("기록 실패는 저장을 깨지 않는다", async () => {
-    const h = await import("../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsCellHistory");
+    const h = await import("../lambdas/neotms/nodejs/neotms/pmsheet/NeotmsCellHistory.dbops");
     const ops = h.CellHistoryInsertOps({ jobId: "1", colKey: "jobTime", oldValue: "12:00", newValue: "18:00", source: "job", actor: "x" });
     expect(ops.sql).toContain("IS DISTINCT FROM");
     expect(read("lambdas/neotms/nodejs/neotms/pmsheet/NeotmsCellHistory.ts")).toContain("async function recordSafely");

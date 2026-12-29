@@ -1,11 +1,5 @@
 // 결제 > 정산 확인 · 정산 내역 일괄 등록 (팀장님 2026-12-07).
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { judgeBulk, judgeCoins, parseEntryKey, readEntryFilter, readRange, toEntry, mayDeleteSettlements } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsSettlements";
-import { isHeaderRow, normalizeAmount, normalizeDay, normalizeMethod, parseClipboard, pasteInto, readGrid, emptyCells, type Cells } from "../frontend/src/features/payment/settlePaste";
-
 const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
-
 describe("settle paste helpers", () => {
   test("parseClipboard: tabs, CRLF, quoted cells, trailing blank lines", () => {
     expect(parseClipboard("A\t카드\t2026-12-01\t1,000\r\nB\t송금\t12/3\t2000\r\n\r\n")).toEqual([
@@ -14,14 +8,12 @@ describe("settle paste helpers", () => {
     ]);
     expect(parseClipboard('"a\nb"\tx')).toEqual([["a\nb", "x"]]);
   });
-
   test("pasteInto fills from the cell and grows rows", () => {
     const grid: Cells[] = [emptyCells()];
     const next = pasteInto(grid, 0, 2, "카드\t2026-12-01\nx\ty\tz\tw");
     expect(next[0]).toEqual(["", "", "카드", "2026-12-01", ""]);
     expect(next[1]).toEqual(["", "", "x", "y", "z"]);
   });
-
   test("method aliases", () => {
     expect(normalizeMethod("카드")).toBe("카드결제");
     expect(normalizeMethod("법인 카드")).toBe("카드결제");
@@ -30,7 +22,6 @@ describe("settle paste helpers", () => {
     expect(normalizeMethod("계좌송금")).toBe("계좌송금");
     expect(normalizeMethod("수표")).toBeNull();
   });
-
   test("dates", () => {
     expect(normalizeDay("2026-12-07", 2026)).toBe("2026-12-07");
     expect(normalizeDay("2026. 12. 7.", 2026)).toBe("2026-12-07");
@@ -61,7 +52,6 @@ describe("settle paste helpers", () => {
     expect(normalizeDay("1332", 2026)).toBeNull();
     expect(normalizeDay("어제", 2026)).toBeNull();
   });
-
   test("amounts", () => {
     expect(normalizeAmount("1,234,000")).toBe("1234000");
     expect(normalizeAmount("₩1,234,000")).toBe("1234000");
@@ -69,7 +59,6 @@ describe("settle paste helpers", () => {
     expect(normalizeAmount("1,234.5")).toBe("1234.5");
     expect(normalizeAmount("abc")).toBeNull();
   });
-
   test("readGrid skips blanks and header, reports problems", () => {
     const grid: Cells[] = [
       ["PRCODE", "거래처명", "정산 유형", "정산일", "정산액"],
@@ -87,7 +76,6 @@ describe("settle paste helpers", () => {
     expect(r[1]!.ok ? "" : r[1]!.problem).toContain("정산액 없음");
   });
 });
-
 describe("readGrid without PRCODE (2026-12-15)", () => {
   test("customer name alone is enough, both empty is a problem", () => {
     const r = readGrid(
@@ -101,7 +89,6 @@ describe("readGrid without PRCODE (2026-12-15)", () => {
     expect(r[1]!.ok ? "" : r[1]!.problem).toContain("PRCODE 나 거래처명 중 하나는 있어야 함");
   });
 });
-
 describe("judgeBulk (VAT incl., 2026-12-15)", () => {
   // 공급가 1,000,000 · 세액 100,000 → 남은 정산 잔액(공급가) 1,000,000 = 포함가 1,100,000
   const targets = [
@@ -181,7 +168,6 @@ describe("judgeBulk (VAT incl., 2026-12-15)", () => {
     expect(toEntry({ ...base, amount: "200", amount_vat: null }).createdBy).toBe("김재윤");
   });
 });
-
 describe("wiring", () => {
   test("menu, route, endpoints", () => {
     expect(read("frontend/src/shared/permissions.ts")).toContain("path: '/payment/settlements'");
@@ -207,17 +193,12 @@ describe("wiring", () => {
     expect(read("db/001_schemas.sql")).toContain("CREATE TABLE customer_ledger");
   });
 });
-
 describe("error text (2026-12-07)", () => {
   test("a plain message string is shown as is", () => {
     const src = read("frontend/src/shared/utils/errors.ts");
     expect(src).toContain("if (typeof error === 'string' && error.trim()) return error");
   });
 });
-
-import { dayShow, suggestKey, tidyCell } from "../frontend/src/features/payment/settlePaste";
-import { judgeSuggest } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsSettlements";
-
 describe("정산 등록 시트 칸 모양·PRCODE 추천 (2026-12-15)", () => {
   it("정산일은 MM/DD(요일), 속으로는 YYYY-MM-DD", () => {
     expect(dayShow("2026-12-07")).toBe("12/07(월)");
@@ -257,9 +238,6 @@ describe("정산 등록 시트 칸 모양·PRCODE 추천 (2026-12-15)", () => {
     expect(c!.picks).toEqual([]);
   });
 });
-
-import { fillCells, fillTarget } from "../frontend/src/features/payment/settlePaste";
-
 describe("정산 등록 시트 끌어서 복사 (2026-12-15)", () => {
   const g = (): Cells[] => [
     ["", "라이온", "카드", "2026-12-07", "1000"],
@@ -281,10 +259,11 @@ describe("정산 등록 시트 끌어서 복사 (2026-12-15)", () => {
     expect(fillTarget({ r: 0, c: 1 }, { r: 0, c: 4 })).toEqual({ r: 0, c: 4 });
   });
 });
-
-
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { judgeBulk, judgeCoins, judgeSuggest, mayDeleteSettlements, mayEditCarry, parseEntryKey, readEntryFilter, readRange, toCarry, toEntry } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsSettlements";
+import { type Cells, dayShow, emptyCells, fillCells, fillTarget, isHeaderRow, normalizeAmount, normalizeDay, normalizeMethod, parseClipboard, pasteInto, readGrid, suggestKey, tidyCell } from "../frontend/src/features/payment/settlePaste";
 import { fxRates, isForeignCoin, summarizeForeign, toForeignInput } from "../lambdas/neotms/nodejs/neotms/projects/customerSettlementModel";
-import { mayEditCarry, toCarry } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsSettlements";
 
 describe("해외 업체 외화 정산 (db/045, 2026-12-15)", () => {
   const rates = fxRates(

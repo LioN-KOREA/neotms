@@ -1,14 +1,8 @@
 // 청구 요청 · 청구상태/정산상태 (팀장님 2026-12-04, db/027).
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import {
-  composeBillingRequestMail,
-  mayProcessBilling,
-  mayRequestBilling,
-  nextState,
-  readRequestFilter,
-  type BillingRequestRow,
-} from "../lambdas/neotms/nodejs/neotms/projects/NeotmsBillingRequest";
+import { composeBillingRequestMail, mayProcessBilling, mayRequestBilling, nextState, readRequestFilter } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsBillingRequest";
+import { type BillingRequestRow } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsBillingRequest.dbops";
 import {
   progressColor,
   projectMoneyFacts,

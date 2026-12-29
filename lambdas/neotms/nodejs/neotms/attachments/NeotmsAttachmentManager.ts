@@ -23,14 +23,16 @@
 // way out and bill for the transfer in both directions. The bucket's CORS rule exists for exactly
 // this, and the attachment bucket was built this way before anything used it (NeotmsStorage.ts).
 
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import {
+  generateS3PresignedGetURL,
+  generateS3PresignedUploadURL,
+} from "../../../../common/layers/nodejs/utils/S3Utils.js";
 import { randomBytes } from "node:crypto";
 import { NeotmsEnv } from "../../env/NeotmsEnv.js";
 import { dynamoDBGet, dynamoDBPut } from "../../../../common/layers/nodejs/utils/DynamoDBUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
-import { badRequest, notFound, ok } from "../NeotmsResult.js";
+import { badRequest, notFound, ok, s3Failure } from "../NeotmsResult.js";
 import type { AttachmentUploadInput, TranslatorFileUploadInput } from "../neotms.schemas.js";
 import {
   ATTACHMENT_TTL_DAYS,
@@ -89,14 +91,6 @@ export const MAX_DOCUMENT_ATTACHMENTS = 5;
  */
 export const MAX_TRANSLATOR_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_TRANSLATOR_FILES = 10;
-
-let client: S3Client | null = null;
-const s3 = (): S3Client => (client ??= new S3Client({}));
-
-/** Test seam, matching `_resetClient` in DynamoDBUtils. */
-export function _resetS3Client(): void {
-  client = null;
-}
 
 export type AttachmentUpload = {
   /** PUT the bytes here, with the same content type. Expires in fifteen minutes. */
@@ -176,15 +170,19 @@ export async function createUpload(
    */
   const objectKey = `${document ? "approval-document" : "po-request"}/${input.poId}/${token}/${safeKeyPart(input.fileName)}`;
 
-  const uploadUrl = await getSignedUrl(
-    s3(),
-    new PutObjectCommand({
-      Bucket: bucket,
-      Key: objectKey,
-      ContentType: input.contentType,
-    }),
-    { expiresIn: UPLOAD_URL_TTL_SECONDS },
+  const signed = await generateS3PresignedUploadURL(
+    objectKey,
+    input.contentType,
+    bucket,
+    UPLOAD_URL_TTL_SECONDS,
   );
+  /*
+   * Presign BEFORE the token row, and refuse here rather than writing one. A token row whose
+   * presign failed is a row the browser can never use, and it would sit in DynamoDB until its TTL
+   * while `resolveToken` reports the upload as "not finished" - which reads as the person's fault.
+   */
+  if (!signed.success) return s3Failure("create upload", signed);
+  const uploadUrl = signed.data;
 
   const written = await dynamoDBPut(
     AttachmentPutOps(token, {
@@ -257,11 +255,14 @@ export async function createTranslatorFileUpload(
    */
   const objectKey = `translator/${input.translatorId ?? "new"}/${token}/${safeKeyPart(input.fileName)}`;
 
-  const uploadUrl = await getSignedUrl(
-    s3(),
-    new PutObjectCommand({ Bucket: bucket, Key: objectKey, ContentType: input.contentType }),
-    { expiresIn: UPLOAD_URL_TTL_SECONDS },
+  const signedUpload = await generateS3PresignedUploadURL(
+    objectKey,
+    input.contentType,
+    bucket,
+    UPLOAD_URL_TTL_SECONDS,
   );
+  if (!signedUpload.success) return s3Failure("create translator upload", signedUpload);
+  const uploadUrl = signedUpload.data;
 
   const written = await dynamoDBPut(
     AttachmentPutOps(token, {
@@ -325,31 +326,20 @@ export async function resolveDownload(
     return notFound("file");
   }
 
-  const location = await getSignedUrl(
-    s3(),
-    new GetObjectCommand({
-      Bucket: bucket,
-      Key: record.objectKey,
-      /*
-       * The name the translator uploaded it as, not the key. Without this the browser saves the
-       * file under the last path segment, which carries the sanitised name - so a Korean file name
-       * would arrive as a row of underscores.
-       */
-      ResponseContentDisposition: contentDisposition(record.fileName),
-      ResponseContentType: record.contentType,
-    }),
-    { expiresIn: DOWNLOAD_URL_TTL_SECONDS },
-  );
+  /*
+   * `fileName` is the name the translator uploaded it as, not the key. Without it the browser saves
+   * the file under the last path segment, which carries the sanitised name - so a Korean file name
+   * would arrive as a row of underscores. The helper emits the `filename*=UTF-8''...` form that the
+   * local `contentDisposition` used to build here, for the reason its comment gave.
+   */
+  const signedDownload = await generateS3PresignedGetURL(record.objectKey, bucket, {
+    fileName: record.fileName,
+    disposition: "attachment",
+    contentType: record.contentType,
+    expiresInSec: DOWNLOAD_URL_TTL_SECONDS,
+  });
+  if (!signedDownload.success) return s3Failure("download attachment", signedDownload);
 
-  return ok({ location });
+  return ok({ location: signedDownload.data });
 }
 
-/**
- * `attachment; filename*=UTF-8''...`, which is how a non-ASCII file name survives the header.
- *
- * The plain `filename=` form is latin-1 only, so a Korean name in it is mojibake or a dropped
- * header depending on the client. RFC 5987's `filename*` is understood by every browser in use and
- * is the only form that carries 번역본.docx intact.
- */
-const contentDisposition = (fileName: string): string =>
-  `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`;

@@ -361,7 +361,8 @@ describe("품의 첨부파일 — which uploads may be named", () => {
     );
     /* The size is re-read from S3, never believed from the registration. */
     expect(module).toContain("headS3Object");
-    expect(module).toContain("head.size > MAX_DOCUMENT_UPLOAD_BYTES");
+    /* `head.data.*` since S3Utils answers S3Response<T> rather than the bare value or null. */
+    expect(module).toContain("head.data.size > MAX_DOCUMENT_UPLOAD_BYTES");
   });
 
   test("the upload route is gated exactly like the submission it feeds", () => {

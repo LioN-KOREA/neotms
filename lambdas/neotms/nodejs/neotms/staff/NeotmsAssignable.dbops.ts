@@ -26,14 +26,7 @@
 // mentioned. Meanwhile offering a departed colleague in a picker is simply a mistake waiting to be
 // made, so the list does not.
 
-import {
-  param,
-  readBool,
-  readId,
-  readInt,
-  readText,
-  type SqlOps,
-} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { type SqlOps, param, readBool, readId, readInt, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import {
   NEOTMS_USER_ATTRIBUTE_IMC,
   NEOTMS_USER_ATTRIBUTE_MICE,

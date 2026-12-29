@@ -11,7 +11,7 @@
 // `menu_id` - and the ids in `NeotmsMenus.ts` are still UNCONFIRMED against the legacy SY_MENU rows
 // - shows up as a menu the UI renders with no rights rather than as a menu that vanishes.
 
-import { readInt, readText, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { type SqlOps, type SqlRow, param, readInt, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 
 export type MenuNode = {
   menuId: string;
@@ -55,4 +55,33 @@ export const MenuTreeOps: () => SqlOps<MenuNode[]> = () => ({
         url: readText(row, "menu_url"),
         ordNo: readInt(row, "ord_no"),
       })),
+});
+
+/** 내 정보의 영문 이름·전화·팀·직위 (팀장님 2026-12-09). */
+export type ProfileMore = {
+  nameEng: string | null;
+  phone: string | null;
+  team: string | null;
+  position: string | null;
+};
+
+/**
+ * The four profile fields the account screen shows beyond what the session token already carries.
+ *
+ * `btrim(mgr_team)` because the legacy data has leading and trailing spaces in that column, and the
+ * team name is compared against the code list on the client - an untrimmed value matches nothing and
+ * the field renders empty for somebody whose team is set.
+ */
+export const ProfileMoreOps = (staffId: string): SqlOps<ProfileMore | null> => ({
+  sql: `SELECT mgr_name_eng, mgr_phone, btrim(mgr_team) AS mgr_team, mgr_position FROM staff WHERE id = :staff_id`,
+  parameters: [param("staff_id", staffId, "id")],
+  mapper: (rows) =>
+    rows[0]
+      ? {
+          nameEng: readText(rows[0], "mgr_name_eng"),
+          phone: readText(rows[0], "mgr_phone"),
+          team: readText(rows[0], "mgr_team") || null,
+          position: readText(rows[0], "mgr_position"),
+        }
+      : null,
 });

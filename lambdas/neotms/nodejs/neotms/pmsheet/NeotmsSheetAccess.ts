@@ -16,7 +16,6 @@
  *
  * Pure apart from `pmSheetAccess`'s one lookup, so the rules are testable without a database.
  */
-import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import {
   NEOTMS_PERMISSION_WORKSPACE_IMC_SHEET,
   NEOTMS_PERMISSION_WORKSPACE_MICE_SHEET,
@@ -24,10 +23,11 @@ import {
   NEOTMS_PERMISSION_WORKSPACE_SALES_SHEET,
   NEOTMS_USER_ATTRIBUTE_SUPERUSER,
 } from "../../auth/NeotmsAuthorities.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
-import { param, pgQuery, readBool, readText, type SqlOps } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { StaffKindOps, SYSADMIN_ROLE } from "./NeotmsSheetAccess.dbops.js";
 
-export const SYSADMIN_ROLE = "NEOTMS_SYSADMIN";
 export const PM_ROLE = "PRJ_MGR";
 export const SALES_ROLE = "SALES_MGR";
 
@@ -65,24 +65,6 @@ export const mayOpenSheetOf = (
 };
 
 const ID = /^\d{1,19}$/;
-
-const StaffKindOps = (staffId: string): SqlOps<{ roleCode: string | null; admin: boolean } | null> => ({
-  sql: `
-    SELECT r.role_code,
-           EXISTS (SELECT 1 FROM staff_attribute a
-                    WHERE a.staff_id = s.id AND a.attribute = '${NEOTMS_USER_ATTRIBUTE_SUPERUSER}') AS admin_attr
-      FROM staff s
-      LEFT JOIN sys_role r ON r.id = s.role_id
-     WHERE s.id = :id AND s.deleted = false
-  `,
-  parameters: [param("id", staffId, "id")],
-  mapper: (rows) => {
-    const row = rows[0];
-    if (!row) return null;
-    const roleCode = readText(row, "role_code");
-    return { roleCode, admin: roleCode === SYSADMIN_ROLE || readBool(row, "admin_attr") === true };
-  },
-});
 
 /**
  * The refusal for a PM-sheet request, or null to go ahead. `staffId` is the sheet asked for

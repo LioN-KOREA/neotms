@@ -12,24 +12,40 @@
 //   * 금액은 공급가(원화). 청구할 수 있는 금액 = 매출액 − 선결제 소진액 − 이미 한 요청(반려 제외).
 
 import * as v from "valibot";
-import { param, pgExecute, pgQuery, pgTransaction, readBool, readId, readMoney, readText, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { pgExecute, pgQuery, pgTransaction, type SqlOps } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import {
-  NEOTMS_PERMISSION_BILLING_REQUEST_READ,
-  NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS,
-  NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST,
-  NEOTMS_PERMISSION_SETTLEMENT_READ,
-  NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT,
-  NEOTMS_USER_ATTRIBUTE_SUPERUSER,
-} from "../../auth/NeotmsAuthorities.js";
+import { NEOTMS_PERMISSION_BILLING_REQUEST_READ, NEOTMS_PERMISSION_INVOICE_SUBMISSION_PROCESS, NEOTMS_PERMISSION_PROJECT_BILLING_REQUEST, NEOTMS_PERMISSION_SETTLEMENT_READ, NEOTMS_USER_ATTRIBUTE_SUPERUSER } from "../../auth/NeotmsAuthorities.js";
 import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
 import { DateSchema, MoneySchema } from "../neotms.schemas.js";
-import { hiworksLogin, hiworksSendEmail, type HiworksAttachmentSource } from "../hiworks/HiworksClient.js";
+import { type HiworksAttachmentSource, hiworksLogin, hiworksSendEmail } from "../hiworks/HiworksClient.js";
 import { getS3ObjectAsStream } from "../../../../common/layers/nodejs/utils/S3Utils.js";
 import { resolveHiworksCredentials } from "../hiworks/NeotmsHiworksManager.js";
 import { NeotmsEnv } from "../../env/NeotmsEnv.js";
+import {
+  BillingRequestFilter,
+  BillingRequestListOps,
+  BillingRequestRow,
+  FinanceStaffOps,
+  LineDelete,
+  LineInsert,
+  NoticeOps,
+  ProjectLockOps,
+  RequestGetOps,
+  RequestInsertOps,
+  RequestIssueOps,
+  RequestLockOps,
+  RequestNoteOps,
+  RequestPayCardOps,
+  RequestPayTransferOps,
+  RequestRejectOps,
+  RequestUndoIssueOps,
+  RequestUndoPayCardOps,
+  RequestUndoPayTransferOps,
+  RequestUndoRejectOps,
+  SyncOps,
+} from "./NeotmsBillingRequest.dbops.js";
 
 export const REQUEST_METHODS = ["세금계산서", "나라빌", "현금영수증", "카드결제"] as const;
 export const REQUEST_STATES = ["요청", "발행", "입금", "반려"] as const;
@@ -58,29 +74,6 @@ const MailList = (max: number) =>
   v.pipe(v.array(v.pipe(v.string(), v.trim(), v.email("메일 주소가 올바르지 않습니다."), v.maxLength(300))), v.maxLength(max));
 const optText = (max: number) => v.optional(v.nullable(v.pipe(v.string(), v.trim(), v.maxLength(max))));
 
-export const BillingRequestCreateSchema = v.object({
-  method: v.picklist(REQUEST_METHODS),
-  amount: MoneySchema,
-  dueDay: v.optional(v.nullable(DateSchema)),
-  memo: optText(2000),
-  /** 하이웍스 메일도 보낼지 (기본 보냄). */
-  sendMail: v.optional(v.boolean()),
-  hiworksId: v.optional(v.string()),
-  hiworksPassword: v.optional(v.string()),
-  /** 화면에서 만든(미리보기에서 고친) 메일 제목·본문 — 있으면 그대로 보낸다 (팀장님 2026-12-07). */
-  mailSubject: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500))),
-  mailHtml: v.optional(v.pipe(v.string(), v.maxLength(500_000))),
-  /** 받는 사람·참조·숨은 참조 (팀장님 2026-12-07, 창 기본 biz@lion-korea.com). 받는 사람이 비면 예전처럼 경영지원부 직원 메일. */
-  recipients: v.optional(MailList(20), []),
-  cc: v.optional(MailList(30), []),
-  bcc: v.optional(MailList(30), []),
-  /** 영세율 청구 (팀장님 2026-12-17, db/049) — 금액은 공급가로 저장하고 세액을 붙이지 않는다. */
-  vatZero: v.optional(v.boolean()),
-  /** 메일 첨부 (팀장님 2026-12-17) — billing/<프로젝트 id>/ 아래 S3 키만 받는다 (프로젝트 청구 업로드와 같은 길). */
-  files: v.optional(v.pipe(v.array(v.object({ key: v.pipe(v.string(), v.startsWith("billing/"), v.maxLength(600)), name: v.pipe(v.string(), v.maxLength(300)) })), v.maxLength(10)), []),
-});
-export type BillingRequestCreate = v.InferOutput<typeof BillingRequestCreateSchema>;
-
 export const BillingRequestActionSchema = v.variant("action", [
   v.object({ action: v.literal("issue"), day: DateSchema, issueNo: optText(200), note: optText(2000) }),
   v.object({ action: v.literal("card"), day: DateSchema, note: optText(2000) }),
@@ -90,98 +83,6 @@ export const BillingRequestActionSchema = v.variant("action", [
   v.object({ action: v.literal("note"), note: optText(2000) }),
 ]);
 export type BillingRequestAction = v.InferOutput<typeof BillingRequestActionSchema>;
-
-export type BillingRequestRow = {
-  id: string;
-  state: string;
-  method: string;
-  amount: string;
-  vat: string;
-  /** 영세율 요청 — true 면 vat 는 0 (db/049). */
-  vatZero: boolean;
-  dueDay: string | null;
-  memo: string | null;
-  requestedName: string | null;
-  requestedAt: string | null;
-  issuedDay: string | null;
-  issueNo: string | null;
-  issuedBy: string | null;
-  paidDay: string | null;
-  paidAmount: string | null;
-  paidBy: string | null;
-  rejectReason: string | null;
-  rejectedBy: string | null;
-  note: string | null;
-  projectId: string;
-  prjCode: string | null;
-  prjName: string | null;
-  customerName: string | null;
-  contactName: string | null;
-  contactEmail: string | null;
-  contactTel: string | null;
-  salesName: string | null;
-  pmName: string | null;
-  billState: string | null;
-  settleState: string | null;
-  /** 프로젝트 전체 매출(공급가) — 일부 청구면 함께 보인다 (팀장님 2026-12-07). */
-  salesTotal: string | null;
-};
-
-/* 부가세 = 청구액 × (그 프로젝트 작업 세액 합 / 공급가 합). 작업이 없으면 10%. 원 단위 반올림. */
-const ROW_SQL = `
-  SELECT r.id, r.state, r.method, r.amount,
-         CASE WHEN r.vat_zero THEN 0 ELSE ROUND(r.amount * COALESCE(neotms_project_sales_vat(p.id) / NULLIF(neotms_project_sales_total(p.id), 0), 0.1)) END AS vat, r.vat_zero,
-         to_char(r.due_day, 'YYYY-MM-DD') AS due_day, r.memo, r.requested_name,
-         to_char(r.requested_at AT TIME ZONE 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') AS requested_at,
-         to_char(r.issued_day, 'YYYY-MM-DD') AS issued_day, r.issue_no, r.issued_by,
-         to_char(r.paid_day, 'YYYY-MM-DD') AS paid_day, r.paid_amount, r.paid_by,
-         r.reject_reason, r.rejected_by, r.note,
-         p.id AS project_id, p.prj_code, p.prj_name, p.cus_code_name,
-         COALESCE(cc.cus_mgr_name, p.cus_mgr_name) AS contact_name, cc.cus_mgr_email AS contact_email,
-         COALESCE(NULLIF(cc.cus_mgr_hphone, ''), cc.cus_mgr_phone) AS contact_tel,
-         p.prj_mgr_name, p.prj_pm_name,
-         neotms_project_bill_state(p.id) AS bill_state, neotms_project_settle_state(p.id) AS settle_state,
-         neotms_project_sales_total(p.id) AS sales_total
-    FROM billing_request r
-    JOIN project p ON p.id = r.project_id
-    LEFT JOIN customer_contact cc ON cc.id = p.customer_contact_id
-   WHERE r.deleted = false`;
-
-const toRow = (r: SqlRow): BillingRequestRow => ({
-  id: readId(r, "id") ?? "",
-  state: readText(r, "state") ?? "요청",
-  method: readText(r, "method") ?? "",
-  amount: readMoney(r, "amount") ?? "0",
-  vat: readMoney(r, "vat") ?? "0",
-  vatZero: readBool(r, "vat_zero") === true,
-  dueDay: readText(r, "due_day"),
-  memo: readText(r, "memo"),
-  requestedName: readText(r, "requested_name"),
-  requestedAt: readText(r, "requested_at"),
-  issuedDay: readText(r, "issued_day"),
-  issueNo: readText(r, "issue_no"),
-  issuedBy: readText(r, "issued_by"),
-  paidDay: readText(r, "paid_day"),
-  paidAmount: readMoney(r, "paid_amount"),
-  paidBy: readText(r, "paid_by"),
-  rejectReason: readText(r, "reject_reason"),
-  rejectedBy: readText(r, "rejected_by"),
-  note: readText(r, "note"),
-  projectId: readId(r, "project_id") ?? "",
-  prjCode: readText(r, "prj_code"),
-  prjName: readText(r, "prj_name"),
-  customerName: readText(r, "cus_code_name"),
-  contactName: readText(r, "contact_name"),
-  contactEmail: readText(r, "contact_email"),
-  contactTel: readText(r, "contact_tel"),
-  salesName: readText(r, "prj_mgr_name"),
-  pmName: readText(r, "prj_pm_name"),
-  billState: readText(r, "bill_state"),
-  settleState: readText(r, "settle_state"),
-  salesTotal: readMoney(r, "sales_total"),
-});
-
-export type BillingRequestFilter = { states: string[]; from: string | null; to: string | null; method: string | null; q: string };
 
 /** 주소의 조건 → 거르기. 이상한 값은 버린다. */
 export function readRequestFilter(query: Record<string, string | undefined>): BillingRequestFilter {
@@ -193,104 +94,6 @@ export function readRequestFilter(query: Record<string, string | undefined>): Bi
   const method = query["method"] && (REQUEST_METHODS as readonly string[]).includes(query["method"]) ? query["method"] : null;
   return { states, from: day(query["from"]), to: day(query["to"]), method, q: (query["q"] ?? "").trim().slice(0, 100) };
 }
-
-export const BillingRequestListOps = (f: BillingRequestFilter): SqlOps<BillingRequestRow[]> => ({
-  sql: `${ROW_SQL}
-     AND (cardinality(:states::text[]) = 0 OR r.state = ANY(:states::text[]))
-     AND (:from::date IS NULL OR (r.requested_at AT TIME ZONE 'Asia/Seoul')::date >= :from::date)
-     AND (:to::date IS NULL OR (r.requested_at AT TIME ZONE 'Asia/Seoul')::date <= :to::date)
-     AND (:method::text IS NULL OR r.method = :method::text)
-     AND (:q = '' OR p.prj_code ILIKE '%' || :q || '%' OR p.prj_name ILIKE '%' || :q || '%'
-          OR p.cus_code_name ILIKE '%' || :q || '%' OR r.requested_name ILIKE '%' || :q || '%')
-   ORDER BY r.requested_at DESC, r.id DESC
-   LIMIT 1000`,
-  parameters: [
-    param("states", f.states, "textArray"),
-    param("from", f.from, "date"),
-    param("to", f.to, "date"),
-    param("method", f.method),
-    param("q", f.q),
-  ],
-  mapper: (rows) => rows.map(toRow),
-});
-
-const RequestGetOps = (id: string): SqlOps<BillingRequestRow | null> => ({
-  sql: `${ROW_SQL} AND r.id = :id`,
-  parameters: [param("id", id, "id")],
-  mapper: (rows) => (rows[0] ? toRow(rows[0]) : null),
-});
-
-/** 프로젝트 한 건의 요청 (청구·정산 탭). */
-export const ProjectRequestsOps = (projectId: string): SqlOps<BillingRequestRow[]> => ({
-  sql: `${ROW_SQL} AND r.project_id = :project_id ORDER BY r.requested_at, r.id`,
-  parameters: [param("project_id", projectId, "id")],
-  mapper: (rows) => rows.map(toRow),
-});
-
-const ProjectLockOps = (projectId: string): SqlOps<{ due: number; requested: number; prjCode: string; prjName: string; customer: string } | null> => ({
-  sql: `
-    SELECT p.prj_code, p.prj_name, p.cus_code_name,
-           neotms_project_billing_due(p.id) AS due, neotms_project_requested(p.id) AS requested
-      FROM project p WHERE p.id = :project_id AND p.deleted = false FOR UPDATE`,
-  parameters: [param("project_id", projectId, "id")],
-  mapper: (rows) => {
-    const r = rows[0];
-    if (!r) return null;
-    return {
-      due: Number(readMoney(r, "due") ?? "0"),
-      requested: Number(readMoney(r, "requested") ?? "0"),
-      prjCode: readText(r, "prj_code") ?? "",
-      prjName: readText(r, "prj_name") ?? "",
-      customer: readText(r, "cus_code_name") ?? "",
-    };
-  },
-});
-
-const RequestInsertOps = (projectId: string, input: BillingRequestCreate, caller: NeotmsCaller): SqlOps<string | null> => ({
-  sql: `
-    INSERT INTO billing_request (project_id, method, amount, due_day, memo, requested_by, requested_name, vat_zero)
-    VALUES (:project_id, :method, :amount, :due_day, :memo, :staff_id, :name, :vat_zero)
-    RETURNING id`,
-  parameters: [
-    param("project_id", projectId, "id"),
-    param("method", input.method),
-    param("amount", input.amount, "money"),
-    param("due_day", input.dueDay ?? null, "date"),
-    param("memo", input.memo || null),
-    param("staff_id", caller.staffId, "id"),
-    param("name", caller.name || caller.mgrId),
-    param("vat_zero", input.vatZero === true, "bool"),
-  ],
-  mapper: (rows) => (rows[0] ? readId(rows[0], "id") : null),
-});
-
-/** 경영지원부 사람들 (앱 알림·메일 받는 사람). 요청한 본인은 뺀다. */
-const FinanceStaffOps = (exceptStaffId: string): SqlOps<{ id: string; email: string | null }[]> => ({
-  sql: `
-    SELECT s.id, s.mgr_email FROM staff s
-     WHERE s.deleted = false AND s.active IS DISTINCT FROM false AND s.id <> :except
-       AND EXISTS (SELECT 1 FROM staff_attribute a WHERE a.staff_id = s.id AND a.attribute = :attr)`,
-  parameters: [param("except", exceptStaffId, "id"), param("attr", NEOTMS_USER_ATTRIBUTE_HR_MANAGEMENT)],
-  mapper: (rows) => rows.map((r) => ({ id: readId(r, "id") ?? "", email: readText(r, "mgr_email") })),
-});
-
-const NoticeOps = (staffId: string, kind: string, projectId: string, message: string, fromName: string): SqlOps<null> => ({
-  sql: `INSERT INTO staff_notice (staff_id, kind, project_id, message, from_name) VALUES (:staff_id, :kind, :project_id, :message, :from_name)`,
-  parameters: [
-    param("staff_id", staffId, "id"),
-    param("kind", kind),
-    param("project_id", projectId, "id"),
-    param("message", message.slice(0, 2000)),
-    param("from_name", fromName),
-  ],
-  mapper: () => null,
-});
-
-const SyncOps = (projectId: string, actor: string): SqlOps<null> => ({
-  sql: `SELECT neotms_billing_sync_project(:project_id, :actor)`,
-  parameters: [param("project_id", projectId, "id"), param("actor", actor)],
-  mapper: () => null,
-});
 
 const won = (n: number | string) => `${Number(n).toLocaleString("ko-KR", { maximumFractionDigits: 2 })}원`;
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -339,17 +142,27 @@ async function mailAttachments(projectId: string, files: readonly { key: string;
   if (!bucket) return out;
   for (const f of ownMailFiles(projectId, files)) {
     const head = await getS3ObjectAsStream(bucket, f.key);
-    if (!head) continue;
+    if (!head.success) {
+      // 404 면 조용히 건너뛴다 — 올리다 만 파일이거나 이미 보낸 파일이고, 메일은 나머지 첨부로 보낸다.
+      // 그 밖의 오류는 건너뛰더라도 흔적을 남긴다: 저장소가 잠깐 죽은 탓에 첨부가 빠진 메일이 나가도
+      // 받는 사람도 보낸 사람도 알 수 없기 때문이다.
+      if (head.status !== 404) {
+        console.error(`[neotms] billing mail attachment head failed : S3 ${String(head.status)} ${head.message}`);
+      }
+      continue;
+    }
     // 크기를 알려고 연 몸통은 닫고, 실제 첨부 때 다시 연다 (HiworksAttachmentSource.open 은 늦게 연다).
-    head.body.destroy();
+    head.data.body.destroy();
     out.push({
       fileName: f.name,
-      contentType: head.contentType,
-      size: head.size,
+      contentType: head.data.contentType,
+      size: head.data.size,
       open: async () => {
         const again = await getS3ObjectAsStream(bucket, f.key);
-        if (!again) throw new Error("billing mail attachment vanished");
-        return again.body;
+        if (!again.success) {
+          throw new Error(`billing mail attachment vanished (S3 ${String(again.status)}: ${again.message})`);
+        }
+        return again.data.body;
       },
     });
   }
@@ -425,47 +238,6 @@ export async function listBillingRequests(caller: NeotmsCaller, request: Request
   return runDb("list billing requests", async () => ok({ items: (await pgQuery(BillingRequestListOps(filter))).data }));
 }
 
-type Locked = { id: string; projectId: string; state: string; method: string; amount: string; requestedBy: string | null; prjCode: string };
-const RequestLockOps = (id: string): SqlOps<Locked | null> => ({
-  sql: `SELECT r.id, r.project_id, r.state, r.method, r.amount, r.requested_by, p.prj_code
-          FROM billing_request r JOIN project p ON p.id = r.project_id
-         WHERE r.id = :id AND r.deleted = false FOR UPDATE OF r`,
-  parameters: [param("id", id, "id")],
-  mapper: (rows) => {
-    const r = rows[0];
-    if (!r) return null;
-    return {
-      id: readId(r, "id") ?? id,
-      projectId: readId(r, "project_id") ?? "",
-      state: readText(r, "state") ?? "",
-      method: readText(r, "method") ?? "",
-      amount: readMoney(r, "amount") ?? "0",
-      requestedBy: readId(r, "requested_by"),
-      prjCode: readText(r, "prj_code") ?? "",
-    };
-  },
-});
-
-const exec = (sql: string, params: ReturnType<typeof param>[]): SqlOps<null> => ({ sql, parameters: params, mapper: () => null });
-
-const LineInsert = (projectId: string, requestId: string, kind: "bill" | "settle", method: string, day: string, amount: string, actor: string) =>
-  exec(
-    `INSERT INTO project_billing (project_id, kind, method, day, amount, sort, created_by, request_id)
-     VALUES (:project_id, :kind, :method, :day, :amount,
-             (SELECT COALESCE(MAX(sort) + 1, 0) FROM project_billing WHERE project_id = :project_id AND kind = :kind), :actor, :request_id)`,
-    [
-      param("project_id", projectId, "id"),
-      param("kind", kind),
-      param("method", method),
-      param("day", day, "date"),
-      param("amount", amount, "money"),
-      param("actor", actor),
-      param("request_id", requestId, "id"),
-    ],
-  );
-const LineDelete = (requestId: string, kind: "bill" | "settle") =>
-  exec(`DELETE FROM project_billing WHERE request_id = :request_id AND kind = :kind`, [param("request_id", requestId, "id"), param("kind", kind)]);
-
 /** 처리 단계에서 옮겨 갈 수 있는지 — 순수 함수 (시험용). 되면 다음 상태, 안 되면 이유. */
 export function nextState(state: string, method: string, action: BillingRequestAction["action"]): { to: string } | { error: string } {
   const card = method === "카드결제";
@@ -502,48 +274,35 @@ export async function actOnBillingRequest(
       const next = nextState(r.state, r.method, input.action);
       if ("error" in next) return next;
       const run = (ops: SqlOps<null>) => pgExecute(ops, client);
-      const idp = param("id", id, "id");
       switch (input.action) {
         case "issue":
-          await run(exec(`UPDATE billing_request SET state = '발행', issued_day = :day, issue_no = :no, issued_by = :who, issued_at = now(),
-                            note = COALESCE(:note, note), updated_at = now() WHERE id = :id`,
-            [idp, param("day", input.day, "date"), param("no", input.issueNo || null), param("who", who), param("note", input.note || null)]));
+          await run(RequestIssueOps(id, input.day, input.issueNo || null, who, input.note || null));
           await run(LineInsert(r.projectId, id, "bill", r.method, input.day, r.amount, ctx.actor));
           break;
         case "card":
-          await run(exec(`UPDATE billing_request SET state = '입금', issued_day = :day, issued_by = :who, issued_at = now(), paid_day = :day,
-                            paid_amount = amount, paid_by = :who, paid_at = now(), note = COALESCE(:note, note), updated_at = now() WHERE id = :id`,
-            [idp, param("day", input.day, "date"), param("who", who), param("note", input.note || null)]));
+          await run(RequestPayCardOps(id, input.day, who, input.note || null));
           await run(LineInsert(r.projectId, id, "settle", "카드결제", input.day, r.amount, ctx.actor));
           break;
         case "paid":
-          await run(exec(`UPDATE billing_request SET state = '입금', paid_day = :day, paid_amount = :amount, paid_by = :who, paid_at = now(),
-                            note = COALESCE(:note, note), updated_at = now() WHERE id = :id`,
-            [idp, param("day", input.day, "date"), param("amount", input.amount, "money"), param("who", who), param("note", input.note || null)]));
+          await run(RequestPayTransferOps(id, input.day, input.amount, who, input.note || null));
           await run(LineInsert(r.projectId, id, "settle", "계좌송금", input.day, input.amount, ctx.actor));
           break;
         case "reject":
-          await run(exec(`UPDATE billing_request SET state = '반려', reject_reason = :reason, rejected_by = :who, rejected_at = now(), updated_at = now() WHERE id = :id`,
-            [idp, param("reason", input.reason), param("who", who)]));
+          await run(RequestRejectOps(id, input.reason, who));
           break;
         case "undo":
           if (r.state === "발행") {
             await run(LineDelete(id, "bill"));
-            await run(exec(`UPDATE billing_request SET state = '요청', issued_day = NULL, issue_no = NULL, issued_by = NULL, issued_at = NULL, updated_at = now() WHERE id = :id`, [idp]));
+            await run(RequestUndoIssueOps(id));
           } else if (r.state === "입금") {
             await run(LineDelete(id, "settle"));
-            await run(
-              r.method === "카드결제"
-                ? exec(`UPDATE billing_request SET state = '요청', issued_day = NULL, issued_by = NULL, issued_at = NULL, paid_day = NULL, paid_amount = NULL,
-                          paid_by = NULL, paid_at = NULL, updated_at = now() WHERE id = :id`, [idp])
-                : exec(`UPDATE billing_request SET state = '발행', paid_day = NULL, paid_amount = NULL, paid_by = NULL, paid_at = NULL, updated_at = now() WHERE id = :id`, [idp]),
-            );
+            await run(r.method === "카드결제" ? RequestUndoPayCardOps(id) : RequestUndoPayTransferOps(id));
           } else {
-            await run(exec(`UPDATE billing_request SET state = '요청', reject_reason = NULL, rejected_by = NULL, rejected_at = NULL, updated_at = now() WHERE id = :id`, [idp]));
+            await run(RequestUndoRejectOps(id));
           }
           break;
         case "note":
-          await run(exec(`UPDATE billing_request SET note = :note, updated_at = now() WHERE id = :id`, [idp, param("note", input.note || null)]));
+          await run(RequestNoteOps(id, input.note || null));
           break;
       }
       await pgQuery(SyncOps(r.projectId, ctx.actor), client);
@@ -564,3 +323,27 @@ export async function actOnBillingRequest(
     return row ? ok(row) : notFound("billing request");
   });
 }
+
+export const BillingRequestCreateSchema = v.object({
+  method: v.picklist(REQUEST_METHODS),
+  amount: MoneySchema,
+  dueDay: v.optional(v.nullable(DateSchema)),
+  memo: optText(2000),
+  /** 하이웍스 메일도 보낼지 (기본 보냄). */
+  sendMail: v.optional(v.boolean()),
+  hiworksId: v.optional(v.string()),
+  hiworksPassword: v.optional(v.string()),
+  /** 화면에서 만든(미리보기에서 고친) 메일 제목·본문 — 있으면 그대로 보낸다 (팀장님 2026-12-07). */
+  mailSubject: v.optional(v.pipe(v.string(), v.trim(), v.maxLength(500))),
+  mailHtml: v.optional(v.pipe(v.string(), v.maxLength(500_000))),
+  /** 받는 사람·참조·숨은 참조 (팀장님 2026-12-07, 창 기본 biz@lion-korea.com). 받는 사람이 비면 예전처럼 경영지원부 직원 메일. */
+  recipients: v.optional(MailList(20), []),
+  cc: v.optional(MailList(30), []),
+  bcc: v.optional(MailList(30), []),
+  /** 영세율 청구 (팀장님 2026-12-17, db/049) — 금액은 공급가로 저장하고 세액을 붙이지 않는다. */
+  vatZero: v.optional(v.boolean()),
+  /** 메일 첨부 (팀장님 2026-12-17) — billing/<프로젝트 id>/ 아래 S3 키만 받는다 (프로젝트 청구 업로드와 같은 길). */
+  files: v.optional(v.pipe(v.array(v.object({ key: v.pipe(v.string(), v.startsWith("billing/"), v.maxLength(600)), name: v.pipe(v.string(), v.maxLength(300)) })), v.maxLength(10)), []),
+});
+
+export type BillingRequestCreate = v.InferOutput<typeof BillingRequestCreateSchema>;

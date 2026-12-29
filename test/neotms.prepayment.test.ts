@@ -19,10 +19,8 @@ import {
   won,
 } from "../frontend/src/features/prepayments/prepayMath";
 import { buildXlsx, colName, crc32 } from "../frontend/src/shared/utils/xlsx";
-import {
-  escapeLike,
-  mayWritePrepayment as serverMayWrite,
-} from "../lambdas/neotms/nodejs/neotms/prepayments/NeotmsPrepayment";
+import { mayWritePrepayment as serverMayWrite } from "../lambdas/neotms/nodejs/neotms/prepayments/NeotmsPrepayment";
+import { escapeLike } from "../lambdas/neotms/nodejs/neotms/prepayments/NeotmsPrepayment.dbops";
 
 const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
 
@@ -167,7 +165,7 @@ describe("선결제 결제 방식 (db/019, 2026-12-01)", () => {
     expect(table).toContain("(pay_method IS NULL)");
   });
   test("server reads and writes the three columns; schema accepts only the three methods", () => {
-    const m = read("lambdas/neotms/nodejs/neotms/prepayments/NeotmsPrepayment.ts");
+    const m = read("lambdas/neotms/nodejs/neotms/prepayments/NeotmsPrepayment.dbops.ts");
     expect(m).toContain('["payMethod", "pay_method", "text"]');
     expect(m).toContain('["taxInvoiceDay", "tax_invoice_day", "date"]');
     expect(m).toContain('["cashReceiptDay", "cash_receipt_day", "date"]');

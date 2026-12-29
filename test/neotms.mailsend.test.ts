@@ -38,6 +38,9 @@ import {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const lambda = (...segments: string[]) =>
   readFileSync(path.join(here, "..", "lambdas", "neotms", "nodejs", ...segments), "utf8");
+/** The shared layer, now inside the typecheck gate. S3Utils and the KMS envelope live here. */
+const shared = (...segments: string[]) =>
+  readFileSync(path.join(here, "..", "lambdas", "common", "layers", "nodejs", ...segments), "utf8");
 const infra = (file: string) =>
   readFileSync(path.join(here, "..", "infra", "constructs", file), "utf8");
 const code = (text: string) =>
@@ -279,10 +282,15 @@ describe("streaming an attachment to Hiworks", () => {
 
   test("the S3 helper streams", () => {
     /*
-     * The preliminary version imported `getS3ObjectAsFile` from `lambdas/common`, which does two
-     * bad things at once: that tree is LPX base code EXCLUDED from tsconfig.app.json, so the import
-     * drags an unchecked file into the typecheck, and the next refresh from LPX would silently
-     * replace what NEOTMS depends on. It also buffered - `transformToByteArray()`.
+     * The preliminary version imported `getS3ObjectAsFile`, which buffers the whole object with
+     * `transformToByteArray()` - a 400MB attachment resident twice over once FormData serialises it.
+     * The mail path streams instead.
+     *
+     * This test used to ALSO forbid importing from `common/layers` at all, because that tree was
+     * LPX base code excluded from tsconfig.app.json, so an import both dragged an unchecked file
+     * into the typecheck and could be replaced by the next refresh from LPX. That is no longer the
+     * arrangement: the shared layer is inside the typecheck gate and S3Utils is its NEOTMS-owned
+     * tenant, so the import is now the intended one and only the buffering rule survives.
      */
     const manager = lambda("neotms", "purchase-orders", "NeotmsPoRequestMailManager.ts");
     expect(manager).not.toContain("getS3ObjectAsFile");
@@ -418,7 +426,8 @@ describe("the worker's contract", () => {
      * the request until a timeout.
      */
     const worker = lambda("neotms", "mailsend", "NeotmsMailSendWorker.ts");
-    expect(worker).toContain("object.size !== attachment.size");
+    /* `object.data.*` since S3Utils answers S3Response<T>. */
+    expect(worker).toContain("object.data.size !== attachment.size");
     expect(worker).toContain("refusing to send a truncated attachment");
   });
 });

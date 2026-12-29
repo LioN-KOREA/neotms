@@ -1,7 +1,7 @@
 // 카드결제 정산 첨부 (팀장님 2026-12-07, db/030) · 인계 메일 서명.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ownFiles } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsProjectBilling";
+import { ownFiles } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsProjectBilling.dbops";
 import { isProjectBillingKey } from "../lambdas/neotms/nodejs/neotms/projects/NeotmsBillingFiles";
 
 const root = join(__dirname, "..");

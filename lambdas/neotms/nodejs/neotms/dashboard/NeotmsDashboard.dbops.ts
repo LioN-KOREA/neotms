@@ -42,14 +42,7 @@
 // duplicate or drop a project. It is the same shape `ProjectTotalsOps` uses for a single
 // project, widened from one id to a set.
 
-import {
-  param,
-  readId,
-  readMoney,
-  readText,
-  type SqlOps,
-  type SqlParameter,
-} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { type SqlOps, type SqlParameter, param, readId, readMoney, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { JOB_KRW, JOB_KRW_JOIN, PO_KRW, PO_KRW_JOIN } from "../NeotmsMoney.js";
 import { scopeClause } from "../NeotmsQuery.js";

@@ -136,19 +136,29 @@ export async function resolveDocumentAttachments(
     }
 
     const head = await headS3Object(NeotmsEnv.NEOTMS_ATTACHMENT_BUCKET_NAME, record.objectKey);
-    if (!head) {
-      /* The row exists and the object does not: an upload that never finished, or one already sent. */
-      return {
-        error: `${record.fileName} 의 업로드가 끝나지 않았거나 이미 사용되었습니다. 다시 올려 주세요.`,
-      };
+    if (!head.success) {
+      /*
+       * A missing object and an unreachable bucket used to be the same `null` here, and got the same
+       * sentence. They are different things to be told: 404 means the row exists and the object does
+       * not, which the person fixes by uploading again, while anything else means the upload they
+       * already did may be perfectly fine and the fault is ours. Telling them to re-upload in that
+       * case is advice that cannot work.
+       */
+      if (head.status === 404) {
+        return {
+          error: `${record.fileName} 의 업로드가 끝나지 않았거나 이미 사용되었습니다. 다시 올려 주세요.`,
+        };
+      }
+      console.error(`[neotms] approval document head failed : S3 ${String(head.status)} ${head.message}`);
+      return { error: `${record.fileName} 을(를) 저장소에서 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.` };
     }
-    if (head.size === 0) {
+    if (head.data.size === 0) {
       return { error: `${record.fileName} 은(는) 빈 파일입니다. 다시 올려 주세요.` };
     }
-    if (head.size > MAX_DOCUMENT_UPLOAD_BYTES) {
+    if (head.data.size > MAX_DOCUMENT_UPLOAD_BYTES) {
       return {
         error:
-          `${record.fileName} 은(는) ${String(Math.round(head.size / 1024 / 1024))}MB 로, 품의 첨부파일 ` +
+          `${record.fileName} 은(는) ${String(Math.round(head.data.size / 1024 / 1024))}MB 로, 품의 첨부파일 ` +
           `한 개의 상한인 ${String(Math.round(MAX_DOCUMENT_UPLOAD_BYTES / 1024 / 1024))}MB 를 넘습니다.`,
       };
     }
@@ -157,8 +167,8 @@ export async function resolveDocumentAttachments(
       objectKey: record.objectKey,
       /* The name the uploader gave it, not the sanitised key - that is what the approver sees. */
       fileName: record.fileName,
-      contentType: record.contentType || head.contentType,
-      size: head.size,
+      contentType: record.contentType || head.data.contentType,
+      size: head.data.size,
       token,
     });
   }
@@ -184,12 +194,16 @@ function attachmentSource(attachment: DocumentAttachment): HiworksAttachmentSour
         NeotmsEnv.NEOTMS_ATTACHMENT_BUCKET_NAME,
         attachment.objectKey,
       );
-      if (!object) throw new Error(`${attachment.fileName} 을(를) 저장소에서 찾을 수 없습니다.`);
-      if (object.size !== attachment.size) {
-        object.body.destroy();
+      if (!object.success) {
+        throw new Error(
+          `${attachment.fileName} 을(를) 저장소에서 찾을 수 없습니다. (S3 ${String(object.status)})`,
+        );
+      }
+      if (object.data.size !== attachment.size) {
+        object.data.body.destroy();
         throw new Error(`${attachment.fileName} 의 크기가 달라졌습니다. 다시 올려 주세요.`);
       }
-      return object.body;
+      return object.data.body;
     },
   };
 }

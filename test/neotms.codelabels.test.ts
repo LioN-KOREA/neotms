@@ -246,7 +246,7 @@ describe("코드값을 그대로 찍는 모양이 돌아오지 않는가", () =>
      */
     for (const file of [
       ["lambdas", "neotms", "nodejs", "neotms", "handover", "NeotmsHandover.dbops.ts"],
-      ["lambdas", "neotms", "nodejs", "neotms", "handover", "NeotmsJobHandover.ts"],
+      ["lambdas", "neotms", "nodejs", "neotms", "handover", "NeotmsJobHandover.dbops.ts"],
     ]) {
       const src = read(...file);
       expect(src).toContain("LEFT JOIN sys_code sc_s ON sc_s.code = jdl.job_slang");

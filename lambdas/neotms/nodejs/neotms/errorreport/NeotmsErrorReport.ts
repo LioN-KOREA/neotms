@@ -12,15 +12,26 @@
 // 행동 기록·오류 글은 화면이 모아 보낸다 (frontend shared/errorReport/actionLog.ts) — 서버는 크기만 자른다.
 
 import { randomBytes } from "node:crypto";
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import {
+  generateS3PresignedGetURL,
+  generateS3PresignedUploadURL,
+} from "../../../../common/layers/nodejs/utils/S3Utils.js";
 import * as v from "valibot";
-import { param, pgExecute, pgQuery, readBool, readId, readText, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { pgExecute, pgQuery, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
-import { NEOTMS_PERMISSION_ERROR_REPORT_READ, NEOTMS_USER_ATTRIBUTE_SUPERUSER } from "../../auth/NeotmsAuthorities.js";
+import { NEOTMS_PERMISSION_ERROR_REPORT_READ } from "../../auth/NeotmsAuthorities.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
 import { NeotmsEnv } from "../../env/NeotmsEnv.js";
+import {
+  AdminStaffOps,
+  toRow,
+  ErrorReportGetOps,
+  ErrorReportInsertOps,
+  ErrorReportListOps,
+  ErrorReportNoticeOps,
+  ErrorReportPatchOps,
+} from "./NeotmsErrorReport.dbops.js";
 
 const MAX_SHOT_BYTES = 8 * 1024 * 1024;
 const MAX_LOG = 30;
@@ -77,9 +88,6 @@ export interface ErrorReportDetail extends ErrorReportRow {
   shotUrl: string | null;
 }
 
-let s3Client: S3Client | null = null;
-const s3 = (): S3Client => (s3Client ??= new S3Client({}));
-const iso = (x: unknown): string | null => (x === null || x === undefined ? null : x instanceof Date ? x.toISOString() : String(x));
 const json = <T>(x: unknown, fallback: T): T => {
   if (x === null || x === undefined) return fallback;
   if (typeof x === "string") {
@@ -96,34 +104,6 @@ const json = <T>(x: unknown, fallback: T): T => {
 export const mayReadErrorReports = (caller: Pick<NeotmsCaller, "isSuperuser" | "permissions">): boolean =>
   caller.isSuperuser || caller.permissions.has(NEOTMS_PERMISSION_ERROR_REPORT_READ);
 
-const toRow = (r: SqlRow): ErrorReportRow => ({
-  id: readId(r, "id") ?? "",
-  createdAt: iso(r["created_at"]),
-  staffName: readText(r, "staff_name"),
-  locationPath: readText(r, "location_path"),
-  locationLabel: readText(r, "location_label"),
-  message: readText(r, "message") ?? "",
-  hasShot: !!readText(r, "shot_key"),
-  done: readBool(r, "done") ?? false,
-  doneAt: iso(r["done_at"]),
-  doneBy: readText(r, "done_by"),
-  doneNote: readText(r, "done_note"),
-});
-
-const COLS = `id, created_at, staff_name, location_path, location_label, message, shot_key, done, done_at, done_by, done_note`;
-
-/** 알림 받을 시스템관리자 — 시스템관리자 역할, 오류보고 권한이 있는 역할, 또는 시스템관리자 속성. 보낸 사람은 뺀다. */
-const AdminStaffOps = (exceptStaffId: string): SqlOps<string[]> => ({
-  sql: `
-    SELECT s.id FROM staff s
-     WHERE s.deleted = false AND s.active IS DISTINCT FROM false AND s.id <> :except
-       AND (EXISTS (SELECT 1 FROM sys_role r WHERE r.id = s.role_id AND r.role_code = 'NEOTMS_SYSADMIN')
-            OR EXISTS (SELECT 1 FROM sys_role_permission p WHERE p.role_id = s.role_id AND p.permission = :perm)
-            OR EXISTS (SELECT 1 FROM staff_attribute a WHERE a.staff_id = s.id AND a.attribute = :superuser))`,
-  parameters: [param("except", exceptStaffId, "id"), param("perm", NEOTMS_PERMISSION_ERROR_REPORT_READ), param("superuser", NEOTMS_USER_ATTRIBUTE_SUPERUSER)],
-  mapper: (rows) => rows.map((r) => readId(r, "id") ?? "").filter(Boolean),
-});
-
 /** [전송] — 저장하고, 캡처가 있으면 올릴 주소를 준다. */
 export async function createErrorReport(
   caller: NeotmsCaller,
@@ -137,30 +117,25 @@ export async function createErrorReport(
     if (bucket) {
       const month = new Date().toISOString().slice(0, 7);
       shotKey = `error-report/${month}/${randomBytes(18).toString("base64url")}.${input.shot.contentType === "image/png" ? "png" : "jpg"}`;
-      uploadUrl = await getSignedUrl(s3(), new PutObjectCommand({ Bucket: bucket, Key: shotKey, ContentType: input.shot.contentType }), { expiresIn: 15 * 60 });
+      const signed = await generateS3PresignedUploadURL(shotKey, input.shot.contentType, bucket, 15 * 60);
+      /*
+       * A failed presign leaves uploadUrl null and the report is still filed, the same as when no
+       * bucket is configured at all. Deliberate: this endpoint exists because something already
+       * went wrong for the person, and refusing their report over its screenshot would lose the
+       * report as well as the picture.
+       */
+      if (signed.success) {
+        uploadUrl = signed.data;
+      } else {
+        shotKey = null;
+        console.error(`[neotms] error report shot upload presign failed : S3 ${String(signed.status)} ${signed.message}`);
+      }
     }
   }
   const who = caller.name || caller.mgrId;
   return runDb("create error report", async () => {
     const id = (
-      await pgQuery({
-        sql: `
-          INSERT INTO error_report (staff_id, staff_name, location_path, location_label, message, actions, errors, env, shot_key)
-          VALUES (:staff_id, :staff_name, :path, :label, :message, :actions::jsonb, :errors::jsonb, :env::jsonb, :shot_key)
-          RETURNING id`,
-        parameters: [
-          param("staff_id", caller.staffId, "id"),
-          param("staff_name", who),
-          param("path", input.locationPath ?? null),
-          param("label", input.locationLabel ?? null),
-          param("message", input.message),
-          param("actions", input.actions, "json"),
-          param("errors", input.errors, "json"),
-          param("env", input.env, "json"),
-          param("shot_key", shotKey),
-        ],
-        mapper: (rows) => (rows[0] ? readId(rows[0], "id") : null),
-      })
+      await pgQuery(ErrorReportInsertOps(caller.staffId, who, input, shotKey))
     ).data;
     if (!id) return { status: 500, body: "오류 보고를 저장하지 못했습니다." };
     // 시스템관리자에게 앱 알림 (팀장님 2026-12-15). 알림이 실패해도 보고는 남는다.
@@ -169,11 +144,7 @@ export async function createErrorReport(
       const where = input.locationLabel || input.locationPath || "";
       const text = `${where ? `[${where}] ` : ""}${input.message}`.slice(0, 500);
       for (const staffId of admins) {
-        await pgExecute({
-          sql: `INSERT INTO staff_notice (staff_id, kind, message, from_name) VALUES (:staff_id, 'error_report', :message, :from_name)`,
-          parameters: [param("staff_id", staffId, "id"), param("message", text), param("from_name", who)],
-          mapper: () => null,
-        });
+        await pgExecute(ErrorReportNoticeOps(staffId, text, who));
       }
     } catch (err) {
       console.warn("error report notice failed", err);
@@ -190,13 +161,7 @@ export async function listErrorReports(
   const state = query["state"] === "done" ? "done" : query["state"] === "all" ? "all" : "open";
   return runDb("list error reports", async () => {
     const rows = (
-      await pgQuery({
-        sql: `SELECT ${COLS} FROM error_report
-               WHERE deleted = false AND (:state = 'all' OR (:state = 'open' AND done = false) OR (:state = 'done' AND done = true))
-               ORDER BY id DESC LIMIT 1000`,
-        parameters: [param("state", state)],
-        mapper: (rs) => rs.map(toRow),
-      })
+      await pgQuery(ErrorReportListOps(state))
     ).data;
     return ok({ items: rows });
   });
@@ -207,16 +172,24 @@ export async function getErrorReport(caller: NeotmsCaller, id: string): Promise<
   if (!/^\d{1,18}$/.test(id)) return badRequest("오류 보고를 알아볼 수 없습니다.");
   return runDb("get error report", async () => {
     const r = (
-      await pgQuery({
-        sql: `SELECT ${COLS}, actions, errors, env FROM error_report WHERE id = :id AND deleted = false`,
-        parameters: [param("id", id, "id")],
-        mapper: (rows) => rows[0] ?? null,
-      })
+      await pgQuery(ErrorReportGetOps(id))
     ).data;
     if (!r) return notFound("error report");
     const key = readText(r, "shot_key");
     const bucket = NeotmsEnv.NEOTMS_ATTACHMENT_BUCKET_NAME;
-    const shotUrl = key && bucket ? await getSignedUrl(s3(), new GetObjectCommand({ Bucket: bucket, Key: key }), { expiresIn: 5 * 60 }) : null;
+    /*
+     * `inline` is load-bearing. This URL goes into an <img> on the report screen, and
+     * generateS3PresignedGetURL defaults to `attachment` - which would turn the screenshot into a
+     * download prompt. The old call set no ResponseContentDisposition at all and let the image/png
+     * content type decide, so inline is what it did, spelled out.
+     */
+    const shot = key && bucket
+      ? await generateS3PresignedGetURL(key, bucket, { disposition: "inline", expiresInSec: 5 * 60 })
+      : null;
+    if (shot && !shot.success) {
+      console.error(`[neotms] error report shot url failed : S3 ${String(shot.status)} ${shot.message}`);
+    }
+    const shotUrl = shot?.success ? shot.data : null;
     return ok({
       ...toRow(r),
       actions: json<unknown[]>(r["actions"], []),
@@ -232,25 +205,9 @@ export async function patchErrorReport(caller: NeotmsCaller, id: string, input: 
   if (!/^\d{1,18}$/.test(id)) return badRequest("오류 보고를 알아볼 수 없습니다.");
   return runDb("patch error report", async () => {
     const n = (
-      await pgQuery({
-        sql: `UPDATE error_report
-                 SET done = :done,
-                     done_at = CASE WHEN :done THEN now() ELSE NULL END,
-                     done_by = CASE WHEN :done THEN :by ELSE NULL END,
-                     done_note = :note
-               WHERE id = :id AND deleted = false
-               RETURNING id`,
-        parameters: [param("id", id, "id"), param("done", input.done, "bool"), param("by", caller.name || caller.mgrId), param("note", input.note || null)],
-        mapper: (rows) => rows.length,
-      })
+      await pgQuery(ErrorReportPatchOps(id, input, caller.name || caller.mgrId))
     ).data;
     return n > 0 ? ok({ id }) : notFound("error report");
   });
 }
 
-/** 메뉴 배지 — 처리 안 한 보고 수 (볼 수 있는 사람만, 아니면 null). */
-export const OpenErrorReportCountOps: SqlOps<number> = {
-  sql: `SELECT count(*) AS n FROM error_report WHERE deleted = false AND done = false`,
-  parameters: [],
-  mapper: (rows) => Number(rows[0]?.["n"] ?? 0),
-};

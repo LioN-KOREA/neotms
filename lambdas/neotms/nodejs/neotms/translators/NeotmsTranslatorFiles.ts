@@ -26,22 +26,13 @@
 //      the only copy of a signed document, and S3 versioning is only enabled on the retained
 //      (production) bucket.
 
-import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
-import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-
 import { dynamoDBGet } from "../../../../common/layers/nodejs/utils/DynamoDBUtils.js";
 import { NeotmsEnv } from "../../env/NeotmsEnv.js";
+import { pgExecute, pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import {
-  param,
-  pgExecute,
-  pgQuery,
-  readId,
-  readInt,
-  readText,
-  type SqlOps,
-  type SqlRow,
-} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
-import { headS3Object } from "../../../../common/layers/nodejs/utils/S3Utils.js";
+  generateS3PresignedGetURL,
+  headS3Object,
+} from "../../../../common/layers/nodejs/utils/S3Utils.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { AttachmentGetOps } from "../attachments/NeotmsAttachment.dbops.js";
@@ -49,119 +40,20 @@ import {
   MAX_TRANSLATOR_FILES,
   MAX_TRANSLATOR_FILE_BYTES,
 } from "../attachments/NeotmsAttachmentManager.js";
-import { badRequest, notFound, ok, runDb } from "../NeotmsResult.js";
+import { badRequest, notFound, ok, runDb, s3Failure } from "../NeotmsResult.js";
+import {
+  TranslatorFileDeleteOps,
+  TranslatorFileInsertOps,
+  TranslatorFileKeyOps,
+  TranslatorFileListOps,
+  type ResolvedFile,
+  type TranslatorFileRow,
+} from "./NeotmsTranslatorFiles.dbops.js";
 
-let client: S3Client | null = null;
-const s3 = (): S3Client => (client ??= new S3Client({}));
-
-/** Test seam, matching `_resetS3Client` in the attachment manager. */
-export function _resetTranslatorFileS3Client(): void {
-  client = null;
-}
+export type { ResolvedFile, TranslatorFileRow };
 
 /** How long a download link lives. Short: it is followed immediately by the click that made it. */
 const DOWNLOAD_URL_TTL_SECONDS = 5 * 60;
-
-export type TranslatorFileRow = {
-  id: string;
-  seq: number;
-  fileName: string;
-  contentType: string | null;
-  byteSize: number | null;
-  uploadedAt: string | null;
-};
-
-const toFileRow = (r: SqlRow): TranslatorFileRow => ({
-  id: readId(r, "id") ?? "",
-  seq: readInt(r, "seq") ?? 0,
-  fileName: readText(r, "file_name") ?? "",
-  contentType: readText(r, "content_type"),
-  byteSize: readInt(r, "byte_size"),
-  uploadedAt: readText(r, "uploaded_at"),
-});
-
-const FILE_COLUMNS = `id, seq, file_name, content_type, byte_size, uploaded_at`;
-
-const TranslatorFileListOps = (translatorId: string): SqlOps<TranslatorFileRow[]> => ({
-  sql: `
-    SELECT ${FILE_COLUMNS}
-      FROM translator_file
-     WHERE translator_id = :translator_id
-     ORDER BY seq
-  `,
-  parameters: [param("translator_id", translatorId, "id")],
-  mapper: (rows) => rows.map(toFileRow),
-});
-
-/** The S3 key, which never leaves the server except as a presigned URL. */
-const TranslatorFileKeyOps = (
-  translatorId: string,
-  fileId: string,
-): SqlOps<{ key: string; fileName: string } | null> => ({
-  sql: `
-    SELECT s3_key, file_name
-      FROM translator_file
-     WHERE id = :id AND translator_id = :translator_id
-  `,
-  parameters: [param("id", fileId, "id"), param("translator_id", translatorId, "id")],
-  mapper: (rows) => {
-    const r = rows[0];
-    if (!r) return null;
-    return { key: readText(r, "s3_key") ?? "", fileName: readText(r, "file_name") ?? "" };
-  },
-});
-
-const TranslatorFileDeleteOps = (translatorId: string, fileId: string): SqlOps<string | null> => ({
-  sql: `
-    DELETE FROM translator_file
-     WHERE id = :id AND translator_id = :translator_id
-     RETURNING id
-  `,
-  parameters: [param("id", fileId, "id"), param("translator_id", translatorId, "id")],
-  mapper: (rows) => (rows[0] ? (readId(rows[0], "id") ?? null) : null),
-});
-
-/**
- * Insert the resolved files, numbering them after whatever is already there.
- *
- * `seq` is `UNIQUE (translator_id, seq)`, so the numbers cannot simply start at one on every save.
- * They continue from the current maximum, which is also what makes the display order stable: a file
- * added today sorts after one added last year regardless of name.
- *
- * One statement for the whole batch rather than one per file. Not for speed -- it is at most ten
- * rows -- but because a partial failure halfway through a loop would leave some files bound and
- * some not, with nothing to tell the person which.
- */
-const TranslatorFileInsertOps = (
-  translatorId: string,
-  files: readonly ResolvedFile[],
-): SqlOps<number> => ({
-  sql: `
-    INSERT INTO translator_file (translator_id, seq, s3_key, file_name, content_type, byte_size)
-    SELECT :translator_id,
-           COALESCE((SELECT max(seq) FROM translator_file WHERE translator_id = :translator_id), 0)
-             + f.ord,
-           f.key, f.name, f.ctype, f.size
-      FROM unnest(:keys::text[], :names::text[], :ctypes::text[], :sizes::bigint[])
-           WITH ORDINALITY AS f(key, name, ctype, size, ord)
-    RETURNING id
-  `,
-  parameters: [
-    param("translator_id", translatorId, "id"),
-    param("keys", files.map((f) => f.objectKey), "textArray"),
-    param("names", files.map((f) => f.fileName), "textArray"),
-    param("ctypes", files.map((f) => f.contentType), "textArray"),
-    param("sizes", files.map((f) => String(f.byteSize)), "textArray"),
-  ],
-  mapper: (rows) => rows.length,
-});
-
-export type ResolvedFile = {
-  objectKey: string;
-  fileName: string;
-  contentType: string;
-  byteSize: number;
-};
 
 /** Everything that can be wrong with a token, in the order it is worth checking. */
 async function resolveToken(token: string): Promise<ResolvedFile | { error: string }> {
@@ -185,16 +77,21 @@ async function resolveToken(token: string): Promise<ResolvedFile | { error: stri
    * was a claim made before the upload; this is the object that actually exists.
    */
   const head = await headS3Object(bucket, record.objectKey);
-  if (!head) {
-    return { error: `${record.fileName} 의 업로드가 끝나지 않았습니다. 다시 올려 주세요.` };
+  if (!head.success) {
+    /* 404 는 올리다 만 파일, 그 밖은 저장소 쪽 문제 — 다시 올리라는 안내가 통하지 않는 경우다. */
+    if (head.status === 404) {
+      return { error: `${record.fileName} 의 업로드가 끝나지 않았습니다. 다시 올려 주세요.` };
+    }
+    console.error(`[neotms] translator file head failed : S3 ${String(head.status)} ${head.message}`);
+    return { error: `${record.fileName} 을(를) 저장소에서 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.` };
   }
-  if (head.size === 0) {
+  if (head.data.size === 0) {
     return { error: `${record.fileName} 은(는) 빈 파일입니다. 다시 올려 주세요.` };
   }
-  if (head.size > MAX_TRANSLATOR_FILE_BYTES) {
+  if (head.data.size > MAX_TRANSLATOR_FILE_BYTES) {
     return {
       error:
-        `${record.fileName} 은(는) ${String(Math.round(head.size / 1024 / 1024))}MB 로, 파일 한 개의 ` +
+        `${record.fileName} 은(는) ${String(Math.round(head.data.size / 1024 / 1024))}MB 로, 파일 한 개의 ` +
         `상한인 ${String(Math.round(MAX_TRANSLATOR_FILE_BYTES / 1024 / 1024))}MB 를 넘습니다.`,
     };
   }
@@ -203,8 +100,8 @@ async function resolveToken(token: string): Promise<ResolvedFile | { error: stri
     objectKey: record.objectKey,
     /* The name the uploader gave it, not the sanitised key - that is what the list shows. */
     fileName: record.fileName,
-    contentType: record.contentType || head.contentType,
-    byteSize: head.size,
+    contentType: record.contentType || head.data.contentType,
+    byteSize: head.data.size,
   };
 }
 
@@ -277,20 +174,20 @@ export async function downloadTranslatorFile(
   return runDb("download translator file", async () => {
     const found = (await pgQuery(TranslatorFileKeyOps(translatorId, fileId))).data;
     if (!found?.key) return notFound("translator file");
-    const location = await getSignedUrl(
-      s3(),
-      new GetObjectCommand({
-        Bucket: bucket,
-        Key: found.key,
-        /*
-         * So the browser saves it under the name the uploader chose rather than the sanitised key.
-         * Quoted because a real filename contains spaces.
-         */
-        ResponseContentDisposition: `attachment; filename="${found.fileName.replace(/"/g, "")}"`,
-      }),
-      { expiresIn: DOWNLOAD_URL_TTL_SECONDS },
-    );
-    return ok({ location });
+    /*
+     * So the browser saves it under the name the uploader chose rather than the sanitised key.
+     *
+     * The helper emits RFC 5987 (`filename*=UTF-8''...`) where this used to emit a quoted
+     * `filename="..."`. That is an upgrade and not just a move: the quoted form has no way to carry
+     * a Hangul filename, so 이력서.pdf arrived mangled or stripped depending on the browser.
+     */
+    const signed = await generateS3PresignedGetURL(found.key, bucket, {
+      fileName: found.fileName,
+      disposition: "attachment",
+      expiresInSec: DOWNLOAD_URL_TTL_SECONDS,
+    });
+    if (!signed.success) return s3Failure("download translator file", signed);
+    return ok({ location: signed.data });
   });
 }
 

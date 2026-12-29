@@ -10,15 +10,7 @@
 // several times per PO. That is what `ix_tran_name_pgrn` is for, and it is the reason the search
 // column list here is the longest in the codebase.
 
-import {
-  param,
-  readBool,
-  readId,
-  readText,
-  type SortTarget,
-  type SqlOps,
-  type SqlRow,
-} from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { type SortTarget, type SqlOps, type SqlRow, param, readBool, readId, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import { TRANSLATOR_CODE, codeExpression } from "../NeotmsCodes.js";
 import {
   EMPTY_CLAUSE,

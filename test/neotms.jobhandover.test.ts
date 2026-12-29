@@ -192,7 +192,9 @@ describe("project detail — 인계 여부, numbers, and the 대기 -> 진행 mo
 
   it("handing over moves 대기 jobs to 진행, nothing else", () => {
     const code = read("lambdas/neotms/nodejs/neotms/handover/NeotmsJobHandover.ts");
-    expect(code).toContain("WHERE id = ANY(:job_ids) AND job_state = :waiting AND deleted = false");
+    expect(read("lambdas/neotms/nodejs/neotms/handover/NeotmsJobHandover.dbops.ts")).toContain(
+      "WHERE id = ANY(:job_ids) AND job_state = :waiting AND deleted = false",
+    );
     expect(code).toContain("if (handed.length > 0) await pgExecute(StartWaitingJobsOps(handed));");
     const view = read("frontend/src/features/projects/ProjectDetailView.tsx");
     expect(view).not.toContain("ProjectHandoverStatus");
@@ -313,7 +315,7 @@ describe("job groups", () => {
   });
 
   it("a given group must already be in the project; a form shares one code across its jobs", () => {
-    const ops = read("lambdas/neotms/nodejs/neotms/jobs/NeotmsJobGroup.ts");
+    const ops = read("lambdas/neotms/nodejs/neotms/jobs/NeotmsJobGroup.dbops.ts");
     expect(ops).toContain("o.project_id = j.project_id AND o.id <> j.id");
     const form = read("frontend/src/features/jobs/JobFormModal.tsx");
     expect(form).toContain("if (!shared && created.jobGroup) {");
