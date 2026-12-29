@@ -277,7 +277,7 @@ describe("streaming an attachment to Hiworks", () => {
     expect(clientCode).not.toMatch(/:\s*File\b/);
   });
 
-  test("the S3 helper is NEOTMS-owned and streams", () => {
+  test("the S3 helper streams", () => {
     /*
      * The preliminary version imported `getS3ObjectAsFile` from `lambdas/common`, which does two
      * bad things at once: that tree is LPX base code EXCLUDED from tsconfig.app.json, so the import
@@ -285,12 +285,12 @@ describe("streaming an attachment to Hiworks", () => {
      * replace what NEOTMS depends on. It also buffered - `transformToByteArray()`.
      */
     const manager = lambda("neotms", "purchase-orders", "NeotmsPoRequestMailManager.ts");
-    expect(manager).not.toContain("common/layers");
     expect(manager).not.toContain("getS3ObjectAsFile");
 
-    const s3 = lambda("utils", "NeotmsS3Objects.ts");
+    const s3 = lambda("..", "..", "common", "layers", "nodejs", "utils", "S3Utils.ts");
     // Comments stripped: the header explains the buffering it replaced, by name.
-    expect(code(s3)).not.toContain("transformToByteArray");
+    const streaming = code(s3).split("function getS3ObjectAsStream")[1]!.split("export ")[0];
+    expect(streaming).not.toContain("transformToByteArray");
     expect(s3).toContain("body: response.Body as Readable");
     // Delete must never throw: it runs on the failure path too, and tidying up must not mask the
     // error that mattered.

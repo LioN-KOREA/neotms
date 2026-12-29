@@ -188,7 +188,7 @@ describe("the Hiworks credential vault", () => {
     expect(manager).toMatch(/staffId,?\s*\}/);
     // Both directions use the same context - a seal the application cannot open is not a feature.
     expect(manager).toContain("encryptionContextFor(caller.staffId)");
-    const envelope = code(lambda("utils", "KmsEnvelopeUtils.ts"));
+    const envelope = code(lambda("..", "..", "common", "layers", "nodejs", "utils", "KmsEnvelopeUtils.ts"));
     expect(envelope).toContain("EncryptionContext: { ...context }");
   });
 
@@ -226,7 +226,7 @@ describe("the Hiworks credential vault", () => {
      * rule satisfiable: a repeat would need a fresh random nonce AND a fresh random key to collide
      * at once.
      */
-    const envelope = code(lambda("utils", "KmsEnvelopeUtils.ts"));
+    const envelope = code(lambda("..", "..", "common", "layers", "nodejs", "utils", "KmsEnvelopeUtils.ts"));
     expect(envelope).toContain("GenerateDataKeyCommand");
     expect(envelope).toContain("randomBytes(GCM_IV_BYTES)");
     // The plaintext key is cleared after use. Best effort, and the module says so.
@@ -528,7 +528,7 @@ describe("the Hiworks credential vault", () => {
      * It also pins the two properties the code depends on: a tampered ciphertext THROWS rather than
      * decrypting to rubbish, and so does a wrong key. Both are the reason GCM was chosen over CBC.
      */
-    const envelope = lambda("utils", "KmsEnvelopeUtils.ts");
+    const envelope = lambda("..", "..", "common", "layers", "nodejs", "utils", "KmsEnvelopeUtils.ts");
     expect(envelope).toContain("const GCM_IV_BYTES = 12");
     expect(envelope).toContain("const GCM_TAG_BYTES = 16");
     expect(envelope).toContain('const GCM_ALGORITHM = "aes-256-gcm"');

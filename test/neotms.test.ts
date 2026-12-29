@@ -6419,7 +6419,8 @@ describe("the handover mail", () => {
       path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "tsconfig.app.json"),
       "utf8",
     );
-    expect(appConfig).toContain('"lambdas/common"');
+    // 2026-12-27: the shared folder is typechecked too, so it must not be excluded again.
+    expect(appConfig).not.toContain('"lambdas/common"');
     expect(() => lambdaSource("hiworks/HiworksClient.ts")).not.toThrow();
     expect(tsCode("handover/NeotmsHandoverManager.ts")).toContain('from "../hiworks/HiworksClient.js"');
   });
