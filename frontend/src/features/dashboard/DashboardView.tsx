@@ -12,6 +12,7 @@ import {
   type DashboardAcceptanceRow,
 } from '@/apis/neotms.types'
 import { AcceptanceChip } from '@/shared/ui/StatusChip'
+import { BulkCompleteProjectsButton } from '@/features/projects/BulkCompleteProjectsModal'
 import { ProjectAcceptanceModal } from '@/features/projects/ProjectAcceptanceModal'
 import { ProjectPmModal } from '@/features/projects/ProjectPmModal'
 import { ErrorNotice, InfoNotice, SuccessNotice, TableState } from '@/shared/ui/Feedback'
@@ -155,6 +156,20 @@ export function DashboardView({ role }: DashboardViewProps) {
         <div className={ui.cardHeader}>
           <span>{ROLE_TITLE[role]}</span>
           <span className={ui.hint}>{ROLE_BASIS[role]}</span>
+          {/*
+            프로젝트 일괄 완료처리 (팀장님 2026-12-29) — **PM 탭에만.**
+
+            서버는 `prj_pm_id` 로만 대상을 고른다. 영업 탭은 `prj_mgr_id` 로 세는 화면이므로,
+            거기에 이 단추를 두면 **지금 보고 있는 숫자와 다른 행**을 바꾸는 단추가 된다 —
+            영업 담당자가 누르면 자기가 PM 인 프로젝트(없거나, 이 화면에 안 보이는 것)가 바뀐다.
+            두 역할이 한 컴포넌트를 쓰는 화면이라 이 조건이 없으면 조용히 그렇게 된다.
+          */}
+          {role === 'pm' ? (
+            <>
+              <span style={{ flex: 1 }} />
+              <BulkCompleteProjectsButton onDone={() => summaryQuery.refetch().then(() => undefined)} />
+            </>
+          ) : null}
         </div>
 
         <div className={ui.cardBody}>

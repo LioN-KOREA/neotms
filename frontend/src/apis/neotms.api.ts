@@ -628,6 +628,25 @@ export const updateProject = (id: string, input: Partial<ProjectInput>) =>
     body: input,
   })
 
+/**
+ * 프로젝트 일괄 완료처리 (팀장님 2026-12-29) — 기준 날짜 이전의 '진행' 프로젝트를 완료로.
+ *
+ * `basis` 는 어느 날짜를 볼지다: `'start'` = 시작일(prj_sday), `'end'` = 종료일(prj_eday).
+ * `dryRun` 이면 아무것도 바꾸지 않고 **바뀔 건수만** 센다 — 창이 확인 단추에 그 수를 적는다.
+ */
+export type BulkCompleteBasis = 'start' | 'end'
+export interface BulkCompleteResult {
+  count: number
+  basis: BulkCompleteBasis
+  before: string
+  dryRun: boolean
+}
+export const bulkCompleteProjects = (basis: BulkCompleteBasis, before: string, dryRun: boolean) =>
+  neotmsApi<BulkCompleteResult>('/api/v0/projects/bulk-complete', {
+    method: 'POST',
+    body: { basis, before, dryRun },
+  })
+
 export const deleteProject = (id: string) =>
   neotmsApi<void>(`/api/v0/projects/${encodeURIComponent(id)}`, { method: 'DELETE' })
 

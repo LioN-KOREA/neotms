@@ -26,7 +26,13 @@
 import { type SortTarget, type SqlOps, type SqlRow, param, readId, readInt, readMoney, readText, readTextArray } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { PROJECT_CODE_BY_CORP } from "../NeotmsCodes.js";
+import { KIND_OF_PROJECT } from "../imcsheet/NeotmsImcSheet.dbops.js";
 import { JOB_KRW, JOB_KRW_JOIN, PO_KRW, PO_KRW_JOIN } from "../NeotmsMoney.js";
+import {
+  PROJECT_STATE_ACTIVE,
+  PROJECT_STATE_DONE,
+  PROJECT_STATE_IMC_DONE,
+} from "../NeotmsProjectStates.js";
 import {
   cursorClause,
   fieldSearchClauseFor,
@@ -926,4 +932,129 @@ export const SalesSheetAssignOps = (projectId: string, mode: "all" | "future"): 
          SELECT count(*)::int AS n FROM u`,
   parameters: [param("id", projectId, "id")],
   mapper: (rows) => Number(rows[0]?.["n"] ?? 0),
+});
+
+/* -------------------------------------------------------------------------- */
+/* 프로젝트 일괄 완료처리 (팀장님 2026-12-29)                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * Which of the project's two dates the cutoff is compared against.
+ *
+ * A union of two literals rather than a column name from the request, and that is the whole
+ * security design of this statement: the value is interpolated into the SQL, so it must be
+ * impossible for it to be anything but these two words. `BulkCompleteSchema` validates it with
+ * `v.picklist`, TypeScript narrows it here, and the two branches below are written out in full.
+ * The same shape `selfRegisterOps` uses for its function name, for the same reason.
+ */
+export type BulkCompleteBasis = "start" | "end";
+
+/**
+ * The project kinds that call this stage 완료 rather than 납품.
+ *
+ * Matched on the code NAME and never on the `PRJCAT_...` id. The ids have been renumbered once
+ * already - the relist moved L10N from PRJCAT_000010 to PRJCAT_000005, and PRJCAT_000010 now means
+ * 일반 - so an id pinned here would quietly start selecting the wrong projects after the next one.
+ * The name is the stable half.
+ *
+ * MICE is here with IMC because they share the IMC 업무 워크시트 and its 완료/종료 vocabulary;
+ * if MICE should take 납품 instead, this array is the one place to say so.
+ */
+const BULK_COMPLETE_IMC_KINDS = ["IMC", "MICE"];
+
+/**
+ * The rows one bulk-complete run would touch.
+ *
+ * Three conditions beyond the caller's own cutoff, each of which narrows what a mistake can cost:
+ *
+ *   * `prj_pm_id = :me` - the caller's own projects only, and `prj_pm_id` ALONE. Not the usual
+ *     `scopeClause`, which ORs in `prj_mgr_id`: a sales manager can legitimately READ a project
+ *     they do not deliver, and sweeping those into 납품 would let one person close another's work
+ *     from a screen that never showed it to them as theirs.
+ *   * `prj_state = '진행'` - nothing else is touched. A 견적 is not won, a 보류 is parked on
+ *     purpose, a 취소 is called off, and a project already 납품 needs no help. This is the same
+ *     principle as `keeps()` in the sheet's own 일괄 완료, and it is what makes a second run of the
+ *     same cutoff a no-op rather than a second sweep.
+ *   * the date `IS NOT NULL` - a project with no date in the chosen column is NOT swept. Null is
+ *     unknown, not "long ago", and the ETL leaves plenty of both dates empty.
+ *
+ * Strictly `<`, not `<=`: the user picks a date and is told "projects before this date", so the
+ * date they typed is outside the range. One boundary, stated the same way in the modal.
+ */
+const bulkCompleteTargets = (basis: BulkCompleteBasis): string => {
+  const dateColumn = basis === "start" ? "p.prj_sday" : "p.prj_eday";
+  return `
+    SELECT p.id,
+           CASE WHEN ${KIND_OF_PROJECT} = ANY(:imc_kinds)
+                THEN :imc_state
+                ELSE :done_state
+           END AS next_state
+      FROM project p
+     WHERE p.deleted = false
+       AND p.prj_pm_id = :me
+       AND p.prj_state = :from_state
+       AND ${dateColumn} IS NOT NULL
+       AND ${dateColumn} < :before
+  `;
+};
+
+const bulkCompleteParameters = (caller: NeotmsCaller, before: string) => [
+  param("me", caller.staffId, "id"),
+  param("before", before, "date"),
+  param("from_state", PROJECT_STATE_ACTIVE, "text"),
+  param("done_state", PROJECT_STATE_DONE, "text"),
+  param("imc_state", PROJECT_STATE_IMC_DONE, "text"),
+  param("imc_kinds", BULK_COMPLETE_IMC_KINDS, "textArray"),
+];
+
+/**
+ * How many rows the run would change, without changing them.
+ *
+ * The modal calls this first and shows the number on the confirm button. That is not decoration:
+ * this is a write across an unbounded number of rows that no screen can undo, and the only honest
+ * way to ask "are you sure" is to say how many. A count of 0 also tells the user their cutoff or
+ * their date column is not the one they meant, BEFORE they find out by seeing nothing happen.
+ */
+export const ProjectBulkCompletePreviewOps: (
+  caller: NeotmsCaller,
+  basis: BulkCompleteBasis,
+  before: string,
+) => SqlOps<number> = (caller, basis, before) => ({
+  sql: `WITH target AS (${bulkCompleteTargets(basis)}) SELECT count(*)::int AS n FROM target`,
+  parameters: bulkCompleteParameters(caller, before),
+  mapper: (rows) => readInt(rows[0] ?? {}, "n") ?? 0,
+});
+
+/**
+ * Do it, and answer how many rows actually changed.
+ *
+ * One statement, so the count returned is the count committed - a SELECT followed by an UPDATE
+ * could disagree with itself if anything moved in between, and the number this returns is what the
+ * user is told happened.
+ *
+ * `created_by` carries the actor for the same reason `ProjectUpdateOps` does: on this table it is
+ * the last-writer column, and a row whose state changed with no trace of who changed it is the one
+ * thing worse than not having the button.
+ */
+export const ProjectBulkCompleteOps: (
+  caller: NeotmsCaller,
+  basis: BulkCompleteBasis,
+  before: string,
+  ctx: WriteContext,
+) => SqlOps<number> = (caller, basis, before, ctx) => ({
+  sql: `
+    WITH target AS (${bulkCompleteTargets(basis)}),
+    u AS (
+      UPDATE project p
+         SET prj_state  = t.next_state,
+             updated_at = now(),
+             created_by = :created_by
+        FROM target t
+       WHERE p.id = t.id
+      RETURNING 1
+    )
+    SELECT count(*)::int AS n FROM u
+  `,
+  parameters: [...bulkCompleteParameters(caller, before), param("created_by", ctx.actor, "text")],
+  mapper: (rows) => readInt(rows[0] ?? {}, "n") ?? 0,
 });

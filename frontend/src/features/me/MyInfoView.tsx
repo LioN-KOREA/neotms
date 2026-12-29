@@ -5,19 +5,12 @@ import {
   useSaveHiworksCredential,
 } from '@/apis/queries/neotms.mutation'
 import { ErrorNotice, InfoNotice, SuccessNotice } from '@/shared/ui/Feedback'
+import { LPX_ACCOUNTS_URL } from '@/shared/lpxAccounts'
 import { formatDateTime } from '@/shared/utils/format'
 import ui from '@/shared/ui/ui.module.css'
 import { MailNameEngField } from './MailNameEngField'
 
-/**
- * LPX 계정관리 시스템 — 로그인 ID·비밀번호를 바꾸는 곳 (팀장님 2026-12-14).
- *
- * 이 시스템에는 비밀번호가 없다. 로그인은 LPX 계정으로 하고, 이 데이터베이스의 `staff` 행에는
- * 비밀번호 칸 자체가 없다(db/001_schemas.sql). 그래서 '비밀번호 변경' 화면을 여기에 만들 수
- * 없고, 만들어서도 안 된다 — 바꿀 값이 이쪽에 없다. 할 수 있는 정직한 일은 **바꿀 수 있는 곳을
- * 알려 주는 것** 뿐이다.
- */
-const LPX_ACCOUNTS_URL = 'https://accounts.lion-korea.it.kr'
+// 계정관리 시스템 주소는 회원가입 화면도 쓰므로 `shared/lpxAccounts` 한 곳에 있다 — 그 파일의 주석 참고.
 
 /**
  * 내 정보 — 보는 사람 자신의 설정.

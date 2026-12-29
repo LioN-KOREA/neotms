@@ -14,6 +14,7 @@ import {
   pgTransaction,
   type SqlRow,
 } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import * as v from "valibot";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { CustomerNameOps } from "../customers/NeotmsCustomer.dbops.js";
@@ -25,7 +26,7 @@ import { ExtraPmEligibleCountOps, ProjectAssigneeCheckOps } from "../staff/Neotm
 import { readListQuery, sortAlias } from "../NeotmsQuery.js";
 import { created, notFound, ok, runDb, type ListPage } from "../NeotmsResult.js";
 import type { WriteContext } from "../NeotmsWrite.js";
-import type { ProjectAcceptance, ProjectCreate, ProjectUpdate } from "../neotms.schemas.js";
+import { DateSchema, type ProjectAcceptance, type ProjectCreate, type ProjectUpdate } from "../neotms.schemas.js";
 import {
   PROJECT_ACCEPTANCE_ACCEPTED,
   PROJECT_ACCEPTANCE_ASSIGNED,
@@ -45,7 +46,10 @@ import {
   ProjectSoftDeleteOps,
   ProjectTotalsOps,
   ProjectUpdateOps,
+  ProjectBulkCompleteOps,
+  ProjectBulkCompletePreviewOps,
   toProjectRow,
+  type BulkCompleteBasis,
   type ProjectAcceptanceRow,
   type ProjectFilters,
   type ProjectRow,
@@ -552,5 +556,95 @@ export async function deleteProject(
     }
     const deletedId = (await pgExecute(ProjectSoftDeleteOps(caller, id, ctx))).data;
     return deletedId ? ok({ id: deletedId }) : notFound("project");
+  });
+}
+
+/* -------------------------------------------------------------------------- */
+/* 프로젝트 일괄 완료처리 (팀장님 2026-12-29)                                   */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The cutoff, and which date it applies to.
+ *
+ * `basis` is a `picklist` and not a column name. The value reaches SQL as an interpolated
+ * identifier - see `BulkCompleteBasis` - so this validation is the thing standing between the
+ * request body and the statement, and it has to refuse everything that is not one of two words
+ * rather than sanitise what it is given.
+ *
+ * `dryRun` defaults to FALSE, matching `SettlementBulkSchema`. The default direction is debatable
+ * and this is the direction the rest of the codebase already chose; the screen never relies on it,
+ * because the modal always sends the flag explicitly.
+ */
+export const ProjectBulkCompleteSchema = v.object({
+  basis: v.picklist(["start", "end"]),
+  before: DateSchema,
+  dryRun: v.optional(v.boolean(), false),
+});
+
+export type ProjectBulkComplete = v.InferOutput<typeof ProjectBulkCompleteSchema>;
+
+export type ProjectBulkCompleteResult = {
+  /** How many projects were changed - or, for a dry run, how many WOULD be. */
+  readonly count: number;
+  /** Echoed back so the screen's message cannot describe a different run than the one that happened. */
+  readonly basis: BulkCompleteBasis;
+  readonly before: string;
+  readonly dryRun: boolean;
+};
+
+/**
+ * Close out the caller's own long-finished projects in one go.
+ *
+ * ## Why this endpoint exists at all
+ *
+ * The ETL has no column to read a project's real state from, so every migrated project arrives
+ * '진행'. On day one that is thousands of rows claiming to be live work, which makes every
+ * overdue tile, every dashboard counter and every PM's own list useless at exactly the moment
+ * people are trying to trust the new system. The alternative to this button is a PM opening some
+ * hundreds of projects one at a time, which means it does not happen.
+ *
+ * ## Why it is a permission and a scope, not one or the other
+ *
+ * The route carries `PROJECT_UPDATE`, which is the right to change a project at all. The statement
+ * carries `prj_pm_id = :me`, which is whose projects these are. Both are needed and neither
+ * substitutes: the permission does not say which rows, and an unscoped sweep by somebody holding
+ * it would close projects they have never seen.
+ *
+ * Deliberately NOT the usual `scopeClause`. That ORs `prj_mgr_id`, so a sales manager would sweep
+ * every project of every PM they sell for - rows that are theirs to READ and not theirs to finish.
+ * See the ops.
+ *
+ * ## Why a dry run is part of the contract rather than a nicety
+ *
+ * This writes an unbounded number of rows and nothing in the application reverses it. The modal
+ * asks for the count first and puts it on the button, so the user confirms a number rather than an
+ * intention. A dry run takes the same path and the same WHERE clause as the write - a preview
+ * computed a different way is a preview of something else.
+ */
+export async function bulkCompleteProjects(
+  caller: NeotmsCaller,
+  input: ProjectBulkComplete,
+  ctx: WriteContext,
+): Promise<ResponseData<ProjectBulkCompleteResult | string>> {
+  return runDb("bulk complete projects", async () => {
+    const { basis, before, dryRun } = input;
+    const count = dryRun
+      ? (await pgQuery(ProjectBulkCompletePreviewOps(caller, basis, before))).data
+      : (await pgExecute(ProjectBulkCompleteOps(caller, basis, before, ctx))).data;
+
+    /*
+     * `console.warn` on the real run, for the same reason the bootstrap sign-up carries one: this
+     * is a bulk state change with no per-row audit trail beyond `created_by`, and the one question
+     * somebody will ask afterwards is "who closed all of these, and with what cutoff". The row
+     * count alone does not answer it; this line does, and nothing else in the system would.
+     */
+    if (!dryRun && count > 0) {
+      console.warn(
+        `NEOTMS BULK COMPLETE: ${caller.mgrId} (staff ${caller.staffId}) closed ${String(count)} ` +
+          `project(s) whose ${basis === "start" ? "prj_sday" : "prj_eday"} is before ${before}.`,
+      );
+    }
+
+    return ok({ count, basis, before, dryRun });
   });
 }

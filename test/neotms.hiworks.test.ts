@@ -474,7 +474,18 @@ describe("the Hiworks credential vault", () => {
      * without exception - a new tab must not be able to reach back through `window.opener`.
      */
     const view = client("features", "me", "MyInfoView.tsx");
-    expect(view).toContain("const LPX_ACCOUNTS_URL = 'https://accounts.lion-korea.it.kr'");
+    /*
+     * 주소는 `shared/lpxAccounts.ts` 로 옮겼다 (팀장님 2026-12-29) — 회원가입 화면도 같은 곳으로
+     * 보내게 되면서 쓰는 화면이 둘이 됐기 때문이다. 각자 글자로 들고 있으면 주소가 바뀌는 날
+     * 한쪽만 고쳐지고, 고쳐지지 않은 쪽은 죽은 링크가 아니라 **남의 사이트로 가는 링크**가 될 수
+     * 있다. 그래서 여기서 보는 것도 두 가지다: 상수가 한 곳에 있다는 것과, 이 화면이 그 상수를
+     * 쓴다는 것(글자로 다시 적지 않았다는 것).
+     */
+    expect(client("shared", "lpxAccounts.ts")).toContain(
+      "export const LPX_ACCOUNTS_URL = 'https://accounts.lion-korea.it.kr'",
+    );
+    expect(view).toContain("import { LPX_ACCOUNTS_URL } from '@/shared/lpxAccounts'");
+    expect(view).not.toContain("https://accounts.");
     expect(view).toContain("<strong>로그인 ID 및 비밀번호 관리</strong>");
     expect(view).toContain("계정관리 시스템 페이지로 이동");
     expect(view).toMatch(

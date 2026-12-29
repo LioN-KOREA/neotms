@@ -156,6 +156,8 @@ import {
   setProjectAcceptance,
   updateProject,
   assignSalesSheet,
+  bulkCompleteProjects,
+  ProjectBulkCompleteSchema,
 } from "./projects/NeotmsProjectManager.js";
 import {
   createPurchaseOrder,
@@ -629,6 +631,20 @@ const handleAssignSalesSheet: RRHandler = async (request) => {
   if (!id) return NOT_A_RECORD_ID;
   const parsed = parseBody(SalesSheetAssignSchema, request.body);
   return parsed.ok ? assignSalesSheet(callerOf(request), id, parsed.value.mode) : parsed.response;
+};
+
+/**
+ * 프로젝트 일괄 완료처리 (팀장님 2026-12-29).
+ *
+ * A collection route and not `/:id/...`, because the rows it changes are chosen by the statement
+ * rather than named by the caller. `writeContext` is passed for `created_by` - see the manager for
+ * why a bulk state change still needs an actor on every row it touches.
+ */
+const handleBulkCompleteProjects: RRHandler = async (request) => {
+  const parsed = parseBody(ProjectBulkCompleteSchema, request.body);
+  return parsed.ok
+    ? bulkCompleteProjects(callerOf(request), parsed.value, writeContext(request))
+    : parsed.response;
 };
 
 const handleDeleteProject: RRHandler = async (request) => {
@@ -1868,6 +1884,9 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   { path: `${PROJECTS}/:id`, method: "GET", handler: handleGetProject, permission: NEOTMS_PERMISSION_PROJECT_READ },
   { path: `${PROJECTS}/:id`, method: "PATCH", handler: handleUpdateProject, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
   { path: `${PROJECTS}/:id/sales-sheet`, method: "POST", handler: handleAssignSalesSheet, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
+  // 프로젝트 일괄 완료처리 (팀장님 2026-12-29). Before `/:id` would not matter - the method and the
+  // literal segment both differ - but it is kept next to the other collection-level project routes.
+  { path: `${PROJECTS}/bulk-complete`, method: "POST", handler: handleBulkCompleteProjects, permission: NEOTMS_PERMISSION_PROJECT_UPDATE },
   { path: `${PROJECTS}/:id`, method: "DELETE", handler: handleDeleteProject, permission: NEOTMS_PERMISSION_PROJECT_DELETE },
   // Handover mail. A static trailing segment on the project resource, like
   // `/purchase-orders/:id/approval` above - the id in the path says which project is being handed

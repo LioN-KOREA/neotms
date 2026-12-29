@@ -16,9 +16,11 @@
 //
 // THE ONE EXCEPTION is an account holding the LPX bootstrap authority (`lpx.admin.access`), which
 // is approved on submission: `staff_self_register_bootstrap()` writes the NEOTMS_SYSADMIN role and
-// a `view_scope` of 'Y', and the same response reports `active` rather than `pending`. It is not a
-// shortcut granted as a courtesy. That authority exists so an empty or locked-out NEOTMS has a way
-// in, and a way in that queues for an approval from the people who cannot sign in is not one.
+// a `view_scope` of 'Y', this file then writes the NEOTMS_USER_ATTRIBUTE_SUPERUSER row (팀장님
+// 2026-12-29 - see the long comment at the write for why it is here and what it costs), and the
+// same response reports `active` rather than `pending`. It is not a shortcut granted as a
+// courtesy. That authority exists so an empty or locked-out NEOTMS has a way in, and a way in that
+// queues for an approval from the people who cannot sign in is not one.
 //
 // Everything about that exception is decided from the TOKEN. `holdsBootstrapAuthority()` reads the
 // authority list the account system returned for a verified identity; `SelfProfileSchema` has no
@@ -48,9 +50,11 @@ import {
   resolveRegistration,
   type LpxIdentity,
 } from "../../auth/NeotmsAuthGuard.js";
+import { NEOTMS_USER_ATTRIBUTE_SUPERUSER } from "../../auth/NeotmsAuthorities.js";
+import { StaffAttributesAddOps } from "../staff/NeotmsRoleAdmin.dbops.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { NeotmsEnv } from "../../env/NeotmsEnv.js";
-import { pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { pgExecute, pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { SelfProfile } from "../neotms.schemas.js";
 import { runDb } from "../NeotmsResult.js";
 import { getProfile, type ProfileView } from "./NeotmsProfileManager.js";
@@ -160,6 +164,40 @@ export async function registerSelf(
 
     if (bootstrapAdmin) {
       /*
+       * THE SUPERUSER ATTRIBUTE, written here and nowhere else on this path (팀장님 2026-12-29).
+       *
+       * WHY IT IS NEEDED. `caller.isSuperuser` is `attribute || holdsBootstrapAuthority(account)`,
+       * so the SERVER already treats this identity as a superuser without any row - every route
+       * gated `superuser: true` accepts them. The browser cannot see that. `/api/v0/me` sends
+       * `attributes` as the raw `staff_attribute` set and reports the override only indirectly, by
+       * sending the full permission list; `bootstrapAdmin` is sent only to an UNREGISTERED caller,
+       * so it is gone by the time this row exists. The screen that grants attributes - 사용자 관리's
+       * 직무 button - is gated on the attribute itself, which made it the one screen an
+       * administrator approved by this route could never open, including to grant themselves the
+       * attribute that opens it. Writing the row here is what breaks that circle.
+       *
+       * WHY HERE AND NOT IN SQL. `staff_self_register_bootstrap()` deliberately does not write it -
+       * see its header in db/001 - and the two self-service functions must keep taking no argument
+       * that selects a permission level. This is a separate statement after the fact, behind the
+       * same `holdsBootstrapAuthority` test, so that property is untouched.
+       *
+       * WHAT THIS COSTS, STATED PLAINLY. The row OUTLIVES the authority. Until now the override
+       * followed `lpx.admin.access` at request time, so revoking it on LPX revoked it here on the
+       * next cache expiry. A stored row does not expire: after this, removing the authority on LPX
+       * leaves the person a NEOTMS superuser until another superuser unticks 시스템관리자 on 직무.
+       * That is the trade this was asked for - an override nobody can reach is not an override.
+       *
+       * `ON CONFLICT DO NOTHING` inside the op, so a replayed submission writes nothing twice, and
+       * it runs BEFORE the `getProfile` re-read below so the 201 already carries the attribute and
+       * the 직무 button is there on the first paint rather than after a reload.
+       */
+      if (staffId !== null) {
+        await pgExecute(
+          StaffAttributesAddOps(staffId, [NEOTMS_USER_ATTRIBUTE_SUPERUSER], "lpx-bootstrap-signup"),
+        );
+      }
+
+      /*
        * THE AUDIT RECORD, and the only one that exists for this event.
        *
        * The row itself carries `created_by = 'lpx-bootstrap-signup'`, which a review query can
@@ -172,7 +210,9 @@ export async function registerSelf(
         `NEOTMS BOOTSTRAP: the authority ${NeotmsEnv.NEOTMS_BOOTSTRAP_AUTHORITY_ID} approved the ` +
           `sign-up of staff ${staffId ?? "?"} for the identity ${identity.sub} ` +
           `(${identity.account.email || "no email"}) on submission, with the ` +
-          `NEOTMS_SYSADMIN role and no approval by anybody in NEOTMS.`,
+          `NEOTMS_SYSADMIN role, the ${NEOTMS_USER_ATTRIBUTE_SUPERUSER} attribute and no approval ` +
+          `by anybody in NEOTMS. That attribute does NOT expire with the authority - revoking ` +
+          `${NeotmsEnv.NEOTMS_BOOTSTRAP_AUTHORITY_ID} on LPX will not remove it.`,
       );
     }
 

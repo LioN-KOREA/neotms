@@ -12,6 +12,7 @@ import { useImcDashboard } from '@/apis/imcDashboard.api'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { formatMoney } from '@/shared/utils/money'
 import { centsToText } from '@/features/imc/imc'
+import { BulkCompleteProjectsButton } from '@/features/projects/BulkCompleteProjectsModal'
 import ui from '@/shared/ui/ui.module.css'
 import pm from '@/features/pmsheet/PmSheet.module.css'
 import { dashTotals, imcDashSpec } from './imcDashModel'
@@ -81,6 +82,16 @@ export function ImcDashboardView() {
               부·포
             </button>
           </span>
+          {/*
+            프로젝트 일괄 완료처리 (팀장님 2026-12-29). 팀·연도 고르기와 상관없이 늘 보인다 —
+            대상은 화면이 보고 있는 팀이 아니라 **누르는 사람이 담당 PM 인 프로젝트**이고,
+            그것을 서버가 정한다. 화면의 팀 선택으로 좁혀지는 것처럼 보이면 안 되므로 창의 설명이
+            '내가 담당 PM 인' 을 굵게 적는다.
+          */}
+          <BulkCompleteProjectsButton
+            className={`${ui.btn} ${ui.btnSm}`}
+            onDone={() => q.refetch().then(() => undefined)}
+          />
         </div>
         <div className={ui.cardBody}>
           <ErrorNotice error={q.error} sticky />

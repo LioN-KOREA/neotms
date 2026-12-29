@@ -10,6 +10,7 @@ import { useMiceDashboard } from '@/apis/miceDashboard.api'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import { formatMoney } from '@/shared/utils/money'
 import { centsToText } from '@/features/imc/imc'
+import { BulkCompleteProjectsButton } from '@/features/projects/BulkCompleteProjectsModal'
 import ui from '@/shared/ui/ui.module.css'
 import pm from '@/features/pmsheet/PmSheet.module.css'
 import { dashTotals } from '@/features/imcdash/imcDashModel'
@@ -68,6 +69,17 @@ export function MiceDashboardView() {
               부·포
             </button>
           </span>
+          {/*
+            프로젝트 일괄 완료처리 (팀장님 2026-12-29). 이 화면의 '보기 전용'(`data.mayEdit`)과
+            걸지 않는다 — 그것은 **이 시트를 고칠 수 있는가**(MICE 역할·시스템관리자)이고, 이
+            단추가 바꾸는 것은 시트가 아니라 누르는 사람 자신이 담당 PM 인 프로젝트다. 서버도
+            PROJECT_UPDATE 와 `prj_pm_id` 로 따로 막으므로, 여기서 더 좁히면 **자기 프로젝트를
+            정리할 권리**를 시트 편집 권한에 묶는 셈이 된다.
+          */}
+          <BulkCompleteProjectsButton
+            className={`${ui.btn} ${ui.btnSm}`}
+            onDone={() => q.refetch().then(() => undefined)}
+          />
         </div>
         <div className={ui.cardBody}>
           <ErrorNotice error={q.error} sticky />
