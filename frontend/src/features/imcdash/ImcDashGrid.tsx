@@ -113,7 +113,21 @@ const fromServer = (f: ImcSheetFormat, team: string, spec: DashSheetSpec): Draft
  */
 const stable = (v: unknown): unknown =>
   Array.isArray(v) ? v.map(stable) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, stable((v as Record<string, unknown>)[k])])) : v
-const sharedOf = (d: Draft) => JSON.stringify(stable([d.cells, d.cols, d.rowH, d.colOrder, d.extraRows, d.hidden, d.cf ?? null]))
+const sameValue = (a: unknown, b: unknown) => a === b || JSON.stringify(stable(a)) === JSON.stringify(stable(b))
+/** 공유 몫이 같은가. 칸이 아주 많은 시트(카카오 6만 칸)라 전체를 글자로 바꾸지 않고, 같은 객체인 칸은 건너뛴다. */
+function sameShared(a: Draft, b: Draft): boolean {
+  if (a.cells !== b.cells) {
+    const keys = Object.keys(a.cells)
+    if (keys.length !== Object.keys(b.cells).length) return false
+    for (const k of keys) {
+      const x = a.cells[k]
+      const y = b.cells[k]
+      if (x === y) continue
+      if (!x || !y || x.v !== y.v || x.n !== y.n || ((x.s || y.s) && !sameValue(x.s, y.s))) return false
+    }
+  }
+  return (['cols', 'rowH', 'colOrder', 'extraRows', 'hidden', 'cf'] as const).every((k) => sameValue(a[k] ?? null, b[k] ?? null))
+}
 function nextColId(order: readonly string[]): string {
   let n = 1
   const set = new Set(order)
@@ -263,7 +277,7 @@ export function ImcDashGrid({
   /** 마지막 저장이 끝난 때 — 이보다 먼저 읽은 서버 값은 내 저장 전 것이라 받지 않는다. */
   const savedAt = useRef(0)
   /** 마지막으로 서버와 맞춘 공유 몫 — 새로 읽은 것이 이것과 다르면 다른 사람이 고친 것. */
-  const lastShared = useRef(sharedOf(st))
+  const lastShared = useRef(st)
   const recordNext = useRef(false)
   const lastCells = useRef<Map<string, { v: string; addr: string }> | null>(null)
 
@@ -282,10 +296,9 @@ export function ImcDashGrid({
     if (data.format === seenFormat.current) return
     seenFormat.current = data.format
     const server = fromServer(data.format, team, spec)
-    const shared = sharedOf(server)
-    if (shared === lastShared.current) return
-    lastShared.current = shared
-    if (shared === sharedOf(stRef.current)) return
+    if (sameShared(server, lastShared.current)) return
+    lastShared.current = server
+    if (sameShared(server, stRef.current)) return
     const next = { ...server, hideCols: stRef.current.hideCols }
     stRef.current = next
     setSt(next)
@@ -327,7 +340,7 @@ export function ImcDashGrid({
     const cfChanged = JSON.stringify(from.cf) !== JSON.stringify(to.cf)
     if (JSON.stringify(from.hideCols) !== JSON.stringify(to.hideCols)) localStorage.setItem(hiddenColsKey(spec.id, team), JSON.stringify(to.hideCols))
     if (Object.keys(cells).length === 0 && Object.keys(cols).length === 0 && Object.keys(rowH).length === 0 && !orderChanged && !extraChanged && !hiddenChanged && !cfChanged) return
-    lastShared.current = sharedOf(to)
+    lastShared.current = to
     pending.current += 1
     patchImcDashFormat(
       team,
