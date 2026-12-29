@@ -1264,20 +1264,45 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     if (list.length > 0) await cur.applyValues(list, false, true)
   }
 
+  /*
+   * 저장 중인 수정 — 실행취소 기록은 모든 칸이 저장된 뒤에 쌓이므로, 저장 중에 누른 Ctrl+Z 는 끝나기를
+   * 기다린다 (팀장님 2026-12-29: 끌어 채운 뒤 실행취소가 안 먹었다).
+   */
+  const applying = useRef<Promise<unknown>>(Promise.resolve())
+  const applyValues = (
+    changes: { row: PmSheetRow; column: SheetColumn; text: string; tid?: string | null; restore?: Record<string, string> }[],
+    record = true,
+    force = false,
+  ) => {
+    const run = applyNow(changes, record, force)
+    // 실행취소·재실행(record=false)은 기다리지 않는다 — 자기 자신을 기다리게 된다.
+    if (record) applying.current = Promise.allSettled([applying.current, run])
+    return run
+  }
+
   /**
    * 여러 칸을 한 번에 (붙여넣기·지우기·채우기도 여기로). 한 번의 실행취소로 되돌아간다.
    * 가제 열은 한 요청으로 묶고, 나머지는 칸마다 보낸다.
    */
-  const applyValues = async (
+  const applyNow = async (
     changes: { row: PmSheetRow; column: SheetColumn; text: string; tid?: string | null; restore?: Record<string, string> }[],
-    record = true,
-    force = false,
+    record: boolean,
+    force: boolean,
   ): Promise<{ jobId: string; colKey: string; before: string; after: string }[]> => {
     type Done = { row: PmSheetRow; column: SheetColumn; before: string; after: string; tid?: string | null; beforeFields?: Record<string, string> }
     const done: Done[] = []
     const customBatch: PmCellWrite[] = []
     const customDone: typeof done = []
     const errors: string[] = []
+
+    // 여러 칸을 끌어 채우면 저장은 한 칸씩이라, 화면은 먼저 전부 바꿔 둔다 (팀장님 2026-12-29).
+    if (changes.length > 1) {
+      for (const { row, column, text } of changes) {
+        if (APPEND_KEYS.has(column.key) || column.spec.kind === 'picker') continue
+        const next = normalize(column, text)
+        if (next.ok) put(row.jobId, column.key, next.value)
+      }
+    }
 
     for (const { row, column, text, tid: givenTid, restore } of changes) {
       let tid = givenTid
@@ -2141,6 +2166,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   }
   const queueHistory = (step: () => Promise<void>) => {
     historyQueue.current = historyQueue.current.then(async () => {
+      await applying.current
       await settle()
       await step()
     }).catch((e: unknown) => {
