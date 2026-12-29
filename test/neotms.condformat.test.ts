@@ -166,8 +166,9 @@ describe("구글 시트 규칙 묶음 (김재윤 탭, 2026-12-03)", () => {
     for (const r of rules) for (const c of r.clauses) if (c.op === "formula") expect([r.name, formulaProblem(c.value ?? "", labels)]).toEqual([r.name, null]);
   });
   test("상태별 범위·날짜·시간·PO", () => {
-    const row = { pmState: "번역 중", translator: "홍길동", trPo: "-", trEday: "2026-12-03", trTime: "14:00", jobEday: "2026-12-05" };
+    const row = { pmState: "번역 중", translator: "홍길동", trPo: "", trEday: "2026-12-03", trTime: "14:00", jobEday: "2026-12-05" };
     expect(styleOf(row, "trPo")).toEqual({ bg: "#FF0000" }); // 번역가 있는데 PO 없음
+    expect(styleOf({ ...row, trPo: "-" }, "trPo")).toBeNull(); // 타 발행·직접 입력 '-' 는 칠하지 않음 (2026-12-29)
     expect(styleOf(row, "trEday")).toEqual({ bg: "#FF9900", fg: "#FFFFFF", bold: true }); // 오늘 도착
     expect(styleOf(row, "trTime")).toEqual({ bg: "#FF9900", fg: "#FFFFFF", bold: true }); // 지금 14시
     expect(styleOf(row, "translator")).toEqual({ bg: "#669DF0" }); // 번역 중 A~H

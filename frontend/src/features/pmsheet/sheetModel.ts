@@ -10,6 +10,7 @@ import { isCustomKey, type SheetColumn } from './sheetColumns'
 import { settleSheetText } from './settle'
 import type { LabelRole } from './labels'
 import type { CodeText } from '../../apis/neotms.codes'
+import { poMark } from './poMark'
 
 export interface CellValue {
   /** 저장된 값(편집할 때 보이는 값). 날짜 `YYYY-MM-DD`, 시각 `HH:MM`, 수식 `=...`. */
@@ -133,7 +134,7 @@ export function fixedRaw(row: PmSheetRow, key: string, ctx: Pick<DisplayContext,
     case 'trVolume':
       return sheetOverride(row, key) ?? row.tr?.volume ?? ''
     case 'trPo':
-      return sheetOverride(row, key) ?? (row.tr ? '발행' : '-')
+      return sheetOverride(row, key) ?? poMark(!!row.tr, row.fields.trOther === '1', sheetOverride(row, 'translator') ?? '')
     case 'trEday':
       return sheetOverride(row, key) ?? row.tr?.eday ?? ''
     case 'trTime':
@@ -143,7 +144,7 @@ export function fixedRaw(row: PmSheetRow, key: string, ctx: Pick<DisplayContext,
     case 'rvVolume':
       return sheetOverride(row, key) ?? row.rv?.volume ?? ''
     case 'rvPo':
-      return sheetOverride(row, key) ?? (row.rv ? '발행' : '-')
+      return sheetOverride(row, key) ?? poMark(!!row.rv, row.fields.rvOther === '1', sheetOverride(row, 'reviewer') ?? '')
     case 'rvEday':
       return sheetOverride(row, key) ?? row.rv?.eday ?? ''
     case 'rvTime':

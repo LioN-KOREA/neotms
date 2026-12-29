@@ -128,7 +128,7 @@ export const DEFAULT_SHEET_CF: { rules: PmCondRule[]; defaults: boolean } = {
       "clauses": [
         {
           "op": "formula",
-          "value": "=AND({N|reviewer}<>\"\", {N|rvPo}<>\"발행\")",
+          "value": "=AND({N|reviewer}<>\"\", {N|rvPo}<>\"발행\", {N|rvPo}<>\"-\")",
           "column": null
         }
       ],
@@ -147,7 +147,7 @@ export const DEFAULT_SHEET_CF: { rules: PmCondRule[]; defaults: boolean } = {
       "clauses": [
         {
           "op": "formula",
-          "value": "=AND({N|translator}<>\"\", {N|trPo}<>\"발행\")",
+          "value": "=AND({N|translator}<>\"\", {N|trPo}<>\"발행\", {N|trPo}<>\"-\")",
           "column": null
         }
       ],

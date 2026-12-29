@@ -1494,16 +1494,22 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   const setOtherIssued = async (targets: { row: PmSheetRow; group: PoGroup }[], on: boolean) => {
     const list = targets.filter((t) => (on ? !poOfGroup(t.row, t.group) && !isOtherIssued(t.row, t.group) : t.row.fields?.[`${t.group}Other`] === '1'))
     if (list.length === 0) return
-    const write = async (value: string) => {
-      for (const t of list) await patchPmRow({ staffId: ownerId, jobId: t.row.jobId, fields: { [`${t.group}Other`]: value } })
+    // 처리할 때는 PO 칸에 적어 둔 글자도 비워 '-' 가 보이게 하고, 실행취소하면 그 글자를 되살린다 (팀장님 2026-12-29).
+    const write = async (flagged: boolean, keepTyped: boolean) => {
+      for (const t of list) {
+        const po = `${t.group}Po`
+        const fields: Record<string, string> = { [`${t.group}Other`]: flagged ? '1' : '' }
+        if (on) fields[po] = keepTyped ? (t.row.fields?.[po] ?? '') : ''
+        await patchPmRow({ staffId: ownerId, jobId: t.row.jobId, fields })
+      }
       refresh()
     }
     try {
-      await write(on ? '1' : '')
+      await write(on, false)
       pushHistory({
         label: on ? '타 발행 처리' : '타 발행 해제',
-        undo: () => write(on ? '' : '1'),
-        redo: () => write(on ? '1' : ''),
+        undo: () => write(!on, true),
+        redo: () => write(on, false),
       })
       onNotice(`${String(list.length)}칸을 ${on ? '타 발행 처리' : '타 발행 해제'}했습니다.`)
     } catch (err) {

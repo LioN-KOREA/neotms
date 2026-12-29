@@ -522,7 +522,7 @@ describe("work sheet: translator group, PO buttons, task menu, archive (2026-11-
   it("sheet values count only while bound to the current PO; buttons follow it", () => {
     const m = model();
     expect(m).toContain("(row.fields[`${group}For`] ?? '') === (poOfGroup(row, group)?.poId ?? '') ? value : undefined");
-    expect(m).toContain("return sheetOverride(row, key) ?? (row.tr ? '발행' : '-')");
+    expect(m).toContain("return sheetOverride(row, key) ?? poMark(!!row.tr, row.fields.trOther === '1', sheetOverride(row, 'translator') ?? '')");
     expect(sheet()).toContain("{ issue: '발행', change: '변경', view: '보기' }[personAction(");
     // 2026-11-26: 프로젝트 화면으로 넘어가지 않고 시트 위에 PO 창을 띄운다.
     expect(sheet()).toContain("setSheetPo({ action: poAction, projectId: row.projectId, siblingsOf: { jobId: row.jobId, group } })");
