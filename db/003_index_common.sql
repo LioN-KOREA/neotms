@@ -85,10 +85,10 @@ CREATE INDEX ix_prj_code_trgm ON project USING gin (prj_code extensions.gin_trgm
 CREATE INDEX ix_job_code_trgm ON job USING gin (job_code extensions.gin_trgm_ops);
 -- The UNIQUE constraints on these code columns already give an exact-match
 -- btree; the trigram indexes above exist purely for partial/infix match.
--- NOT indexed for infix match: translator.tran_code, invoice_customer
--- .inv_cus_code, invoice_translator.inv_tran_code -- these are looked up
--- whole (scanned off a document, or followed from a link), so the UNIQUE
--- btree already serves them.
+-- NOT indexed for infix match: translator.tran_code and
+-- invoice_translator.inv_tran_code -- these are looked up whole (scanned
+-- off a document, or followed from a link), so the UNIQUE btree already
+-- serves them.
 CREATE INDEX ix_tran_phone_trgm ON translator USING gin (tran_phone extensions.gin_trgm_ops);
 CREATE INDEX ix_tran_email_trgm ON translator USING gin (tran_email extensions.gin_trgm_ops);
 -- NOT indexed: customer.cus_email -- customers are found by name or code,
@@ -124,15 +124,9 @@ CREATE INDEX ix_po_sday ON purchase_order USING btree (po_sday) WHERE (NOT delet
 CREATE INDEX ix_po_eday ON purchase_order USING btree (po_eday) WHERE (NOT deleted);
 CREATE INDEX ix_po_money_day ON purchase_order USING btree (po_money_day) WHERE (NOT deleted);
 
--- Invoice / receivable / payable dates
-CREATE INDEX ix_inv_cus_day ON invoice_customer USING btree (inv_day) WHERE (NOT deleted);
-CREATE INDEX ix_inv_cus_last_day ON invoice_customer USING btree (inv_last_day) WHERE (NOT deleted);
-CREATE INDEX ix_inv_cus_pay_day ON invoice_customer_payment USING btree (inv_m_day) WHERE (NOT deleted);
+-- Payable (translator invoice) dates
 CREATE INDEX ix_inv_tran_day ON invoice_translator USING btree (inv_day) WHERE (NOT deleted);
 CREATE INDEX ix_inv_tran_mo_day ON invoice_translator USING btree (inv_mo_day) WHERE (NOT deleted);
-
--- Linguist work queue, always sorted by deadline
-CREATE INDEX ix_ling_eday ON linguist_task USING btree (ling_eday) WHERE (NOT deleted);
 
 -- "Latest first" list defaults. created_at is now a real timestamptz, so
 -- DESC ordering is finally correct -- in legacy REG_DT was a Korean
@@ -190,12 +184,11 @@ CREATE INDEX ix_po_pm ON purchase_order USING btree (po_pm_id) WHERE (NOT delete
 -- Owned child rows: needed both for the parent's detail screen and so the
 -- ON DELETE CASCADE does not scan the child table.
 CREATE INDEX ix_cus_contact_cus ON customer_contact USING btree (customer_id);
-CREATE INDEX ix_cus_rate_cus ON customer_rate USING btree (customer_id);
 CREATE INDEX ix_tran_rate_tran ON translator_rate USING btree (translator_id);
 CREATE INDEX ix_tran_file_tran ON translator_file USING btree (translator_id);
 -- (translator_cat_tool.translator_id and translator_file.translator_id are
 --  the leading columns of their UNIQUE constraints, so they are already
---  covered -- as are corp_profile_kor/eng.corp_id and corp_code_seq.corp_id.)
+--  covered.)
 
 -- staff FKs
 CREATE INDEX ix_staff_role ON staff USING btree (role_id) WHERE (NOT deleted);
@@ -219,26 +212,14 @@ CREATE INDEX ix_staff_attribute_attr ON staff_attribute USING btree (attribute);
 -- searches in the same instant would otherwise tie, and a prune with a tie can keep the wrong five.
 CREATE INDEX ix_recent_search_recent ON staff_recent_search USING btree (staff_id, scope, used_at DESC, id DESC);
 
--- One person's custom columns in sheet order, which is the only way the
--- 나의 업무 screen reads them.
-CREATE INDEX ix_workspace_column_staff ON workspace_column USING btree (staff_id, ord_no, id);
--- The other direction: every custom value on one PO. The primary key leads with
--- column_id, so "what is annotated on this PO" would otherwise scan.
-CREATE INDEX ix_workspace_cell_po ON workspace_cell USING btree (po_id);
-
 -- NOT indexed: sys_role_permission.permission. role_id leads
 -- both UNIQUE constraints, which is the direction permission checks query
 -- in; the reverse ("which roles grant this menu") is an admin screen over
 -- at most 48 menus x a handful of roles. role_id is the hot path and it is
 -- already covered.
 
--- Invoice FKs
-CREATE INDEX ix_inv_cus_customer ON invoice_customer USING btree (customer_id) WHERE (NOT deleted);
+-- Invoice FK (payable side; the receivable tables were dropped)
 CREATE INDEX ix_inv_tran_translator ON invoice_translator USING btree (translator_id) WHERE (NOT deleted);
-
--- Linguist queue FKs ("my linguist tasks")
-CREATE INDEX ix_ling_pm ON linguist_task USING btree (ling_pm_id) WHERE (NOT deleted);
-CREATE INDEX ix_ling_tran ON linguist_task USING btree (ling_tran_id) WHERE (NOT deleted);
 
 -- FX lookup: "the rate for this currency on or before date X".
 -- DESC on effective_date so the newest qualifying row is the first entry.
@@ -262,8 +243,6 @@ CREATE INDEX ix_tran_facet ON translator USING btree (tran_field, tran_work_con,
 -- so they are worth indexing at this table size.
 CREATE INDEX ix_prj_state ON project USING btree (prj_state) WHERE (NOT deleted);
 CREATE INDEX ix_job_state ON job USING btree (job_state) WHERE (NOT deleted);
--- NOT indexed: linguist_task.ling_state -- the queue is read by deadline
--- (ix_ling_eday) and the table is small.
 
 -- Unbilled / unpaid worklists -- the AR and AP chase screens.
 CREATE INDEX ix_prj_money_state ON project USING btree (prj_invoice_state, prj_money_state) WHERE (NOT deleted);
@@ -276,12 +255,6 @@ CREATE INDEX ix_po_settle_state ON purchase_order USING btree (po_invoice_state,
 --    DESC ordering is only trustworthy now that created_at is a real
 --    timestamptz instead of a Korean 12-hour string.
 -- =====================================================================
-CREATE INDEX ix_log_po_dt ON purchase_order_log USING btree (created_at DESC);
-CREATE INDEX ix_log_po_actor ON purchase_order_log USING btree (created_by, created_at DESC);
-CREATE INDEX ix_log_po_code ON purchase_order_log USING btree (po_code);
-CREATE INDEX ix_log_job_dt ON job_move_log USING btree (created_at DESC);
-CREATE INDEX ix_log_modify_dt ON modify_log USING btree (created_at DESC);
-CREATE INDEX ix_log_cus_rate ON customer_rate_log USING btree (cus_code, created_at DESC);
 CREATE INDEX ix_log_tran_rate ON translator_rate_log USING btree (tran_code, created_at DESC);
 
 

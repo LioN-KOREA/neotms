@@ -124,11 +124,15 @@ describe("IMC PO — 공제 (홈택스 방식)", () => {
 
 describe("IMC — 추가 PM 은 대표 PM 과 동등 (db/031)", () => {
   const read = (p: string) => readFileSync(join(__dirname, "..", p), "utf8");
-  test("범위·수락·시트·나의 업무가 추가 PM 배열을 본다", () => {
+  /*
+   * 네 번째로 PO 기준 워크시트(workspace/)도 확인했었다. 그 화면은 POC 였고 지금의 '나의 업무'
+   * (pmsheet/)가 대신하게 되어 테이블·모듈과 함께 지웠으므로, 바로 아래 세 번째 줄이 '나의 업무'
+   * 쪽 확인이다.
+   */
+  test("범위·수락·시트가 추가 PM 배열을 본다", () => {
     expect(read("lambdas/neotms/nodejs/neotms/projects/NeotmsProject.dbops.ts")).toContain('"ANY(p.prj_pm_extra)"');
     expect(read("lambdas/neotms/nodejs/neotms/jobs/NeotmsJob.dbops.ts")).toContain('"ANY(j.job_pm_extra)"');
     expect(read("lambdas/neotms/nodejs/neotms/pmsheet/NeotmsPmSheet.dbops.ts")).toContain(":staff_id = ANY(j.job_pm_extra)");
-    expect(read("lambdas/neotms/nodejs/neotms/workspace/NeotmsWorkspace.dbops.ts")).toContain(":pm_id = ANY(p.prj_pm_extra)");
   });
   test("세 칸이 스키마에 있고, 배열·JSON 쪽은 비어 있어도 NULL 이 아니다", () => {
     /*
