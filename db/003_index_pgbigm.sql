@@ -84,8 +84,7 @@ CREATE INDEX ix_po_pm_name_bigm ON purchase_order USING gin (po_pm_name extensio
 CREATE INDEX ix_cus_mgr_name_bigm ON customer_contact USING gin (cus_mgr_name extensions.gin_bigm_ops);
 CREATE INDEX ix_staff_name_bigm ON staff USING gin (mgr_name extensions.gin_bigm_ops);
 
--- Invoice name snapshots
-CREATE INDEX ix_inv_cus_name_bigm ON invoice_customer USING gin (cus_name extensions.gin_bigm_ops);
+-- Invoice name snapshot
 CREATE INDEX ix_inv_tran_name_bigm ON invoice_translator USING gin (tran_name extensions.gin_bigm_ops);
 
 -- NOT indexed: translator.tran_dup (the duplicate-check alias field), for

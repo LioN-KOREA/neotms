@@ -133,5 +133,4 @@ export const neotmsKeys = {
    * 접두사 하나만 무효화하면 된다.
    */
   workspace: ['workspace'] as const,
-  workspaceSheet: (query: unknown) => ['workspace', 'sheet', query] as const,
 } as const

@@ -311,12 +311,17 @@ describe("Korean full-text search", () => {
     // A sanity bound on the two tests below: they both iterate over whatever the parser found, so a
     // regex that silently stopped matching would turn them into assertions about nothing.
     const indexes = pgroongaIndexes();
-    expect(indexes.length).toBeGreaterThanOrEqual(16);
+    /*
+     * 15 since 2026-12-30: ix_inv_cus_name_pgrn went with invoice_customer, which was dropped
+     * along with the other fourteen tables nothing read or wrote. A floor rather than an equality
+     * so that adding a searchable column does not fail a test about the parser.
+     */
+    expect(indexes.length).toBeGreaterThanOrEqual(15);
     /*
      * Since 2026-12-29 pg_bigm is a SUPPORTED alternative rather than a rejected one, so the old
      * rule here ("the string pg_bigm must not appear") is gone. What replaces it is the property
      * that actually matters: the two backends live in separate files and neither leaks into the
-     * other. Installing both would index the same 13 columns twice and pay for it on every write.
+     * other. Installing both would index the same 15 columns twice and pay for it on every write.
      */
     expect(sqlCode("003_index_pgroonga.sql")).not.toMatch(/gin_bigm_ops|pg_bigm/);
     expect(sqlCode("003_index_pgbigm.sql")).not.toMatch(/USING\s+pgroonga|pgroonga_text_regexp_ops/);

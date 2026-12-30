@@ -106,11 +106,6 @@ import {
   PurchaseOrderCreateSchema,
   PurchaseOrderUpdateSchema,
   SelfProfileSchema,
-  WorkspaceCellSchema,
-  WorkspaceColumnOrderSchema,
-  WorkspaceColumnSchema,
-  WorkspaceLayoutSchema,
-  WorkspaceStyleApplySchema,
   AttachmentUploadSchema,
   HiworksCredentialSaveSchema,
   PoRequestMailSchema,
@@ -212,16 +207,6 @@ import {
   listInvoiceSubmissions,
   matchInvoicePos,
 } from "./invoicesubmit/NeotmsInvoiceSubmission.js";
-import {
-  createWorkspaceColumn,
-  deleteWorkspaceColumn,
-  getWorkspace,
-  renameWorkspaceColumn,
-  reorderWorkspaceColumns,
-  setWorkspaceLayout,
-  setWorkspaceStyles,
-  writeWorkspaceCell,
-} from "./workspace/NeotmsWorkspaceManager.js";
 import {
   answerHandover,
   createHandovers,
@@ -916,81 +901,21 @@ const handleGetSalesDashboard: RRHandler = async (request) =>
 const handleGetPmDashboard: RRHandler = async (request) => getDashboard(callerOf(request), "pm");
 
 /*
- * 나의 업무 - the caller's own worksheet, and the custom columns on it.
+ * The PM work sheet ("나의 업무", pmsheet/).
  *
- * Six routes, and none of them writes a project, a job or a purchase order. Editing one of the
- * sheet's fourteen fixed columns is a PATCH to `/jobs/{id}` or `/purchase-orders/{id}`, sent by the
- * browser to the same endpoint the forms use - so the approval lock on a PO's translator, the
- * derived name columns, the job-type constraint and the row scope on each table all apply without
- * being written a second time. NeotmsWorkspaceManager's header has the full argument.
+ * Sheet routes are on WORKSPACE_READ rather than a permission of their own: what they write is a
+ * sheet, and the TMS values a sheet edits go through the job and PO endpoints with their own
+ * permissions. Handing a job over is a sales act on the project, so it is PROJECT_UPDATE. Notices
+ * are anyStaff: the sales PM who receives "수정 요청" may hold no sheet.
  *
- * All six are on WORKSPACE_READ, including the writes, because what they write is the caller's own
- * annotation layer rather than company data - the same reasoning that puts
- * `/me/recent-searches` on `anyStaff`. There is deliberately no WORKSPACE_UPDATE: it would be a
- * permission whose only effect is to stop somebody annotating their own sheet.
- */
-const handleGetWorkspace: RRHandler = async (request) => getWorkspace(callerOf(request), request);
-
-const handleCreateWorkspaceColumn: RRHandler = async (request) => {
-  const parsed = parseBody(WorkspaceColumnSchema, request.body);
-  return parsed.ok
-    ? createWorkspaceColumn(callerOf(request), parsed.value, writeContext(request))
-    : parsed.response;
-};
-
-const handleRenameWorkspaceColumn: RRHandler = async (request) => {
-  const id = recordId(request);
-  if (!id) return NOT_A_RECORD_ID;
-  const parsed = parseBody(WorkspaceColumnSchema, request.body);
-  return parsed.ok
-    ? renameWorkspaceColumn(callerOf(request), id, parsed.value)
-    : parsed.response;
-};
-
-const handleDeleteWorkspaceColumn: RRHandler = async (request) => {
-  const id = recordId(request);
-  return id ? deleteWorkspaceColumn(callerOf(request), id) : NOT_A_RECORD_ID;
-};
-
-/*
- * A PUT on the collection, not on an id. The body is the whole order, so the request says "this is
- * how my columns are arranged" - which is one statement, one plan and one failure, where a PATCH
- * per moved column is three of each and no way back from the second one.
- */
-const handleReorderWorkspaceColumns: RRHandler = async (request) => {
-  const parsed = parseBody(WorkspaceColumnOrderSchema, request.body);
-  return parsed.ok ? reorderWorkspaceColumns(callerOf(request), parsed.value) : parsed.response;
-};
-
-const handleWriteWorkspaceCell: RRHandler = async (request) => {
-  const parsed = parseBody(WorkspaceCellSchema, request.body);
-  return parsed.ok ? writeWorkspaceCell(callerOf(request), parsed.value) : parsed.response;
-};
-
-/*
- * Layout and styling. Both are PUTs carrying a whole state rather than a delta, for the same
- * reason: a drag moves several columns at once and a toolbar click paints a whole selection, so
- * the unit the user acted on is the unit the request should carry. A PATCH per column would be
- * several requests, several chances to fail halfway, and a sheet left in a state nobody chose.
+ * WHY THE PERMISSION IS CALLED "WORKSPACE" AND NOTHING HERE IS
  *
- * Still WORKSPACE_READ, like the rest: what these write is the caller's own view of their own
- * sheet. Nothing here touches a project, a job or a purchase order.
- */
-const handleSetWorkspaceLayout: RRHandler = async (request) => {
-  const parsed = parseBody(WorkspaceLayoutSchema, request.body);
-  return parsed.ok ? setWorkspaceLayout(callerOf(request), parsed.value) : parsed.response;
-};
-
-const handleSetWorkspaceStyles: RRHandler = async (request) => {
-  const parsed = parseBody(WorkspaceStyleApplySchema, request.body);
-  return parsed.ok ? setWorkspaceStyles(callerOf(request), parsed.value) : parsed.response;
-};
-
-/*
- * The PM work sheet ("나의 업무" v2, pmsheet/). Sheet routes are WORKSPACE_READ like the PO-level
- * workspace: what they write is a sheet, and the TMS values a sheet edits go through the job and PO
- * endpoints with their own permissions. Handing a job over is a sales act on the project, so it is
- * PROJECT_UPDATE. Notices are anyStaff: the sales PM who receives "수정 요청" may hold no sheet.
+ * It first gated a PO-level worksheet built as a proof of concept. The managers asked for a
+ * different model, this one was built instead, and the POC was left in the schema until it was
+ * removed - three tables, two modules, eight routes and a test, none of which any screen could
+ * reach. The permission stayed, because it is what every sheet route below, NeotmsMenus and the
+ * sys_role_permission rows all name. Renaming it now would touch all three for no change in
+ * behaviour, so the name outlives the thing it was named after. It means "may open a work sheet".
  */
 const handleGetPmSheet: RRHandler = async (request) => getPmSheet(callerOf(request), request);
 const handleListPmStaff: RRHandler = async (request) => listPmStaff(callerOf(request), request);
@@ -1811,11 +1736,6 @@ const DOCUMENT_APPROVERS = "/api/v0/me/hiworks-approvers";
 const EXPENSE_DOCUMENTS = "/api/v0/purchase-orders/expense-document";
 /** 품의 기안 — 품의서(지출/예산), IMC / MICE POs. */
 const APPROVAL_DOCUMENTS = "/api/v0/purchase-orders/approval-document";
-const WORKSPACE = "/api/v0/workspace";
-const WORKSPACE_COLUMNS = "/api/v0/workspace/columns";
-const WORKSPACE_CELLS = "/api/v0/workspace/cells";
-const WORKSPACE_LAYOUT = "/api/v0/workspace/layout";
-const WORKSPACE_STYLES = "/api/v0/workspace/styles";
 const ADMIN_ROLES = "/api/v0/admin/roles";
 /**
  * The role administration listing: every role, its grants, and how many people hold it.
@@ -1962,14 +1882,6 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
 
   // 나의 업무. The reorder is a PUT on the collection and the rename a PATCH on an id, so no
   // static segment ever has to compete with `:id` for a match. See the handlers above.
-  { path: WORKSPACE, method: "GET", handler: handleGetWorkspace, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: WORKSPACE_COLUMNS, method: "POST", handler: handleCreateWorkspaceColumn, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: WORKSPACE_COLUMNS, method: "PUT", handler: handleReorderWorkspaceColumns, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: `${WORKSPACE_COLUMNS}/:id`, method: "PATCH", handler: handleRenameWorkspaceColumn, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: `${WORKSPACE_COLUMNS}/:id`, method: "DELETE", handler: handleDeleteWorkspaceColumn, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: WORKSPACE_CELLS, method: "PUT", handler: handleWriteWorkspaceCell, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: WORKSPACE_LAYOUT, method: "PUT", handler: handleSetWorkspaceLayout, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
-  { path: WORKSPACE_STYLES, method: "PUT", handler: handleSetWorkspaceStyles, permission: NEOTMS_PERMISSION_WORKSPACE_READ },
 
   // -- PM work sheet (나의 업무 v2, per JOB) ----------------------------------
   { path: "/api/v0/pm-sheet", method: "GET", handler: pmSheetOnly(handleGetPmSheet), permission: NEOTMS_PERMISSION_WORKSPACE_READ },

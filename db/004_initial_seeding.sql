@@ -170,9 +170,8 @@ ON CONFLICT (code) DO NOTHING;
 --     사용 프로그램. Two columns read it: customer.cus_upro and
 --     translator.tran_upro.
 --   WORK
---     작업 구분. Four columns read it: job.work_code,
---     purchase_order.po_work_code, customer_rate.work_code and
---     translator_rate.work_code.
+--     작업 구분. Three columns read it: job.work_code,
+--     purchase_order.po_work_code and translator_rate.work_code.
 --   WORKC
 --     근무형태. One column reads it: translator.tran_work_con.
 --   NATION

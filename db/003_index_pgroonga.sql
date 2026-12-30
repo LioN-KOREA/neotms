@@ -92,9 +92,8 @@ CREATE INDEX ix_po_pm_name_pgrn ON purchase_order USING pgroonga (po_pm_name ext
 CREATE INDEX ix_cus_mgr_name_pgrn ON customer_contact USING pgroonga (cus_mgr_name extensions.pgroonga_text_regexp_ops_v2);
 CREATE INDEX ix_staff_name_pgrn ON staff USING pgroonga (mgr_name extensions.pgroonga_text_regexp_ops_v2);
 
--- Invoice screens search on the name snapshot held on the invoice itself,
--- not on the live customer/translator row.
-CREATE INDEX ix_inv_cus_name_pgrn ON invoice_customer USING pgroonga (cus_name extensions.pgroonga_text_regexp_ops_v2);
+-- The invoice screen searches on the name snapshot held on the invoice
+-- itself, not on the live translator row.
 CREATE INDEX ix_inv_tran_name_pgrn ON invoice_translator USING pgroonga (tran_name extensions.pgroonga_text_regexp_ops_v2);
 
 -- NOT indexed: translator.tran_dup (the duplicate-check alias field). It is

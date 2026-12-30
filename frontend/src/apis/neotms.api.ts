@@ -66,10 +66,6 @@ import type {
   TranslatorFileUploadInput,
   TranslatorRow,
   WorkloadCounts,
-  WorkspaceColumnDef,
-  WorkspaceColumnRef,
-  WorkspaceSheet,
-  WorkspaceStyle,
 } from './neotms.types'
 
 /**
@@ -721,77 +717,6 @@ export interface JobListQuery extends ListQuery {
   searchField?: 'all' | 'jobCode' | 'jobName' | 'prjName' | 'customer' | 'pm' | null
   searchTerm?: string | null
 }
-
-/* -------------------------------------------------------------------------- */
-/* 나의 업무                                                                    */
-/* -------------------------------------------------------------------------- */
-
-/**
- * 시트 한 페이지.
- *
- * 걸러내기 파라미터가 없다. 서버가 '내가 PM 이고 내가 수락한 프로젝트의 PO' 만 돌려주므로
- * 범위를 좁힐 조건이 요청에 들어갈 자리가 없다 — 그 조건 자체가 이 화면의 정의다.
- */
-export const fetchWorkspace = (query: ListQuery, signal?: AbortSignal) =>
-  neotmsApi<WorkspaceSheet>('/api/v0/workspace', { query: { ...query }, signal })
-
-export const createWorkspaceColumn = (input: { label: string }) =>
-  neotmsApi<WorkspaceColumnDef>('/api/v0/workspace/columns', { method: 'POST', body: input })
-
-export const renameWorkspaceColumn = (id: string, input: { label: string }) =>
-  neotmsApi<WorkspaceColumnDef>(`/api/v0/workspace/columns/${encodeURIComponent(id)}`, {
-    method: 'PATCH',
-    body: input,
-  })
-
-export const deleteWorkspaceColumn = (id: string) =>
-  neotmsApi<{ deleted: boolean }>(`/api/v0/workspace/columns/${encodeURIComponent(id)}`, {
-    method: 'DELETE',
-  })
-
-/**
- * 열 순서. **전체 목록을 보낸다.**
- *
- * 일부만 보내면 빠진 열은 '그대로' 가 아니라 **낡은 위치**에 남는다 — 움직인 열들 사이
- * 어딘가로 끼어들고, 서버는 그런 요청을 거절한다.
- */
-export const reorderWorkspaceColumns = (columnIds: string[]) =>
-  neotmsApi<WorkspaceColumnDef[]>('/api/v0/workspace/columns', {
-    method: 'PUT',
-    body: { columnIds },
-  })
-
-export const writeWorkspaceCell = (input: { columnId: string; poId: string; value: string }) =>
-  neotmsApi<{ saved: boolean }>('/api/v0/workspace/cells', { method: 'PUT', body: input })
-
-/**
- * 열의 **전체 배치** — 어디에 있고 얼마나 넓은지.
- *
- * 한 열만 보내지 않는다. 열 하나를 끌면 그 뒤의 열들이 전부 한 칸씩 밀리므로, 바뀐 것은 언제나
- * '배치' 이지 '열 하나' 가 아니다. 일부만 보내면 빠진 열이 낡은 위치에 남아 움직인 열들 사이로
- * 끼어든다.
- */
-export const setWorkspaceLayout = (
-  columns: { key?: string; id?: string; ordNo: number; width: number }[],
-) => neotmsApi<WorkspaceColumnDef[]>('/api/v0/workspace/layout', { method: 'PUT', body: { columns } })
-
-/**
- * 고른 범위에 꾸밈 하나를 적용한다.
- *
- * `style` 에서 **보내지 않은 속성은 그대로 두고**, `null` 로 보낸 속성은 지운다. 배경색을 칠하는
- * 것이 지난주에 걸어 둔 굵게를 지우면 안 되고, '꾸밈 지우기' 는 네 가지를 모두 `null` 로 보내는
- * 일이어야 하기 때문이다.
- */
-export const setWorkspaceStyles = (input: {
-  style: Partial<WorkspaceStyle>
-  cells?: { key?: string; id?: string; poId: string }[]
-  columns?: WorkspaceColumnRef[]
-  rows?: string[]
-}) =>
-  neotmsApi<{ styled: number; columns: WorkspaceColumnDef[] }>('/api/v0/workspace/styles', {
-    method: 'PUT',
-    body: input,
-  })
 
 export const fetchJobs = (query: JobListQuery, signal?: AbortSignal) =>
   neotmsApi<ListPage<JobRow>>('/api/v0/jobs', { query: { ...query }, signal })
