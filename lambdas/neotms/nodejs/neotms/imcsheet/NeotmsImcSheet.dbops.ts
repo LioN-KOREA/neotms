@@ -69,8 +69,19 @@ export type ImcSheetJob = {
   subtasks: ImcSheetSubtask[];
   /** MICE 시트 (2026-12-10) — 세부작업 원본(내용·단가·수량·금액·맞춤 줄·계산 설정 포함). IMC 시트에는 없다. */
   miceSubtasks?: unknown[];
-  /** 작업 매출액 (부가세 포함) — MICE 산출내역서의 맞춤 줄·최종 총계 기준. */
+  /**
+   * Revenue for this job, VAT INCLUSIVE, as the MICE estimate sheet's adjust row and final total read it.
+   * job_price_ksum + neotms_job_vat_effective(...), so a KRW job whose job_price_vat is NULL -- which is every
+   * job the ETL loads, because the legacy system stored supply amounts only -- is charged 10% of the supply,
+   * the same basis settlements and billing use (neotms_project_sales_vat). Zero-rated: the supply unchanged.
+   */
   salesIncl?: string | null;
+  /**
+   * Revenue for this job, SUPPLY amount: job_price_ksum verbatim. Supplied so no caller recovers the supply by
+   * dividing salesIncl by 1.1 -- on a zero-rated job the VAT is 0, so that division would shrink the supply to
+   * a 1.1th of itself, and on a KRW job it only reintroduces rounding this column already settles.
+   */
+  salesSupply?: string | null;
 };
 
 export type ImcSheetPo = {
@@ -306,7 +317,9 @@ export const ProjectOps = (projectId: string, callerId: string): SqlOps<ProjectF
 export const JobsOps = (projectId: string, kind: SheetKind): SqlOps<ImcSheetJob[]> => ({
   sql: `
     SELECT j.id, j.job_code, j.job_name, j.job_subtasks,
-           (COALESCE(j.job_price_ksum, 0) + COALESCE(j.job_price_vat, 0)) AS sales_incl
+           COALESCE(j.job_price_ksum, 0) AS sales_supply,
+           (COALESCE(j.job_price_ksum, 0)
+              + neotms_job_vat_effective(j.job_price_vat, j.job_price_ksum, j.coin_code)) AS sales_incl
       FROM job j
      WHERE j.project_id = :pid AND j.deleted = false
      ORDER BY j.id
@@ -319,7 +332,11 @@ export const JobsOps = (projectId: string, kind: SheetKind): SqlOps<ImcSheetJob[
       jobName: readText(r, "job_name"),
       subtasks: readSubtasks(r["job_subtasks"]),
       ...(kind === "MICE"
-        ? { miceSubtasks: Array.isArray(r["job_subtasks"]) ? (r["job_subtasks"] as unknown[]) : [], salesIncl: readMoney(r, "sales_incl") }
+        ? {
+            miceSubtasks: Array.isArray(r["job_subtasks"]) ? (r["job_subtasks"] as unknown[]) : [],
+            salesIncl: readMoney(r, "sales_incl"),
+            salesSupply: readMoney(r, "sales_supply"),
+          }
         : {}),
     })),
 });
@@ -355,7 +372,8 @@ export const PosOps = (projectId: string, kind: SheetKind): SqlOps<ImcSheetPo[]>
 
 export const SalesOps = (projectId: string): SqlOps<string | null> => ({
   sql: `
-    SELECT SUM(COALESCE(j.job_price_ksum, 0) + COALESCE(j.job_price_vat, 0)) AS sales
+    SELECT SUM(COALESCE(j.job_price_ksum, 0)
+                 + neotms_job_vat_effective(j.job_price_vat, j.job_price_ksum, j.coin_code)) AS sales
       FROM job j
      WHERE j.project_id = :pid AND j.deleted = false
   `,

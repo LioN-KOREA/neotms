@@ -178,7 +178,7 @@ export const ProjectsOps = (team: string, year: number): SqlOps<ImcDashProject[]
            CASE WHEN bl.has_whole THEN neotms_project_billing_due(p.id) ELSE bl.part END AS issued_supply
       FROM project p
       LEFT JOIN LATERAL (
-        SELECT COALESCE(SUM(COALESCE(j.job_price_ksum, 0)), 0) AS supply, COALESCE(SUM(COALESCE(j.job_price_vat, 0)), 0) AS vat
+        SELECT COALESCE(SUM(COALESCE(j.job_price_ksum, 0)), 0) AS supply, COALESCE(SUM(neotms_job_vat_effective(j.job_price_vat, j.job_price_ksum, j.coin_code)), 0) AS vat
           FROM job j
          WHERE j.project_id = p.id AND j.deleted = false AND j.job_state IS DISTINCT FROM :job_cancelled
       ) js ON true

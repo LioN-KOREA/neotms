@@ -137,12 +137,19 @@ const salesCents = (j: Pick<ImcSheetJob, 'salesIncl'>): bigint | null => {
   return c !== null && c > 0n ? c : null
 }
 
+/** 매출액의 공급가(job_price_ksum) — 부·포 금액을 ÷1.1 하지 않으려고 서버가 따로 내려 준다. */
+const supplyCents = (j: Pick<ImcSheetJob, 'salesSupply'>): bigint | null => {
+  const c = toCents(j.salesSupply ?? null)
+  return c !== null && c > 0n ? c : null
+}
+
 export interface MiceJobTotals extends MiceTotals {
   adjustAmount: bigint | null
   matched: boolean
 }
 /** 작업 하나의 계산 칸 — 작업 창의 MICE 세부작업 시트와 같은 계산(miceCalc). */
-export const miceJobTotals = (rows: readonly JobSubtask[], job: Pick<ImcSheetJob, 'salesIncl'>): MiceJobTotals => computeMiceTotals(rows, salesCents(job))
+export const miceJobTotals = (rows: readonly JobSubtask[], job: Pick<ImcSheetJob, 'salesIncl' | 'salesSupply'>): MiceJobTotals =>
+  computeMiceTotals(rows, salesCents(job), supplyCents(job))
 
 /** 같은 값이 이어지는 묶음 — 첫 줄·마지막 줄·이름 쓰는 줄(가운데). */
 function groups(keys: readonly string[]): { first: boolean; last: boolean; label: boolean }[] {
@@ -183,7 +190,12 @@ export interface MiceEstInput {
 
 const fmtRow = (id: string) => id
 
-export function buildMiceEstGrid(input: MiceEstInput): { rows: GridRowModel[]; totalsByJob: Map<string, MiceJobTotals>; finalSum: bigint } {
+export function buildMiceEstGrid(input: MiceEstInput): {
+  rows: GridRowModel[]
+  totalsByJob: Map<string, MiceJobTotals>
+  finalSum: bigint
+  supplySum: bigint
+} {
   const cols = [...MICE_EST_COLS]
   const { mayEdit } = input
   const empty = () => makeEmpty(cols, mayEdit)
@@ -208,10 +220,14 @@ export function buildMiceEstGrid(input: MiceEstInput): { rows: GridRowModel[]; t
   // 작업별 계산 (머리 정보의 합계에도 쓴다)
   const totalsByJob = new Map<string, MiceJobTotals>()
   let finalSum = 0n
+  // 공급가 합계 — 작업마다 이미 센 ① + ② + ③ (t.subtotal) 을 더한다. 총계에서 ÷1.1 로 되돌리지 않는다:
+  // 세액이 10% 가 아닌 작업(영세율)에서 틀리고, 10% 인 작업에서도 끝전이 어긋난다.
+  let supplySum = 0n
   for (const j of input.jobs) {
     const t = miceJobTotals(input.subs[j.id] ?? [], j)
     totalsByJob.set(j.id, t)
     finalSum += t.final
+    supplySum += t.subtotal
   }
 
   // 머리 정보 — 왼쪽(A 이름 · B~D 값) | 오른쪽(E~F 이름 · G~J 값). 값은 기본값을 넣은 자유 칸.
@@ -224,7 +240,7 @@ export function buildMiceEstGrid(input: MiceEstInput): { rows: GridRowModel[]; t
     ['행사명', free(input.projectName), '담당자 부서', free(info?.contactDept ?? '')],
     ['', null, '전화번호', free(contactPhoneText(info))],
     ['계약 기간', free(periodText(input.sday, input.eday)), '이메일', free(info?.contactEmail ?? '')],
-    ['총수주금액(VAT 별도)', calc(splitInclusive(finalSum).supply), '총 마진 금액', free('')],
+    ['총수주금액(VAT 별도)', calc(supplySum), '총 마진 금액', free('')],
     ['세금계산서 발행액(VAT 포함)', calc(finalSum), '수익률', free('')],
   ]
   pairs.forEach(([l1, v1, l2, v2], i) => {
@@ -342,7 +358,7 @@ export function buildMiceEstGrid(input: MiceEstInput): { rows: GridRowModel[]; t
   }
 
   const out = finish(rows, cols, input)
-  return { rows: out, totalsByJob, finalSum }
+  return { rows: out, totalsByJob, finalSum, supplySum }
 }
 
 /** 자유 행 끼우기 · 지운 빈 줄 빼기 · 자유 칸 값과 수식. */
@@ -382,6 +398,8 @@ export interface MiceSpendInput {
   allSpend?: readonly SpendRow[]
   /** 총 예산 = 산출내역서 최종 총계 합 (부가세 포함, 센트). */
   budgetIncl: bigint
+  /** 총 예산의 공급가 합 (산출내역서의 supplySum). 없으면 budgetIncl 을 ÷1.1 한다. */
+  budgetSupply?: bigint | null
   viewIncl: boolean
   jobLabels?: boolean
   mayEdit: boolean
@@ -393,9 +411,17 @@ export interface MiceSpendInput {
   now?: Date
 }
 
-/** 지출 현황 — 공급가 기준이면 원가(공제 후) 합, 부·포 기준이면 지출금액 합. */
-export function miceSpendSummary(rows: readonly SpendRow[], budgetIncl: bigint, viewIncl: boolean): { budget: bigint; used: bigint; left: bigint } {
-  const budget = viewIncl ? budgetIncl : splitInclusive(budgetIncl).supply
+/**
+ * 지출 현황 — 공급가 기준이면 원가(공제 후) 합, 부·포 기준이면 지출금액 합.
+ * 총 예산의 공급가는 산출내역서가 센 공급가 합(budgetSupply)을 그대로 쓴다 — 부·포 합계를 ÷1.1 하지 않는다.
+ */
+export function miceSpendSummary(
+  rows: readonly SpendRow[],
+  budgetIncl: bigint,
+  viewIncl: boolean,
+  budgetSupply: bigint | null = null,
+): { budget: bigint; used: bigint; left: bigint } {
+  const budget = viewIncl ? budgetIncl : (budgetSupply ?? splitInclusive(budgetIncl).supply)
   let used = 0n
   for (const r of rows) used += (viewIncl ? spendCents(r) : miceAfterCents(r)) ?? 0n
   return { budget, used, left: budget - used }
@@ -422,7 +448,7 @@ export function buildMiceSpendGrid(input: MiceSpendInput): GridRowModel[] {
   }
   push('ms:gap0', 'gap', empty())
 
-  const sum = miceSpendSummary(input.allSpend ?? input.spend, input.budgetIncl, viewIncl)
+  const sum = miceSpendSummary(input.allSpend ?? input.spend, input.budgetIncl, viewIncl, input.budgetSupply ?? null)
   const basis = viewIncl ? '부·포' : '공급가'
   const free = (text: string): GridCellModel => ({ text, raw: text, editable: mayEdit, free: true, base: VALUE })
   const info = input.info

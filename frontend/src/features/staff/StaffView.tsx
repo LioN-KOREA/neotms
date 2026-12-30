@@ -99,7 +99,7 @@ export function StaffView() {
               <tr>
                 <th>이름</th>
                 <th>영문 이름</th>
-                <th>사번</th>
+                <th>아이디</th>
                 <th>팀</th>
                 <th>직위</th>
                 <th>이메일</th>

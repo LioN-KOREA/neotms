@@ -9,7 +9,9 @@
  *   총계 (부가세 포함)              = ① + ② + ③ + ④
  *   최종 총계 (단위 절사)           = 총계를 천·만·십만 아래 절사 (없음이 기본)
  *
- * 매출액(부가세 포함 총액)이 있으면 최종 총계 = 매출액. 시트 맨 아래 '맞춤 줄'의 금액을
+ * 매출액(부가세 포함 총액)이 있으면 최종 총계 = 매출액. 매출액은 반드시 부·포 기준이어야 한다 —
+ * 공급가를 넘기면 맞춤 줄이 1.1 분의 1 로 작게 풀린다. 공급가를 따로 아는 쪽(업무 워크시트)은
+ * salesSupply 로 같이 넘겨서 ÷1.1 을 아예 거치지 않게 한다. 시트 맨 아래 '맞춤 줄'의 금액을
  * 자동으로 정해 총계가 매출액 이상인 가장 작은 값이 되게 한다(딱 떨어지지 않으면 근사값, 최종 총계는 매출액).
  * 맞춤 줄은 여러 개일 수 있다 (팀장님 2026-12-10): 마지막 맞춤 줄만 금액 자동, 그 위 맞춤 줄은 보통 줄처럼 고치고 ① 에 더한다.
  *
@@ -191,7 +193,11 @@ export function solveAdjustSubtotal(others: bigint, targetSupply: bigint, s: Mic
  * 시트 전체 계산 — 매출액이 있으면 맞춤 줄 금액을 정하고 최종 총계 = 매출액.
  * 돌려주는 adjustAmount 는 시트 기준(부·포면 포함가) 센트, 매출액이 없으면 null.
  */
-export function computeMiceTotals(rows: readonly JobSubtask[], salesIncl: bigint | null): MiceTotals & { adjustAmount: bigint | null; matched: boolean } {
+export function computeMiceTotals(
+  rows: readonly JobSubtask[],
+  salesIncl: bigint | null,
+  salesSupply: bigint | null = null,
+): MiceTotals & { adjustAmount: bigint | null; matched: boolean } {
   const { body, adjusts, adjust, calc } = splitMiceRows(rows)
   // 마지막 맞춤 줄 말고는 모두 ① 에 그대로 더한다 (위 맞춤 줄은 사람이 넣은 금액).
   const others = [...body, ...adjusts.slice(0, -1)].reduce((a, r) => a + rowSupply(r), 0n)
@@ -200,7 +206,10 @@ export function computeMiceTotals(rows: readonly JobSubtask[], salesIncl: bigint
   if (salesIncl === null || salesIncl <= 0n) return { ...totalsFromBase(others + (adjust ? rowSupply(adjust) : 0n), calc), adjustAmount: null, matched: false }
   // 총계 1원 차이 없애기 (팀장님 2026-12-14) — 8.1 홈택스 방식: 매출액(포함가)의 공급가 = ÷1.1 반올림에
   // 가장 가까운 합계(①+②+③)가 되는 맞춤 금액을 고르고, 부가세 = 매출액 − 합계 로 끝전을 맞춘다 → 총계 = 매출액.
-  const adj = solveAdjustSubtotal(others, splitInclusive(salesIncl).supply, calc, vatIncl)
+  // 매출액의 공급가 — 부른 쪽이 알려 줬으면 그 값(job_price_ksum)을 쓰고, 없을 때만 ÷1.1 로 가른다.
+  // 영세율(외화·외화 환산) 작업은 세액이 0 이라 매출액 = 공급가 인데, 그걸 또 ÷1.1 하면 공급가가 1.1 분의 1 로 줄어든다.
+  const targetSupply = salesSupply !== null && salesSupply > 0n ? salesSupply : splitInclusive(salesIncl).supply
+  const adj = solveAdjustSubtotal(others, targetSupply, calc, vatIncl)
   const adjSupply = vatIncl ? splitInclusive(adj).supply : adj
   const t = totalsFromBase(others + adjSupply, calc)
   return { ...t, vat: salesIncl - t.subtotal, total: salesIncl, final: salesIncl, adjustAmount: adj, matched: true }

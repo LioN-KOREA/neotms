@@ -34,8 +34,14 @@ export interface ImcSheetJob {
   subtasks: ImcSheetSubtask[]
   /** MICE 시트 (2026-12-10) — 세부작업 원본(JobSubtask 모양: 내용·단가·수량·금액·맞춤 줄·계산 설정). */
   miceSubtasks?: unknown[]
-  /** 작업 매출액 (부가세 포함) — MICE 산출내역서의 맞춤 줄·최종 총계 기준. */
+  /**
+   * 작업 매출액 (부가세 포함) — MICE 산출내역서의 맞춤 줄·최종 총계 기준.
+   * job_price_ksum + neotms_job_vat_effective(...): 세액이 NULL 인 원화 작업(ETL 로 들여온 작업이 모두 그렇다)은
+   * 공급가의 10% 를 매긴다 — 정산·청구와 같은 기준. 영세율이면 공급가 그대로라 salesIncl === salesSupply 다.
+   */
   salesIncl?: string | null
+  /** 작업 매출액 (공급가 = job_price_ksum 그대로) — salesIncl 을 ÷1.1 해서 공급가를 되돌리지 않으려고 쓴다. */
+  salesSupply?: string | null
 }
 
 export interface ImcSheetPo {

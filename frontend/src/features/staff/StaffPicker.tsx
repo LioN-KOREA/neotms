@@ -107,7 +107,7 @@ export function StaffPicker({
         keyword={keyword}
         onKeywordChange={setKeyword}
         isLoading={staffQuery.isLoading}
-        placeholder="이름 또는 사번"
+        placeholder="이름 또는 아이디"
         emptyText={needle ? `'${keyword.trim()}' 로 찾은 담당자가 없습니다.` : '지정할 수 있는 담당자가 없습니다.'}
       />
     )
@@ -130,7 +130,7 @@ export function StaffPicker({
         onChange(option)
         if (!option) setSubmitted('')
       }}
-      placeholder="이름 또는 사번"
+      placeholder="이름 또는 아이디"
       hint={
         staffQuery.isLoading || value
           ? undefined

@@ -23,7 +23,7 @@ export function ActAsDialog({ selfId, onClose }: { selfId: string | undefined; o
         고른 사용자의 권한으로 화면을 보고 일을 해 볼 수 있습니다. 그동안 만든 기록은 그 사용자 이름으로 남고, 서버 기록에는 전환한 시스템관리자가
         함께 남습니다. 하이웍스 메일 보내기·받은편지함은 전환 중에 막힙니다. 왼쪽 [계정 복귀]로 돌아옵니다.
       </p>
-      <input className={ui.input} placeholder="이름·사번·팀·직위·역할로 찾기" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
+      <input className={ui.input} placeholder="이름·아이디·팀·직위·역할로 찾기" value={q} onChange={(e) => setQ(e.target.value)} autoFocus />
       <ErrorNotice error={staff.error} />
       <div style={{ maxHeight: 420, overflow: 'auto', marginTop: 10 }}>
         <table className={ui.table}>

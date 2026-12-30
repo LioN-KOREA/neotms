@@ -138,7 +138,7 @@ export const ProjectsOps = (year: number): SqlOps<MiceDashProject[]> => ({
       FROM project p
       LEFT JOIN customer_contact cc ON cc.id = p.customer_contact_id
       LEFT JOIN LATERAL (
-        SELECT COALESCE(SUM(COALESCE(j.job_price_ksum, 0)), 0) AS supply, COALESCE(SUM(COALESCE(j.job_price_vat, 0)), 0) AS vat,
+        SELECT COALESCE(SUM(COALESCE(j.job_price_ksum, 0)), 0) AS supply, COALESCE(SUM(neotms_job_vat_effective(j.job_price_vat, j.job_price_ksum, j.coin_code)), 0) AS vat,
                CASE WHEN COUNT(*) = 1 THEN MIN(j.id::text) END AS sole_job_id
           FROM job j
          WHERE j.project_id = p.id AND j.deleted = false AND j.job_state IS DISTINCT FROM :job_cancelled

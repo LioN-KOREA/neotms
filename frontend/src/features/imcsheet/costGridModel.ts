@@ -20,7 +20,7 @@
 import type { ImcSheetJob, ImcSheetMiceInfo } from '../../apis/imcSheet.types'
 import type { JobSubtask } from '../../apis/neotms.types'
 import type { PmStyle } from '../../apis/pmsheet.types'
-import { splitInclusive, vatOf } from '../jobs/vat'
+import { vatOf } from '../jobs/vat'
 import { rowSupply, splitMiceRows } from '../mice/miceCalc'
 import { isBlankSpend, miceAfterCents, type SpendRow } from './imcSheetCalc'
 import { applyFreeValuesAndFormulas, labelRowCells, makeEmpty, money, spendFmtRow, type ColId, type GridCellModel, type GridRowModel } from './imcGridModel'
@@ -484,7 +484,10 @@ export function buildMiceCostGrid(input: MiceCostInput): { rows: GridRowModel[];
   sumLine('mr:sum:total', '총계(최종 견적가)', final, costSum + vatF, null, BLUE)
 
   // 머리 정보 (자리에 끼운다)
-  const supplyTotal = splitInclusive(final).supply
+  // 총수주금액(VAT 별도) 은 위에서 이미 센 공급가 합(subtotal = ① + ② + ③) 그대로다 — 총계를 ÷1.1 하지 않는다.
+  // 바로 위 `vatE = final - subtotal` 와 같은 기준이고, 세액이 10% 가 아닌 작업(영세율)에서도 맞는다.
+  // 마진·수익률이 이 값에서 나오므로, ÷1.1 로 깎으면 마진까지 같이 틀어진다.
+  const supplyTotal = subtotal
   const margin = supplyTotal - costSum
   const rate = supplyTotal > 0n ? `${(Number((margin * 10000n) / supplyTotal) / 100).toFixed(2).replace(/\.?0+$/, '')}%` : ''
   const free = (text: string): GridCellModel => ({ text, raw: text, editable: mayEdit, free: true, base: VALUE })

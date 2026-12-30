@@ -929,6 +929,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     miceFxCtx.current = { metaInfo, jobs, labelsOn }
   })
   const miceBudget = miceEst?.finalSum ?? 0n
+  const miceBudgetSupply = miceEst?.supplySum ?? 0n
   const miceSpend = useMemo(
     () =>
       isMice && data
@@ -942,6 +943,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
             spend: spendShown,
             allSpend: allRows,
             budgetIncl: miceBudget,
+            budgetSupply: miceBudgetSupply,
             viewIncl,
             jobLabels: labelsOn,
             mayEdit,
@@ -952,7 +954,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
             hiddenRows,
           })
         : null,
-    [isMice, data, metaInfo, jobs, spendShown, allRows, miceBudget, viewIncl, labelsOn, mayEdit, thisYear, freeValues, extraRows, hiddenRows],
+    [isMice, data, metaInfo, jobs, spendShown, allRows, miceBudget, miceBudgetSupply, viewIncl, labelsOn, mayEdit, thisYear, freeValues, extraRows, hiddenRows],
   )
   /* MICE 원가보고서 (팀장님 2026-12-14) — 결재란 기본값: 담당 = 나(내가 팀장이면 '-'), 팀장 = 내 팀장(내가 팀장이면 나). */
   const profile = useProfile(isMice)
