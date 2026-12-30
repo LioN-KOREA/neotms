@@ -8,6 +8,7 @@
  *   언어를 고르는 것과는 별개라 칸 값은 그대로이고, 목록도 닫히지 않는다. 즐겨찾기는 목록 맨 위로 바로
  *   올라간다. 목록은 개인 설정(`prefs.view.langFav.langs`) 하나를 모든 언어 칸이 함께 쓴다.
  */
+import { fitList } from '@/shared/ui/fitInView'
 import { useMemo, useRef, useState } from 'react'
 import { CODE_DOMAIN } from '@/apis/neotms.codes'
 import { useCodeOptions } from '@/apis/queries/neotms.query'
@@ -150,7 +151,7 @@ export function LangCombo(props: {
         </button>
       </div>
       {open && !props.disabled ? (
-        <div className={ui.comboList} role="listbox">
+        <div ref={(el) => fitList(el)} className={ui.comboList} role="listbox">
           {rows.length === 0 ? <div className={ui.comboEmpty}>맞는 언어가 없습니다</div> : null}
           {rows.map((o, i) => (
             <div

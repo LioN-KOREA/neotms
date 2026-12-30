@@ -7,6 +7,7 @@
  * 칸은 읽기만 한다. 행ID 왼쪽 '선택' 열로 고르고(하나·여럿, Shift 로 범위), 경로 오른쪽 '이동' 열 또는 위의
  * 단추로 [내 업무 이동]·[추가 업무] (팀장님 2026-12-02, archiveActions.ts).
  */
+import { fitInView } from '@/shared/ui/fitInView'
 import { LinkText } from './LinkText'
 import { fetchProjects } from '@/apis/neotms.api'
 import { useNavigate } from 'react-router'
@@ -518,7 +519,7 @@ export function ArchiveSheet(props: {
       )}
       {hide.menu}
       {unitMenu ? (
-        <div className={css.stateMenu} style={{ left: unitMenu.x, top: unitMenu.y, minWidth: 120 }} onMouseDown={(e) => e.stopPropagation()}>
+        <div ref={(el) => fitInView(el)} className={css.stateMenu} style={{ left: unitMenu.x, top: unitMenu.y, minWidth: 120 }} onMouseDown={(e) => e.stopPropagation()}>
           {PAST_UNITS.map((u) => (
             <button key={u.value} type="button" className={`${css.stateItem} ${pastUnit === u.value ? css.stateItemOn : ''}`} onClick={() => relabel(u.value)}>
               {u.label}

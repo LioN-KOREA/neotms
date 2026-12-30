@@ -6,6 +6,7 @@
  *   위: 액면 예산 합계 · 실 예산 합계 · 작업 매출액 합계 — 공급가 기준 (합계 보기 토글은 없앰, 팀장님 2026-12-08).
  * 대분류·소분류는 자유 입력이고, 같은 창에서 쓴 값은 자동완성된다. 금액 칸은 쉼표 숫자 칸.
  */
+import { fitInView } from '@/shared/ui/fitInView'
 import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useRowDeselect } from './useRowDeselect'
@@ -617,7 +618,7 @@ export function SubtaskEditor({ rows, onChange: applyRows, salesSupply, salesInc
         ? createPortal(
             <>
               <div style={{ position: 'fixed', inset: 0, zIndex: 999 }} onMouseDown={() => setPick(null)} />
-              <div className={css.pickList} style={{ left: pick.x, top: pick.y, minWidth: pick.w }} role="listbox">
+              <div ref={(el) => fitInView(el)} className={css.pickList} style={{ left: pick.x, top: pick.y, minWidth: pick.w }} role="listbox">
                 {(pick.c === 0 ? majors : minors).length === 0 ? (
                   <div className={css.pickEmpty}>아직 쓴 값이 없습니다</div>
                 ) : (
@@ -654,7 +655,7 @@ export function SubtaskEditor({ rows, onChange: applyRows, salesSupply, salesInc
                   closeMenu()
                 }}
               />
-              <div className={css.menu} style={{ left: menu.x, top: menu.y }} role="menu" onKeyDown={(e) => e.key === 'Escape' && closeMenu()}>
+              <div ref={(el) => fitInView(el)} className={css.menu} style={{ left: menu.x, top: menu.y }} role="menu" onKeyDown={(e) => e.key === 'Escape' && closeMenu()}>
                 <button type="button" role="menuitem" autoFocus onClick={() => doInsert('above')}>
                   위에 행 {picked.length}개 삽입
                 </button>

@@ -15,7 +15,7 @@
 import { useSelectionStat } from '@/shared/ui/useSelectionStat'
 import { CopyMarquee } from './CopyMarquee'
 import { SheetPresence } from './SheetPresence'
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import { useQueries, useQueryClient } from '@tanstack/react-query'
 import {
@@ -177,6 +177,7 @@ import {
 import { EditTaskModal } from './EditTaskModal'
 import { insertEditTask } from './editTask'
 import css from './PmSheet.module.css'
+import { fitInView, useFitInView } from '@/shared/ui/fitInView'
 import { ARCHIVE_LABEL_KEY, labelCell } from './archiveLabel'
 import { hiddenGaps } from '@/shared/sheetHide'
 import { applyRowHide } from '@/shared/sheetHideRows'
@@ -4934,22 +4935,6 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 /* -------------------------------------------------------------------------- */
 
 /** `− 13 +` — 눌러서 한 단계씩, 숫자를 쳐서 Enter 로 바로 (구글 시트의 글자 크기와 같은 모양). */
-/**
- * 띄운 메뉴가 화면 밖으로 나가지 않게 한다 (팀장님 2026-12-03: 구분선 무늬 목록이 화면 밑으로 잘렸다).
- * 그린 뒤 실제 크기를 재서 오른쪽·아래가 넘치면 안으로 당기고, 화면보다 길면 그 높이에서 스크롤.
- */
-function useFitInView(ref: { current: HTMLElement | null }) {
-  useLayoutEffect(() => {
-    const el = ref.current
-    if (!el) return
-    const m = 6
-    el.style.maxHeight = `${String(window.innerHeight - m * 2)}px`
-    const r = el.getBoundingClientRect()
-    if (r.bottom > window.innerHeight - m) el.style.top = `${String(Math.max(m, window.innerHeight - m - r.height))}px`
-    if (r.right > window.innerWidth - m) el.style.left = `${String(Math.max(m, window.innerWidth - m - r.width))}px`
-  })
-}
-
 export function Stepper(props: {
   title: string
   value: number
@@ -5239,6 +5224,7 @@ function ZonePanel(props: {
   onRemove: () => void
 }) {
   const box = useRef<HTMLDivElement>(null)
+  useFitInView(box)
   const { onClose } = props
   useEffect(() => {
     const onDown = (e: MouseEvent) => {
@@ -5401,6 +5387,7 @@ function LabelOptions(props: {
 
 function ConfirmPop(props: { x: number; y: number; rowCount: number; onCell: () => void; onRow: () => void; onClose: () => void }) {
   const box = useRef<HTMLDivElement>(null)
+  useFitInView(box)
   const { onClose } = props
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -5435,7 +5422,7 @@ export function FilterPopover(props: {
   const shown = props.values.filter((v) => v.toLowerCase().includes(search.toLowerCase()))
   const left = Math.min(props.x, window.innerWidth - 270)
   return (
-    <div className={css.popover} style={{ left, top: props.y + 4 }} onMouseDown={(e) => e.stopPropagation()}>
+    <div ref={(el) => fitInView(el)} className={css.popover} style={{ left, top: props.y + 4 }} onMouseDown={(e) => e.stopPropagation()}>
       <div className={css.popHead}>
         <b>{props.label}</b>
         {props.sortable ? (
@@ -5740,6 +5727,7 @@ function TaskMenu(props: {
   onClose: () => void
 }) {
   const box = useRef<HTMLDivElement>(null)
+  useFitInView(box)
   const [typing, setTyping] = useState(false)
   const [text, setText] = useState('')
   const { onClose } = props

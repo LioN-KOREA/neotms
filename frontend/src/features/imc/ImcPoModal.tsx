@@ -11,6 +11,7 @@
  *   po_tax_sum = 지출금액(공제 전) · po_tax_price = 세액 · po_price_sum = po_price_ksum = 공제 후 금액(PO 비용)
  *   po_sday = po_eday = po_money_day = 지출일자.
  */
+import { fitInView } from '@/shared/ui/fitInView'
 import { useFormulaDraft } from '@/shared/ui/useFormulaDraft'
 import { useRef, useState, type ClipboardEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
@@ -830,7 +831,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
                       closeMenu()
                     }}
                   />
-                  <div className={sub.menu} style={{ left: menu.x, top: menu.y }} role="menu" onKeyDown={(e) => e.key === 'Escape' && closeMenu()}>
+                  <div ref={(el) => fitInView(el)} className={sub.menu} style={{ left: menu.x, top: menu.y }} role="menu" onKeyDown={(e) => e.key === 'Escape' && closeMenu()}>
                     <button type="button" role="menuitem" autoFocus onClick={() => doInsert('above')}>
                       위에 행 {picked.length}개 삽입
                     </button>

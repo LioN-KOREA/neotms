@@ -1,4 +1,5 @@
 /** 직접 입력 + 회색 자동완성 칸 편집기 (IMC 시트 소분류, 팀장님 2026-12-08) — Tab 으로 받아들인다. */
+import { fitList } from '@/shared/ui/fitInView'
 import { createPortal } from 'react-dom'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { isAlphaNumericKey, isNavigationKey, keyCodes } from '@silevis/reactgrid'
@@ -34,7 +35,7 @@ export function GhostInput(props: {
     <div ref={box} style={{ position: 'relative', width: '100%', height: '100%' }}>
       {matches.length > 0 && at
         ? createPortal(
-            <div className={css.ctxMenu} style={{ left: at.left, top: at.top, minWidth: at.width }} role="listbox">
+            <div ref={(el) => fitList(el, box.current?.getBoundingClientRect())} className={css.ctxMenu} style={{ left: at.left, top: at.top, minWidth: at.width }} role="listbox">
               {matches.map((o) => (
                 <button
                   key={o}

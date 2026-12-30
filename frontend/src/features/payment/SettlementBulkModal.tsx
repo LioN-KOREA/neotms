@@ -14,6 +14,7 @@
  *   * 통화 (2026-12-21) — 정산액 오른쪽 잠긴 칸(F). 고르는 칸이 아니라, PRCODE 의 고객사·거래처명의 업체 통화가 저절로 채워진다 (서버 /settlements/coins).
  *   * 끌어서 복사 — 고른 칸 오른쪽 아래 초록 손잡이를 끌면 같은 값을 그대로 복사 (실행취소 됨).
  */
+import { fitList } from '@/shared/ui/fitInView'
 import { useEffect, useState, type ClipboardEvent, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { bulkSettlements, settlementCoins, settlementKeys, suggestSettlementCodes, type BulkInputRow, type BulkRowResult, type SuggestPick } from '@/apis/settlement.api'
@@ -103,7 +104,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
 
   /** PRCODE 추천 — 열쇠(거래처명|정산액)마다 후보. 줄이 끼거나 빠져도 열쇠는 그대로라 자리가 안 틀어진다. */
   const [picks, setPicks] = useState<Record<string, SuggestPick[]>>({})
-  const [pickOpen, setPickOpen] = useState<{ r: number; left: number; top: number; width: number } | null>(null)
+  const [pickOpen, setPickOpen] = useState<{ r: number; left: number; top: number; width: number; above: number } | null>(null)
   const wantKeys = [...new Set(grid.map(suggestKey).filter((k): k is string => k !== null && !(k in picks)))]
   const wantSig = wantKeys.join('\n')
   useEffect(() => {
@@ -160,7 +161,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
   const openPick = (r: number, el: HTMLElement) => {
     if (picksOf(r).length === 0) return setPickOpen(null)
     const b = el.getBoundingClientRect()
-    setPickOpen({ r, left: b.left, top: b.bottom, width: Math.max(b.width, 320) })
+    setPickOpen({ r, left: b.left, top: b.bottom, width: Math.max(b.width, 320), above: b.top })
   }
   const choose = (r: number, code: string) => {
     setPickOpen(null)
@@ -519,6 +520,7 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
           {rowMenu.menuNode}
           {pickOpen ? (
             <div
+              ref={(el) => fitList(el, { top: pickOpen.above, bottom: pickOpen.top })}
               className={sh.pickList}
               style={{ left: pickOpen.left, top: pickOpen.top, width: pickOpen.width }}
               role="listbox"

@@ -2,6 +2,7 @@
  * 엑셀식 색 고르기 — 테마 색 10개 + 밝기 단계 5줄, 표준 색 10개, '다른 색', 색상 코드 입력.
  * 색 값은 팀장님 캡처(2026-11-25, 엑셀 팔레트)에서 그대로 읽었다.
  */
+import { fitInView } from '@/shared/ui/fitInView'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import css from './PmSheet.module.css'
 
@@ -67,7 +68,7 @@ export function ColorPalette(props: {
         <span className={css.caretSm}>▾</span>
       </button>
       {open ? (
-        <div className={css.palette} style={{ position: 'fixed', left: at.x, top: at.y }} onMouseDown={(e) => e.stopPropagation()}>
+        <div ref={(el) => fitInView(el)} className={css.palette} style={{ position: 'fixed', left: at.x, top: at.y }} onMouseDown={(e) => e.stopPropagation()}>
           <button type="button" className={css.paletteNone} onClick={() => pick(null)}>
             {props.noneLabel ?? '색 없음'}
           </button>

@@ -2,6 +2,7 @@
  * HTML 표 시트(인계·완료 업무)의 행·열 숨기기 (팀장님 2026-12-16) — 우클릭으로 숨기고, 숨긴 자리의 화살표로 펼친다.
  * 이 컴퓨터에만 저장한다 (IMC 시트의 열 숨기기와 같은 방식).
  */
+import { fitInView } from '@/shared/ui/fitInView'
 import { useEffect, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { hiddenGaps } from '@/shared/sheetHide'
 import { GapArrow } from './sheetCells'
@@ -83,7 +84,7 @@ export function useTableHide(
       }
     },
     menu: menu ? (
-      <div className={css.ctxMenu} style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - (extra ? 190 : 90)) }} onContextMenu={(e) => e.preventDefault()}>
+      <div ref={(el) => fitInView(el)} className={css.ctxMenu} style={{ left: Math.min(menu.x, window.innerWidth - 230), top: Math.min(menu.y, window.innerHeight - (extra ? 190 : 90)) }} onContextMenu={(e) => e.preventDefault()}>
         {extra && menu.axis === 'cols' ? extra(menu.ids[0]!, { x: menu.x, y: menu.y }, () => setMenu(null)) : null}
         <button
           type="button"

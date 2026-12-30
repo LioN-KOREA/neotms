@@ -5,6 +5,7 @@
  *  - 다른 곳을 누르면 행 선택이 풀린다.
  * 실행취소는 시트의 useSheetUndo 가 받는다 — onInsert·onDelete 가 시트의 change 를 거치게 준다.
  */
+import { fitInView } from '@/shared/ui/fitInView'
 import { useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import css from '@/features/imc/SubtaskEditor.module.css'
@@ -105,7 +106,7 @@ export function useSheetRowMenu({ disabled = false, onInsert, onDelete, locked, 
                 closeMenu()
               }}
             />
-            <div className={css.menu} style={{ left: menu.x, top: menu.y }} role="menu" onKeyDown={(e) => e.key === 'Escape' && closeMenu()}>
+            <div ref={(el) => fitInView(el)} className={css.menu} style={{ left: menu.x, top: menu.y }} role="menu" onKeyDown={(e) => e.key === 'Escape' && closeMenu()}>
               <button type="button" role="menuitem" autoFocus onClick={() => doInsert('above')}>
                 위에 {word} {picked.length}개 삽입
               </button>

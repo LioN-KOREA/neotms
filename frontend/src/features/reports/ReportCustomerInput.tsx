@@ -1,4 +1,5 @@
 /** 리포트 고객사 검색란 (팀장님 2026-12-18) — 회색 추천 글자를 Tab 으로 받아들인다. */
+import { fitList } from '@/shared/ui/fitInView'
 import { useEffect, useMemo, useState } from 'react'
 import { useCustomers } from '@/apis/queries/neotms.query'
 import { ghostOf } from '@/features/pmsheet/sheetFormat'
@@ -114,7 +115,7 @@ export function ReportCustomerInput(props: {
         }}
       />
       {open && ranked.length > 0 ? (
-        <ul className={css.custList} role="listbox" aria-label="고객사 추천">
+        <ul ref={(el) => fitList(el)} className={css.custList} role="listbox" aria-label="고객사 추천">
           {ranked.map((c, i) => (
             <li
               key={c.id}

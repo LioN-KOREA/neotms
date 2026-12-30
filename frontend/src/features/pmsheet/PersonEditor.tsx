@@ -23,7 +23,7 @@ export function PersonEditor(props: {
   const [text, setText] = useState(props.initial)
   const [active, setActive] = useState(-1)
   const input = useRef<HTMLInputElement>(null)
-  const [box, setBox] = useState<{ left: number; top: number; width: number } | null>(null)
+  const [box, setBox] = useState<{ left: number; top: number; width: number; above: number } | null>(null)
   const done = useRef(false)
 
   const edited = !!props.typed || text !== props.initial
@@ -36,7 +36,7 @@ export function PersonEditor(props: {
     el.focus()
     el.setSelectionRange(el.value.length, el.value.length)
     const r = el.getBoundingClientRect()
-    setBox({ left: r.left, top: r.bottom + 1, width: r.width })
+    setBox({ left: r.left, top: r.bottom + 1, width: r.width, above: r.top })
   }, [])
 
   const commit = (name: string, id: string | null) => {

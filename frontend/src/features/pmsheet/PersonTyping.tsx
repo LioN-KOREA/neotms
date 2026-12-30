@@ -69,7 +69,7 @@ export function PersonTyping(props: { at: TypingAt; controlRef: MutableRefObject
           )
         : null}
       <PersonList
-        at={{ left: at.rect.left, top: at.rect.bottom + 1, width: at.rect.width }}
+        at={{ left: at.rect.left, top: at.rect.bottom + 1, width: at.rect.width, above: at.rect.top }}
         which={at.which}
         options={options}
         active={active}

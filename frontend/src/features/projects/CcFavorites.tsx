@@ -5,6 +5,7 @@
  * 메일 참조 칸에 더해진다(이미 있는 주소는 건너뜀). 우클릭: 이름 바꾸기 · 삭제.
  * 기본 이름: `이름 <메일>` 이면 그 이름, 주소만이면 @ 앞 글자, 여럿이면 첫 사람 뒤에 ' 외 n명'.
  */
+import { useFitInView } from '@/shared/ui/fitInView'
 import { useEffect, useRef, useState } from 'react'
 import { useMyPmPrefs, useSaveCcFav, type CcFavorite } from '@/apis/pmsheet.api'
 import { EmailChips, type EmailChip } from '@/shared/ui/EmailChips'
@@ -134,6 +135,7 @@ export function RenameMenu(props: {
 }) {
   const [text, setText] = useState(props.label)
   const box = useRef<HTMLDivElement>(null)
+  useFitInView(box)
   const { onClose } = props
   useEffect(() => {
     // 캡처 단계 — 모달이 mousedown 을 막아도 창 밖을 누르면 닫힌다.

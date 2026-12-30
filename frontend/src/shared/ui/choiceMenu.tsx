@@ -3,6 +3,7 @@
  * 화면마다 상태를 두지 않게 body 에 한 번만 띄우는 작은 메뉴. 바깥을 누르거나 Esc·스크롤이면 닫힌다.
  */
 import { createRoot, type Root } from 'react-dom/client'
+import { fitInView } from './fitInView'
 import css from '../../features/pmsheet/PmSheet.module.css'
 
 let close: (() => void) | null = null
@@ -44,6 +45,7 @@ export function openChoiceMenu(x: number, y: number, choices: readonly string[],
   }
   root.render(
     <div
+      ref={fitInView}
       className={css.ctxMenu}
       style={{ left: Math.min(x, window.innerWidth - 220), top: Math.max(4, Math.min(y, window.innerHeight - height)), maxHeight: 260, overflow: 'auto', zIndex: 4000 }}
       role="listbox"

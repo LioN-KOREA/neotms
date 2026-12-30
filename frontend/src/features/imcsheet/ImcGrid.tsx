@@ -15,6 +15,7 @@
  *   지출상세내역 = MICE PO + 시트 줄. 대항목·업체명·결제방식·지출자명은 PO 칸, 시트 줄은 서식 칸 '<줄>:ext'(JSON),
  *   품의 진행은 PO 줄도 서식 칸. [등록] = 그 줄 값을 채운 MICE PO 등록창.
  */
+import { useFitInView } from '@/shared/ui/fitInView'
 import { CopyMarquee } from '../pmsheet/CopyMarquee'
 import { SheetPresence } from '../pmsheet/SheetPresence'
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
@@ -1112,6 +1113,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
   const [colMenu, setColMenu] = useState<{ colId: ColId; x: number; y: number } | null>(null)
   const [statePick, setStatePick] = useState<{ x: number; y: number } | null>(null)
   const popRef = useRef<HTMLDivElement | null>(null)
+  useFitInView(popRef)
   useEffect(() => {
     if (!menu && !colMenu && !subPick && !statePick && !listPick) return
     // 메뉴 바깥을 누르면 닫는다 (팀장님 2026-12-08 — [닫기] 없음).

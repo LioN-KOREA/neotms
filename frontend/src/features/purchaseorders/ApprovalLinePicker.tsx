@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react'
+import { fitList } from '@/shared/ui/fitInView'
 import { createPortal } from 'react-dom'
 import { fetchDocumentApprovers } from '@/apis/neotms.api'
 import { APPROVAL_ROLE_LABEL, type ApprovalRole, type DocumentApprover } from '@/apis/neotms.types'
@@ -201,6 +202,9 @@ function ApproverSearch(props: {
       setOpen(false)
     }
   }
+
+  // 아래 자리가 없으면 입력칸 위로.
+  useLayoutEffect(() => fitList(listBox.current, input.current?.getBoundingClientRect()))
 
   const listStyle: CSSProperties | undefined = rect
     ? { position: 'fixed', left: rect.left, top: rect.top, width: rect.width, right: 'auto', zIndex: 1300 }

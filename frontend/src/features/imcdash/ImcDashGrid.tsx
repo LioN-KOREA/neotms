@@ -8,8 +8,9 @@
  *   * 실행 취소: 모든 동작은 '바꾸기 전 → 바꾼 뒤' 로 기억하고, 되돌릴 때는 그 차이만큼 서버에 다시 쓴다.
  *   * 셀 수정 기록(db/037 imc_dash_history): 값이 바뀐 칸을 남기고, 우클릭 [수정 기록 보기]·도구모음 [최근 수정] 으로 본다.
  */
+import { useFitInView } from '@/shared/ui/fitInView'
 import { CopyMarquee } from '../pmsheet/CopyMarquee'
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react'
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type MutableRefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { useNavigate } from 'react-router'
 import { useQueryClient } from '@tanstack/react-query'
@@ -831,12 +832,8 @@ export function ImcDashGrid({
       }
     })
   }
-  // 줄 메뉴가 화면 아래로 잘리지 않게 실제 높이로 올린다 (항목 수가 시트마다 다르다).
-  useLayoutEffect(() => {
-    const el = popRef.current
-    if (!menu || !el) return
-    el.style.top = `${String(Math.max(8, Math.min(menu.y, window.innerHeight - el.offsetHeight - 8)))}px`
-  })
+  // 줄·열 메뉴와 드롭다운 목록이 화면 아래로 잘리지 않게.
+  useFitInView(popRef)
   const menuRows = (rowId: string): DashRowModel[] => {
     const clicked = rowById.get(rowId)
     if (!clicked) return []

@@ -1,10 +1,12 @@
 import { createPortal } from 'react-dom'
+import { fitList } from '@/shared/ui/fitInView'
 import type { PersonOption } from './personSearch'
 import css from './PmSheet.module.css'
 
 /** 번역가 후보 목록 — 칸 편집기와 바로 치기가 같은 모양. */
 export function PersonList(props: {
-  at: { left: number; top: number; width: number }
+  /** top = 입력칸 바로 아래, above = 입력칸 윗변 (아래 자리가 없으면 그 위로 펼친다). */
+  at: { left: number; top: number; width: number; above: number }
   which: 'tr' | 'rv'
   options: PersonOption[]
   active: number
@@ -16,9 +18,10 @@ export function PersonList(props: {
   const label = props.which === 'tr' ? '번역가' : '감수자'
   return createPortal(
     <div
+      ref={(el) => fitList(el, { top: props.at.above, bottom: props.at.top })}
       className={css.personList}
       data-person-list
-      style={{ left: props.at.left, top: Math.min(props.at.top, window.innerHeight - 280), minWidth: Math.max(props.at.width, 260) }}
+      style={{ left: props.at.left, top: props.at.top, minWidth: Math.max(props.at.width, 260) }}
       onMouseDown={(e) => {
         e.preventDefault()
         e.stopPropagation()
