@@ -654,7 +654,7 @@ CREATE TABLE translator_rate (
   tran_la_elang  text REFERENCES sys_code (code) ON DELETE RESTRICT,
   tran_la_unit   text REFERENCES sys_code (code) ON DELETE RESTRICT,
   tran_la_coin   varchar(20) REFERENCES currency (coin_code) ON DELETE RESTRICT,
-  tran_la_cost   numeric(18,2),
+  tran_la_cost   numeric(18,4),
   active         boolean NOT NULL DEFAULT true,
   created_at     timestamptz NOT NULL DEFAULT now(),
   updated_at     timestamptz,
@@ -680,7 +680,11 @@ COMMENT ON COLUMN translator_rate.tran_la_elang IS
 COMMENT ON COLUMN translator_rate.tran_la_unit IS
   'Billing unit: per source word, per page, per hour, flat fee, ...';
 COMMENT ON COLUMN translator_rate.tran_la_cost IS
-  'Cost per unit in tran_la_coin. Legacy TRAN_LA_COST was nvarchar(50); now numeric(18,2).';
+  'Cost per unit in tran_la_coin. Legacy TRAN_LA_COST was nvarchar(50); now numeric(18,4). FOUR decimal places, '
+  'not two: 149 legacy rate cards price per source word in USD or EUR at three decimals (0.005 .. 0.077), and '
+  'numeric(18,2) rounded 0.025 to 0.03 and 0.005 to 0.01 -- a 20% to 100% error on a rate that prefills every '
+  'PO unit price for that pair. Widened 2026-12-30 before the master-table load (db/repair_widen_tran_la_cost.sql '
+  'for databases created before then). translator_rate_log.tran_la_cost carries the same width for the same reason.';
 COMMENT ON COLUMN translator_rate.active IS
   'Legacy STATE (Y/N).';
 
@@ -697,7 +701,7 @@ CREATE TABLE translator_rate_log (
   tran_la_elang  text,
   tran_la_unit   text,
   tran_la_coin   text,
-  tran_la_cost   numeric(18,2),
+  tran_la_cost   numeric(18,4),
   created_at     timestamptz NOT NULL DEFAULT now(),
   created_by     text,
   created_ip     inet
@@ -712,7 +716,9 @@ COMMENT ON COLUMN translator_rate_log.tran_code IS
   'Snapshot of translator.tran_code at change time. Not an FK, on purpose -- see table comment. Join on '
   'tran_code when the translator still exists.';
 COMMENT ON COLUMN translator_rate_log.tran_la_cost IS
-  'The cost value recorded by this log entry. Legacy nvarchar(50) -> numeric(18,2).';
+  'The cost value recorded by this log entry. Legacy nvarchar(50) -> numeric(18,4). Matches '
+  'translator_rate.tran_la_cost: a log column narrower than the column it journals would round the very '
+  'change it exists to record.';
 COMMENT ON COLUMN translator_rate_log.created_at IS
   'Legacy REG_DT. Queried almost exclusively as "most recent first", which was silently broken in legacy '
   'because REG_DT was an unsortable Korean 12-hour string.';
