@@ -3,7 +3,7 @@ import { useQueries } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { billingKeys, fetchProjectBilling } from '@/apis/billing.api'
 import { useProfile, useProjects } from '@/apis/queries/neotms.query'
-import { codeOptions, PROJECT_STATES } from '@/apis/neotms.codes'
+import { codeOptions, PROJECT_FILTER_STATES } from '@/apis/neotms.codes'
 import { isL10nUser, mayWriteBilling } from '@/shared/billingAccess'
 import { LIST_PAGE_SIZE } from '@/shared/config'
 import { ErrorNotice, LoadMore, SuccessNotice, TableState } from '@/shared/ui/Feedback'
@@ -133,7 +133,7 @@ export function ProjectBillingView() {
             </label>
             <select id="pb-state" className={ui.select} value={draft.state} onChange={(e) => setDraft((p) => ({ ...p, state: e.target.value }))}>
               <option value="">전체</option>
-              {codeOptions(PROJECT_STATES, '').map((o) => (
+              {codeOptions(PROJECT_FILTER_STATES(), '').map((o) => (
                 <option key={o.value} value={o.value}>
                   {o.label}
                 </option>

@@ -178,7 +178,7 @@ export interface CostSigners {
 
 export interface MiceCostInput {
   projectName: string
-  meta?: { code: string; rest: string; state: string }
+  meta?: { code: string; rest: string; state: string; archiveActive?: boolean }
   info?: ImcSheetMiceInfo
   sday: string | null
   eday: string | null
@@ -298,7 +298,8 @@ export function buildMiceCostGrid(input: MiceCostInput): { rows: GridRowModel[];
   if (input.meta) {
     const meta = fixed()
     meta.A = { text: input.meta.code, editable: false, base: { ...GRAY, align: 'center' }, role: 'code' }
-    meta.B = { text: input.meta.rest, editable: false, base: GRAY, colspan: 6 }
+    meta.B = { text: input.meta.rest, editable: false, base: GRAY, colspan: input.meta.archiveActive ? 5 : 6 }
+    if (input.meta.archiveActive) meta.G = { text: '', editable: false, base: { align: 'center' }, role: 'archive' }
     meta.H = { text: '진행 상태', editable: false, base: { bold: true, align: 'right' } }
     meta.I = { text: input.meta.state, editable: false, base: { align: 'center' }, role: 'state' }
     push('mr:meta', 'meta', meta)

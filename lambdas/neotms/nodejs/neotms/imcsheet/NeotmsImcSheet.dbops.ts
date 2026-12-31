@@ -38,6 +38,13 @@ export const IS_KIND_PROJECT = `p.prj_field IN (SELECT c.code FROM sys_code c WH
 /** 시트가 있는 프로젝트 (IMC·MICE) — 한 장 읽기·쓰기는 프로젝트 분야로 종류를 정한다. */
 export const IS_SHEET_PROJECT = `p.prj_field IN (SELECT c.code FROM sys_code c WHERE c.code_parent = 'PRJCAT' AND c.code_name IN ('IMC', 'MICE'))`;
 
+/** 분야 코드의 PRJCAT 이름 ('IMC'·'MICE'·'번역'). */
+export const FieldKindOps = (field: string): SqlOps<string | null> => ({
+  sql: `SELECT code_name FROM sys_code WHERE code_parent = 'PRJCAT' AND code = :field LIMIT 1`,
+  parameters: [param("field", field, "text")],
+  mapper: (rows) => (rows[0] ? readText(rows[0], "code_name") : null),
+});
+
 export const KIND_OF_PROJECT = `(SELECT c.code_name FROM sys_code c WHERE c.code_parent = 'PRJCAT' AND c.code = p.prj_field LIMIT 1)`;
 
 /** :sid 가 이 프로젝트의 PM 인가 — 총괄PM·추가 총괄PM·작업 담당PM·추가 담당PM. */

@@ -32,7 +32,7 @@ import { useSelectionStatValues } from '@/shared/ui/useSelectionStat'
 import { useDeletePurchaseOrder, useUpdateJob, useUpdateProject, useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import { fetchPurchaseOrder } from '@/apis/neotms.api'
 import { imcPoInput } from '@/features/imc/imcPoInput'
-import { codeOptions, IMC_PROJECT_STATES, PROJECT_STATE_IMC_DONE, PROJECT_STATE_IMC_ENDED, PROJECT_STATES } from '@/apis/neotms.codes'
+import { codeOptions, IMC_PROJECT_STATES, PROJECT_STATE_IMC_DONE, PROJECT_STATE_IMC_ENDED } from '@/apis/neotms.codes'
 import type { JobSubtask } from '@/apis/neotms.types'
 import { MicePoModal } from '@/features/mice/MicePoModal'
 import { MICE_PAY_METHODS, micePoInput, payFromText, type MiceLine } from '@/features/mice/micePo'
@@ -2375,7 +2375,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       }
       if (m.role === 'state') {
         if (mayEdit) {
-          cell.onCaret = (x, y) => setStatePick({ x, y })
+          // 칸 어디를 눌러도 목록 (팀장님 2026-12-31 — 작은 ▾ 만 눌렸음).
+          cell.onCaret = cell.onQuickPick = (x, y) => setStatePick({ x, y })
           cell.caretAlways = true
         }
       }
@@ -3211,7 +3212,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
       {statePick
         ? createPortal(
             <div ref={popRef} className={css.ctxMenu} style={{ left: Math.min(statePick.x, window.innerWidth - 220), top: Math.min(statePick.y, window.innerHeight - 260) }} role="listbox">
-              {codeOptions(isMice ? PROJECT_STATES : IMC_PROJECT_STATES, state).map((o) => (
+              {codeOptions(IMC_PROJECT_STATES, state).map((o) => (
                 <button
                   key={o.value}
                   type="button"

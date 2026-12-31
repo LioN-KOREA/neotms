@@ -31,7 +31,8 @@
 // "Live" = not deleted and not cancelled. A job with more POs than that shows the first of each
 // kind; the PO screen remains the place for the rest.
 
-import { PROJECT_STATE_ACTIVE, PROJECT_STATE_DONE, PROJECT_STATE_DONE_LEGACY, PROJECT_STATE_HOLD } from "../NeotmsProjectStates.js";
+import { PROJECT_STATE_ACTIVE, PROJECT_STATE_DONE, PROJECT_STATE_IMC_DONE, PROJECT_STATE_IMC_ENDED, PROJECT_STATE_DONE_LEGACY, PROJECT_STATE_HOLD } from "../NeotmsProjectStates.js";
+import { KIND_OF_PROJECT } from "../imcsheet/NeotmsImcSheet.dbops.js";
 import { WORK_CODE_REVIEW } from "../NeotmsWorkCodes.js";
 import { PM_STATES } from "./NeotmsPmSheet.schemas.js";
 import { type SqlOps, type SqlRow, param, readBool, readId, readInt, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
@@ -711,10 +712,13 @@ export const PmProjectStateSyncOps = (jobId: string, actor: string): SqlOps<stri
         FROM states
     )
     UPDATE project p
-       SET prj_state = d.s, updated_at = now()
+       SET prj_state = CASE WHEN d.s = :st_done AND ${KIND_OF_PROJECT} IN ('IMC', 'MICE') THEN :st_imc_done ELSE d.s END,
+           updated_at = now()
       FROM derived d
      WHERE p.id = (SELECT project_id FROM job WHERE id = :job_id)
        AND d.s IS NOT NULL
+       -- IMC·MICE 는 납품 대신 imc_done, 아카이빙한 것(imc_ended)은 납품으로 되돌리지 않는다 (2026-12-31)
+       AND NOT (d.s = :st_done AND COALESCE(p.prj_state, '') IN (:st_imc_done, :st_imc_ended))
        AND p.prj_state IS DISTINCT FROM d.s
     RETURNING p.prj_state
   `,
@@ -725,6 +729,8 @@ export const PmProjectStateSyncOps = (jobId: string, actor: string): SqlOps<stri
     param("st_done", PROJECT_STATE_DONE, "text"),
     param("st_done_legacy", PROJECT_STATE_DONE_LEGACY, "text"),
     param("st_hold", PROJECT_STATE_HOLD, "text"),
+    param("st_imc_done", PROJECT_STATE_IMC_DONE, "text"),
+    param("st_imc_ended", PROJECT_STATE_IMC_ENDED, "text"),
     param("builtin", [...PM_STATES], "textArray"),
   ],
   mapper: (rows) => (rows[0] ? readText(rows[0], "prj_state") : null),

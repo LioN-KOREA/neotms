@@ -171,7 +171,7 @@ function groups(keys: readonly string[]): { first: boolean; last: boolean; label
 
 export interface MiceEstInput {
   projectName: string
-  meta?: { code: string; rest: string; state: string }
+  meta?: { code: string; rest: string; state: string; archiveActive?: boolean }
   info?: ImcSheetMiceInfo
   sday: string | null
   eday: string | null
@@ -210,7 +210,9 @@ export function buildMiceEstGrid(input: MiceEstInput): {
   if (input.meta) {
     const meta = empty()
     meta.A = { text: input.meta.code, editable: false, base: { ...GRAY, align: 'center' }, role: 'code' }
-    meta.B = { text: input.meta.rest, editable: false, base: GRAY, colspan: 7 }
+    // 완료·종료면 상태 왼쪽에 [아카이빙]·[아카이빙 풀기] 자리 (팀장님 2026-12-31 — IMC 와 같은 흐름).
+    meta.B = { text: input.meta.rest, editable: false, base: GRAY, colspan: input.meta.archiveActive ? 6 : 7 }
+    if (input.meta.archiveActive) meta.H = { text: '', editable: false, base: { align: 'center' }, role: 'archive' }
     meta.I = { text: '진행 상태', editable: false, base: { bold: true, align: 'right' } }
     meta.J = { text: input.meta.state, editable: false, base: { align: 'center' }, role: 'state' }
     push('me:meta', 'meta', meta)
@@ -388,7 +390,7 @@ function finish(rows: GridRowModel[], cols: string[], input: { extraRows?: reado
 
 export interface MiceSpendInput {
   projectName: string
-  meta?: { code: string; rest: string; state: string }
+  meta?: { code: string; rest: string; state: string; archiveActive?: boolean }
   info?: ImcSheetMiceInfo
   sday: string | null
   eday: string | null
@@ -441,7 +443,8 @@ export function buildMiceSpendGrid(input: MiceSpendInput): GridRowModel[] {
   if (input.meta) {
     const meta = empty()
     meta.A = { text: input.meta.code, editable: false, base: { ...GRAY, align: 'center' }, role: 'code', colspan: 2 }
-    meta.C = { text: input.meta.rest, editable: false, base: GRAY, colspan: 8 }
+    meta.C = { text: input.meta.rest, editable: false, base: GRAY, colspan: input.meta.archiveActive ? 7 : 8 }
+    if (input.meta.archiveActive) meta.J = { text: '', editable: false, base: { align: 'center' }, role: 'archive' }
     meta.K = { text: '진행 상태', editable: false, base: { bold: true, align: 'right' }, colspan: 2 }
     meta.M = { text: input.meta.state, editable: false, base: { align: 'center' }, role: 'state' }
     push('ms:meta', 'meta', meta)

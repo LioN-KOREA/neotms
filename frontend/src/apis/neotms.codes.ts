@@ -58,7 +58,7 @@ export const PROJECT_STATE_DONE = '납품'
 /** 늦었는지 따지지 않는 상태 (서버 PROJECT_STATES_CLOSED 와 같은 값). '청구·정산'·'종료' 는 db/027 에서 빠짐 — 청구상태·정산상태로. */
 export const PROJECT_STATES_CLOSED: readonly string[] = [PROJECT_STATE_DONE, '취소', '완료', '종료']
 
-/** IMC 프로젝트 (팀장님 2026-12-08): '납품' 대신 '완료', IMC 시트 [아카이빙] 하면 '종료'. */
+/** IMC·MICE 프로젝트 (IMC 2026-12-08, MICE 2026-12-31): '납품' 대신 '완료', 업무 워크시트에서 [아카이빙] 하면 '종료'. */
 export const PROJECT_STATE_IMC_DONE = '완료'
 export const PROJECT_STATE_IMC_ENDED = '종료'
 
@@ -71,7 +71,10 @@ export const PROJECT_STATES: readonly CodeOption[] = [
   opt('취소', '취소'),
 ]
 
-/** IMC 프로젝트의 진행 상태 — 견적 / 진행 / 완료 / 보류 / 취소 (+ 아카이빙된 '종료'). */
+/** 목록 거르기용 — 번역의 다섯 + IMC·MICE 의 완료·종료. 등록·수정에는 쓰지 않는다. */
+export const PROJECT_FILTER_STATES = (): readonly CodeOption[] => [...PROJECT_STATES, opt(PROJECT_STATE_IMC_DONE), opt(PROJECT_STATE_IMC_ENDED)]
+
+/** IMC·MICE 프로젝트의 진행 상태 — 견적 / 진행 / 완료 / 보류 / 취소 (+ 아카이빙된 '종료'). */
 export const IMC_PROJECT_STATES: readonly CodeOption[] = [
   opt(PROJECT_STATE_QUOTE),
   opt(PROJECT_STATE_ACTIVE),
@@ -82,7 +85,7 @@ export const IMC_PROJECT_STATES: readonly CodeOption[] = [
 ]
 
 /** 그 프로젝트에 맞는 진행 상태 목록. */
-export const projectStatesFor = (imc: boolean): readonly CodeOption[] => (imc ? IMC_PROJECT_STATES : PROJECT_STATES)
+export const projectStatesFor = (imcOrMice: boolean): readonly CodeOption[] => (imcOrMice ? IMC_PROJECT_STATES : PROJECT_STATES)
 
 /**
  * 작업이 **시작하는** 상태. 이름이 붙은 이유는 `PROJECT_STATE_QUOTE` 와 같다 — 등록 폼의

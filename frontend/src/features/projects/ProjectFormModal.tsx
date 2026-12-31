@@ -526,7 +526,7 @@ export function ProjectFormModal({ project, onClose, onSaved, initialTab = 'gene
          */}
         {unsetState ? <option value="">{unsetState}</option> : null}
         {/* 목록에 없는 값이 저장되어 있어도 지워지지 않게 한다 — neotms.codes.ts */}
-        {codeOptions(projectStatesFor(kind === 'imc'), form.prjState).map((o) => (
+        {codeOptions(projectStatesFor(kind !== 'translation'), form.prjState).map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
           </option>

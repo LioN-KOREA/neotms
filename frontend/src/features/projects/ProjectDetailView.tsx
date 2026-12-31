@@ -764,7 +764,7 @@ export function ProjectDetailView() {
                     }}
                   >
                     {project.prjState ? null : <option value="">(없음)</option>}
-                    {codeOptions(projectStatesFor(isImcProject(project.prjField, codesAll)), project.prjState).map((o) => (
+                    {codeOptions(projectStatesFor(kindOfField(project.prjField, codesAll) !== 'translation'), project.prjState).map((o) => (
                       <option key={o.value} value={o.value}>
                         {o.label}
                       </option>

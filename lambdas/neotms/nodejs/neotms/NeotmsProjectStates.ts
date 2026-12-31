@@ -66,8 +66,8 @@ export const PROJECT_STATE_CANCELLED = "취소";
  * be compared by eye when production values are finally profiled.
  */
 /**
- * IMC 프로젝트 (팀장님 2026-12-08): '납품' 대신 '완료', IMC 업무 워크시트에서 [아카이빙] 하면 '종료'
- * (시트 왼쪽 '종료 프로젝트' 로 간다). 다른 프로젝트는 쓰지 않는다.
+ * IMC·MICE 프로젝트 (IMC 2026-12-08, MICE 2026-12-31): '납품' 대신 '완료', 업무 워크시트에서 [아카이빙] 하면 '종료'
+ * (시트 왼쪽 '종료 프로젝트' 로 간다). 번역 프로젝트는 쓰지 않는다.
  */
 export const PROJECT_STATE_IMC_DONE = "완료";
 export const PROJECT_STATE_IMC_ENDED = "종료";

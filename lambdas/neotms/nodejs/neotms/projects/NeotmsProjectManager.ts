@@ -18,6 +18,8 @@ import * as v from "valibot";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { CustomerNameOps } from "../customers/NeotmsCustomer.dbops.js";
+import { PROJECT_STATE_DONE, PROJECT_STATE_IMC_DONE, PROJECT_STATE_IMC_ENDED } from "../NeotmsProjectStates.js";
+import { FieldKindOps } from "../imcsheet/NeotmsImcSheet.dbops.js";
 import {
   NEOTMS_USER_ATTRIBUTE_PM,
   NEOTMS_USER_ATTRIBUTE_SALES_MANAGER,
@@ -438,6 +440,15 @@ export async function updateProject(
     const corp = await resolveCorp(input);
     if (typeof corp === "string") return { status: 400, body: corp };
     input = corp;
+
+    // IMC·MICE 는 '납품' 대신 '완료' (2026-12-31) — PM 시트 라벨 등이 '납품' 을 보내도 바꿔 적고, '종료' 는 그대로 둔다.
+    if (input.prjState === PROJECT_STATE_DONE && existing.prjState !== PROJECT_STATE_DONE) {
+      const field = input.prjField ?? existing.prjField;
+      const kind = field ? (await pgQuery(FieldKindOps(field))).data : null;
+      if (kind === "IMC" || kind === "MICE") {
+        input = { ...input, prjState: existing.prjState === PROJECT_STATE_IMC_ENDED ? PROJECT_STATE_IMC_ENDED : PROJECT_STATE_IMC_DONE };
+      }
+    }
 
     const refusal = await assigneeRefusal(input, {
       prjPmId: existing.prjPmId,
