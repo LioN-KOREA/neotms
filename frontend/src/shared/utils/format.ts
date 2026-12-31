@@ -140,6 +140,14 @@ export function formatDate(value: string | null | undefined, now: Date = new Dat
   return d ? dayText(d, now) : '-'
 }
 
+/** `12. 31(목)`, 다른 해면 `25. 12. 31(수)` — 승인일 열 (팀장님 2026-12-31). */
+export function formatDateShortYear(value: string | null | undefined, now: Date = new Date()): string {
+  const d = toDate(value)
+  if (!d) return '-'
+  const p = kstParts(d)
+  return `${p.year === kstParts(now).year ? '' : `${String(p.year).slice(-2)}. `}${p.md}(${p.wd})`
+}
+
 /** 시각 `18:00:00` → `18:00` (초는 보이지 않는다, 팀장님 2026-11-30). */
 export function formatTime(value: string | null | undefined): string {
   return value ? value.slice(0, 5) : ''

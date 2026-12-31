@@ -49,7 +49,7 @@ import { LanguagePickers } from '@/features/jobs/TargetLanguages'
 import { CatTable } from './CatTable'
 import { catDetail, catWeightsOf, catWeightsUnset, CAT_BANDS, DEFAULT_CAT_WEIGHTS } from './catMath'
 import { PoJobPicker, PoTranslatorPicker } from './PoPickers'
-import { BLANK_PO_TAX, poTaxKind, poTaxOf, type PoTaxValues } from './poTax'
+import { BLANK_PO_TAX, poTaxKind, poTaxOf, translatorTaxKind, type PoTaxValues } from './poTax'
 import { NumberInput } from '@/shared/ui/NumberInput'
 
 const PO_TIMES: readonly string[] = ['09:00', '12:00']
@@ -578,7 +578,7 @@ export function PurchaseOrderFormModal({
     form.poMoneyDay !== toDateInputValue(po.poMoneyDay)
   const taxAuto = linguistic && !paid && !taxManual && taxInputsChanged
   /* 번역가가 그대로면 PO 에 저장된 세율 종류를 지키고, 바뀌었거나 비어 있으면 번역가의 것. */
-  const taxKind = poTaxKind(sameTranslator && po.poTax ? po.poTax : pickedTranslator.data?.tranIctax)
+  const taxKind = sameTranslator && po.poTax ? poTaxKind(po.poTax) : translatorTaxKind(pickedTranslator.data ? pickedTranslator.data.tranIctax : undefined)
   const computedTax = taxAuto ? poTaxOf(toDecimalInput(form.poPriceSum), taxKind, coin, form.poMoneyDay) : null
   const formTax: PoTaxValues = { poTax: form.poTax, poTaxPrice: form.poTaxPrice, poTaxSum: form.poTaxSum }
   /* 수정 창에서 다시 계산할 수 없게 되면(외화로 바꿈·세율 없는 번역가로 바꿈) 옛 세액을 남기지 않는다. */
@@ -1149,7 +1149,11 @@ export function PurchaseOrderFormModal({
               ? '적은 값을 그대로 저장합니다.'
               : translator && !pickedTranslator.isLoading && taxKind === null
                 ? '이 소득세율은 자동 계산하지 않습니다. 직접 입력해 주세요.'
-                : '번역가의 소득세율과 지급일(비면 오늘)로 자동 계산합니다. 직접 고치면 그 값을 씁니다.'}
+                : taxKind === 'vatAdd'
+                  ? '부가세 10% 를 더합니다(세액은 − 로 적고, 세금 포함 합계 = 합계 + 부가세).'
+                  : taxKind === 'vatSub'
+                    ? '부가세 10% 를 뺍니다.'
+                    : '번역가의 소득세율과 지급일(비면 오늘)로 자동 계산합니다. 직접 고치면 그 값을 씁니다.'}
           </span>
         </div>
 

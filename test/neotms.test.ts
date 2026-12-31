@@ -6609,8 +6609,8 @@ describe("approving purchase orders in bulk", () => {
     const source = payment();
     const thead = /<thead>([\s\S]*?)<\/thead>/.exec(source)?.[1] ?? "";
     expect(thead).not.toBe("");
-    expect((thead.match(/<th[\s/>]/g) ?? []).length).toBe(14);
-    expect(source).toContain("colSpan={14}");
+    expect((thead.match(/<th[\s/>]/g) ?? []).length).toBe(15);
+    expect(source).toContain("colSpan={15}");
     expect(source).toContain('aria-label="PO 전체 선택"');
     expect(source).toContain("el.indeterminate = sel.someSelected");
   });

@@ -231,7 +231,7 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
   const [totalManual, setTotalManual] = useState(false)
   const taxAuto = !taxManual && (!isEdit || picksChanged)
   const pickedTranslator = useTranslator(translator?.id ?? null)
-  const amounts = invoiceAmounts(pos.filter((r) => picked.includes(r.id)), pickedTranslator.data?.tranIctax, coin, form.invMoDay || form.invMoPday)
+  const amounts = invoiceAmounts(pos.filter((r) => picked.includes(r.id)), pickedTranslator.data ? pickedTranslator.data.tranIctax : undefined, coin, form.invMoDay || form.invMoPday)
   const invTax = taxAuto ? (amounts.tax ?? '') : form.invTax
   const invSum = !totalManual && (!isEdit || taxManual || picksChanged) ? (invoiceTotal(amounts.sub, toDecimalInput(invTax)) ?? '') : form.invSum
 
@@ -455,9 +455,11 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
             <span className={ui.hint}>
               {taxAuto && picked.length > 0 && amounts.tax === null && !pickedTranslator.isLoading
                 ? '자동 계산할 수 없습니다(세율·통화·금액 확인). 직접 적어 주세요.'
-                : isEdit
-                  ? '세율이 아니라 금액입니다.'
-                  : '번역가의 공제 종류로 자동 계산합니다.'}
+                : (toDecimalInput(invTax) ?? '').startsWith('-')
+                  ? '부가세를 더합니다(− 금액). Total = Sub Total + 부가세.'
+                  : isEdit
+                    ? '세율이 아니라 금액입니다.'
+                    : '번역가의 공제 종류로 자동 계산합니다.'}
             </span>
           </div>
           <div className={ui.field}>

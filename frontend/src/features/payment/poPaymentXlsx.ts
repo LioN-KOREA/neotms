@@ -1,12 +1,13 @@
 /**
  * PO 승인·정산 표 엑셀 내려받기 (팀장님 2026-12-03).
  *
- * 열은 화면 표와 같다: PO 코드 / 담당PM / 번역가 / 프로젝트명 / 시작일 / 마감일 / 지급일 / 총액 / 지급액 / 승인 / 지급.
+ * 열은 화면 표와 같다: PO 코드 / 담당PM / 번역가 / 프로젝트명 / 시작일 / 마감일 / 지급일 / 총액 / 지급액 / 승인 / 승인일 / 지급.
  * 날짜는 날짜만(시간 없이), 금액은 숫자 칸으로 두고 서식에 통화를 붙인다(총액·지급액 모두 PO 통화) —
  * 엑셀에서 그대로 더하고 거를 수 있게. exceljs 는 무거워서 누를 때만 불러온다.
  */
 import type { PurchaseOrderRow } from '@/apis/neotms.types'
 import { MONEY_STATE_UNPAID } from '@/apis/neotms.codes'
+import { toDateInputValue } from '@/shared/utils/format'
 
 /** 'YYYY-MM-DD…' → Date(그 날 0시, 시간 없음). */
 function dayOf(value: string | null | undefined): Date | null {
@@ -25,7 +26,7 @@ const num = (value: string | null | undefined): number | null => {
 const moneyFmt = (coin: string, n: number | null) =>
   `#,##0${n !== null && !Number.isInteger(n) ? '.00' : ''}" ${coin.replace(/"/g, '')}"`
 
-export const PO_PAYMENT_HEADERS = ['PO 코드', '담당PM', '번역가', '프로젝트명', '시작일', '마감일', '지급일', '총액', '지급액', '승인', '지급'] as const
+export const PO_PAYMENT_HEADERS = ['PO 코드', '담당PM', '번역가', '프로젝트명', '시작일', '마감일', '지급일', '총액', '지급액', '승인', '승인일', '지급'] as const
 
 export async function buildPoPaymentXlsx(rows: readonly PurchaseOrderRow[]): Promise<Blob> {
   const ExcelJS = (await import('exceljs-community')).default
@@ -42,6 +43,7 @@ export async function buildPoPaymentXlsx(rows: readonly PurchaseOrderRow[]): Pro
     { width: 18 },
     { width: 18 },
     { width: 9 },
+    { width: 12 },
     { width: 11 },
   ]
   const head = ws.addRow([...PO_PAYMENT_HEADERS])
@@ -64,12 +66,13 @@ export async function buildPoPaymentXlsx(rows: readonly PurchaseOrderRow[]): Pro
       num(r.poPriceSum),
       num(r.poMoneyPrice),
       r.poApproved ? '승인' : '미승인',
+      r.poApproved ? dayOf(toDateInputValue(r.poApprovedAt)) : null,
       r.poMoneyState?.trim() || MONEY_STATE_UNPAID,
     ])
-    for (const i of [5, 6, 7]) row.getCell(i).numFmt = 'yyyy-mm-dd'
+    for (const i of [5, 6, 7, 11]) row.getCell(i).numFmt = 'yyyy-mm-dd'
     row.getCell(8).numFmt = moneyFmt(coin, num(r.poPriceSum))
     row.getCell(9).numFmt = moneyFmt(coin, num(r.poMoneyPrice))
-    for (const i of [5, 6, 7, 10, 11]) row.getCell(i).alignment = { horizontal: 'center' }
+    for (const i of [5, 6, 7, 10, 11, 12]) row.getCell(i).alignment = { horizontal: 'center' }
   }
   ws.views = [{ state: 'frozen', ySplit: 1 }]
   ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: PO_PAYMENT_HEADERS.length } }

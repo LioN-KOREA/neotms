@@ -195,7 +195,7 @@ export function PoPrintDoc({ po, lang, names }: PoPrintDocProps) {
             <th className={doc.ta_right}>{label(po.poUnitCode) || 'VOLUME'}</th>
             <th className={doc.ta_right}>RATE</th>
             <th className={doc.ta_right}>SUB TOTAL</th>
-            <th className={doc.ta_right}>TAX{po.poTax ? `(${formatMoney(po.poTax)}%)` : ''}</th>
+            <th className={doc.ta_right}>{Number(po.poTax) === -10 ? 'VAT(10%)' : `TAX${po.poTax ? `(${formatMoney(po.poTax)}%)` : ''}`}</th>
             <th className={doc.ta_right}>TOTAL</th>
           </tr>
         </thead>
@@ -204,7 +204,7 @@ export function PoPrintDoc({ po, lang, names }: PoPrintDocProps) {
             <td className={doc.ta_right}>{formatMoney(po.poVolume)}</td>
             <td className={doc.ta_right}>{formatMoney(po.poPrice)}</td>
             <td className={doc.ta_right}>{formatMoney(po.poPriceSum)}</td>
-            <td className={doc.ta_right}>{formatMoney(po.poTaxPrice)}</td>
+            <td className={doc.ta_right}>{formatMoney(Number(po.poTax) === -10 ? String(-Number(po.poTaxPrice ?? 0)) : po.poTaxPrice)}</td>
             {/*
               * TOTAL 에만 통화 코드를 붙인다.
               *

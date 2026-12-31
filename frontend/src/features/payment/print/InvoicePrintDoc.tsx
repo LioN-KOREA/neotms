@@ -3,7 +3,7 @@ import { formatDateFull } from '@/shared/utils/format'
 import { decimalPercent, decimalSum, formatMoney, formatMoneyWithCoin } from '@/shared/utils/money'
 import { PRINT_LANG_ENG, type PrintLang } from './PrintDocModal'
 import doc from './printDoc.module.css'
-import { poGross } from '@/features/purchaseorders/poTax'
+import { invoiceTaxRate, poGross } from '@/features/purchaseorders/poTax'
 import logo from './print_logo.png'
 
 /**
@@ -33,9 +33,9 @@ import logo from './print_logo.png'
  *
  * 레거시 서식에는 `Tax(3.3%)` 가 **글자로** 박혀 있었다. 인보이스에는 세율 컬럼이 없고 세액
  * (`invTax`)만 있으므로, 박아 둔 3.3% 는 실제 원천징수와 다를 수 있다 — 다르면 번역가가 받은
- * 종이의 산수가 맞지 않게 된다. 그래서 세액 ÷ 소계로 비율을 **역산해서** 적고, 역산이 안 되면
- * (소계가 0이거나 세액이 비었으면) 괄호 없이 `Tax` 만 적는다. 서식의 모양은 지키면서 숫자는
- * 사실이 되는 쪽이다.
+ * 종이의 산수가 맞지 않게 된다. 그래서 PO 금액에 세율을 적용해 세액과 정확히 맞는 세율(2.2 등)을 적고
+ * (`invoiceTaxRate`, 팀장님 2026-12-31), 맞는 것이 없으면 세액 ÷ 소계로 **역산해서** 적는다. 그것도 안 되면
+ * (소계가 0이거나 세액이 비었으면) 괄호 없이 `Tax` 만 적는다.
  */
 
 const text = (value: string | null | undefined): string => value?.trim() || ''
@@ -73,8 +73,13 @@ export function InvoicePrintDoc({ invoice, pos, lang }: InvoicePrintDocProps) {
   const mixedCoins =
     new Set(pos.map((p) => p.poCoinCode?.trim()).filter((c): c is string => !!c)).size > 1
 
-  /** 역산한 세율. 못 구하면 null 이고 그때는 괄호를 적지 않는다. */
-  const taxPercent = decimalPercent(invoice.invTax, subTotal.total)
+  /** 적용한 세율(2.2 등). 맞는 것이 없으면(직접 입력·섞임) 역산, 그것도 못 구하면 괄호를 적지 않는다. */
+  const taxPercent =
+    invoiceTaxRate(pos, invoice.invTax, invoice.invMoDay || invoice.invMoPday) ?? decimalPercent(invoice.invTax, subTotal.total)
+
+  /* 음수 세액 = 부가세를 더한 것 — 'VAT' 로 양수를 적는다 (팀장님 2026-12-31). */
+  const vatAdded = Number(invoice.invTax ?? 0) < 0
+  const taxShown = vatAdded ? String(-Number(invoice.invTax)) : invoice.invTax
 
   /** 10행을 채우기 위한 빈 행 수. PO 가 10건을 넘으면 0 이다. */
   const padding = Math.max(0, MIN_LINES - pos.length)
@@ -216,8 +221,8 @@ export function InvoicePrintDoc({ invoice, pos, lang }: InvoicePrintDocProps) {
             <td>{formatMoney(subTotal.total)}</td>
           </tr>
           <tr>
-            <th>Tax{taxPercent ? `(${formatMoney(taxPercent)}%)` : ''}</th>
-            <td>{formatMoney(invoice.invTax)}</td>
+            <th>{vatAdded ? 'VAT(10%)' : `Tax${taxPercent ? `(${formatMoney(taxPercent)}%)` : ''}`}</th>
+            <td>{formatMoney(taxShown)}</td>
           </tr>
           <tr>
             <th className={doc.bordertop}>Total</th>

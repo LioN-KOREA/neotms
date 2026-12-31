@@ -13,14 +13,12 @@ describe("선택한 PO 정산 입력 (팀장님 2026-12-21)", () => {
     expect(isValidSettlePrice("0")).toBe(false);
     expect(isValidSettlePrice("1,500")).toBe(true);
   });
-  test("고치지 않은 PO 는 위 지급일과 총액을 따른다", () => {
-    const row = { id: "a", poPriceSum: "2500" };
-    expect(settleItemFor(row, "2026-12-21")).toEqual({ id: "a", day: "2026-12-21", price: "2500", state: MONEY_STATE_PAID });
-    expect(settleItemFor(row, "2026-12-21", { day: "2026-12-30", price: "500" })).toEqual({
-      id: "a",
-      day: "2026-12-30",
-      price: "500",
-      state: MONEY_STATE_PARTIAL,
-    });
+  test("고치지 않은 PO 는 위 지급일과 실제 보내는 돈을 따른다", () => {
+    const row = { id: "a" };
+    const due = (day: string) => (day >= "2027-01-01" ? "489000" : "483500");
+    expect(settleItemFor(row, "2026-12-31", due)).toEqual({ id: "a", day: "2026-12-31", price: "483500", state: MONEY_STATE_PAID });
+    expect(settleItemFor(row, "2026-12-31", due, { day: "2027-01-01" })).toEqual({ id: "a", day: "2027-01-01", price: "489000", state: MONEY_STATE_PAID });
+    expect(settleItemFor(row, "2026-12-31", due, { price: "500" }).state).toBe(MONEY_STATE_PARTIAL);
+    expect(settleItemFor(row, "2026-12-31", () => null)).toMatchObject({ price: "", state: MONEY_STATE_PAID });
   });
 });

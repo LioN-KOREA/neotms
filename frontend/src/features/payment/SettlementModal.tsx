@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { payoutOf } from '@/features/purchaseorders/poTax'
 import { whtChanged } from './whtChanged'
 import { useSettlePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import {
@@ -77,8 +78,10 @@ export function SettlementModal({ purchaseOrder: po, onClose, onSaved }: Props) 
    * 오타인 경우다.
    */
   const paid = toDecimalInput(form.poMoneyPrice)
+  /* 원화 PO 는 세금을 반영한 실제 보낼 돈과 견준다 (팀장님 2026-12-31). PO 에 세율이 없으면 원가와. */
+  const due = (po.poCoinCode?.trim() || 'KRW') === 'KRW' && po.poTax ? payoutOf(po, undefined, form.poMoneyDay) : null
   const shortOfOwed =
-    form.poMoneyState === MONEY_STATE_PAID && (decimalCompare(paid, owed) ?? 0) < 0
+    form.poMoneyState === MONEY_STATE_PAID && (decimalCompare(paid, due ?? owed) ?? 0) < 0
 
   const onSubmit = async () => {
     const input: PoSettlementInput = {
@@ -171,7 +174,7 @@ export function SettlementModal({ purchaseOrder: po, onClose, onSaved }: Props) 
             onValueChange={(v) => set('poMoneyPrice', v)}
           />
           <span className={ui.hint}>
-            원가 {formatMoney(owed)} 원. 원천징수·수수료 때문에 다를 수 있습니다.
+            원가 {formatMoney(owed)} 원{due !== null ? `, 지급 예정액 ${formatMoney(due)} 원(세금 반영)` : ''}. 수수료 때문에 다를 수 있습니다.
           </span>
         </div>
 

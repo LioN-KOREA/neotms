@@ -79,6 +79,13 @@ export const RateSchema = v.pipe(
   v.regex(/^\d{1,12}(\.\d{1,6})?$/, "must be a positive number with at most six decimal places"),
 );
 
+/** `po_tax` only: -10 is real (옛 TMS ICTAX_000005 = 부가세를 더함, price negative). */
+export const TaxRateSchema = v.pipe(
+  v.union([v.string(), v.number()]),
+  v.transform(String),
+  v.regex(/^-?\d{1,12}(\.\d{1,6})?$/, "must be a number with at most six decimal places"),
+);
+
 /** `YYYY-MM-DD`. Checked for shape here and for validity by PostgreSQL, which knows about February. */
 export const DateSchema = v.pipe(
   v.string(),
@@ -650,7 +657,7 @@ export const PurchaseOrderCreateSchema = v.object({
    * casualty of the wrong guess is precision beyond three decimals, which no tax rate or currency
    * amount has.
    */
-  poTax: settable(RateSchema),
+  poTax: settable(TaxRateSchema),
   poTaxPrice: settable(MoneySchema),
   /** Total including tax - what is actually remitted to the translator. */
   poTaxSum: settable(MoneySchema),

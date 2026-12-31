@@ -30,7 +30,7 @@ import { Amount } from '@/shared/ui/Amount'
 import { ErrorNotice, LoadMore, SuccessNotice, TableState } from '@/shared/ui/Feedback'
 import { ApprovalChip, StatusChip } from '@/shared/ui/StatusChip'
 import { describeBulk, runSequential } from '@/shared/utils/bulk'
-import { addDays, dateKstOffsetDays, dayOfThisMonthKst, formatDate, todayKst } from '@/shared/utils/format'
+import { addDays, dateKstOffsetDays, dayOfThisMonthKst, formatDate, todayKst, formatDateShortYear } from '@/shared/utils/format'
 import { decimalSum, formatMoneyWithCoin, krwToShow, toDecimalInput } from '@/shared/utils/money'
 import { useRecentSearch } from '@/shared/hooks/useRecentSearch'
 import { RecentSearchHints } from '@/shared/ui/RecentSearchHints'
@@ -50,11 +50,11 @@ import { askConfirmText, showAlert } from '@/shared/ui/dialogs'
 /**
  * PO 승인·정산 (팀장님 2026-12-03 개편).
  *
- * 표: PO 코드 / 담당PM / 번역가 / 프로젝트명 / 시작일 / 마감일 / 지급일 / 총액·지급액(둘 다 PO 통화) / 승인 / 지급.
+ * 표: PO 코드 / 담당PM / 번역가 / 프로젝트명 / 시작일 / 마감일 / 지급일 / 총액·지급액(둘 다 PO 통화) / 승인 / 승인일 / 지급.
  * 지급 칸을 누르면 그 PO 의 정산 창(자세히 고치기). PO 문서 출력은 업무 > PO 화면에서.
  *
  * 검색 줄은 업무 > PO 화면과 같은 모양:
- *   [시작일|마감일|지급일] [날짜 ~ 날짜] [승인·지급: 승인|미승인|전체 / 미정산|부분정산|정산완료(중복 선택)]
+ *   [시작일|마감일|승인일|지급일] [날짜 ~ 날짜] [승인·지급: 승인|미승인|전체 / 미정산|부분정산|정산완료(중복 선택)]
  *   [검색분류 ▾ / 검색어] [조회][다운로드] — 그 밑에 선택한 행 [승인][미승인][정산][미정산].
  * 기본: 마감일 오늘 ±30일 · 승인 · 지급 상태 셋 다.
  * [다운로드]: 고른 행이 없으면 지금 조건의 표 전체(다음 페이지까지 모두), 고르면 고른 행만 엑셀로.
@@ -71,8 +71,8 @@ const SEARCH_FIELDS: { value: SearchField; label: string }[] = [
 ]
 const asField = (v: string): SearchField => SEARCH_FIELDS.find((f) => f.value === v)?.value ?? 'all'
 
-type Kind = 'start' | 'due' | 'paid'
-const KINDS: Kind[] = ['start', 'due', 'paid']
+type Kind = 'start' | 'due' | 'approved' | 'paid'
+const KINDS: Kind[] = ['start', 'due', 'approved', 'paid']
 const asKind = (v: string): Kind => (KINDS as string[]).includes(v) ? (v as Kind) : 'due'
 
 /**
@@ -99,6 +99,7 @@ const moneyOf = (row: PurchaseOrderRow) => row.poMoneyState?.trim() || MONEY_STA
 const COL_DATE = { width: 92, minWidth: 92 } as const
 const COL_MONEY = { width: 140, minWidth: 140 } as const
 const COL_STATE = { width: 88, minWidth: 88 } as const
+const COL_APPROVED = { width: 108, minWidth: 108 } as const
 
 const DEFAULT_FROM = dateKstOffsetDays(-30)
 const DEFAULT_TO = dateKstOffsetDays(30)
@@ -107,7 +108,9 @@ const plusSeven = (v: string) => addDays(v || todayKst(), 7)
 const rangeFor = (kind: Kind, from: string, to: string): Partial<PurchaseOrderListQuery> =>
   kind === 'start'
     ? { startFrom: from || undefined, startTo: to || undefined }
-    : kind === 'paid'
+    : kind === 'approved'
+      ? { approvedFrom: from || undefined, approvedTo: to || undefined }
+      : kind === 'paid'
       ? { paidFrom: from || undefined, paidTo: to || undefined }
       : { dueFrom: from || undefined, dueTo: to || undefined }
 
@@ -139,6 +142,7 @@ function PoListTab() {
   const [settling, setSettling] = useState<PurchaseOrderRow | null>(null)
   const [bulkSettle, setBulkSettle] = useState<{
     targets: PurchaseOrderRow[]
+    rates: Record<string, string | null>
     skipped: { unapproved: number; paid: number }
   } | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
@@ -296,7 +300,19 @@ function PoListTab() {
       })
       return
     }
-    setBulkSettle({ targets, skipped: { unapproved: unapproved.length, paid: paid.length } })
+    /* PO 에 세율이 없는 번역 PO 는 번역가 세율로 지급액을 낸다. 못 읽으면 지급액을 비워 직접 적게 한다. */
+    const rates: Record<string, string | null> = {}
+    const ids = targets.filter((r) => r.poType !== 'IMC' && r.poType !== 'MICE' && !r.poTax && r.translatorId).map((r) => r.translatorId!)
+    await Promise.all(
+      [...new Set(ids)].map(async (id) => {
+        try {
+          rates[id] = (await fetchTranslator(id)).tranIctax ?? null
+        } catch {
+          /* 조회 실패 — 비워 둔다. */
+        }
+      }),
+    )
+    setBulkSettle({ targets, rates, skipped: { unapproved: unapproved.length, paid: paid.length } })
   }
 
   const runBulkSettle = async (day: string, alsoInvoice: boolean, items: SettleItem[]) => {
@@ -306,6 +322,8 @@ function PoListTab() {
     /* PO 별 지급일·지급액 (팀장님 2026-12-21) — 지급액이 총액에 못 미치면 부분정산. 창이 이미 PO 별 기본값을 채워 보낸다. */
     const byId = new Map(items.map((i) => [i.id, i]))
     let rerated = 0
+    /* 저장된 세액·지급일 — 함께 발행하는 인보이스가 PO 와 같은 금액이 되게. */
+    const settledValues = new Map<string, Partial<PurchaseOrderRow>>()
     const result = await runSequential(targets, async (row) => {
       const it = byId.get(row.id)
       const saved = await settle.mutateAsync({
@@ -313,11 +331,13 @@ function PoListTab() {
         input: {
           poMoneyState: it?.state ?? MONEY_STATE_PAID,
           poMoneyDay: it?.day ?? day,
-          // 기본 지급액 = PO 총액 그대로, PO 통화로 (팀장님 2026-12-03 — USD PO 는 USD 금액).
-          poMoneyPrice: it?.price ? toDecimalInput(it.price) : row.poPriceSum,
+          // 기본 지급액 = 실제 보내는 돈, PO 통화로 (팀장님 2026-12-31). 창이 채워 보낸다.
+          poMoneyPrice: it?.price ? toDecimalInput(it.price) : null,
         },
       })
       if (whtChanged(row, saved)) rerated++
+      const { poTax, poTaxPrice, poTaxSum, poPriceSum, poMoneyState, poMoneyDay } = saved
+      settledValues.set(row.id, { poTax, poTaxPrice, poTaxSum, poPriceSum, poMoneyState, poMoneyDay })
       return saved
     })
     setBulkError(result.firstError)
@@ -333,7 +353,7 @@ function PoListTab() {
     if (alsoInvoice) {
       /* 부분정산인 PO 는 아직 다 지급한 것이 아니므로 '지급완료' 인보이스에서 뺀다 (팀장님 2026-12-21). */
       const settled = targets.filter((row) => !result.failedItems.includes(row) && (byId.get(row.id)?.state ?? MONEY_STATE_PAID) === MONEY_STATE_PAID)
-      const issued = await issueInvoicesFor(settled, day)
+      const issued = await issueInvoicesFor(settled.map((row) => ({ ...row, ...settledValues.get(row.id) })), day)
       if (issued) message = `${message} ${issued}`
     }
     setNotice(message)
@@ -733,6 +753,7 @@ function PoListTab() {
                 <th style={{ ...COL_MONEY, textAlign: 'right' }}>총액</th>
                 <th style={{ ...COL_MONEY, textAlign: 'right' }}>지급액</th>
                 <th style={COL_STATE}>승인</th>
+                <th style={COL_APPROVED}>승인일</th>
                 <th style={COL_STATE}>지급</th>
                 <th style={COL_STATE}>인보이스</th>
               </tr>
@@ -743,7 +764,7 @@ function PoListTab() {
                 error={posQuery.error}
                 isEmpty={rows.length === 0}
                 emptyText={noMoney ? '지급 상태(미정산·부분정산·정산완료)를 하나 이상 켜 주세요.' : pristine ? '마감일이 오늘 앞뒤 30일 안인 승인된 PO가 없습니다. 날짜 범위나 승인 여부를 바꿔 보세요.' : '조건에 맞는 PO가 없습니다.'}
-                colSpan={14}
+                colSpan={15}
               />
               {rows.map((row) => (
                 <tr key={row.id} className={sel.isSelected(row.id) ? ui.rowSelected : ''}>
@@ -767,6 +788,7 @@ function PoListTab() {
                   <td>
                     <ApprovalChip approved={row.poApproved} />
                   </td>
+                  <td className={ui.cellMuted} style={{ whiteSpace: 'nowrap' }}>{row.poApproved ? formatDateShortYear(row.poApprovedAt) : '-'}</td>
                   <td>
                     {maySettle && row.poApproved ? (
                       <button type="button" className={ui.btnLink} title="눌러서 정산 내용 자세히 고치기" onClick={() => setSettling(row)}>
@@ -805,6 +827,7 @@ function PoListTab() {
         <BulkSettleModal
           count={bulkSettle.targets.length}
           targets={bulkSettle.targets}
+          rates={bulkSettle.rates}
           skipped={bulkSettle.skipped}
           invoicePreview={mayIssueInvoice ? splitForInvoice(bulkSettle.targets, { assumeInvoiceable: true }) : null}
           onClose={() => setBulkSettle(null)}

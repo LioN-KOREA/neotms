@@ -8,7 +8,7 @@ import type { PickerOption } from '@/shared/ui/RecordPicker'
 import ui from '@/shared/ui/ui.module.css'
 import { TranslatorPicker } from '@/features/translators/TranslatorPicker'
 import { useTranslator } from '@/apis/queries/neotms.query'
-import { poTaxKind, poTaxOf } from './poTax'
+import { poTaxOf, translatorTaxKind } from './poTax'
 
 /**
  * 이 발주의 번역가를 **바꿀 수 있는지**. 표의 칸과 이 대화상자가 같은 답을 써야 하므로 여기 있다.
@@ -122,7 +122,7 @@ export function TranslatorSwapModal({ purchaseOrder: po, onClose, onSaved }: Pro
 
   const onSubmit = async () => {
     if (!canSave) return
-    const tax = next.data ? poTaxOf(po.poPriceSum, poTaxKind(next.data.tranIctax), po.poCoinCode, po.poMoneyDay) : null
+    const tax = next.data ? poTaxOf(po.poPriceSum, translatorTaxKind(next.data.tranIctax), po.poCoinCode, po.poMoneyDay) : null
     await updatePo.mutateAsync({
       id: po.id,
       input: { translatorId: nextId, ...(retax ? (tax ?? { poTax: null, poTaxPrice: null, poTaxSum: null }) : {}) },

@@ -21,11 +21,14 @@ import { formatMoneyWithCoin } from '@/shared/utils/money'
 import ui from '@/shared/ui/ui.module.css'
 import { MONEY_STATE_PARTIAL } from '@/apis/neotms.codes'
 import { describeSkipped, type InvoiceSplit } from './poInvoiceGroups'
+import { payoutOf } from '@/features/purchaseorders/poTax'
 import { isValidSettlePrice, settleItemFor, type SettleItem } from './poSettleInput'
 
 export function BulkSettleModal(props: {
   count: number
-  /** 정산할 PO — 지급액 기본값(총액)과 PO별 설정 표에 쓴다 (팀장님 2026-12-21). */
+  /** 번역가 id → 소득세율 (PO 에 세율이 없는 번역 PO 용. 못 읽었으면 없음). */
+  rates: Readonly<Record<string, string | null>>
+  /** 정산할 PO — 지급액 기본값(실제 보내는 돈)과 PO별 설정 표에 쓴다 (팀장님 2026-12-21). */
   targets: readonly PurchaseOrderRow[]
   skipped: { unapproved: number; paid: number }
   /** 정산할 PO 를 번역가별로 나눈 것. 발행 권한이 없으면 null 이고 선택지도 나오지 않는다. */
@@ -37,15 +40,22 @@ export function BulkSettleModal(props: {
   const [alsoInvoice, setAlsoInvoice] = useState(false)
   /*
    * PO 별로 고친 값만 담는다. 고치지 않은 PO 는 기본값을 따른다 — 위 지급일을 바꾸면 고치지 않은 PO 의
-   * 지급일도 따라 바뀌고, 지급액은 그 PO 의 총액이다 (팀장님 2026-12-21).
+   * 지급일도 따라 바뀌고, 지급액은 그 PO 의 실제 보내는 돈이다 (팀장님 2026-12-21).
    */
   const [overrides, setOverrides] = useState<Record<string, { day?: string; price?: string }>>({})
   const [open, setOpen] = useState(false)
   const setOverride = (id: string, patch: { day?: string; price?: string }) =>
     setOverrides((prev) => ({ ...prev, [id]: { ...prev[id], ...patch } }))
-  const items = props.targets.map((row) => settleItemFor(row, day, overrides[row.id]))
+  const payout = (row: PurchaseOrderRow, on: string) => payoutOf(row, row.translatorId ? props.rates[row.translatorId] : undefined, on)
+  const items = props.targets.map((row) => settleItemFor(row, day, (on) => payout(row, on), overrides[row.id]))
+  const dueText = (row: PurchaseOrderRow, on: string) => {
+    const due = payout(row, on)
+    const coin = row.poCoinCode?.trim() || 'KRW'
+    return due === null ? `총액 ${formatMoneyWithCoin(row.poPriceSum, coin)} — 세율을 몰라 직접 적어 주세요` : `지급 예정액 ${formatMoneyWithCoin(due, coin)} (총액 ${formatMoneyWithCoin(row.poPriceSum, coin)})`
+  }
   const single = props.targets.length === 1
   const partialN = items.filter((i) => i.state === MONEY_STATE_PARTIAL).length
+  const unknownN = props.targets.filter((row, i) => payout(row, items[i]!.day) === null && !isValidSettlePrice(items[i]!.price)).length
   const allValid = items.length > 0 && items.every((i) => !!i.day && isValidSettlePrice(i.price))
   const preview = props.invoicePreview ?? null
   const groups = preview?.groups ?? []
@@ -78,7 +88,7 @@ export function BulkSettleModal(props: {
       }
     >
       <p style={{ margin: '0 0 12px' }}>
-        선택한 PO <b>{props.count}건</b>을 <b>정산</b>합니다. 지급액이 총액에 못 미치면 <b>부분정산</b>이 됩니다.
+        선택한 PO <b>{props.count}건</b>을 <b>정산</b>합니다. 지급액이 지급 예정액에 못 미치면 <b>부분정산</b>이 됩니다.
       </p>
       <div style={{ marginBottom: 12 }}>
         <DateField id="bulk-settle-day" label="지급일" value={day} onChange={setDay} noButtons />
@@ -94,8 +104,8 @@ export function BulkSettleModal(props: {
             onValueChange={(v) => setOverride(props.targets[0]!.id, { price: v })}
           />
           <span className={ui.hint}>
-            총액 {formatMoneyWithCoin(props.targets[0]!.poPriceSum, props.targets[0]!.poCoinCode?.trim() || 'KRW')}
-            {items[0]!.state === MONEY_STATE_PARTIAL ? ' — 총액보다 적어 부분정산으로 저장됩니다.' : ''}
+            {dueText(props.targets[0]!, items[0]!.day)}
+            {items[0]!.state === MONEY_STATE_PARTIAL ? ' — 지급 예정액보다 적어 부분정산으로 저장됩니다.' : ''}
           </span>
         </div>
       ) : (
@@ -104,6 +114,11 @@ export function BulkSettleModal(props: {
             {open ? '▾' : '▸'} PO별 지급일·지급액 따로 정하기
             {partialN > 0 ? ` (부분정산 ${String(partialN)}건)` : ''}
           </button>
+          {unknownN > 0 ? (
+            <div className={ui.hint} style={{ marginTop: 4 }}>
+              세율을 몰라 지급액을 직접 적어야 하는 PO {unknownN}건이 있습니다 — 펼쳐서 적어 주세요.
+            </div>
+          ) : null}
           {open ? (
             <div style={{ marginTop: 8, maxHeight: 320, overflowY: 'auto', display: 'grid', gap: 8 }}>
               {props.targets.map((row, i) => {
@@ -114,7 +129,7 @@ export function BulkSettleModal(props: {
                     <div style={{ fontSize: 12, lineHeight: 1.4, overflowWrap: 'anywhere' }}>
                       <b>{row.poCode}</b> <span className={ui.cellMuted}>{row.poTranName || '번역가 미지정'}</span>
                       <br />
-                      <span className={ui.cellMuted}>총액 {formatMoneyWithCoin(row.poPriceSum, row.poCoinCode?.trim() || 'KRW')}</span>
+                      <span className={ui.cellMuted}>{dueText(row, it.day)}</span>
                       {it.state === MONEY_STATE_PARTIAL ? <b style={{ color: '#EC9820' }}> · 부분정산</b> : null}
                     </div>
                     <DateField id={`bulk-settle-day-${row.id}`} label={`${row.poCode} 지급일`} noLabel noButtons value={it.day} onChange={(v) => setOverride(row.id, { day: v })} />
@@ -132,7 +147,7 @@ export function BulkSettleModal(props: {
       )}
       <div className={`${ui.alert} ${ui.alertInfo}`} role="note" style={{ lineHeight: 1.6 }}>
         함께 바뀌는 것
-        <br />· <b>지급액</b> — 기본은 각 PO 의 총액을 그 PO 의 통화 그대로 채웁니다 (USD PO 는 USD 금액). 총액보다 적게 적으면 그 PO 는 부분정산입니다.
+        <br />· <b>지급액</b> — 기본은 각 PO 의 실제 보내는 돈(세금 반영)을 그 PO 의 통화로 채웁니다. 그보다 적게 적으면 그 PO 는 부분정산입니다.
         {skippedText.length > 0 ? (
           <>
             <br />· 건너뜀: {skippedText.join(', ')}

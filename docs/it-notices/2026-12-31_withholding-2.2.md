@@ -16,3 +16,15 @@
 ## 확인 부탁 (2026-12-31)
 
 - `test/neotms.droppedtables.test.ts` 가 읽는 `db/repair_drop_obsolete_tables.sql` 이 dev/james(1c43396) 에 없어 테스트 1건이 실패합니다. 파일 커밋 부탁드립니다.
+
+## 추가: 부가세 대상(-10·10)과 해외 거주자 (2026-12-31)
+
+- 번역가 `tran_ictax` -10(ICTAX_000005) = 부가세 10% 더함(`po_tax=-10`, `po_tax_price` 음수), 10(ICTAX_000004) = 뺌. 옛 TMS 저장 방식 그대로. `inv_tax` 도 같은 부호.
+- `tran_ictax` 가 NULL/빈 값이면 해외 거주자로 보고 떼지 않습니다. DB 데이터는 바꾸지 않았습니다.
+- 서버: `poTax` 입력이 음수(-10)를 받도록 `TaxRateSchema` 추가 (`neotms.schemas.ts`).
+
+## 추가: 정산 지급액 · 승인일 검색 (2026-12-31)
+
+- 일괄 정산의 `po_money_price` 기본값이 세전 총액 → **실제 보내는 돈**(세금 반영)으로 바뀌었습니다. 이미 정산된 데이터는 그대로입니다.
+- PO 목록 API 에 `approvedFrom`·`approvedTo`(한국 날짜, 승인된 PO 만) 추가. DB 변경 없음.
+- **참고:** dev 의 승인 PO 207,036건 중 158,876건은 `po_approved_at` 이 비어 있습니다(옛 데이터). 승인일 열은 `-`, 승인일 검색에는 나오지 않습니다. 옛 승인일이 원본에 있다면 ETL 보완이 필요합니다.

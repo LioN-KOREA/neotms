@@ -508,6 +508,9 @@ export type PoFilters = Partial<Record<keyof typeof PO_FILTERS, string>> & {
   /** Settlement date range. The accounts screen's primary filter. */
   paidFrom?: string;
   paidTo?: string;
+  /** Approval date range, KST calendar days. Approved POs only. */
+  approvedFrom?: string;
+  approvedTo?: string;
   /**
    * `'true'` or `'false'`. The payment screen's first question: what is waiting for approval.
    *
@@ -577,6 +580,12 @@ const approvedClause = (value: string | undefined): SqlClause => {
     fragment: "AND po.po_approved = :f_approved",
     parameters: [param("f_approved", value === "true", "bool")],
   };
+};
+
+/** 승인일 범위 — 승인을 해제해도 `po_approved_at` 은 남으므로 승인된 것만, 날짜는 한국 날짜로. */
+const approvedDayClause = (from: string | undefined, to: string | undefined): SqlClause => {
+  const range = rangeClause("approvedday", "(po.po_approved_at AT TIME ZONE 'Asia/Seoul')::date", from, to);
+  return range.fragment ? { ...range, fragment: `AND po.po_approved = true\n      ${range.fragment}` } : range;
 };
 
 /** The column each `searchField` reads. A whitelist - the field name never reaches the SQL. */
@@ -661,6 +670,7 @@ export const PoListOps: (
     rangeClause("due", "po.po_eday", filters.dueFrom, filters.dueTo),
     rangeClause("paid", "po.po_money_day", filters.paidFrom, filters.paidTo),
     rangeClause("start", "po.po_sday", filters.startFrom, filters.startTo),
+    approvedDayClause(filters.approvedFrom, filters.approvedTo),
     fieldSearchClause(filters.searchField, filters.searchTerm),
     approvedClause(filters.approved),
     moneyStatesClause(filters.moneyStates),

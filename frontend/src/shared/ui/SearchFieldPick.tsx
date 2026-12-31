@@ -44,8 +44,8 @@ export function SearchFieldPick<T extends string>({
 }
 
 /** 시작일·마감일 토글 색 — PO 목록과 같게 (팀장님 2026-11-30). */
-const DATE_KIND_COLOR = { start: '#1a73e8', due: '#EC9820', paid: '#188038', created: '#1a73e8', deposit: '#188038' } as const
-const DATE_KIND_LABEL = { start: '시작일', due: '마감일', paid: '지급일', created: '생성일', deposit: '입금일' } as const
+const DATE_KIND_COLOR = { start: '#1a73e8', due: '#EC9820', paid: '#188038', approved: '#7b1fa2', created: '#1a73e8', deposit: '#188038' } as const
+const DATE_KIND_LABEL = { start: '시작일', due: '마감일', paid: '지급일', approved: '승인일', created: '생성일', deposit: '입금일' } as const
 export type DateKind = keyof typeof DATE_KIND_LABEL
 
 /**
@@ -63,7 +63,7 @@ export function DateKindToggle<K extends DateKind = 'start' | 'due'>({
   onChange: (value: K) => void
   onReset?: () => void
   resetTitle?: string
-  /** 고를 기준들 — PO 승인·정산은 시작일·마감일·지급일 (팀장님 2026-12-03). */
+  /** 고를 기준들 — PO 승인·정산은 시작일·마감일·승인일·지급일 (팀장님 2026-12-31). */
   kinds?: K[]
 }) {
   return (

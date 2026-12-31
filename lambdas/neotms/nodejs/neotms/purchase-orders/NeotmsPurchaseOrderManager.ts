@@ -68,6 +68,8 @@ function readFilters(request: RequestData): PoFilters {
     dueTo: read("dueTo"),
     paidFrom: read("paidFrom"),
     paidTo: read("paidTo"),
+    approvedFrom: read("approvedFrom"),
+    approvedTo: read("approvedTo"),
     // The PO screen's search row (2026-11-30): start-date range and a one-field search.
     startFrom: read("startFrom"),
     startTo: read("startTo"),

@@ -788,6 +788,9 @@ export interface PurchaseOrderListQuery extends ListQuery {
    */
   paidFrom?: string | null
   paidTo?: string | null
+  /** 승인일(`poApprovedAt`, 한국 날짜) 범위 — 승인된 PO 만 (팀장님 2026-12-31). */
+  approvedFrom?: string | null
+  approvedTo?: string | null
   /** 시작일(`poSday`) 범위 — PO 화면의 '시작일' 토글 (팀장님 2026-11-30). */
   startFrom?: string | null
   startTo?: string | null

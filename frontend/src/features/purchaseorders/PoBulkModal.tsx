@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { poTaxKind, poTaxOf } from './poTax'
+import { poTaxOf, translatorTaxKind } from './poTax'
 import { useCreatePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import { useCodeOptions, useJob, useJobs, useTranslators } from '@/apis/queries/neotms.query'
 import { CODE_DOMAIN, COIN_CODES, JOB_TYPE_LINGUISTIC, JOBTYPE_CODES, UNIT_CODES, WORK_CODES } from '@/apis/neotms.codes'
@@ -124,8 +124,8 @@ export function PoBulkModal({
       for (const line of read.lines) {
         /* 번역 PO 는 원천징수를 계산해 함께 저장한다 (poTax.ts). */
         const type = line.poType ?? jobsQuery.data?.pages.flatMap((p) => p.items).find((j) => j.id === line.jobId)?.jobType ?? JOB_TYPE_LINGUISTIC
-        const rate = trQuery.data?.pages.flatMap((p) => p.items).find((t) => t.id === line.translatorId)?.tranIctax
-        const tax = type === JOB_TYPE_LINGUISTIC ? poTaxOf(line.sum, poTaxKind(rate), line.coin, '') : null
+        const tran = trQuery.data?.pages.flatMap((p) => p.items).find((t) => t.id === line.translatorId)
+        const tax = type === JOB_TYPE_LINGUISTIC ? poTaxOf(line.sum, translatorTaxKind(tran ? tran.tranIctax : undefined), line.coin, '') : null
         const input: PurchaseOrderInput = {
           ...(tax ?? {}),
           jobId: line.jobId,
