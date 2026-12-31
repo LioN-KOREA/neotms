@@ -1467,6 +1467,36 @@ export const SelfProfileSchema = v.object({
   position: settable(text(100)),
 });
 
+/**
+ * What an ALREADY APPROVED user may say about themselves, on the one-time onboarding screen.
+ *
+ * Who sees that screen: somebody whose staff row was provisioned for them rather than self-created,
+ * and whom nobody has edited since - staff.updated_at IS NULL and created_by is not
+ * 'self-registration' (see ProfileMoreOps). They are already approved, so filling this in takes
+ * them straight into the application; there is no second review.
+ *
+ * WHICH IS WHY `position` IS NOT HERE, and that absence is the enforcement.
+ *
+ * 직위 is not a label: staffRank(position) >= 팀장 is what lets somebody edit ANOTHER person's IMC
+ * 업무 워크시트 (NeotmsImcSheet.ts), and REPORT_POSITIONS turns it into the company-wide report for
+ * a MICE role (NeotmsAuthorities.ts). On the sign-up form that is safe, because the form is a
+ * REQUEST - an administrator reads it and decides whether to grant a role at all. Here there is
+ * nobody in the loop, so a 직위 field would be a self-service route from 매니저 to 대표 and with it
+ * to other people's worksheets. The screen shows the current value read-only (팀장님 2026-12-31);
+ * changing it stays in 사용자 관리, where StaffAdminUpdateSchema already has it.
+ *
+ * Every field is sent on every submit - this is a one-time form that shows all of them, not a
+ * patch - so an omitted optional field means "cleared", which is what the form showing it empty
+ * means too.
+ */
+export const SelfProfileCompleteSchema = v.object({
+  /** The name on documents. Required, for the same reason as on the sign-up form. */
+  name: v.pipe(v.string(), v.trim(), v.minLength(1), v.maxLength(300)),
+  nameEng: settable(text(300)),
+  email: settable(text(300)),
+  phone: settable(text(100)),
+});
+
 /* -------------------------------------------------------------------------- */
 /* Inferred types                                                             */
 /* -------------------------------------------------------------------------- */
@@ -1503,6 +1533,8 @@ export type CodeCreate = v.InferOutput<typeof CodeCreateSchema>;
 export type CodeUpdate = v.InferOutput<typeof CodeUpdateSchema>;
 export type StaffAdminUpdate = v.InferOutput<typeof StaffAdminUpdateSchema>;
 export type SelfProfile = v.InferOutput<typeof SelfProfileSchema>;
+/** The onboarding form's body. Deliberately narrower than SelfProfile - no `position`. */
+export type SelfProfileComplete = v.InferOutput<typeof SelfProfileCompleteSchema>;
 export type HiworksCredentialSave = v.InferOutput<typeof HiworksCredentialSaveSchema>;
 
 /** 다른 사람이 고른 칸 표시 (팀장님 2026-12-24). */

@@ -48,45 +48,39 @@ const caller = { staffId: "42", mgrId: "lee" } as unknown as NeotmsCaller;
 describe("회원가입 화면 - 초기 비밀번호 안내와 선택 Hiworks (팀장님 2026-12-29)", () => {
   const view = () => client("features", "auth", "SignupView.tsx");
 
-  test("the password notice is shown to administrators and to pending users alike", () => {
-    /*
-     * The sentence is 팀장님's, word for word, so it is asserted word for word.
-     *
-     * The important half is the second assertion. Everything else on this screen branches on
-     * `bootstrapAdmin` - the lead paragraph, the button label, the receipt - so the natural thing
-     * to do while editing nearby is to wrap this in the same condition. That would remove it for
-     * exactly the person who cannot come back: an LPX administrator is active the moment they
-     * submit, and this screen never renders for them again.
-     */
-    const text = view();
-    expect(text).toContain(
-      "만약 현재 사용중인 계정이 초기 비밀번호를 사용중일 경우, 반드시 다음 링크로 이동하시어",
-    );
-    expect(text).toContain("로그인 비밀번호를 변경해 주시기 바랍니다.");
-    expect(text).toContain("계정관리시스템으로 이동");
-
-    // The notice sits outside every `bootstrapAdmin ?` branch: the whole block contains no ternary.
-    const block = /만약 현재 사용중인 계정이[\s\S]*?계정관리시스템으로 이동[\s\S]*?<\/div>/.exec(text);
-    expect(block).not.toBeNull();
-    expect(block![0]).not.toContain("bootstrapAdmin");
+  /*
+   * The notice was REMOVED from this screen on 2026-12-31 (팀장님). It now lives on the LPX sign-in
+   * page, which every one of these people has just come through, and on [내 정보], which is where
+   * somebody goes looking for it after the fact. Keeping a third copy on the sign-up form meant one
+   * more chance to send a half-filled form off to another site.
+   *
+   * These two tests are inverted rather than deleted. The sentence and the button were put here
+   * deliberately and argued for at length in the old comments, so "it is not here" is worth
+   * asserting: a future edit that reinstates it should have to delete a test that says why.
+   */
+  test("the password notice and the LPX link are NOT on the sign-up screen", () => {
+    // Asserted on the code with comments stripped: the comment left in place of the block names the
+    // button it removed, and that mention is the record of why - it must not fail this test.
+    const text = code(view());
+    expect(text).not.toContain("로그인 비밀번호를 변경해 주시기 바랍니다.");
+    expect(text).not.toContain("계정관리시스템으로 이동");
+    expect(text).not.toContain("LPX_ACCOUNTS_URL");
+    // And no hand-typed URL crept in to replace the import.
+    expect(text).not.toContain("https://accounts.");
+    expect(text).not.toMatch(/location\.href|window\.open/);
   });
 
-  test("the notice links out rather than navigating, and shares one URL with 내 정보", () => {
+  test("[내 정보] still carries it, from the shared constant", () => {
     /*
-     * Same rule as the 내 정보 button (neotms.hiworks.test.ts says why at length): an anchor, a new
-     * tab, and `rel="noopener noreferrer"`. Here there is a second reason for the new tab - the
-     * person may be part-way through the sign-up form, and the same tab would discard it.
-     *
-     * The URL itself is imported, never retyped. Two copies drift, and a drifted copy of a domain
-     * is not a dead link - it can be somebody else's site.
+     * The remaining copy. It is still an anchor, still a new tab, still rel="noopener noreferrer",
+     * and still takes the URL from the import rather than retyping it - two copies of a domain
+     * drift, and a drifted copy of a domain is not a dead link, it can be somebody else's site.
      */
-    const text = view();
-    expect(text).toContain("import { LPX_ACCOUNTS_URL } from '@/shared/lpxAccounts'");
-    expect(text).not.toContain("https://accounts.");
-    expect(text).toMatch(
-      /href=\{LPX_ACCOUNTS_URL\}\s*\n\s*target="_blank"\s*\n\s*rel="noopener noreferrer"/,
-    );
-    expect(code(text)).not.toMatch(/location\.href|window\.open/);
+    const my = client("features", "me", "MyInfoView.tsx");
+    expect(my).toContain("import { LPX_ACCOUNTS_URL } from '@/shared/lpxAccounts'");
+    expect(my).toContain("계정관리 시스템 페이지로 이동");
+    expect(my).not.toContain("https://accounts.");
+    expect(my).toMatch(/href=\{LPX_ACCOUNTS_URL\}/);
   });
 
   test("Hiworks is saved AFTER registration, and its failure does not undo the sign-up", () => {

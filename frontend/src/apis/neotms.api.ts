@@ -55,6 +55,7 @@ import type {
   RoleListView,
   RolePermissionsInput,
   RoleUpdateInput,
+  SelfProfileCompleteInput,
   SelfProfileInput,
   StaffAttributesInput,
   StaffListView,
@@ -101,6 +102,18 @@ export const fetchProfile = (signal?: AbortSignal) =>
  */
 export const registerSelf = (input: SelfProfileInput) =>
   neotmsApi<ProfileView>('/api/v0/registration', { method: 'POST', body: input })
+
+/**
+ * 온보딩 화면의 저장 (팀장님 2026-12-31). 가입이 아니라 **내 행 수정**이다.
+ *
+ * 가입(`POST /api/v0/registration`)과 다른 엔드포인트인 이유: 이쪽을 부르는 사람은 이미
+ * 승인된 사람이라 `staff` 행이 있고, 만들 것이 아니라 채울 것이다. 그래서 `anyStaff` 라우트고,
+ * 응답도 `ProfileView` 가 아니다 — 프로필은 저장 뒤에 다시 불러서 받는다(`useCompleteProfile`).
+ * 가입 쪽과 달리 서버가 돌려줄 상태를 이미 알고 있는 것이 아니라, 권한 행렬과 메뉴를 그대로
+ * 들고 있는 상태에서 네 칸만 바뀌는 것이라, 재조회 한 번이 응답 모양을 늘리는 것보다 싸다.
+ */
+export const completeProfile = (input: SelfProfileCompleteInput) =>
+  neotmsApi<{ ok: true }>('/api/v0/me', { method: 'PATCH', body: input })
 
 /* -------------------------------------------------------------------------- */
 /* 코드 (sys_code)                                                             */

@@ -20,6 +20,7 @@ import {
   deleteProject,
   deletePurchaseOrder,
   deleteTranslator,
+  completeProfile,
   registerSelf,
   sendHandoverMail,
   settlePurchaseOrder,
@@ -66,6 +67,7 @@ import type {
   ProjectInput,
   PurchaseOrderInput,
   PurchaseOrderUpdate,
+  SelfProfileCompleteInput,
   SelfProfileInput,
   AttachmentUploadInput,
   PoRequestMailInput,
@@ -144,6 +146,29 @@ export function useRegisterSelf() {
     onSuccess: (profile) => {
       qc.setQueryData(neotmsKeys.profile, profile)
       void qc.invalidateQueries({ queryKey: neotmsKeys.profile })
+    },
+  })
+}
+
+/**
+ * 온보딩 화면의 저장 (팀장님 2026-12-31).
+ *
+ * `useRegisterSelf` 과 달리 응답을 캐시에 심지 않고 **무효화만** 한다. 응답이 `ProfileView` 가
+ * 아니기 때문이기도 하고, 여기서 중요한 것이 다시 읽어야만 알 수 있는 값이기 때문이다 —
+ * `profileSetup` 은 서버가 `staff.updated_at` 을 보고 계산하고, 그 컬럼을 지금 방금 찍은 것이
+ * 이 호출이다. 재조회가 돌아와야 셔이 온보딩 화면을 내리고 업무 화면을 그린다.
+ *
+ * 이름이 바뀜을 수 있으므로 프로필만으로는 부족하다 — 담당자 이름을 뿌리는 목록(직원, 담당 지정
+ * 드롭다운)도 같이 무효화한다. 안 하면 방금 고친 이름이 예전 이름으로 보이는 화면이 남는다.
+ */
+export function useCompleteProfile() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (input: SelfProfileCompleteInput) => completeProfile(input),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: neotmsKeys.profile })
+      void qc.invalidateQueries({ queryKey: neotmsKeys.staff })
+      void qc.invalidateQueries({ queryKey: ['assignable-staff'] })
     },
   })
 }

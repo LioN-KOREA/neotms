@@ -131,6 +131,18 @@ export interface ProfileView {
    * nothing but a wrong sentence.
    */
   bootstrapAdmin?: boolean
+  /**
+   * 최초 1회 정보 입력 화면을 아직 거쳐야 하는지 (팀장님 2026-12-31).
+   *
+   * `registration` 의 네 번째 값이 아니라 별도 플래그인 이유: 이 사람들은 `'active'` 가 맞다.
+   * 승인도 끝났고 역할도 있고 메뉴도 전부 온다. 비어 있는 것은 **프로필**뿐이다 — ETL 시절에
+   * 만들어진 계정이라 본인이 한 번도 입력한 적이 없다. 그래서 제출하면 승인 대기 없이 바로 들어간다.
+   *
+   * 서버 조건은 `updated_at IS NULL AND created_by <> 'self-registration'` 이다(ProfileMoreOps).
+   * `bootstrapAdmin` 과 같은 **표시용** 값이다 — 끄면 폼을 건너뛰고, 켜면 본인 행 네 칸을 써넣는
+   * 폼이 나온다. 둘 다 원래 할 수 있던 일이므로 얻는 것이 없다.
+   */
+  profileSetup?: boolean
   staffId?: string
   /** 레거시 `MGR_ID`. 동료와 옛 문서가 쓰는 식별자라서 화면에 보여준다. */
   mgrId?: string
@@ -191,6 +203,22 @@ export interface SelfProfileInput {
   email?: string | null
   phone?: string | null
   position?: string | null
+}
+
+/**
+ * 온보딩 화면(이미 승인된 계정의 최초 1회 정보 입력)이 보내는 값. `PATCH /api/v0/me`.
+ *
+ * `position` 이 **없다**. 직위는 권한이다 — 팀장 이상이면 남의 IMC 업무 워크시트를
+ * 고칠 수 있고, MICE 역할이면 전사 보고서가 열린다. 회원가입 폼에서는 관리자가 읽고 승인하므로
+ * 직위 칸이 있어도 안전하지만, 이쪽은 제출이 곷 반영되므로 직위 칸이 있으면 스스로 대표가 될 수
+ * 있다. 화면은 현재 직위를 **읽기 전용**으로만 보여 주고(팀장님 2026-12-31), 변경은 사용자 관리에 남는다.
+ * 서버의 `SelfProfileCompleteSchema` 가 직위를 아예 받지 않으므로 실제 방어선은 거기다.
+ */
+export interface SelfProfileCompleteInput {
+  name: string
+  nameEng?: string | null
+  email?: string | null
+  phone?: string | null
 }
 
 /* -------------------------------------------------------------------------- */

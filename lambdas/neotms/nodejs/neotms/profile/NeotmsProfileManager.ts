@@ -31,7 +31,9 @@ import { pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js
 import { actAsTarget, holdsBootstrapAuthority, mayActAs, resolveActAs, resolveRegistration, type LpxIdentity } from "../../auth/NeotmsAuthGuard.js";
 import type { ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { ok, runDb } from "../NeotmsResult.js";
-import { MenuTreeOps, ProfileMoreOps, type MenuNode } from "./NeotmsProfile.dbops.js";
+import { MenuTreeOps, ProfileMoreOps, SelfProfileCompleteOps, type MenuNode } from "./NeotmsProfile.dbops.js";
+import type { SelfProfileComplete } from "../neotms.schemas.js";
+import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import { NEOTMS_PERMISSIONS } from "../../auth/NeotmsAuthorities.js";
 
 /**
@@ -93,6 +95,19 @@ export type ProfileView = {
    * `staff_self_register_bootstrap()` in db/001 for what "approved" means here.
    */
   bootstrapAdmin?: boolean;
+  /**
+   * Whether this person still owes the one-time onboarding screen (팀장님 2026-12-31).
+   *
+   * Only sent with `active`. It is NOT a fourth `registration` value, because these people ARE
+   * active - approved, with a role and a full menu tree, and one submit away from using all of it.
+   * What they are missing is a profile nobody ever filled in: the ETL-era accounts that were
+   * provisioned rather than self-registered. The condition is in ProfileMoreOps.
+   *
+   * A label, like `bootstrapAdmin`. A client that clears it skips a form and gains nothing; a
+   * client that sets it gets a form whose submit route it was entitled to call anyway
+   * (`PATCH /api/v0/me`, `anyStaff`, and it can only ever write the caller's own four columns).
+   */
+  profileSetup?: boolean;
   staffId?: string;
   /** Legacy `MGR_ID`. Shown because it is the identifier colleagues and old documents use. */
   mgrId?: string;
@@ -233,6 +248,15 @@ export async function getProfile(
     const more = caller.staffId ? (await pgQuery(ProfileMoreOps(caller.staffId))).data : null;
     return ok<ProfileView>({
       registration: approved ? "active" : "pending",
+      /*
+       * Gated on `approved` rather than sent straight from `more`.
+       *
+       * An unapproved row satisfies the same condition the moment an administrator stamps nothing
+       * on it, and for that person the waiting notice is the right screen - being asked to complete
+       * a profile and then shown "승인 후 사용할 수 있습니다" anyway would read as a form that did
+       * not save. One screen per state.
+       */
+      profileSetup: approved && more?.profileSetup === true,
       prefill,
       sub: caller.sub,
       staffId: caller.staffId,
@@ -262,3 +286,34 @@ export async function getProfile(
   });
 }
 
+/**
+ * `PATCH /api/v0/me` - the one-time onboarding form's submit.
+ *
+ * Separate from `registerSelf` because the two do opposite things to opposite people.
+ * `registerSelf` CREATES a staff row for somebody who has none and leaves `role_id` NULL, so what
+ * it produces is a request. This one UPDATES the caller's existing row and changes no permission
+ * column at all - the caller is already approved, which is why this screen can hand them straight
+ * into the application.
+ *
+ * There is no ownership check to make: the row is chosen by `caller.staffId`, which the guard
+ * resolved from the verified token, and the statement has no other way to name a row. Nor is there
+ * a "have they already done this?" check - re-submitting writes the same four columns again, which
+ * is what any save does. Not gating on `profileSetup` keeps this usable as the plain self-service
+ * profile save the schema's comment has always described, if [내 정보] ever grows one.
+ */
+export async function completeProfile(
+  caller: NeotmsCaller,
+  input: SelfProfileComplete,
+): Promise<ResponseData<{ ok: true } | string>> {
+  return runDb("complete profile", async () => {
+    if (!caller.staffId) {
+      // Unreachable through the route table - `anyStaff` is what a staff row IS - but a 500 from a
+      // null parameter would be a worse way to find that out.
+      return { status: 403, body: "No staff record for this account." } satisfies ResponseData<string>;
+    }
+    const written = (await pgQuery(SelfProfileCompleteOps(caller.staffId, input))).data;
+    return written
+      ? ok<{ ok: true }>({ ok: true })
+      : ({ status: 404, body: "Staff record not found." } satisfies ResponseData<string>);
+  });
+}

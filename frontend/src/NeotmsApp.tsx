@@ -185,6 +185,40 @@ function Shell({ onLogout }: { onLogout: () => void }) {
     )
   }
 
+  /*
+   * 최초 1회 정보 입력 (팀장님 2026-12-31) — **이미 승인된** 사람에게 가입 화면을 한 번 더 보인다.
+   *
+   * ETL 시절에 만들어진 계정들은 본인이 가입 폼을 거친 적이 없어서 이름·연락처·Hiworks 가
+   * 비어 있다. 그 칸들은 PO 문서와 청구서에 찍히므로, 비었을 때 망가지는 것은 화면이 아니라
+   * 거래처에게 나가는 서류다. 그래서 한 번은 묻는다.
+   *
+   * 위치가 중요하다 — `pending` **뒤**에 와야 한다. 승인 대기중인 사람은 서버가 이 플래그를
+   * 주지 않지만(`getProfile` 에서 `approved` 로 걸러 낸다), 순서로도 한 번 더 막아 둔다. 반대로
+   * `nav.length === 0` **앞**에 와야 하는 이유는 없다 — 이 사람들은 메뉴가 있다 — 지만 메뉴가
+   * 하나도 없는 상태라면 정보를 채워도 들어갈 곳이 없으므로, 그쪽 안내가 먼저다.
+   *
+   * `prefill` 은 셔이 지금 가지고 있는 값을 넣는다 — LPX `/userInfo` 가 아니라 `staff` 행에
+   * 저장된 이름·이메일이 먼저다. 둘이 다를 때 고쳐야 하는 것은 **저장된 쪽**이고, 그것을
+   * 보여 주지 않으면 사람은 자기 행이 어떻게 들어가 있는지를 모른 채 덧쓴다.
+   */
+  if (profile?.profileSetup === true && nav.length > 0) {
+    return (
+      <SignupView
+        prefill={{
+          name: profile.name ?? profile.prefill.name,
+          email: profile.email ?? profile.prefill.email,
+        }}
+        bootstrapAdmin={false}
+        onboarding={{
+          nameEng: profile.nameEng ?? null,
+          phone: profile.phone ?? null,
+          position: profile.position ?? null,
+        }}
+        onLogout={onLogout}
+      />
+    )
+  }
+
   if (nav.length === 0) return <NoMenusView onLogout={onLogout} />
 
   /*

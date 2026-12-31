@@ -106,6 +106,7 @@ import {
   SalesSheetAssignSchema,
   PurchaseOrderCreateSchema,
   PurchaseOrderUpdateSchema,
+  SelfProfileCompleteSchema,
   SelfProfileSchema,
   AttachmentUploadSchema,
   HiworksCredentialSaveSchema,
@@ -337,7 +338,7 @@ import { ImcDashHistoryPostSchema, listImcDashHistory, patchImcDashFormat, postI
 import { listMiceDashHistory, patchMiceDashFormat, postMiceDashHistory, readMiceDashboard } from "./imcsheet/NeotmsMiceDashboard.js";
 import { beatPresence } from "./presence/NeotmsPresenceManager.js";
 import { listSalesDailyHistory, patchSalesDailyFormat, postSalesDailyHistory, readSalesDaily } from "./imcsheet/NeotmsSalesDaily.js";
-import { getProfile } from "./profile/NeotmsProfileManager.js";
+import { completeProfile, getProfile } from "./profile/NeotmsProfileManager.js";
 import { registerSelf } from "./profile/NeotmsRegistrationManager.js";
 import { getWorkload, runReport } from "./reports/NeotmsReportManager.js";
 import { listFxRates } from "./fx/NeotmsFxRateManager.js";
@@ -473,6 +474,20 @@ const handleRegisterSelf: RRHandler = async (request) => {
   return parsed.ok
     ? registerSelf(identityOf(request), parsed.value, clientInet(request.headers))
     : parsed.response;
+};
+
+/*
+ * The onboarding form, for an already approved account whose profile was never filled in.
+ *
+ * `callerOf` and not `identityOf`: unlike the two routes above, this one runs behind the full
+ * guard, so there IS a caller, and the row it writes is that caller's own. Its schema is a
+ * different object from the sign-up form's on purpose - SelfProfileCompleteSchema has no
+ * `position`, and that omission is what stops an approved 매니저 from promoting themselves into
+ * other people's worksheets. See the schema's comment.
+ */
+const handleCompleteProfile: RRHandler = async (request) => {
+  const parsed = parseBody(SelfProfileCompleteSchema, request.body);
+  return parsed.ok ? completeProfile(callerOf(request), parsed.value) : parsed.response;
 };
 
 /* Customers. Not row-scoped: the customer master is shared company-wide. */
@@ -1770,6 +1785,15 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   // refused by the endpoint that explains the refusal and by the endpoint that fixes it.
   { path: "/api/v0/me", method: "GET", handler: handleGetProfile, account: true },
   { path: "/api/v0/registration", method: "POST", handler: handleRegisterSelf, account: true },
+
+  /*
+   * The onboarding form's save. `anyStaff` and not `account`, which is the difference between it
+   * and the two above: it updates a row rather than explaining or creating one, so it requires
+   * having one. No menu gate - there is no menu a person can be denied that would stop them
+   * maintaining their own name and phone number, and the columns it writes are not gated anywhere
+   * else either (사용자 관리 can write them, but so can their owner).
+   */
+  { path: "/api/v0/me", method: "PATCH", handler: handleCompleteProfile, anyStaff: true },
 
   // -- Codes (dropdowns; authenticated, no menu) ----------------------------
   { path: CODES, method: "GET", handler: handleListCodes, anyStaff: true },

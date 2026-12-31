@@ -1,7 +1,15 @@
 import { useState } from 'react'
-import { useRegisterSelf, useSaveHiworksCredential } from '@/apis/queries/neotms.mutation'
-import { STAFF_POSITIONS, type ProfilePrefill, type SelfProfileInput } from '@/apis/neotms.types'
-import { LPX_ACCOUNTS_URL } from '@/shared/lpxAccounts'
+import {
+  useCompleteProfile,
+  useRegisterSelf,
+  useSaveHiworksCredential,
+} from '@/apis/queries/neotms.mutation'
+import {
+  STAFF_POSITIONS,
+  type ProfilePrefill,
+  type SelfProfileCompleteInput,
+  type SelfProfileInput,
+} from '@/apis/neotms.types'
 import { ErrorNotice } from '@/shared/ui/Feedback'
 import ui from '@/shared/ui/ui.module.css'
 import { AuthGateCard } from './AuthGate'
@@ -73,9 +81,33 @@ const nullIfBlank = (value: string): string | null => {
   return trimmed.length > 0 ? trimmed : null
 }
 
+/**
+ * 이미 승인된 사람에게 이 화면을 보여 줄 때 넘기는 값 (팀장님 2026-12-31).
+ *
+ * 이 prop 이 있다 = 온보딩 모드다. 별도의 `mode` 문자열을 두지 않은 이유는 둘이 어긋날 수
+ * 있기 때문이다 — `mode='onboarding'` 인데 현재 값이 안 온 상태가 가능해지고, 그러면 이미
+ * 채워져 있던 연락처가 빈 칸으로 보이고 저장 한 번에 지워진다.
+ */
+export type SignupOnboarding = {
+  /** 이미 들어 있는 값. 이름과 이메일은 `prefill` 쪽을 쓴다(셔이 프로필에서 채워 보낸다). */
+  nameEng: string | null
+  phone: string | null
+  /**
+   * 현재 직위. **읽기 전용으로만** 보여 준다.
+   *
+   * 직위는 권한이다 — 팀장 이상이면 남의 IMC 업무 워크시트를 고칠 수 있고(NeotmsImcSheet.ts),
+   * MICE 역할이면 전사 보고서가 열린다(REPORT_POSITIONS). 회원가입 쪽에서 고를 수 있는 것은
+   * 그것이 **신청서**이기 때문이다 — 관리자가 읽고 역할을 줄지 말지를 정한다. 이쪽은 이미 승인된
+   * 사람이라 제출이 곷 반영되고, 그래서 고칠 수 있게 두면 매니저가 스스로 대표가 되는 길이 생긴다.
+   * 변경은 사용자 관리에 남기고, 서버도 `SelfProfileCompleteSchema` 에 직위를 아예 두지 않았다.
+   */
+  position: string | null
+}
+
 export function SignupView({
   prefill,
   bootstrapAdmin,
+  onboarding,
   onLogout,
 }: {
   prefill: ProfilePrefill
@@ -87,6 +119,8 @@ export function SignupView({
    * value here gains and loses no access; it only produces a wrong sentence.
    */
   bootstrapAdmin: boolean
+  /** 있으면 온보딩 모드. 위 `SignupOnboarding` 주석 참고. */
+  onboarding?: SignupOnboarding
   onLogout: () => void
 }) {
   /*
@@ -102,15 +136,17 @@ export function SignupView({
    */
   const [form, setForm] = useState<FormState>({
     name: prefill.name,
-    nameEng: '',
+    // 온보딩이면 이미 들어 있는 값부터 보여 준다. 빈 칸으로 보여 주면 저장 한 번에 지워진다.
+    nameEng: onboarding?.nameEng ?? '',
     email: prefill.email,
-    phone: '',
-    position: '',
+    phone: onboarding?.phone ?? '',
+    position: onboarding?.position ?? '',
     hiworksId: '',
     hiworksPassword: '',
   })
   const [submitted, setSubmitted] = useState(false)
   const register = useRegisterSelf()
+  const complete = useCompleteProfile()
   const saveHiworks = useSaveHiworksCredential()
   /** Hiworks 저장만 실패했을 때의 안내. 가입 자체는 이미 끝났으므로 오류가 아니라 안내다. */
   const [hiworksProblem, setHiworksProblem] = useState<string | null>(null)
@@ -123,7 +159,7 @@ export function SignupView({
 
   /** Hiworks 두 칸을 **둘 다** 채웠을 때만 저장을 시도한다. 한쪽만 채운 것은 저장 의사가 아니다. */
   const wantsHiworks = form.hiworksId.trim() !== '' && form.hiworksPassword !== ''
-  const busy = register.isPending || saveHiworks.isPending
+  const busy = register.isPending || complete.isPending || saveHiworks.isPending
 
   /**
    * 가입 → (선택) Hiworks 저장. 순서가 뒤집힐 수 없는 이유와, 실패가 가입을 되돌리지 않는 이유.
@@ -152,14 +188,31 @@ export function SignupView({
    */
   const submit = async () => {
     if (!nameGiven || busy) return
-    const input: SelfProfileInput = {
-      name: form.name.trim(),
-      nameEng: nullIfBlank(form.nameEng),
-      email: nullIfBlank(form.email),
-      phone: nullIfBlank(form.phone),
-      position: nullIfBlank(form.position),
+    /*
+     * 온보딩은 가입이 아니라 **내 행 수정**이라 엔드포인트가 다르다(팀장님 2026-12-31).
+     *
+     * 가입 경로로 보내면 서버가 409 를 준다 — 그 사람은 이미 `staff` 행이 있고, 그래서 여기까지
+     * 온 것이기도 하다. 전송하는 값에 직위가 없는 이유는 `SignupOnboarding.position` 주석에 있고,
+     * 해당 칸은 위에서 읽기 전용으로 그려진다.
+     */
+    if (onboarding) {
+      const patch: SelfProfileCompleteInput = {
+        name: form.name.trim(),
+        nameEng: nullIfBlank(form.nameEng),
+        email: nullIfBlank(form.email),
+        phone: nullIfBlank(form.phone),
+      }
+      await complete.mutateAsync(patch)
+    } else {
+      const input: SelfProfileInput = {
+        name: form.name.trim(),
+        nameEng: nullIfBlank(form.nameEng),
+        email: nullIfBlank(form.email),
+        phone: nullIfBlank(form.phone),
+        position: nullIfBlank(form.position),
+      }
+      await register.mutateAsync(input)
     }
-    await register.mutateAsync(input)
     setSubmitted(true)
     if (!wantsHiworks) return
     try {
@@ -169,7 +222,9 @@ export function SignupView({
       })
     } catch {
       setHiworksProblem(
-        'TMS 가입은 완료되었지만 Hiworks 계정은 저장되지 않았습니다. 아이디나 비밀번호를 다시 확인하신 뒤 [내 정보] 화면에서 등록해 주십시오.',
+        onboarding
+          ? '정보는 저장되었지만 Hiworks 계정은 저장되지 않았습니다. 아이디나 비밀번호를 다시 확인하신 뒤 [내 정보] 화면에서 등록해 주십시오.'
+          : 'TMS 가입은 완료되었지만 Hiworks 계정은 저장되지 않았습니다. 아이디나 비밀번호를 다시 확인하신 뒤 [내 정보] 화면에서 등록해 주십시오.',
       )
     }
   }
@@ -191,14 +246,21 @@ export function SignupView({
     return (
       <AuthGateCard>
         <div className={`${ui.alert} ${ui.alertSuccess}`} role="status">
-          {bootstrapAdmin
+          {onboarding || bootstrapAdmin
             ? '등록이 완료되었습니다.'
             : '회원가입 요청이 정상적으로 접수되었습니다.'}
         </div>
+        {/*
+          온보딩은 기다릴 것이 없다 — 이미 승인된 사람이므로 셸이 다음 렌더에 업무 화면을 그린다.
+          LPX 관리자와 처지는 같지만 문장은 다르다: 그쪽은 방금 권한을 받은 것이고, 이쪽은 원래
+          가지고 있던 권한으로 들어가는 것이라 "권한으로 등록되었습니다" 는 사실이 아니다.
+        */}
         <p className={styles.lead}>
-          {bootstrapAdmin
-            ? 'LPX 관리자 계정이므로 별도 승인 없이 시스템관리자 권한으로 등록되었습니다. 곧 화면이 전환됩니다.'
-            : '시스템 관리자님께서 요청을 신속히 검토한 후, 승인 처리를 진행할 예정입니다. 잠시만 기다려주시면 감사드리겠습니다.'}
+          {onboarding
+            ? '입력하신 정보가 저장되었습니다. 곧 화면이 전환됩니다.'
+            : bootstrapAdmin
+              ? 'LPX 관리자 계정이므로 별도 승인 없이 시스템관리자 권한으로 등록되었습니다. 곧 화면이 전환됩니다.'
+              : '시스템 관리자님께서 요청을 신속히 검토한 후, 승인 처리를 진행할 예정입니다. 잠시만 기다려주시면 감사드리겠습니다.'}
         </p>
         {/* Hiworks 저장만 실패했을 때. 가입은 성공했으므로 성공 안내 아래에 둔다. */}
         {hiworksProblem ? (
@@ -213,38 +275,19 @@ export function SignupView({
   return (
     <AuthGateCard wide>
       <p className={styles.lead}>
-        {bootstrapAdmin
-          ? 'TMS 를 처음 사용하는 계정입니다. LPX 관리자 권한이 확인되었으므로, 아래 정보로 등록하시면 승인 절차 없이 시스템관리자 권한으로 바로 사용하실 수 있습니다.'
-          : 'TMS 를 처음 사용하는 계정입니다. 아래 정보로 회원가입을 요청하면 관리자 승인 후 사용할 수 있습니다.'}
+        {onboarding
+          ? 'TMS 를 처음 사용하는 계정입니다. 사용 권한은 이미 부여되어 있습니다. 아래 정보를 한 번만 확인해 주시면 바로 사용하실 수 있습니다.'
+          : bootstrapAdmin
+            ? 'TMS 를 처음 사용하는 계정입니다. LPX 관리자 권한이 확인되었으므로, 아래 정보로 등록하시면 승인 절차 없이 시스템관리자 권한으로 바로 사용하실 수 있습니다.'
+            : 'TMS 를 처음 사용하는 계정입니다. 아래 정보로 회원가입을 요청하면 관리자 승인 후 사용할 수 있습니다.'}
       </p>
 
       {/*
-        초기 비밀번호 안내 (팀장님 2026-12-29) — 승인 여부와 **무관하게** 둘 다에게 보인다.
-        초기 비밀번호를 아직 쓰고 있을 확률이 가장 높은 사람이 지금 이 화면을 보고 있는 사람이고,
-        그 사실은 그 사람이 관리자인지 아닌지와 아무 상관이 없다. 오히려 관리자 쪽이 더 급하다 —
-        승인 없이 바로 들어가므로 이 화면을 다시 볼 일이 없다.
-
-        `alertWarn` 이고 `alertInfo` 가 아닌 이유: 읽고 넘겨도 되는 설명이 아니라 하라는 일이다.
-
-        `<a href>` 로 두는 이유, 새 창으로 여는 이유, `rel="noopener noreferrer"` 를 붙이는
-        이유는 [내 정보] 화면의 같은 버튼과 같다 — MyInfoView 의 긴 주석 참고. 여기서는 하나가
-        더 있다: 가입 폼을 **채우던 중**일 수 있으므로, 같은 탭에서 떠나면 입력한 것이 사라진다.
+        초기 비밀번호 안내와 [계정관리시스템으로 이동] 단추는 여기서 뺀다 (팀장님 2026-12-31).
+        같은 안내를 LPX 로그인 화면이 보여 주므로, 여기에 또 두면 비밀번호를 바꾸려는 사람을
+        가입 폼 밖으로 내보내는 일만 한 번 더 생긴다. [내 정보] 화면의 같은 단추는 그대로 둔다 —
+        그쪽은 로그인을 마친 뒤에 찾아가는 자리라 안내를 다시 볼 곳이 거기뿐이다.
       */}
-      <div className={`${ui.alert} ${ui.alertWarn}`}>
-        만약 현재 사용중인 계정이 초기 비밀번호를 사용중일 경우, 반드시 다음 링크로 이동하시어
-        로그인 비밀번호를 변경해 주시기 바랍니다.
-        <div className={ui.formActions}>
-          <a
-            className={`${ui.btn} ${ui.btnPrimary}`}
-            href={LPX_ACCOUNTS_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            계정관리시스템으로 이동
-          </a>
-          <span className={ui.hint}>새 창으로 열립니다. 작성 중인 내용은 그대로 남습니다.</span>
-        </div>
-      </div>
 
       {/*
         폼 요소로 감싼다. `onSubmit` 이 있으면 입력란에서 Enter 를 눌러도 제출되고, 그게 이
@@ -319,15 +362,39 @@ export function SignupView({
             <label className={ui.label} htmlFor="signup-position">
               직위
             </label>
-            {/* 매니저·파트장·팀장·국장·이사·대표 중에서 (팀장님 2026-12-08, 국장은 2026-12-31). 관리자가 승인할 때 다시 확인한다. */}
-            <select id="signup-position" className={ui.select} value={form.position} onChange={set('position')}>
-              <option value="">(고르지 않음)</option>
-              {STAFF_POSITIONS.map((p) => (
-                <option key={p} value={p}>
-                  {p}
-                </option>
-              ))}
-            </select>
+            {/*
+              매니저·파트장·팀장·국장·이사·대표 중에서 (팀장님 2026-12-08, 국장은 2026-12-31).
+              관리자가 승인할 때 다시 확인한다.
+
+              온보딩에서는 고를 수 없고 **현재 값만 보여 준다** (팀장님 2026-12-31). 이유는
+              `SignupOnboarding.position` 주석에 있다 — 짧게 말하면 직위가 권한이기 때문이고,
+              이쪽 제출은 승인을 거치지 않기 때문이다. 칸을 아예 지우지 않고 비활성화로 두는 것은,
+              없으면 "내 직위가 등록되지 않았나" 를 확인할 곳이 없기 때문이다.
+            */}
+            {onboarding ? (
+              <>
+                <input
+                  id="signup-position"
+                  className={ui.input}
+                  value={form.position || '(미지정)'}
+                  readOnly
+                  disabled
+                />
+                <span className={ui.hint}>
+                  직위는 시스템관리자가 [사용자 관리]에서 정합니다. 사실과 다르면 시스템
+                  담당자에게 문의해 주십시오.
+                </span>
+              </>
+            ) : (
+              <select id="signup-position" className={ui.select} value={form.position} onChange={set('position')}>
+                <option value="">(고르지 않음)</option>
+                {STAFF_POSITIONS.map((p) => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
         </div>
 
@@ -350,7 +417,7 @@ export function SignupView({
           </span>
           <span className={ui.hint}>
             인계메일과 PO 발주 요청은 <b>본인의 Hiworks 계정</b>으로 나갑니다. 지금 저장해 두면
-            메일을 보낼 때마다 입력하지 않아도 됩니다. 비워 두셔도 가입에는 아무 지장이 없고,
+            메일을 보낼 때마다 입력하지 않아도 됩니다. 비워 두셔도 {onboarding ? '사용에는' : '가입에는'} 아무 지장이 없고,
             나중에 [내 정보] 화면에서 언제든 등록·변경하실 수 있습니다.
           </span>
           <div className={ui.formGrid}>
@@ -386,7 +453,7 @@ export function SignupView({
           {wantsHiworks ? (
             <span className={ui.hint}>
               저장하기 전에 Hiworks 로그인을 한 번 확인합니다. 비밀번호가 맞지 않으면 Hiworks
-              계정만 저장되지 않고, <b>TMS 가입은 그대로 완료됩니다.</b>
+              계정만 저장되지 않고, <b>{onboarding ? '입력하신 정보는 그대로 저장됩니다.' : 'TMS 가입은 그대로 완료됩니다.'}</b>
             </span>
           ) : null}
         </div>
@@ -396,7 +463,11 @@ export function SignupView({
           읽어야 하는 문장이다 — 409 는 "이미 신청되어 있습니다", 403 은 "비활성화된
           계정입니다" 이고, 둘 다 "실패했습니다" 로 뭉개면 무엇을 해야 하는지 알 수 없다.
         */}
-        {register.isError ? <ErrorNotice error={register.error} /> : null}
+        {onboarding ? (
+          complete.isError ? <ErrorNotice error={complete.error} /> : null
+        ) : register.isError ? (
+          <ErrorNotice error={register.error} />
+        ) : null}
 
         <div className={ui.formActions}>
           <button
@@ -405,12 +476,14 @@ export function SignupView({
             disabled={!nameGiven || busy}
           >
             {busy
-              ? bootstrapAdmin
+              ? onboarding || bootstrapAdmin
                 ? '등록 중…'
                 : '요청 중…'
-              : bootstrapAdmin
-                ? '등록하기'
-                : '회원가입 요청'}
+              : onboarding
+                ? '확인 및 시작하기'
+                : bootstrapAdmin
+                  ? '등록하기'
+                  : '회원가입 요청'}
           </button>
         </div>
       </form>
