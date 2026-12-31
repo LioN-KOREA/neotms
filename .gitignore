@@ -6,3 +6,16 @@ node_modules
 # CDK asset staging directory
 .cdk.staging
 cdk.out
+
+# Legacy dumps. These are REAL DATA, not fixtures: customer and translator
+# names, emails, phone numbers, project titles, and 1,672 주민등록번호 in
+# TRANTB_MAIN.TRAN_DUP (고유식별정보 under PIPA Art. 24-2).
+#
+# Nothing here was ignored until 2026-12-30, so a single `git add -A` would
+# have put all of it in the history permanently -- where removing it means
+# rewriting every commit since, on every clone. The ETL scripts and the
+# manual beside them ARE meant to be tracked; only the data is not.
+etl/*.csv
+etl/LKTMS_SCHEMA.sql
+etl/schema.sql
+docs/*.sql
