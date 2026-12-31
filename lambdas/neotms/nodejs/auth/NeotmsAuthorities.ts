@@ -378,7 +378,7 @@ export function isNeotmsUserAttribute(value: string): value is NeotmsUserAttribu
  * MICE 역할의 팀장 이상은 리포트(회사 전체 실적)를 본다 (팀장님 2026-12-24). 직위가 조건이라 역할 권한(DB)으로
  * 주지 않고 로그인한 사람의 권한에 여기서 얹는다 — 메뉴·화면·서버 검사가 모두 caller.permissions 를 보므로 한 곳이면 된다.
  */
-const REPORT_POSITIONS = new Set(["팀장", "이사", "대표"]);
+const REPORT_POSITIONS = new Set(["팀장", "국장", "이사", "대표", "L3", "L4", "L5", "L6"]);
 export const withLeadReport = (
   staff: { roleCode: string | null; position: string | null },
   permissions: ReadonlySet<string>,
