@@ -124,10 +124,10 @@ describe("IMC 시트 — 아래쪽 예산 사용내역", () => {
 });
 
 describe("IMC 시트 — 권한 (팀장님 2026-12-08)", () => {
-  test("직위 서열: 매니저 < 파트장 < 팀장 < 이사 < 대표, 옛 값은 -1", () => {
-    expect([...STAFF_POSITIONS]).toEqual(["매니저", "파트장", "팀장", "이사", "대표"]);
+  test("직위 서열: 매니저 < 파트장 < 팀장 < 국장 < 이사 < 대표, 옛 값은 -1", () => {
+    expect([...STAFF_POSITIONS]).toEqual(["매니저", "파트장", "팀장", "국장", "이사", "대표"]);
     expect(staffRank("팀장")).toBe(2);
-    expect(staffRank("대표")).toBe(4);
+    expect(staffRank("대표")).toBe(5);
     expect(staffRank("PM")).toBe(-1);
     expect(staffRank(null)).toBe(-1);
   });
