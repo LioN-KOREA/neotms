@@ -11,6 +11,7 @@ import {
   sqlConstraint,
   type SqlRow,
 } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { whtPatch } from "./NeotmsWht.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { JobProjectOps } from "../jobs/NeotmsJob.dbops.js";
@@ -224,7 +225,8 @@ export async function updatePurchaseOrder(
           await pgExecuteCount(PoDetailClearOps(id, poDetailTable(currentType)), client);
         }
 
-        const row = (await pgExecute(PoUpdateOps(caller, id, input, ctx), client)).data;
+        // PO 수정 창에서 지급 상태를 바꿔도 지급일 세율로 (NeotmsWht.ts).
+        const row = (await pgExecute(PoUpdateOps(caller, id, { ...input, ...whtPatch(current, input) }, ctx), client)).data;
         if (!row) return null;
 
         const detail = PoDetailUpsertOps(id, nextType, input);

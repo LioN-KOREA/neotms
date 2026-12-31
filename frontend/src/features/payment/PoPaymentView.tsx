@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react'
+import { whtChanged } from './whtChanged'
 import { Link } from 'react-router'
 import { useProfile, usePurchaseOrders } from '@/apis/queries/neotms.query'
 import {
@@ -303,9 +304,10 @@ function PoListTab() {
     setBulkError(null)
     /* PO 별 지급일·지급액 (팀장님 2026-12-21) — 지급액이 총액에 못 미치면 부분정산. 창이 이미 PO 별 기본값을 채워 보낸다. */
     const byId = new Map(items.map((i) => [i.id, i]))
-    const result = await runSequential(targets, (row) => {
+    let rerated = 0
+    const result = await runSequential(targets, async (row) => {
       const it = byId.get(row.id)
-      return settle.mutateAsync({
+      const saved = await settle.mutateAsync({
         id: row.id,
         input: {
           poMoneyState: it?.state ?? MONEY_STATE_PAID,
@@ -314,9 +316,12 @@ function PoListTab() {
           poMoneyPrice: it?.price ? toDecimalInput(it.price) : row.poPriceSum,
         },
       })
+      if (whtChanged(row, saved)) rerated++
+      return saved
     })
     setBulkError(result.firstError)
     let message = describeBulk(result, targets.length, '정산')
+    if (rerated > 0) message = `${message} 원천징수 ${String(rerated)}건은 지급일 세율로 다시 계산했습니다.`
 
     /*
      * 정산과 함께 발행 (팀장님 2026-12-16). **정산이 끝난 뒤**에만 한다.

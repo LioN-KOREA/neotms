@@ -17,20 +17,20 @@ const line = (p: Partial<ReturnType<typeof blankMiceLine>>) => ({ ...blankMiceLi
 
 describe("MICE PO 3.3%·8.8% 공제 (팀장님 2026-12-24)", () => {
   it("3.3%: 세액은 계산하고 공제 후 금액 = 지출금액", () => {
-    const c = miceDeduct(W(1_000_000), "wht");
+    const c = miceDeduct(W(1_000_000), "wht", "2026-12-31");
     expect(c.tax).toBe(W(33_000));
     expect(c.after).toBe(W(1_000_000));
   });
   it("8.8%: 소득세 8% + 지방소득세 0.8%", () => {
-    const c = miceDeduct(W(1_000_000), "etc");
+    const c = miceDeduct(W(1_000_000), "etc", "2026-12-31");
     expect([c.incomeTax, c.localTax, c.after]).toEqual([W(80_000), W(8_000), W(1_000_000)]);
   });
   it("8.8% 과세최저한 — 125,000원 이하는 0, 그 위는 부과", () => {
-    expect(miceDeduct(W(125_000), "etc").tax).toBe(0n);
-    expect(miceDeduct(W(125_100), "etc").tax).toBeGreaterThan(0n);
+    expect(miceDeduct(W(125_000), "etc", "2026-12-31").tax).toBe(0n);
+    expect(miceDeduct(W(125_100), "etc", "2026-12-31").tax).toBeGreaterThan(0n);
   });
   it("IMC 계산(deduct)의 3.3% 는 그대로", () => {
-    expect(deduct(W(1_000_000), "wht").after).toBe(W(967_000));
+    expect(deduct(W(1_000_000), "wht", "2026-12-31").after).toBe(W(967_000));
   });
   it("저장된 8.8 → 'etc', 저장 내용의 공제 후 = 지출금액", () => {
     expect(deductFromRate("8.800")).toBe("etc");

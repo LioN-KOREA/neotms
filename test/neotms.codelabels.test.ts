@@ -364,7 +364,7 @@ describe("지급 방법 · 지급 기준 · 소득세율 (팀장님 2026-12-21)"
     expect(src).toContain("소득세율");
     expect(src).not.toMatch(/>\s*원천징수\s*</);
     /* 글자 입력 + 다섯 개 추천. 드롭다운이었다면 -10 과 옮겨 온 예외값이 지워진다. */
-    expect(src).toMatch(/const ICTAX_RATES = \['0', '3.3', '8.8', '10', '-10'\]/);
+    expect(src).toMatch(/const ICTAX_RATES = \['0', '2.2', '3.3', '8.8', '10', '-10'\]/);
     expect(src).toContain('list="tran-ictax-rates"');
     expect(src).not.toContain("domain={CODE_DOMAIN.ICTAX}");
     /* ICTAX 코드는 은퇴시킬지 따로 정하기로 했다 — 아직 씨드에 남아 있어야 한다. */

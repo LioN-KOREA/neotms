@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { whtRate } from '@/features/imc/imc'
 import { useCreateTranslator, useUpdateTranslator } from '@/apis/queries/neotms.mutation'
 import { CODE_DOMAIN, codeOptions, COIN_CODES } from '@/apis/neotms.codes'
 import type { TranslatorInput, TranslatorRow } from '@/apis/neotms.types'
@@ -555,7 +556,7 @@ export function TranslatorFormModal({ translator, onClose, onSaved }: Props) {
             list="tran-ictax-rates"
             value={form.tranIctax}
             onChange={(e) => set('tranIctax', e.target.value)}
-            placeholder="3.3"
+            placeholder="2.2"
             required
           />
           <datalist id="tran-ictax-rates">
@@ -706,13 +707,13 @@ const CALC_CUSTOM = '직접입력'
  * 사업소득세 세율 (레거시 TRAN_ICTAX, db/053). 고르게는 하되 막지는 않는다 — `<datalist>` 라
  * 다섯 중에 없는 값도 그대로 적을 수 있다. `-10` 은 레거시에 실제로 있는 값이다.
  */
-const ICTAX_RATES = ['0', '3.3', '8.8', '10', '-10'] as const
+const ICTAX_RATES = ['0', '2.2', '3.3', '8.8', '10', '-10'] as const
 
 /** 지급 방법 드롭다운 항목 (팀장님 2026-12-17) — 값은 그대로 translator.tran_give 에 글자로 저장한다. */
 const GIVE_CHOICES = ['계좌이체', 'Paypal'] as const
 const GIVE_CUSTOM = '직접입력'
-/** 계좌이체를 고르면 자동으로 들어가는 소득세율 (3.3%). */
-const BANK_TRANSFER_ICTAX = '3.3'
+/** 계좌이체를 고르면 자동으로 들어가는 소득세율 — 2027-01-01 지급분부터 2.2%. */
+const BANK_TRANSFER_ICTAX = whtRate(null)
 /** Paypal 을 고르면 자동으로 들어가는 소득세율 (0 — 해외 지급, 팀장님 2026-12-17). */
 const PAYPAL_ICTAX = '0'
 

@@ -24,7 +24,7 @@ import type { JobSubtask } from '../../apis/neotms.types'
 import type { PmStyle } from '../../apis/pmsheet.types'
 import { splitInclusive } from '../jobs/vat'
 import { autoUnitPrice, computeMiceTotals, miceCalcLabels, splitMiceRows, type MiceTotals } from '../mice/miceCalc'
-import { deduct, toCents } from '../imc/imc'
+import { deduct, toCents, deductName, shownWhtRate } from '../imc/imc'
 import { isBlankSpend, miceAfterCents, poLocked, spendCents, type SpendRow } from './imcSheetCalc'
 import {
   DEDUCT_BG,
@@ -509,21 +509,16 @@ export function buildMiceSpendGrid(input: MiceSpendInput): GridRowModel[] {
     c.F = { text: r.memo, editable: live, base: {} }
     const amountOk = !r.amount.trim() || input.readAmount(r.amount) !== null
     c.G = { text: amt !== null ? money(amt) : r.amount, raw: r.amount, editable: live, base: NUM, bad: !amountOk }
-    const exempt = !blank && (r.kind === 'wht' || r.kind === 'etc') && amt !== null && amt > 0n && deduct(amt, r.kind).tax === 0n
+    // 8.8% 인데 과세최저한이라 떼지 않은 줄은 꼬리표. 원천징수(사업소득)는 소액부징수가 없다.
+    const exempt = !blank && r.kind === 'etc' && amt !== null && amt > 0n && deduct(amt, r.kind, r.iso).tax === 0n
+    const name = r.kind === 'wht' ? deductName('wht', shownWhtRate(r.po?.rate, r.iso)) : deductLabel(r.kind)
     c.H = {
-      text: blank ? '' : exempt ? (r.kind === 'etc' ? '8.8%' : '3.3%') : deductLabel(r.kind),
-      raw: blank ? '' : deductLabel(r.kind),
+      text: blank ? '' : exempt ? '8.8%' : name,
+      raw: blank ? '' : name,
       editable: live,
       base: { ...CENTER, ...(blank ? {} : { bg: DEDUCT_BG[r.kind] }) },
       role: 'kind',
-      ...(exempt
-        ? {
-            tag:
-              r.kind === 'etc'
-                ? { text: '과세최저한', title: '과세최저한 — 지급액 125,000원 이하의 기타소득은 공제하지 않습니다' }
-                : { text: '소액부징수', title: '소액부징수 — 소득세가 1,000원 미만이면 소득세(지방소득세 포함)를 공제하지 않습니다' },
-          }
-        : {}),
+      ...(exempt ? { tag: { text: '과세최저한', title: '과세최저한 — 지급액 125,000원 이하의 기타소득은 공제하지 않습니다' } } : {}),
     }
     c.I = { text: blank ? '' : money(after), editable: false, base: NUM }
     c.J = { text: ext?.pay ?? '', editable: live, base: CENTER, role: 'pay' }

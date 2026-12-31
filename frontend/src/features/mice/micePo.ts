@@ -7,7 +7,7 @@
  */
 import type { PurchaseOrderRow } from '../../apis/neotms.types'
 import { normalizeAmount, normalizeDay } from '../payment/settlePaste'
-import { centsToText, deductFromRate, MICE_DEDUCT_KINDS, miceDeduct, toCents, type DeductKind } from '../imc/imc'
+import { centsToText, deductFromRate, deductRate, keptTax, miceDeduct, toCents, type DeductKind } from '../imc/imc'
 
 /** 결제방식 목록 — 그 밖의 글은 '직접 입력'. 처음엔 비어 있고, 비면 저장되지 않는다. */
 export const MICE_PAY_METHODS = ['계좌이체', '법인카드'] as const
@@ -75,7 +75,7 @@ export function payFromText(text: string): { pay: string; payCustom: boolean } {
 /** 줄 금액(센트)과 공제 결과. 금액이 없으면 null. */
 export function miceLineCalc(l: MiceLine) {
   const a = toCents(normalizeAmount(l.amount) ?? '')
-  return a === null ? null : { amount: a, ...miceDeduct(a, l.kind) }
+  return a === null ? null : { amount: a, ...miceDeduct(a, l.kind, l.iso) }
 }
 
 export function miceLineFromPo(p: PurchaseOrderRow): MiceLine {
@@ -124,8 +124,9 @@ export function micePoInput(
   amount: bigint,
   ctx: { orig?: PurchaseOrderRow; jobCategory?: string | null; moneyState: string | null; content: string | null },
 ) {
-  const c = miceDeduct(amount, l.kind)
-  const after = centsToText(c.after)
+  const c = miceDeduct(amount, l.kind, day)
+  const kept = keptTax(ctx.orig, l.kind, amount, day)
+  const after = kept?.after ?? centsToText(c.after)
   const t = (v: string) => v.trim() || null
   return {
     poName: t(l.memo),
@@ -142,8 +143,8 @@ export function micePoInput(
     poCoinRate: null,
     poPriceSum: after,
     poPriceKsum: after,
-    poTax: MICE_DEDUCT_KINDS.find((d) => d.value === l.kind)?.rate ?? '0',
-    poTaxPrice: centsToText(c.tax),
+    poTax: kept?.rate ?? deductRate(l.kind, day),
+    poTaxPrice: kept?.tax ?? centsToText(c.tax),
     poTaxSum: centsToText(amount),
     poSday: day,
     poEday: day,

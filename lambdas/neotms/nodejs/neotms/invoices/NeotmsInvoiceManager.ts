@@ -26,6 +26,7 @@ import {
   pgTransaction,
   type SqlRow,
 } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { whtPatch } from "../purchase-orders/NeotmsWht.js";
 import type { NeotmsCaller } from "../../auth/NeotmsAuthGuard.js";
 import type { RequestData, ResponseData } from "../../../../common/layers/nodejs/reqres/RequestResponse.js";
 import { readListQuery, sortAlias } from "../NeotmsQuery.js";
@@ -388,7 +389,8 @@ export async function settlePurchaseOrder(
       );
     }
 
-    const row = (await pgExecute(PoUpdateOps(caller, id, input, ctx))).data;
+    // 지급일 세율로 원천징수를 맞춰 함께 저장한다 (NeotmsWht.ts).
+    const row = (await pgExecute(PoUpdateOps(caller, id, { ...input, ...whtPatch(current, input) }, ctx))).data;
     if (!row) return notFound("purchase order");
 
     const full = (await pgQuery(PoGetOps(caller, id))).data;

@@ -21,7 +21,7 @@
  */
 import type { ImcDeduct, ImcExtraRow, ImcSheetJob } from '../../apis/imcSheet.types'
 import type { PmStyle } from '../../apis/pmsheet.types'
-import { MICE_DEDUCT_KINDS, centsToText } from '../imc/imc'
+import { MICE_DEDUCT_KINDS, centsToText, deductName, shownWhtRate } from '../imc/imc'
 import { asNumber, formatNumber } from '../pmsheet/sheetFormat'
 import { decodeRowRefs, evaluateImcFormula, isFormula, type FormulaValue } from './imcFormula'
 import { afterCents, poLocked, shownMoney, spendCents, summary, topRows, topTotals, type SpendRow } from './imcSheetCalc'
@@ -532,16 +532,13 @@ export function buildGrid(input: BuildInput): GridRowModel[] {
     c.D = { text: r.memo, editable: live, base: {} }
     const amountOk = !r.amount.trim() || input.readAmount(r.amount) !== null
     c.E = { text: amt !== null ? money(amt) : r.amount, raw: r.amount, editable: live, base: NUM, bad: !amountOk }
-    // 3.3% 인데 소득세가 1,000원 미만이라 떼지 않은 줄 = 소액부징수 (팀장님 2026-12-09 — 칸에 표시, 마우스를 올리면 설명).
-    const exempt = !blank && r.kind === 'wht' && amt !== null && amt > 0n && after === amt
+    const name = r.kind === 'wht' ? deductName('wht', shownWhtRate(r.po?.rate, r.iso)) : deductLabel(r.kind)
     c.F = {
-      // 꼬리표가 붙으면 '3.3%' 만 — 좁은 칸에서 '3.3% 공제' 가 '3.3%…' 로 잘렸다 (2026-12-09 브라우저 점검). 고칠 때는 '3.3% 공제'.
-      text: blank ? '' : exempt ? '3.3%' : deductLabel(r.kind),
-      raw: blank ? '' : deductLabel(r.kind),
+      text: blank ? '' : name,
+      raw: blank ? '' : name,
       editable: live,
       base: { ...CENTER, ...(blank ? {} : { bg: DEDUCT_BG[r.kind] }) },
       role: 'kind',
-      ...(exempt ? { tag: { text: '소액부징수', title: '소액부징수 — 소득세가 1,000원 미만이면 소득세(지방소득세 포함)를 공제하지 않습니다' } } : {}),
     }
     c.G = { text: blank ? '' : money(after), editable: false, base: NUM }
     c.H = { text: '', editable: false, base: CENTER, role: blank && !mayEdit ? undefined : 'register' }

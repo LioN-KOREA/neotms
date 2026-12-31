@@ -57,7 +57,7 @@ import { ErrorNotice, SuccessNotice } from '@/shared/ui/Feedback'
 import { formatMoney } from '@/shared/utils/money'
 import { todayKst } from '@/shared/utils/format'
 import { normalizeAmount, normalizeDay } from '@/features/payment/settlePaste'
-import { centsToText, DEDUCT_KINDS, deductFromText, MICE_DEDUCT_KINDS, isBlankSubtask, toCents, type DeductKind } from '@/features/imc/imc'
+import { centsToText, DEDUCT_KINDS, deductChoices, deductFromText, MICE_DEDUCT_KINDS, isBlankSubtask, toCents, type DeductKind } from '@/features/imc/imc'
 import { ImcPoModal } from '@/features/imc/ImcPoModal'
 import { dayLabel, lineIso, withDay, type Line } from '@/features/imc/poGrid'
 import { cellLink, findUrl, boundLinkText } from '@/shared/sheetLink'
@@ -1228,8 +1228,8 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
     }
     if (col === 'F') {
       if (!t) return r
-      const hit = DEDUCT_KINDS.find((d) => d.label === t || t.replace(/\s/g, '').includes(d.label.replace(/\s/g, '').replace('공제', '')))
-      return hit ? { ...r, kind: hit.value } : r
+      const hit = deductFromText(t) ?? DEDUCT_KINDS.find((d) => d.label === t || t.replace(/\s/g, '').includes(d.label.replace(/\s/g, '').replace('공제', '')))?.value
+      return hit ? { ...r, kind: hit } : r
     }
     return r
   }
@@ -2338,7 +2338,7 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
           setCalKey(calKey === r.key ? null : r.key)
         }
       }
-      if (m.role === 'kind' && m.editable && !isBlankSpend(r!)) cell.choices = (isMice ? MICE_DEDUCT_KINDS : DEDUCT_KINDS).map((d) => d.label)
+      if (m.role === 'kind' && m.editable && !isBlankSpend(r!)) cell.choices = deductChoices(isMice ? MICE_DEDUCT_KINDS : DEDUCT_KINDS, r!.iso).map((d) => d.label)
       if (m.role === 'pay' && m.editable) cell.choices = [...MICE_PAY_METHODS]
       if (m.role === 'approval' && r) {
         // 품의 진행 (팀장님 2026-12-24) — 올린 줄은 '완료', 아니면 [품의 진행]. PO 없는 줄은 PO 등록부터.

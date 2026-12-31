@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { whtChanged } from './whtChanged'
 import { useSettlePurchaseOrder } from '@/apis/queries/neotms.mutation'
 import {
   codeOptions,
@@ -87,8 +88,8 @@ export function SettlementModal({ purchaseOrder: po, onClose, onSaved }: Props) 
       poMoneyPrice: toDecimalInput(form.poMoneyPrice),
       poMoneyGubun: form.poMoneyGubun.trim() || null,
     }
-    await settle.mutateAsync({ id: po.id, input })
-    onSaved(`${po.poCode} PO의 정산 내용을 저장했습니다.`)
+    const saved = await settle.mutateAsync({ id: po.id, input })
+    onSaved(`${po.poCode} PO의 정산 내용을 저장했습니다.${whtChanged(po, saved) ? ` 원천징수는 지급일 세율 ${String(Number(saved.poTax))}% 로 다시 계산했습니다.` : ''}`)
     onClose()
   }
 

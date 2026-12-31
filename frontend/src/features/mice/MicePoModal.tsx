@@ -35,7 +35,7 @@ import { useCopyMark } from '@/shared/ui/useCopyMark'
 import { isMultiCellPaste } from '@/features/imc/subtaskGrid'
 import { PoJobPicker } from '@/features/purchaseorders/PoPickers'
 import { PoKindToggle, type PoKind } from '@/features/imc/ImcPoModal'
-import { centsToText, deductFromText, MICE_DEDUCT_KINDS, visibleSubtasks, type DeductKind } from '@/features/imc/imc'
+import { centsToText, deductChoices, deductFromText, deductName, whtRate, MICE_DEDUCT_KINDS, visibleSubtasks, type DeductKind } from '@/features/imc/imc'
 import {
   blankMiceLine,
   checkMiceLines,
@@ -201,7 +201,7 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
   const cellText = (r: number, c: number): string => {
     const l = lines[r]
     if (!l) return ''
-    return [l.major, l.minor, l.day, l.vendor, l.memo, amountText(l.amount), MICE_DEDUCT_KINDS.find((d) => d.value === l.kind)?.label ?? '', '', l.pay, l.spender][c] ?? ''
+    return [l.major, l.minor, l.day, l.vendor, l.memo, amountText(l.amount), deductName(l.kind, whtRate(l.iso)), '', l.pay, l.spender][c] ?? ''
   }
   const applyPaste = (r: number, c: number, raw: string) => {
     const data = parseClipboard(raw)
@@ -664,7 +664,7 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
                       </td>
                       <td className={copy.isCopied(r, 6) ? sub.copied : undefined}>
                         <select {...cellProps(r, 6)} className={sub.cell} value={l.kind} style={{ background: DEDUCT_BG[l.kind] }} onChange={(e) => patch(r, { kind: e.target.value as DeductKind })}>
-                          {MICE_DEDUCT_KINDS.map((d) => (
+                          {deductChoices(MICE_DEDUCT_KINDS, l.iso).map((d) => (
                             <option key={d.value} value={d.value}>
                               {d.label}
                             </option>
@@ -753,7 +753,7 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
             {(
               [
                 ['공제 후 합계', totals.after, 'PO 비용(마진 계산)으로 잡히는 금액'],
-                ['세액 합계', totals.tax, '부가세 공제는 지출 − 지출÷1.1(원 미만 반올림), 3.3% 는 소득세 3%·지방소득세 0.3%, 8.8% 는 8%·0.8% (10원 미만 절사, 8.8% 는 125,000원 이하 면제). 3.3%·8.8% 의 공제 후 금액은 지출금액 그대로'],
+                ['세액 합계', totals.tax, '부가세 공제는 지출 − 지출÷1.1(원 미만 반올림), 원천징수는 지출일자가 2027-01-01 부터면 2.2%(2%·0.2%), 그 전은 3.3%, 8.8% 는 8%·0.8% (10원 미만 절사, 8.8% 는 125,000원 이하 면제). 원천징수·8.8% 의 공제 후 금액은 지출금액 그대로'],
                 ['공제 전 합계', totals.before, '지출금액(부가세 포함) 합계'],
               ] as const
             ).map(([label, v, hint]) => (

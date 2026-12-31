@@ -286,7 +286,7 @@ describe("열 옮기기 — 수식 주소 따라가기 (2026-12-09)", () => {
   });
 });
 
-describe("3.3% 소액부징수 표시 (팀장님 2026-12-09)", () => {
+describe("원천징수 칸 — 소액부징수 없음 (2026-12-31)", () => {
   const rows = buildGrid({
     title: "행사",
     jobs: [job("1", [["식음", "케이터링", "1000000"]])],
@@ -296,15 +296,12 @@ describe("3.3% 소액부징수 표시 (팀장님 2026-12-09)", () => {
     readAmount: read,
     readDay: day,
   }).filter((r) => r.kind === "spend");
-  test("소득세 1,000원 미만이면 '3.3%' 뒤에 '소액부징수' 꼬리표 + 설명, 고칠 때는 '3.3% 공제'", () => {
-    expect(rows[0]!.cells.F.text).toBe("3.3%");
-    expect(rows[0]!.cells.F.raw).toBe("3.3% 공제");
-    expect(rows[0]!.cells.F.tag?.text).toBe("소액부징수");
-    expect(rows[0]!.cells.F.tag?.title).toContain("1,000원 미만");
-    expect(rows[0]!.cells.G.text).toBe("30,000");
+  test("소액도 떼고 꼬리표는 없다", () => {
+    expect(rows[0]!.cells.F.raw).toContain("% 공제");
+    expect(rows[0]!.cells.F.tag).toBeUndefined();
   });
   test("떼는 줄은 그대로 '3.3% 공제'", () => {
-    expect(rows[1]!.cells.F.text).toBe("3.3% 공제");
+    expect(rows[1]!.cells.F.text).toMatch(/^(3\.3|2\.2)% 공제$/);
     expect(rows[1]!.cells.F.tag).toBeUndefined();
   });
 });

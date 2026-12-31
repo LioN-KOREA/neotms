@@ -100,20 +100,20 @@ describe("IMC — 세부작업 계산", () => {
 
 describe("IMC PO — 공제 (홈택스 방식)", () => {
   test("미공제는 그대로", () => {
-    expect(deduct(won(100000), "none")).toMatchObject({ tax: 0n, after: won(100000) });
+    expect(deduct(won(100000), "none", "2026-12-31")).toMatchObject({ tax: 0n, after: won(100000) });
   });
   test("부가세 공제: 공급가 = 지출÷1.1 원 미만 반올림, 세액 = 나머지", () => {
-    expect(deduct(won(110000), "vat")).toMatchObject({ tax: won(10000), after: won(100000) });
-    expect(deduct(won(10000), "vat")).toMatchObject({ tax: won(909), after: won(9091) });
+    expect(deduct(won(110000), "vat", "2026-12-31")).toMatchObject({ tax: won(10000), after: won(100000) });
+    expect(deduct(won(10000), "vat", "2026-12-31")).toMatchObject({ tax: won(909), after: won(9091) });
   });
   test("3.3%: 소득세 3%·지방소득세 0.3% 각각 10원 미만 절사", () => {
     // 1,234,567 → 소득세 37,037.01 → 37,030 / 지방 3,703 → 3,700
-    expect(deduct(won(1234567), "wht")).toMatchObject({ incomeTax: won(37030), localTax: won(3700), tax: won(40730), after: won(1193837) });
-    expect(deduct(won(1000000), "wht")).toMatchObject({ tax: won(33000), after: won(967000) });
+    expect(deduct(won(1234567), "wht", "2026-12-31")).toMatchObject({ incomeTax: won(37030), localTax: won(3700), tax: won(40730), after: won(1193837) });
+    expect(deduct(won(1000000), "wht", "2026-12-31")).toMatchObject({ tax: won(33000), after: won(967000) });
   });
-  test("3.3%: 소득세가 1,000원 미만이면 떼지 않는다 (소액부징수)", () => {
-    expect(deduct(won(33000), "wht")).toMatchObject({ tax: 0n, after: won(33000) });
-    expect(deduct(won(33334), "wht")).toMatchObject({ incomeTax: won(1000), localTax: won(100), tax: won(1100) });
+  test("3.3%: 소액부징수 없이 10원 미만만 절사 (2026-12-31)", () => {
+    expect(deduct(won(33000), "wht", "2026-12-31")).toMatchObject({ incomeTax: won(990), localTax: won(90), tax: won(1080) });
+    expect(deduct(won(300), "wht", "2026-12-31")).toMatchObject({ tax: 0n, after: won(300) });
   });
   test("저장된 율 → 공제 분류", () => {
     expect(deductFromRate("10")).toBe("vat");

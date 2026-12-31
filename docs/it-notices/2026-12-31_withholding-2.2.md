@@ -1,0 +1,7 @@
+# 원천징수 3.3% → 2.2% (2027-01-01 지급분) — 서버·데이터 변경
+
+- 표 구조 변경 없음, CDK·비용 변경 없음.
+- 서버: PO 지급 처리(`settlePurchaseOrder`, PO 수정)에서 지급일 기준 세율로 `po_tax`·세액을 다시 계산해 저장 (`purchase-orders/NeotmsWht.ts`). 미지급 → 지급으로 바뀔 때만, 원화만. 소액부징수는 없앰.
+- 데이터: `db/repair_translator_ictax_22.sql` 를 dev 에 적용 — 번역가 `tran_ictax` 'ICTAX_000002'/'3.3' → '2.2' (약 3,300명).
+- **부탁:** 옛 DB 를 다시 올리면 위 repair SQL 도 다시 적용해 주세요. ETL 이 번역가 세율을 다시 'ICTAX_000002' 로 넣지 않는지 확인 부탁드립니다.
+- **참고:** 2026-12-31 오전 dev DB 의 `imc_dash_sheet`·`imc_dash_history`·`imc_sheet_format` 이 비어 있어 카카오 시트를 다시 넣었습니다.

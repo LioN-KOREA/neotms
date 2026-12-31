@@ -40,7 +40,7 @@ import { isMultiCellPaste } from './subtaskGrid'
 import { PoJobPicker } from '@/features/purchaseorders/PoPickers'
 import { dayLabel, fillPoLines, lineIso, withDay, type Line } from './poGrid'
 import { imcPoInput } from './imcPoInput'
-import { centsToText, deduct, deductFromRate, deductFromText, DEDUCT_KINDS, toCents, type DeductKind } from './imc'
+import { centsToText, deduct, deductFromRate, deductFromText, deductChoices, deductName, whtRate, DEDUCT_KINDS, toCents, type DeductKind } from './imc'
 
 export type PoKind = 'trans' | 'imc' | 'mice'
 const PO_KIND_LABEL: Record<PoKind, string> = { trans: '번역 PO', imc: 'IMC PO', mice: 'MICE PO' }
@@ -189,7 +189,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
   /** 줄의 금액(센트)과 공제 결과. */
   const calc = (l: Line) => {
     const a = toCents(normalizeAmount(l.amount) ?? '')
-    return a === null ? null : { amount: a, ...deduct(a, l.kind) }
+    return a === null ? null : { amount: a, ...deduct(a, l.kind, lineIso(l, readDay)) }
   }
   const totals = lines.reduce(
     (t, l) => {
@@ -215,7 +215,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
     if (c === 2) return l.day
     if (c === 3) return l.memo ?? ''
     if (c === 4) return l.amount === '' ? '' : (normalizeAmount(l.amount) ? formatMoney(normalizeAmount(l.amount)) : l.amount)
-    return DEDUCT_KINDS.find((d) => d.value === l.kind)?.label ?? ''
+    return deductName(l.kind, whtRate(lineIso(l, readDay)))
   }
   const onKey = (r: number, c: number) => (e: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => {
     if (copy.onKey(e)) return
@@ -802,7 +802,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
                           style={{ background: DEDUCT_BG[l.kind] }}
                           aria-label={`${String(r + 1)}행 공제 분류`}
                         >
-                          {DEDUCT_KINDS.map((d) => (
+                          {deductChoices(DEDUCT_KINDS, lineIso(l, readDay)).map((d) => (
                             <option key={d.value} value={d.value}>
                               {d.label}
                             </option>
@@ -866,7 +866,7 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
           <div className={ui.formRow} style={{ gridTemplateColumns: '1fr 1fr 1fr' }}>
             {[
               ['공제 후 합계', totals.after, 'PO 비용(마진 계산)으로 잡히는 금액'],
-              ['세액 합계', totals.tax, '부가세 공제는 지출 − 지출÷1.1(원 미만 반올림), 3.3% 는 소득세 3%·지방소득세 0.3% 각각 10원 미만 절사'],
+              ['세액 합계', totals.tax, '부가세 공제는 지출 − 지출÷1.1(원 미만 반올림), 원천징수는 지출일자가 2027-01-01 부터면 2.2%(소득세 2%·지방소득세 0.2%), 그 전은 3.3% — 각각 10원 미만 절사'],
               ['공제 전 합계', totals.before, '지출금액 합계'],
             ].map(([label, v, hint]) => (
               <div key={label as string} className={ui.field}>

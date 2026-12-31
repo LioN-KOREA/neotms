@@ -190,7 +190,7 @@ export const spendCents = (r: Pick<SpendRow, 'amount'>): bigint | null => toCent
 export function afterCents(r: SpendRow): bigint | null {
   if (r.po) return toCents(r.po.after)
   const a = spendCents(r)
-  return a === null ? null : deduct(a, r.kind).after
+  return a === null ? null : deduct(a, r.kind, r.iso).after
 }
 
 /** MICE 원가 — 3.3%·8.8% 는 지출금액 그대로 (팀장님 2026-12-24, 예전에 공제 후 값으로 저장된 PO 도 같게 보인다). */

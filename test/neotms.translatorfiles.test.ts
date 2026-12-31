@@ -283,7 +283,7 @@ describe("번역가 등록 창 — the fields the legacy form actually has", () 
      * a migrated oddity; a datalist suggests the five and still accepts a typed value.
      */
     const src = form();
-    expect(src).toMatch(/const ICTAX_RATES = \['0', '3.3', '8.8', '10', '-10'\]/);
+    expect(src).toMatch(/const ICTAX_RATES = \['0', '2.2', '3.3', '8.8', '10', '-10'\]/);
     expect(src).toContain('list="tran-ictax-rates"');
     expect(src).toContain("<datalist");
   });
