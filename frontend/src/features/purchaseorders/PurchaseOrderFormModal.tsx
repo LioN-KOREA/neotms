@@ -49,6 +49,7 @@ import { LanguagePickers } from '@/features/jobs/TargetLanguages'
 import { CatTable } from './CatTable'
 import { catDetail, catWeightsOf, catWeightsUnset, CAT_BANDS, DEFAULT_CAT_WEIGHTS } from './catMath'
 import { PoJobPicker, PoTranslatorPicker } from './PoPickers'
+import { BLANK_PO_TAX, poTaxKind, poTaxOf, type PoTaxValues } from './poTax'
 import { NumberInput } from '@/shared/ui/NumberInput'
 
 const PO_TIMES: readonly string[] = ['09:00', '12:00']
@@ -562,6 +563,33 @@ export function PurchaseOrderFormModal({
   }
 
   /*
+   * 원천징수 자동 계산 (팀장님 2026-12-31, `poTax.ts`) — 번역 PO 만. 세금 칸이 안 보이는 사람이 만든 PO 도 계산해 저장한다.
+   * 상태에 담지 않고 그릴 때 계산한다(합계가 여러 곳에서 바뀐다). 손으로 고치면 그 값, 지급된 PO 는 저장값 그대로,
+   * 수정 창은 번역가·금액·통화·지급일이 바뀐 때만 다시 계산한다.
+   */
+  const [taxManual, setTaxManual] = useState(false)
+  const paid = po?.poMoneyState === '정산완료' || po?.poMoneyState === '부분정산'
+  const sameTranslator = !!po && (translator?.id ?? null) === (po.translatorId ?? null)
+  const taxInputsChanged =
+    !po ||
+    !sameTranslator ||
+    Number(toDecimalInput(form.poPriceSum) ?? 0) !== Number(po.poPriceSum ?? 0) ||
+    coin !== (po.poCoinCode?.trim().toUpperCase() || 'KRW') ||
+    form.poMoneyDay !== toDateInputValue(po.poMoneyDay)
+  const taxAuto = linguistic && !paid && !taxManual && taxInputsChanged
+  /* 번역가가 그대로면 PO 에 저장된 세율 종류를 지키고, 바뀌었거나 비어 있으면 번역가의 것. */
+  const taxKind = poTaxKind(sameTranslator && po.poTax ? po.poTax : pickedTranslator.data?.tranIctax)
+  const computedTax = taxAuto ? poTaxOf(toDecimalInput(form.poPriceSum), taxKind, coin, form.poMoneyDay) : null
+  const formTax: PoTaxValues = { poTax: form.poTax, poTaxPrice: form.poTaxPrice, poTaxSum: form.poTaxSum }
+  /* 수정 창에서 다시 계산할 수 없게 되면(외화로 바꿈·세율 없는 번역가로 바꿈) 옛 세액을 남기지 않는다. */
+  const tax: PoTaxValues = computedTax ?? (taxAuto && po && (taxKind !== null || !sameTranslator) ? BLANK_PO_TAX : formTax)
+  const editTax = (key: keyof PoTaxValues, value: string) => {
+    setDirty(true)
+    setTaxManual(true)
+    setForm((prev) => ({ ...prev, ...tax, [key]: value }))
+  }
+
+  /*
    * 작업 조회가 끝나기 전에는 저장할 수 없다.
    *
    * 조회 전의 `inheritedType` 은 `LINGUISTICS` 다. 그 상태로 저장하면 MICE 작업의 발주에
@@ -576,7 +604,8 @@ export function PurchaseOrderFormModal({
    * 그 조건을 남겨 두면 어떤 발주도 저장할 수 없다(`form.poName` 이 늘 빈 문자열이므로).
    * 서버의 `poName` 은 그대로 남아 있고 null 로 보낸다 — 나중에 쓸 자리를 비워 두는 것이다.
    */
-  const canSave = !!job && !pending && !jobQuery.isLoading
+  /* 번역가를 읽기 전에 저장하면 세액 없이 저장된다. */
+  const canSave = !!job && !pending && !jobQuery.isLoading && !(taxAuto && !!translator && pickedTranslator.isLoading)
 
   const onSubmit = async () => {
     // PO명 의 길이 검사가 여기에도 있었다. `canSave` 와 같은 이유로 빠진다.
@@ -645,9 +674,9 @@ export function PurchaseOrderFormModal({
       poPriceSum: toDecimalInput(form.poPriceSum),
       /** 폼 상태가 아니라 위에서 계산된 파생값. 미정산 행에서는 시세를 모를 때의 대비책이다. */
       poPriceKsum: ksum,
-      poTax: form.poTax.trim() || null,
-      poTaxPrice: toDecimalInput(form.poTaxPrice),
-      poTaxSum: toDecimalInput(form.poTaxSum),
+      poTax: tax.poTax.trim() || null,
+      poTaxPrice: toDecimalInput(tax.poTaxPrice),
+      poTaxSum: toDecimalInput(tax.poTaxSum),
       poSday: form.poSday || null,
       poSdayTime: form.poSdayTime || null,
       poEday: form.poEday || null,
@@ -1104,13 +1133,7 @@ export function PurchaseOrderFormModal({
         {/* 세금 · 지급 — 경영지원부(와 시스템관리자)에게만 보인다 (팀장님 2026-11-25). 숨겨도 값은 그대로 저장된다. */}
         {mayFinance ? (
           <>
-        {/*
-         * 세금 세 칸은 레거시 컬럼을 그대로 둔 것이다.
-         *
-         * `po_tax` 가 세율인지 구분값인지 운영 데이터로 확인되지 않았고(번역가의 `tran_ictax` 와
-         * 같은 상황), 그래서 백엔드도 `text` 로 두었다. 지금 세율로 단정해서 금액을 자동
-         * 계산하면, 구분값이었던 경우 전 건의 세금액이 틀린다 — 자동 계산하지 않는 쪽이 맞다.
-         */}
+        {/* 세금 세 칸 — 번역 PO 는 자동 계산(위 `tax`), 다른 종류는 적은 값 그대로. */}
         <div className={ui.field}>
           <label className={ui.label} htmlFor="po-tax">
             세금 구분 · 세율
@@ -1118,10 +1141,16 @@ export function PurchaseOrderFormModal({
           <input
             id="po-tax"
             className={ui.input}
-            value={form.poTax}
-            onChange={(e) => set('poTax', e.target.value)}
+            value={tax.poTax}
+            onChange={(e) => editTax('poTax', e.target.value)}
           />
-          <span className={ui.hint}>레거시 값을 그대로 보관합니다. 자동 계산하지 않습니다.</span>
+          <span className={ui.hint}>
+            {!linguistic
+              ? '적은 값을 그대로 저장합니다.'
+              : translator && !pickedTranslator.isLoading && taxKind === null
+                ? '이 소득세율은 자동 계산하지 않습니다. 직접 입력해 주세요.'
+                : '번역가의 소득세율과 지급일(비면 오늘)로 자동 계산합니다. 직접 고치면 그 값을 씁니다.'}
+          </span>
         </div>
 
         <div className={ui.field}>
@@ -1130,8 +1159,8 @@ export function PurchaseOrderFormModal({
           </label>
           <NumberInput
             id="po-tax-price"
-            value={form.poTaxPrice}
-            onValueChange={(v) => set('poTaxPrice', v)}
+            value={tax.poTaxPrice}
+            onValueChange={(v) => editTax('poTaxPrice', v)}
           />
         </div>
 
@@ -1141,8 +1170,8 @@ export function PurchaseOrderFormModal({
           </label>
           <NumberInput
             id="po-tax-sum"
-            value={form.poTaxSum}
-            onValueChange={(v) => set('poTaxSum', v)}
+            value={tax.poTaxSum}
+            onValueChange={(v) => editTax('poTaxSum', v)}
           />
         </div>
 

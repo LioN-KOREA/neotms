@@ -1,12 +1,14 @@
 import { useState } from 'react'
 import { useUpdatePurchaseOrder } from '@/apis/queries/neotms.mutation'
-import { MONEY_STATE_PAID } from '@/apis/neotms.codes'
+import { JOB_TYPE_LINGUISTIC, MONEY_STATE_PAID } from '@/apis/neotms.codes'
 import type { PurchaseOrderRow } from '@/apis/neotms.types'
 import { ErrorNotice, InfoNotice } from '@/shared/ui/Feedback'
 import { Modal } from '@/shared/ui/Modal'
 import type { PickerOption } from '@/shared/ui/RecordPicker'
 import ui from '@/shared/ui/ui.module.css'
 import { TranslatorPicker } from '@/features/translators/TranslatorPicker'
+import { useTranslator } from '@/apis/queries/neotms.query'
+import { poTaxKind, poTaxOf } from './poTax'
 
 /**
  * 이 발주의 번역가를 **바꿀 수 있는지**. 표의 칸과 이 대화상자가 같은 답을 써야 하므로 여기 있다.
@@ -59,7 +61,7 @@ export function translatorLockReason(
  */
 export type SwappableTranslatorPo = Pick<
   PurchaseOrderRow,
-  'id' | 'poCode' | 'poTranName' | 'translatorId' | 'poCoinCode' | 'poApproved' | 'poMoneyState'
+  'id' | 'poCode' | 'poTranName' | 'translatorId' | 'poCoinCode' | 'poApproved' | 'poMoneyState' | 'poType' | 'poPriceSum' | 'poMoneyDay'
 >
 
 interface Props {
@@ -78,7 +80,8 @@ interface Props {
  * 그중에는 **환산 금액과 환율**이 있다 — 사람만 바꾸려고 열었다가 금액을 건드려 저장하는 사고가
  * 그 자리에서 난다. 제자리 수정이 존재하는 이유와 같다(`InlineEditCell` 머리말).
  *
- * 보내는 것은 `{ translatorId }` 한 칸이다. 서버의 수정은 부분 수정이므로 나머지는 **바뀔 수가
+ * 보내는 것은 `translatorId` 와, 번역 PO 라면 새 번역가의 세율로 다시 계산한 세금 세 칸이다
+ * (`poTax.ts`, 팀장님 2026-12-31). 서버의 수정은 부분 수정이므로 합계·환율 같은 나머지는 **바뀔 수가
  * 없다.**
  *
  * ## 지금 누구인지와 누구로 바꾸는지를 따로 보여 준다
@@ -112,11 +115,18 @@ export function TranslatorSwapModal({ purchaseOrder: po, onClose, onSaved }: Pro
    */
   const nextId = clearing ? null : (picked?.id ?? null)
   const changed = nextId !== (po.translatorId ?? null)
-  const canSave = (clearing || picked !== null) && changed && !updatePo.isPending
+  /* 옛 번역가의 세액이 남지 않게. 지급이 나간 PO 와 번역 PO 가 아닌 것은 건드리지 않는다. */
+  const next = useTranslator(clearing ? null : (picked?.id ?? null))
+  const retax = !!nextId && (!po.poType || po.poType === JOB_TYPE_LINGUISTIC) && po.poMoneyState !== '부분정산'
+  const canSave = (clearing || picked !== null) && changed && !updatePo.isPending && !(retax && !next.data)
 
   const onSubmit = async () => {
     if (!canSave) return
-    await updatePo.mutateAsync({ id: po.id, input: { translatorId: nextId } })
+    const tax = next.data ? poTaxOf(po.poPriceSum, poTaxKind(next.data.tranIctax), po.poCoinCode, po.poMoneyDay) : null
+    await updatePo.mutateAsync({
+      id: po.id,
+      input: { translatorId: nextId, ...(retax ? (tax ?? { poTax: null, poTaxPrice: null, poTaxSum: null }) : {}) },
+    })
     onSaved(
       nextId === null
         ? `PO [${po.poCode}] 의 번역가 지정을 해제했습니다.`

@@ -8,7 +8,8 @@ import {
   useDeletePurchaseOrder,
   useSettlePurchaseOrder,
 } from '@/apis/queries/neotms.mutation'
-import { fetchPurchaseOrders, type PurchaseOrderListQuery } from '@/apis/neotms.api'
+import { fetchPurchaseOrders, fetchTranslator, type PurchaseOrderListQuery } from '@/apis/neotms.api'
+import { invoiceAmounts } from '@/features/purchaseorders/poTax'
 import {
   MONEY_STATE_PAID,
   MONEY_STATE_PARTIAL,
@@ -362,19 +363,24 @@ function PoListTab() {
     let failed = 0
     for (const group of split.groups) {
       try {
+        /* Total = 세전 합 − 번역가 공제 종류의 세액 (poTax.ts). 세율을 알 수 없으면 금액을 비워 둔다. */
+        const rate = (await fetchTranslator(group.translatorId)).tranIctax
+        const money = invoiceAmounts(group.rows, rate, group.coinCode, day)
         const invoice = await createInvoice.mutateAsync({
           translatorId: group.translatorId,
           poIds: group.rows.map((r) => r.id),
           invDay: day,
           coinCode: group.coinCode,
-          invSum: group.total,
+          invSum: money.total,
+          invTax: money.tax,
           invMoDay: day,
-          invMoSum: group.total,
+          invMoSum: money.total,
+          invMoTax: money.tax,
           invMoState: MONEY_STATE_PAID,
           invState: '발행',
         })
         made.push(invoice.invTranCode)
-        if (!group.total) blank.push(group.translatorName)
+        if (!money.total) blank.push(group.translatorName)
       } catch (err) {
         failed += 1
         setBulkError(err)
@@ -384,7 +390,7 @@ function PoListTab() {
     const parts = [
       made.length > 0 ? `인보이스 ${String(made.length)}건 발행 (${made.join(', ')}).` : '',
       failed > 0 ? `${String(failed)}명은 발행하지 못했습니다.` : '',
-      blank.length > 0 ? `금액을 비워 둔 인보이스: ${blank.join(', ')} — 통화가 섞였거나 금액이 없는 PO 가 있어 합계를 만들지 못했습니다. 금액을 적어 주세요.` : '',
+      blank.length > 0 ? `금액을 비워 둔 인보이스: ${blank.join(', ')} — 통화가 섞였거나 금액이 없는 PO 가 있거나 세율을 알 수 없어 합계를 만들지 못했습니다. 금액을 적어 주세요.` : '',
       describeSkipped(split.skipped) ? `제외: ${describeSkipped(split.skipped)}.` : '',
     ].filter(Boolean)
     return parts.join(' ')

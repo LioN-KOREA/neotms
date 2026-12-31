@@ -264,7 +264,7 @@ describe("정산 + 발행 — a failed settlement is not invoiced", () => {
     expect(issue).toContain("invMoDay: day");
     expect(issue).toContain("invMoState: MONEY_STATE_PAID");
     /* The amount is the group's own, which is null for a mixed-currency group - and that is said. */
-    expect(issue).toContain("invSum: group.total");
+    expect(issue).toContain("invSum: money.total");
     expect(issue).toContain("assumeInvoiceable: true");
   });
 });

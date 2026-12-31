@@ -3,14 +3,17 @@
 // 하이웍스 품의 문서 SQL.
 
 import { type SqlOps, param, readMoney, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
+import { PO_KRW, PO_KRW_JOIN } from "../NeotmsMoney.js";
 
 export const ContextOps = (jobId: string): SqlOps<{ corpName: string; customerName: string; budget: string | null; cumulative: string | null } | null> => ({
   sql: `
     SELECT co.corp_name, p.cus_code_name, j.job_price_ksum,
-           (SELECT COALESCE(SUM(CASE WHEN NULLIF(trim(po.po_tax::text), '')::numeric = 10
+           (SELECT COALESCE(SUM(CASE WHEN po.po_type NOT IN ('IMC', 'MICE') THEN COALESCE(${PO_KRW}, 0) -- 번역 PO 의 po_tax_sum 은 세후라 원가(세전)로
+                                     WHEN NULLIF(trim(po.po_tax::text), '')::numeric = 10
                                      THEN COALESCE(po.po_price_sum, 0)
                                      ELSE COALESCE(po.po_tax_sum, 0) END), 0)
               FROM purchase_order po
+              ${PO_KRW_JOIN}
              WHERE po.job_id = j.id AND po.deleted = false) AS cumulative
       FROM job j
       JOIN project p ON p.id = j.project_id

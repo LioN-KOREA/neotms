@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useCreateInvoice, useUpdateInvoice } from '@/apis/queries/neotms.mutation'
-import { useProfile, usePurchaseOrders } from '@/apis/queries/neotms.query'
+import { useProfile, usePurchaseOrders, useTranslator } from '@/apis/queries/neotms.query'
+import { invoiceAmounts, invoiceTotal } from '@/features/purchaseorders/poTax'
 import { InvoicePrintDoc } from './print/InvoicePrintDoc'
 import { PrintDocModal } from './print/PrintDocModal'
 import { pdfFileName } from './print/exportPdf'
@@ -89,7 +90,7 @@ interface Props {
  * `poIds` 는 **교체**다(`InvoiceUpdate` 의 서버 주석). 보내면 그 목록이 전부가 되므로, 체크를
  * 하나도 하지 않은 채로는 저장할 수 없다.
  *
- * ## 금액은 계산해 주지만 덮어쓰지 않는다
+ * ## 금액 (2026-12-31 부터: Sub Total = PO 세전 합, inv_tax = 세액, inv_sum = 세액을 뺀 Total)
  *
  * `inv_sum`·`inv_tax` 는 **인쇄된 값**이고 읽을 때 다시 계산하지 않는다. 번역가가 보낸 종이에
  * 적힌 숫자가 우리 PO 합계와 다를 수 있고(원천징수·수수료·협의), 그때 맞아야 하는 쪽은 종이다.
@@ -198,8 +199,12 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
   // 승인된 PO 만 인보이스에 묶을 수 있다 (팀장님 2026-12-18 — PO 상태 폐지, db/053).
   const invoiceable = (row: PurchaseOrderRow) => row.poApproved
 
+  /** 고른 PO 를 바꿨으면 수정 창에서도 금액을 다시 계산한다 — 열기만 했을 때는 저장값 그대로. */
+  const [picksChanged, setPicksChanged] = useState(false)
+
   const toggle = (id: string) => {
     setDirty(true)
+    setPicksChanged(true)
     setPicked((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]))
   }
 
@@ -215,11 +220,22 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
     [pos, picked],
   )
 
-  /** 통화가 원화가 아니면 참고선을 옮겨 적을 수 없다 — 단위가 다른 숫자다. */
   const coin = form.coinCode.trim().toUpperCase() || 'KRW'
-  const transferable = coin === 'KRW' && total.counted > 0
 
-  const canSave = !!translator && picked.length > 0 && !pending && (seeded || !isEdit)
+  /*
+   * Sub Total · Tax · Total (팀장님 2026-12-31). Sub Total = 고른 PO 의 세전 합, Tax = 번역가의 공제 종류대로,
+   * Total(= inv_sum, 인쇄의 Total) = Sub Total − Tax. Tax·Total 은 직접 고칠 수 있다. 수정 창은 저장된 값 그대로이고,
+   * 고른 PO 를 바꾸거나 Tax 를 고칠 때 다시 계산한다. 세율 지급일은 실지급일 → 지급 예정일 → 오늘.
+   */
+  const [taxManual, setTaxManual] = useState(false)
+  const [totalManual, setTotalManual] = useState(false)
+  const taxAuto = !taxManual && (!isEdit || picksChanged)
+  const pickedTranslator = useTranslator(translator?.id ?? null)
+  const amounts = invoiceAmounts(pos.filter((r) => picked.includes(r.id)), pickedTranslator.data?.tranIctax, coin, form.invMoDay || form.invMoPday)
+  const invTax = taxAuto ? (amounts.tax ?? '') : form.invTax
+  const invSum = !totalManual && (!isEdit || taxManual || picksChanged) ? (invoiceTotal(amounts.sub, toDecimalInput(invTax)) ?? '') : form.invSum
+
+  const canSave = !!translator && picked.length > 0 && !pending && (seeded || !isEdit) && !(taxAuto && pickedTranslator.isLoading)
 
   const onSubmit = async () => {
     if (!translator || picked.length === 0) return
@@ -228,8 +244,8 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
       poIds: [...picked],
       invDay: form.invDay || null,
       coinCode: form.coinCode.trim() || null,
-      invSum: toDecimalInput(form.invSum),
-      invTax: toDecimalInput(form.invTax),
+      invSum: toDecimalInput(invSum),
+      invTax: toDecimalInput(invTax),
       invMoPday: form.invMoPday || null,
       invState: form.invState.trim() || null,
       invMoGubun: form.invMoGubun.trim() || null,
@@ -270,8 +286,8 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
       pmName: invoice?.pmName ?? me?.name ?? null,
       invPmId: invoice?.invPmId ?? me?.staffId ?? null,
       invDay: form.invDay || null,
-      invSum: toDecimalInput(form.invSum) ?? null,
-      invTax: toDecimalInput(form.invTax) ?? null,
+      invSum: toDecimalInput(invSum) ?? null,
+      invTax: toDecimalInput(invTax) ?? null,
       invMoPday: form.invMoPday || null,
       invMoState: invoice?.invMoState ?? null,
       invMoGubun: form.invMoGubun.trim() || null,
@@ -288,7 +304,7 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
       createdAt: invoice?.createdAt ?? null,
       updatedAt: invoice?.updatedAt ?? null,
     }
-  }, [invoice, form, translator, pos, picked, me])
+  }, [invoice, form, invSum, invTax, translator, pos, picked, me])
   const previewPos = useMemo(() => pos.filter((r) => picked.includes(r.id)), [pos, picked])
 
   return (
@@ -401,7 +417,7 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
           </div>
         </div>
 
-        <div className={ui.fieldWide} style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '10px 14px', alignItems: 'start' }}>
+        <div className={ui.fieldWide} style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '10px 14px', alignItems: 'start' }}>
           <div className={ui.field}>
             <label className={ui.label} htmlFor="inv-mo-sum">
               지급액 ({coin})
@@ -414,24 +430,49 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
             </label>
             <NumberInput id="inv-mo-tax" value={form.invMoTax} onValueChange={(v) => set('invMoTax', v)} />
           </div>
+        </div>
+
+        <div className={ui.fieldWide} style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: '10px 14px', alignItems: 'start' }}>
           <div className={ui.field}>
-            <label className={ui.label} htmlFor="inv-sum">
+            <label className={ui.label} htmlFor="inv-sub">
               Sub Total ({coin})
             </label>
-            <NumberInput id="inv-sum" value={form.invSum} onValueChange={(v) => set('invSum', v)} />
-            <span className={ui.hint}>청구한 금액 그대로. 다시 계산하지 않습니다.</span>
+            <NumberInput id="inv-sub" value={amounts.sub ?? ''} onValueChange={() => undefined} readOnly />
+            <span className={ui.hint}>고른 PO 의 세전 합계입니다.</span>
           </div>
-          {/*
-           * 세액은 금액이지 세율이 아니다 — `invoice_translator.inv_tax` 의 DDL 주석. 그래서 Sub
-           * Total 에서 자동으로 만들지 않는다. 적용되는 세율이 번역가의 거주지와 계약 형태에 따라
-           * 다르고, 그 판단은 이 화면에 없는 정보다.
-           */}
           <div className={ui.field}>
             <label className={ui.label} htmlFor="inv-tax">
               Tax ({coin})
             </label>
-            <NumberInput id="inv-tax" value={form.invTax} onValueChange={(v) => set('invTax', v)} />
-            <span className={ui.hint}>세율이 아니라 금액입니다.</span>
+            <NumberInput
+              id="inv-tax"
+              value={invTax}
+              onValueChange={(v) => {
+                setTaxManual(true)
+                set('invTax', v)
+              }}
+            />
+            <span className={ui.hint}>
+              {taxAuto && picked.length > 0 && amounts.tax === null && !pickedTranslator.isLoading
+                ? '자동 계산할 수 없습니다(세율·통화·금액 확인). 직접 적어 주세요.'
+                : isEdit
+                  ? '세율이 아니라 금액입니다.'
+                  : '번역가의 공제 종류로 자동 계산합니다.'}
+            </span>
+          </div>
+          <div className={ui.field}>
+            <label className={ui.label} htmlFor="inv-sum">
+              Total ({coin})
+            </label>
+            <NumberInput
+              id="inv-sum"
+              value={invSum}
+              onValueChange={(v) => {
+                setTotalManual(true)
+                set('invSum', v)
+              }}
+            />
+            <span className={ui.hint}>Sub Total − Tax. 인보이스의 Total 로 인쇄됩니다.</span>
           </div>
         </div>
 
@@ -462,18 +503,6 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
         <span className={ui.spacer} />
         <span className={ui.hint}>
           선택한 PO 원가 합계 <Amount value={total.total} kind="cost" />
-          {transferable ? (
-            <>
-              {' '}
-              <button
-                type="button"
-                className={ui.btnLink}
-                onClick={() => set('invSum', total.total ?? '')}
-              >
-                Sub Total 로 옮기기
-              </button>
-            </>
-          ) : null}
         </span>
       </div>
 
@@ -560,7 +589,7 @@ export function InvoiceFormModal({ invoice, preset = null, onClose, onSaved }: P
       <p className={ui.hint}>
         발행자(PM)는 지금 로그인한 계정으로 기록되며, 그 이름·연락처가 인보이스 서명란에 인쇄됩니다.
         인보이스 코드는 저장할 때 서버가 부여합니다. 합계 {formatMoney(total.total)} 원은 PO
-        원가이고, 위 Sub Total 은 번역가가 청구한 금액입니다 — 두 값이 달라도 됩니다.
+        원가이고, 위 Total 은 세액을 뺀 지급 금액입니다.
       </p>
     </Modal>
     {previewing ? (

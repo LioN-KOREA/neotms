@@ -1,5 +1,24 @@
-import { MONEY_STATE_UNPAID } from '@/apis/neotms.codes'
+import { MONEY_STATE_UNPAID } from '../../apis/neotms.codes'
 import type { PurchaseOrderInput, PurchaseOrderRow } from '@/apis/neotms.types'
+import { centsToText, deduct, toCents, whtRate } from '../imc/imc'
+import { poTaxKind } from './poTax'
+
+/**
+ * 복제본은 새로 지급할 PO 라 원천징수는 오늘 기준 세율로 (2027-01-01 부터 2.2%). 세율이 같거나, 원화가 아니거나,
+ * 원천징수가 아니면 빈 객체. 세금 칸의 뜻은 서버 NeotmsWht.ts 머리말.
+ */
+function reratedTax(row: PurchaseOrderRow, today?: string): Partial<PurchaseOrderInput> {
+  if (poTaxKind(row.poTax) !== 'wht' || !['', 'KRW'].includes((row.poCoinCode ?? '').trim().toUpperCase())) return {}
+  const rate = whtRate(null, today)
+  if (Number(row.poTax) === Number(rate)) return {}
+  const gross = toCents(row.poType === 'IMC' || row.poType === 'MICE' ? row.poTaxSum : row.poPriceSum)
+  if (gross === null || gross <= 0n) return {}
+  const { tax, after } = deduct(gross, 'wht', today ?? null)
+  const base = { poTax: rate, poTaxPrice: centsToText(tax) }
+  if (row.poType === 'IMC') return { ...base, poPriceSum: centsToText(after), poPriceKsum: centsToText(after) }
+  if (row.poType === 'MICE') return base
+  return { ...base, poTaxSum: centsToText(after) }
+}
 
 /**
  * 발주 한 건을 복제할 때 보낼 등록 본문.
@@ -35,7 +54,7 @@ import type { PurchaseOrderInput, PurchaseOrderRow } from '@/apis/neotms.types'
  * `poLang`(인쇄용 발주서의 한/영 서식)도 그대로다. 같은 번역가에게 보내는 문서의 언어가 바뀔
  * 이유가 없다.
  */
-export function duplicatePurchaseOrderInput(row: PurchaseOrderRow): PurchaseOrderInput {
+export function duplicatePurchaseOrderInput(row: PurchaseOrderRow, today?: string): PurchaseOrderInput {
   return {
     jobId: row.jobId,
     // 이름은 서버에서 필수다. 작업 복제와 같은 처리다.
@@ -86,5 +105,6 @@ export function duplicatePurchaseOrderInput(row: PurchaseOrderRow): PurchaseOrde
     poMoneyGubun: null,
     invCode: null,
     invDt: null,
+    ...reratedTax(row, today),
   }
 }

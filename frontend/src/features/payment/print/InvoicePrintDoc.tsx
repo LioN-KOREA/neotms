@@ -3,6 +3,7 @@ import { formatDateFull } from '@/shared/utils/format'
 import { decimalPercent, decimalSum, formatMoney, formatMoneyWithCoin } from '@/shared/utils/money'
 import { PRINT_LANG_ENG, type PrintLang } from './PrintDocModal'
 import doc from './printDoc.module.css'
+import { poGross } from '@/features/purchaseorders/poTax'
 import logo from './print_logo.png'
 
 /**
@@ -66,7 +67,7 @@ export function InvoicePrintDoc({ invoice, pos, lang }: InvoicePrintDocProps) {
    * 통화가 섞이는 일이 사실상 없지만, 섞이면 이 합은 뜻이 없어진다 — 그 경우를 아래에서 경고로
    * 드러낸다. 조용히 더해 버리는 것이 유일하게 해서는 안 되는 처리다.
    */
-  const subTotal = decimalSum(pos.map((p) => p.poPriceSum))
+  const subTotal = decimalSum(pos.map(poGross))
 
   /** PO 통화가 두 가지 이상 섞였나. 위 주석 참고. */
   const mixedCoins =
@@ -182,7 +183,7 @@ export function InvoicePrintDoc({ invoice, pos, lang }: InvoicePrintDocProps) {
               <td className={doc.ta_right}>{formatMoney(po.poVolume)}</td>
               <td className={doc.ta_right}>{formatMoney(po.poPrice)}</td>
               <td className={doc.ta_right}>
-                {formatMoneyWithCoin(po.poPriceSum, po.poCoinCode)}
+                {formatMoneyWithCoin(poGross(po), po.poCoinCode)}
               </td>
             </tr>
           ))}

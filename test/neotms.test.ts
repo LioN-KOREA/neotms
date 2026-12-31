@@ -5900,10 +5900,12 @@ describe("date defaults, bulk operations and in-place editing", () => {
     /*
      * One field in the body. This is the same guarantee the inline cells rely on: the 수정 modal
      * holds the converted amount and the FX rate, so opening it to change a person is how an amount
-     * gets changed by accident. `{ translatorId }` makes the amounts structurally unable to move.
+     * gets changed by accident. The body carries the person and the withholding tax that follows
+     * them (poTax.ts) - never the amount or the currency.
      */
-    expect(swap).toContain("input: { translatorId: nextId }");
+    expect(swap).toContain("input: { translatorId: nextId,");
     expect(swap).not.toContain("poCoinCode:");
+    expect(swap).not.toContain("poPriceSum:");
 
     /*
      * Two states, not one nullable one. If 'nothing picked yet' and 'clear the assignment' were both
