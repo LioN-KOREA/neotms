@@ -304,6 +304,9 @@ export interface MonthEntry {
   label: string
   /** 이 머리행이 속한 별도관리 라벨 — 머리행 색을 그 라벨 ⚙ 에서 고른다. */
   labelId?: string
+  /** [월별 라벨링] 의 월 줄이면 그 달 'YYYY-MM'(날짜 없음은 'none')과 펼침 상태 (monthView.ts). */
+  month?: string
+  open?: boolean
 }
 /** 빈 줄 — 작업이 아닌 행. 글을 적을 수 있다 (`values`). */
 export interface FreeEntry {

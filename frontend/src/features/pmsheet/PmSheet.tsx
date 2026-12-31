@@ -12,6 +12,7 @@
  * 2단계: 진행 상태, 서식 확장(테두리·세로정렬·소수 자리·메모), 조건부 서식, 필터 즐겨찾기,
  * 단축키 사용자 지정, 별도 관리 묶음·월별 머리행, 행 통합.
  */
+import { arrangeByMonth, foldMonths, monthOpenByDefault, monthsOfRows } from './monthView'
 import { useSelectionStat } from '@/shared/ui/useSelectionStat'
 import { CopyMarquee } from './CopyMarquee'
 import { SheetPresence } from './SheetPresence'
@@ -102,6 +103,7 @@ import {
   shownOf,
   type PoGroup,
   type DataEntry,
+  type Entry,
   type FreeEntry,
   type Filters,
   type SortState,
@@ -588,7 +590,11 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   }
   const viewOverrides = new Map([...overrides].map(([k, v]) => [k, isLive(v) ? computedCell(k) : v]))
   const viewCells = new Map([...cells].map(([k, c]) => [k, c.value && isLive(c.value) ? { ...c, value: computedCell(k) } : c]))
-  const entries = buildEntries({
+  /* [월별 라벨링] (팀장님 2026-12-31) — 내 시트에서만. 머리글 정렬 중에는 잠시 풀린다. */
+  const monthOn = !ownerId && !!prefs.view?.monthView && !sort
+  /** 보이는 순서가 저장된 자리와 다르다 — 행 옮기기·삽입·삭제를 잠근다. */
+  const reordered = !!sort || monthOn
+  const builtEntries = buildEntries({
     rows: sheet.rows,
     columns,
     cells: viewCells,
@@ -604,6 +610,64 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     monthlyLabels,
     // 머리글 정렬은 구분선 위 행만 (팀장님 2026-12-02).
     unsorted: zoneSlots,
+  })
+  const dividerIds = new Set(dividers.map((d) => d.slot))
+  /** 월별 기준 날짜 — PM 은 인계일, 영업은 착수일. 열을 숨겨도 되게 값에서 바로 읽는다. */
+  const monthDate = (e: DataEntry | FreeEntry): string => {
+    const key = mode === 'sales' ? 'jobSday' : 'handoverAt'
+    const raw = e.kind === 'free' ? e.values[key] : mode === 'sales' ? (viewOverrides.get(cellKey(e.row.jobId, key)) ?? e.row.jobSday) : isoToYmd(e.row.handoverAt)
+    const parsed = raw?.trim() ? parseSheetDate(raw.trim(), true) : null
+    return parsed?.ok ? parsed.value.slice(0, 10) : ''
+  }
+  const monthContent = (e: DataEntry | FreeEntry): boolean =>
+    e.kind === 'data' ||
+    Object.values(e.values).some((v) => v.trim() !== '') ||
+    Object.values(freeRows.find((f) => f.pos === e.pos)?.notes ?? {}).some((n) => n.trim() !== '')
+  const arrange = (list: Entry[]) => (monthOn ? arrangeByMonth(list, { dateOf: monthDate, hasContent: monthContent, dividerIds, zoneJobs: zoneSlots }) : list)
+  /* entries 는 접힌 행까지 모두 (아카이빙·일괄 완료 등), shownEntries 는 화면에 그릴 것. */
+  const entries = arrange(builtEntries)
+  const nowYm = todayYmd().slice(0, 7)
+  const foldStore = `neotms.pm.monthFold.${mode}`
+  const [folds, setFolds] = useState<Record<string, boolean>>(() => {
+    try {
+      return JSON.parse(localStorage.getItem(foldStore) ?? '{}') as Record<string, boolean>
+    } catch {
+      return {}
+    }
+  })
+  const setFold = (month: string, open: boolean) => {
+    const next = { ...folds, [month]: open }
+    localStorage.setItem(foldStore, JSON.stringify(next))
+    setFolds(next)
+  }
+  /** 여러 달을 한 번에 편다 — 다음 틱에 (효과 안에서 바로 상태를 바꾸지 않게). */
+  const openMonths = (months: readonly string[]) => {
+    const closed = months.filter((m) => !isMonthOpen(m))
+    if (closed.length === 0) return
+    window.setTimeout(() => {
+      const next = { ...folds, ...Object.fromEntries(closed.map((m) => [m, true])) }
+      localStorage.setItem(foldStore, JSON.stringify(next))
+      setFolds(next)
+    }, 0)
+  }
+  const isMonthOpen = (month: string) => folds[month] ?? monthOpenByDefault(month, nowYm)
+  const filtering0 = Object.values(filters).some((v) => v.length > 0)
+  const shownEntries = monthOn ? foldMonths(entries, (m) => filtering0 || isMonthOpen(m), dividerIds, monthContent) : entries
+  /* 날짜를 고쳐 접힌 달로 옮겨 가거나, 접힌 달의 행으로 이동하면 그 달을 편다 — 행이 사라진 것처럼 보이지 않게. */
+  const rowMonths = monthOn ? monthsOfRows(entries, dividerIds, monthContent) : null
+  const seenMonths = useRef<Map<string, string> | null>(null)
+  const seenFlash = useRef<string | null>(null)
+  useEffect(() => {
+    const before = seenMonths.current
+    seenMonths.current = rowMonths
+    const jumped = flash !== seenFlash.current ? flash : null
+    seenFlash.current = flash
+    if (!rowMonths) return
+    const open: string[] = []
+    if (before) for (const [id, month] of rowMonths) if (before.get(id) !== month) open.push(month)
+    const target = jumped ? rowMonths.get(jumped) : undefined
+    if (target) open.push(target)
+    openMonths(open)
   })
   const dataCount = entries.filter((e) => e.kind === 'data').length
 
@@ -761,8 +825,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   /* ----------------------------------------------------------------------- */
 
   const slotEditBlocked = () => {
-    if (sort || Object.values(filters).some((v) => v.length > 0)) {
-      onError('정렬·필터를 푼 뒤에 행을 추가·삭제할 수 있습니다. (자리 순서가 보이는 상태에서만)')
+    if (reordered || Object.values(filters).some((v) => v.length > 0)) {
+      onError(monthOn ? '[월별 라벨링] 을 해제한 뒤에 행을 추가·삭제할 수 있습니다.' : '정렬·필터를 푼 뒤에 행을 추가·삭제할 수 있습니다. (자리 순서가 보이는 상태에서만)')
       return true
     }
     return false
@@ -2509,7 +2573,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const clip = pasteClip.current
     pasteClip.current = null
     if (mode !== 'pm' || ownerId || !clip || clip.lines.length < 2) return null
-    if (sort || Object.values(filters).some((v) => v.length > 0)) return null
+    if (reordered || Object.values(filters).some((v) => v.length > 0)) return null
     const range = selection.ranges[selection.ranges.length - 1]
     const anchorId = range ? String(range.rows[0]?.rowId ?? '') : ''
     const anchorCol = range ? String(range.columns[0]?.columnId ?? '') : ''
@@ -2637,7 +2701,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           return key ? refToken(key, free ? `r:${ensureRid(freePosOf(rowId))}` : rowId) : undefined
         },
         // 정렬·필터 중에는 보이는 칸만 — 범위를 그대로 두면 그 사이의 안 보이는 행까지 들어간다.
-        expand: !!sort || Object.values(filters).some((v) => v.length > 0),
+        expand: reordered || Object.values(filters).some((v) => v.length > 0),
       })
       const fail = (reason: string) => {
         // 이번에 붙인 번호만 되돌린다 — 함께 붙여넣은 앞 칸의 수식이 쓰는 번호는 남긴다.
@@ -2994,7 +3058,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
         }
         return {
           rowId: entry.id,
-          reorderable: !sort,
+          reorderable: !reordered,
           cells: columns.map(
             (c, ci): SheetCell => ({
               type: 'sheet',
@@ -3097,6 +3161,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
               type: 'sheet',
               text: i === at ? entry.label : '',
               nonEditable: true,
+              ...(i === at && entry.month ? { fold: { open: entry.open !== false, onToggle: () => setFold(entry.month!, entry.open === false) } } : {}),
               style: { background: bg, color: fg, border: { left: hide, right: hide } } as CellStyle,
               inner: { fontWeight: 700, justifyContent: 'center', textAlign: 'center' },
             }),
@@ -3118,7 +3183,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
 
       return {
         rowId: row.jobId,
-        reorderable: !sort,
+        reorderable: !reordered,
         cells: columns.map((column, ci): SheetCell => {
           const own = cells.get(cellKey(row.jobId, column.key))
           const manual = mergeStyle(own?.style, row.rowStyle, column.style)
@@ -3353,8 +3418,8 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     return { renderRows, sizedRows }
   }
   const visibleColumns = columns
-  const visibleEntries = entries
-  const { renderRows, sizedRows } = paintRows(columns, entries)
+  const visibleEntries = shownEntries
+  const { renderRows, sizedRows } = paintRows(columns, visibleEntries)
   /** 행 머리 번호 — 끝 경계선 줄은 행이 아니므로 세지 않는다. */
   const headNos: (number | null)[] = (() => {
     let n = 0
@@ -3428,7 +3493,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       }
     }
     // 정렬·필터 중에는 선이 없으니 구역(구분선 아래) 행에 구분선 색 테두리 (팀장님 2026-11-30).
-    const entry = entries[i]
+    const entry = visibleEntries[i]
     if (dividers.length > 0 && (sort || Object.values(filters).some((v) => v.length > 0)) && entry?.kind === 'data' && zoneSlots.has(entry.row.jobId)) {
       // 그 행이 들어 있는 구역(자리 위의 가장 가까운 구분선)의 색.
       const at = layout.posOf.get(entry.row.jobId) ?? 0
@@ -3542,7 +3607,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
   }
 
   /* 셀 합치기 (팀장님 2026-12-16) — 정렬·필터 중에는 풀어서 보인다. */
-  const merged = !sort && !Object.values(filters).some((v) => v.length > 0)
+  const merged = !reordered && !Object.values(filters).some((v) => v.length > 0)
   const mergeAt = (rowId: string, key: string) =>
     merged ? readMerge(isFreeRowId(rowId) ? freeAt(rowId)?.merges?.[key] : prefs.view?.merges?.[`${rowId}|${key}`]) : null
 
@@ -3634,7 +3699,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
     const allColumns = buildColumns({ ...(prefs.columns ?? {}), hidden: [] }, mode)
     const hiddenKeys = new Set(columns.length === allColumns.length ? [] : allColumns.filter((c) => !columns.some((v) => v.key === c.key)).map((c) => c.key))
     const filtering = Object.values(filters).some((v) => v.length > 0)
-    const allEntries = buildEntries({
+    const allEntries = arrange(buildEntries({
       rows: sheet.rows,
       columns: allColumns,
       cells: viewCells,
@@ -3649,7 +3714,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
       labelOf,
       monthlyLabels,
       unsorted: zoneSlots,
-    })
+    }))
     const shownIds = new Set(sizedRows.map((r) => String(r.rowId)))
     const painted = applyMerges(paintRows(allColumns, allEntries).sizedRows, allColumns.map((c) => c.key), mergeAt)
     const head = allColumns.map(
@@ -4262,6 +4327,20 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             <button type="button" className={css.iconTool} onClick={() => setFilters({})}>{TOOL_ICONS.filterClear}필터 해제</button>
           ) : null}
         </span>
+        {ownerId ? null : (
+          <span className={css.group}>
+            <button
+              type="button"
+              className={`${css.iconTool} ${prefs.view?.monthView ? css.favOn : ''}`}
+              aria-pressed={!!prefs.view?.monthView}
+              title={`${mode === 'sales' ? '착수일' : '인계일'} 기준으로 월별로 묶어 봅니다. 저장된 행 자리는 바뀌지 않습니다.${sort ? ' (머리글 정렬 중에는 잠시 풀립니다)' : ''}`}
+              onClick={() => void savePref('view', { ...(prefs.view ?? {}), monthView: !prefs.view?.monthView })}
+            >
+              {TOOL_ICONS.collapseAll}
+              {prefs.view?.monthView ? '월별 라벨링 해제' : '월별 라벨링 표시'}
+            </button>
+          </span>
+        )}
         <span className={css.group}>
           <XlsxDownloadButton make={downloadXlsx} onError={(m) => onError(m)} />
         </span>
@@ -4362,7 +4441,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
           onRowResized={onRowResized}
           onColumnsReordered={onColumnsReordered}
           onRowsReordered={onRowsReordered}
-          canReorderRows={(target) => !sort && (rowById.has(String(target)) || String(target).startsWith('m:') || isFreeRowId(String(target)))}
+          canReorderRows={(target) => !reordered && (rowById.has(String(target)) || String(target).startsWith('m:') || isFreeRowId(String(target)))}
           focusLocation={focusLocation}
           highlights={highlights}
           stickyTopRows={2 + Math.min(freezeRows, renderRows.length)}
@@ -4804,7 +4883,7 @@ export function PmSheet({ sheet, ownerId, onNotice, onError, toolbarStart, botto
             setRowMenu(null)
           }}
           labelRole={labelOf.get(rowMenu.rowId)?.role ?? null}
-          labelTargets={sort || Object.values(filters).some((v) => v.length > 0) ? [] : spans.map((s) => ({ id: s.id, name: labelName(s) }))}
+          labelTargets={reordered || Object.values(filters).some((v) => v.length > 0) ? [] : spans.map((s) => ({ id: s.id, name: labelName(s) }))}
           onLabel={() => void labelRow(rowMenu.rowId)}
           onUnlabel={() => {
             const id = labelOf.get(rowMenu.rowId)?.id

@@ -130,6 +130,8 @@ export interface PmFilterFavorite {
 
 export interface PmViewPref {
   freezeCols?: number
+  /** 내 업무 [월별 라벨링] (팀장님 2026-12-31) — 보기만 바꾼다. */
+  monthView?: boolean
   freezeRows?: number
   /** 글을 적은 빈 줄들. */
   freeRows?: PmFreeRow[]
