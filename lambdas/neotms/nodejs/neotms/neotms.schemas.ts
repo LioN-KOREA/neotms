@@ -115,7 +115,7 @@ export const PROJECT_PAY_METHODS = ["세금계산서", "카드결제", "나라�
 const settable = <S extends v.GenericSchema>(schema: S) => v.optional(v.nullable(schema));
 
 /** 직위 — 낮은 것부터 (팀장님 2026-12-08). 순서가 곧 서열이다 (staffRank). */
-export const STAFF_POSITIONS = ["매니저", "파트장", "팀장", "이사", "대표"] as const;
+export const STAFF_POSITIONS = ["매니저", "파트장", "팀장", "국장", "이사", "대표"] as const;
 /** 직위 서열 — 목록 밖의 옛 값('PM' 등)·빈 값은 -1. */
 export const staffRank = (position: string | null | undefined): number =>
   STAFF_POSITIONS.indexOf((position ?? "").trim() as (typeof STAFF_POSITIONS)[number]);
