@@ -1359,10 +1359,11 @@ describe("the empty-database bootstrap", () => {
      * whichever file came last and the test had to know which. `\(+` because the catalogue wraps
      * the predicate in its own parentheses.
      */
-    const check = /CHECK \(+permission IN \(([\s\S]*?)\)\)/.exec(sqlAll());
+    // 2026-12-31 부터: 001 은 고치지 않고 덧붙인 파일(006)의 CHECK 가 지금의 목록이다 (진우).
+    const check = /CHECK \(+permission IN \(([\s\S]*?)\)\)/.exec(sqlCode("006_fixed_arbitrary_fx_rate.sql"));
     expect(check).not.toBeNull();
     expect([...check![1]!.matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort()).toEqual([...NEOTMS_PERMISSIONS].sort());
-    // And exactly one, so a second copy cannot drift back in.
+    // And exactly one in 001-005, so a second copy cannot drift back in there.
     expect(sqlAll().match(/CHECK \(+permission IN \(/g)).toHaveLength(1);
   });
 
@@ -4659,7 +4660,9 @@ describe("the 결제 print documents", () => {
     // 셋째는 선결제 (2026-11-30) — 같은 결제 묶음이지만 권한은 anyStaff (PM 유저에게는 숨김).
     // 넷째는 청구요청 (2026-12-04, db/027) — anyStaff + financeOnly (경영지원부·시스템관리자).
     // 다섯째는 정산 확인 (2026-12-07) — anyStaff + financeOnly.
-    expect(perms.match(/menuId: NeotmsMenuId\.PAYMENT/g)?.length).toBe(5);
+    // 여섯째는 환율 설정 (2026-12-31, db/006) — 자기 권한 FX_RATE_ADMIN.
+    expect(perms.match(/menuId: NeotmsMenuId\.PAYMENT/g)?.length).toBe(6);
+    expect(perms).toContain("path: '/payment/fx-rates'");
     expect(perms).toContain("path: '/payment/settlements'");
     expect(perms).toContain("path: '/payment/billing-requests'");
     expect(perms).toContain("path: '/payment/prepayments'");

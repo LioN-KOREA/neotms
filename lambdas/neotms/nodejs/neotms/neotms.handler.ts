@@ -53,6 +53,7 @@ import {
   NEOTMS_PERMISSION_MAINTENANCE_UPDATE,
   NEOTMS_PERMISSION_PO_APPROVE,
   NEOTMS_PERMISSION_PAYMENT_PO_APPROVE,
+  NEOTMS_PERMISSION_FX_RATE_ADMIN,
   NEOTMS_PERMISSION_DASHBOARD_IMC_READ,
   NEOTMS_PERMISSION_DASHBOARD_MICE_READ,
   NEOTMS_PERMISSION_INVOICE_SUBMISSION_READ,
@@ -120,6 +121,7 @@ import {
   TranslatorCreateSchema,
   TranslatorUpdateSchema,
   TranslatorFileUploadSchema,
+  FxManualSchema,
 } from "./neotms.schemas.js";
 import {
   addCustomerContact,
@@ -339,6 +341,7 @@ import { getProfile } from "./profile/NeotmsProfileManager.js";
 import { registerSelf } from "./profile/NeotmsRegistrationManager.js";
 import { getWorkload, runReport } from "./reports/NeotmsReportManager.js";
 import { listFxRates } from "./fx/NeotmsFxRateManager.js";
+import { listManualFxRates, releaseManualFxRate, setManualFxRate } from "./fx/NeotmsFxManual.js";
 import { listRoles, listStaff, listStaffHistory, updateStaff } from "./staff/NeotmsStaffAdminManager.js";
 import { listAssignableStaff } from "./staff/NeotmsAssignableManager.js";
 import { sendPoRequestMail } from "./purchase-orders/NeotmsPoRequestMailManager.js";
@@ -1260,6 +1263,13 @@ const handleListCodesForAdmin: RRHandler = async () => listCodesForAdmin();
  * the same one for everybody, with no row-level scope to apply.
  */
 const handleListFxRates: RRHandler = async () => listFxRates();
+// 결제 > 환율 설정 (팀장님 2026-12-31, db/006).
+const handleListManualFx: RRHandler = async () => listManualFxRates();
+const handleSetManualFx: RRHandler = async (request) => {
+  const parsed = parseBody(FxManualSchema, request.body);
+  return parsed.ok ? setManualFxRate((request.pathParams["code"] ?? "").trim(), parsed.value.rate, writeContext(request).actor) : parsed.response;
+};
+const handleReleaseManualFx: RRHandler = async (request) => releaseManualFxRate((request.pathParams["code"] ?? "").trim(), writeContext(request).actor);
 
 const handleCreateCode: RRHandler = async (request) => {
   const parsed = parseBody(CodeCreateSchema, request.body);
@@ -1675,12 +1685,11 @@ const ADMIN_CODES = "/api/v0/admin/codes";
 /*
  * The rate table. Read-only, and the second route on the `anyStaff` tier.
  *
- * There is deliberately no `/api/v0/admin/fx-rates` to go with it. The maintenance screen edits the
- * company's own taxonomy; an exchange rate is an upstream fact, and the one legitimate reason to
- * write one by hand - correcting a day the fetcher got wrong - moves every open position's reported
- * worth at once. That belongs in SQL, where it is deliberate, not behind a form.
+ * Fixing a rate by hand is `FX_MANUAL` below (db/006), behind its own right and kept apart from the
+ * bank quotes. There is deliberately no `/api/v0/admin/fx-rates`.
  */
 const FX_RATES = "/api/v0/fx-rates";
+const FX_MANUAL = "/api/v0/fx-manual";
 /*
  * Both under `/admin/`, both gated on STAFF, including the role listing.
  *
@@ -1771,6 +1780,9 @@ export const NEOTMS_ROUTES: NeotmsRoute[] = [
   // USD, so this is in the same category as the dropdown feed: something no form can render
   // without.
   { path: FX_RATES, method: "GET", handler: handleListFxRates, anyStaff: true },
+  { path: FX_MANUAL, method: "GET", handler: handleListManualFx, permission: NEOTMS_PERMISSION_FX_RATE_ADMIN },
+  { path: `${FX_MANUAL}/:code`, method: "PATCH", handler: handleSetManualFx, permission: NEOTMS_PERMISSION_FX_RATE_ADMIN },
+  { path: `${FX_MANUAL}/:code`, method: "DELETE", handler: handleReleaseManualFx, permission: NEOTMS_PERMISSION_FX_RATE_ADMIN },
 
   // -- Customers ------------------------------------------------------------
   { path: CUSTOMERS, method: "GET", handler: handleListCustomers, permission: NEOTMS_PERMISSION_CUSTOMER_READ },

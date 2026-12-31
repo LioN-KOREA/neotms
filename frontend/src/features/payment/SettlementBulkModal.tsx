@@ -55,7 +55,7 @@ const leftText = (r: BulkRowResult) =>
 
 const SERVER_TEXT: Record<BulkRowResult['status'], (r: BulkRowResult) => string> = {
   ok: (r) => (r.projectId ? `등록 가능 · ${r.name ?? ''}${fxNote(r)}` : `등록 가능 · 업체 정산 · ${r.name ?? ''}${fxNote(r)}`),
-  noRate: (r) => `${r.coin ?? ''} 환율을 찾지 못함 — 시스템관리자에게 환율 등록 부탁`,
+  noRate: (r) => `${r.coin ?? ''} 환율을 찾지 못함 — 결제 > 환율 설정에서 지정`,
   notFound: () => '없는 PRCODE',
   noCustomer: () => '없는 거래처명',
   ambiguous: () => '같은 이름 업체가 여럿 — PRCODE 를 넣어 주세요',

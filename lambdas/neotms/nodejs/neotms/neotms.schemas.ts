@@ -79,6 +79,9 @@ export const RateSchema = v.pipe(
   v.regex(/^\d{1,12}(\.\d{1,6})?$/, "must be a positive number with at most six decimal places"),
 );
 
+/** 환율 지정 (db/006): 1 단위당 원. */
+export const FxManualSchema = v.object({ rate: RateSchema });
+
 /** `po_tax` only: -10 is real (옛 TMS ICTAX_000005 = 부가세를 더함, price negative). */
 export const TaxRateSchema = v.pipe(
   v.union([v.string(), v.number()]),

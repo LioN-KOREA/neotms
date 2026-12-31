@@ -2,6 +2,7 @@ import type { ProfileView } from '@/apis/neotms.types'
 import { mayProcessBilling } from './billingAccess'
 import {
   NEOTMS_PERMISSION_BILLING_REQUEST_READ,
+  NEOTMS_PERMISSION_FX_RATE_ADMIN,
   NEOTMS_PERMISSION_CUSTOMER_READ,
   NEOTMS_PERMISSION_DASHBOARD_IMC_READ,
   NEOTMS_PERMISSION_DASHBOARD_MICE_READ,
@@ -416,6 +417,15 @@ export const NEOTMS_NAV: readonly NeotmsNavItem[] = [
     path: '/payment/settlements',
     label: '정산 확인',
     hint: '세금계산서·나라빌 발행 건 정산 현황과 일괄 등록',
+    group: 'payment',
+  },
+  {
+    /* 환율 설정 (팀장님 2026-12-31, db/006) — 경영지원부·시스템관리자. */
+    menuId: NeotmsMenuId.PAYMENT,
+    readPermission: NEOTMS_PERMISSION_FX_RATE_ADMIN,
+    path: '/payment/fx-rates',
+    label: '환율 설정',
+    hint: '원화 환산에 쓰는 환율 지정',
     group: 'payment',
   },
   {

@@ -33,6 +33,7 @@ export const neotmsKeys = {
    * 환율까지 끌려와 다시 읽힌다. 수명도 다르다(neotms.query.ts 의 `useFxRates`).
    */
   fxRates: ['fx-rates'] as const,
+  fxManual: ['fx-manual'] as const,
 
   /*
    * 직원과 역할. 역할은 직원 목록 아래가 아니라 따로다 — `sys_role` 은 직원을 고쳐도 변하지

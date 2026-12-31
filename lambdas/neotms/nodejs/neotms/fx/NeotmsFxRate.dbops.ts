@@ -12,13 +12,10 @@
 // live while the amount is being typed, which is a figure that exists only in the unsaved form.
 // Neither of those can be answered by a query over stored rows.
 //
-// ## Read-only, and that is a decision
+// ## Read-only here
 //
-// There is no POST here and no manual-override endpoint, even though `fx_rate.source` documents a
-// `'manual'` value. Writing a rate by hand is an operator action with company-wide reach - one row
-// moves every open position's reported worth at once - and it belongs in SQL, where it leaves a
-// trace, rather than behind a form somebody can reach by accident. If that ever becomes a screen it
-// should be a maintenance-screen one with its own menu right, not an addition to this module.
+// The bank quotes are written by the fetcher alone. A rate fixed by hand lives in its own table
+// (db/006, NeotmsFxManual.ts); `fx_rate_latest` picks it first, with `source = 'manual'`.
 
 import { type SqlOps, type SqlParameter, type SqlWriteOps, param, readBool, readMoney, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 

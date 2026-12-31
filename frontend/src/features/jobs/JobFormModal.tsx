@@ -1777,7 +1777,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
             </div>
           ) : (
           <div className={ui.field}>
-            <span className={ui.label}>환율</span>
+            <span className={ui.label}>환율{fx.isFixed && !settled ? ' (지정 환율)' : ''}</span>
             {settled ? (
               <>
                 <output className={ui.hint} htmlFor="job-coin">
@@ -1940,7 +1940,7 @@ export function JobFormModal({ job: single, groupJobs, fixedProject = null, onCl
        */}
       {!settled && effectiveRate !== null ? (
         <InfoNotice>
-          표시된 원화 환산 값은 현 시점의 환율이 적용된 값이며, 추후 환율에 따라 변동이 생길 수
+          표시된 원화 환산 값은 현 시점의 환율(지정 환율이 있으면 지정 환율)이 적용된 값이며, 추후 환율에 따라 변동이 생길 수
           있습니다. 금액을 고정하려면 <strong>원화로 환산</strong>을 누르세요.
         </InfoNotice>
       ) : null}

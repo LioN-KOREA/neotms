@@ -342,6 +342,8 @@ export function useFxRate(coinCode: string | null | undefined): {
   canConvert: boolean
   isKrw: boolean
   isLoading: boolean
+  /** 경영지원부가 지정한 환율이 적용 중 (db/006). */
+  isFixed: boolean
 } {
   const fxQuery = useFxRates()
   const code = coinCode?.trim().toUpperCase() || 'KRW'
@@ -354,6 +356,7 @@ export function useFxRate(coinCode: string | null | undefined): {
     canConvert: !isKrw && isDecimalString(rate),
     isKrw,
     isLoading: fxQuery.isLoading,
+    isFixed: row?.source === 'manual',
   }
 }
 

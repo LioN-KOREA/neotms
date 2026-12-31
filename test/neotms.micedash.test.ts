@@ -102,7 +102,8 @@ describe("대시보드(MICE) 권한", () => {
      * CHECK 를 다시 만들어서 "지금의 전체 목록"이 마지막 파일이었고, 시험이 그게 어느 파일인지
      * 알고 있어야 했다.
      */
-    const sql = readFileSync("db/001_schemas.sql", "utf8");
+    // db/006 부터는 그 파일의 CHECK 가 최신 목록이다 (001 은 고치지 않는다 — 진우 2026-12-31).
+    const sql = readFileSync("db/006_fixed_arbitrary_fx_rate.sql", "utf8");
     for (const p of NEOTMS_PERMISSIONS) expect(sql).toContain(`'${p}'`);
   });
 });

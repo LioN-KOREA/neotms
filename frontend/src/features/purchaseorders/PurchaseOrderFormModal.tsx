@@ -1033,7 +1033,7 @@ export function PurchaseOrderFormModal({
          * 같은 자리 주석 참고.
          */}
         <div className={ui.field}>
-          <span className={ui.label}>환율</span>
+          <span className={ui.label}>환율{fx.isFixed && !settled ? ' (지정 환율)' : ''}</span>
           {isKrw ? (
             <span className={ui.hint}>원화 금액입니다. 환산할 것이 없습니다.</span>
           ) : settled ? (
@@ -1250,7 +1250,7 @@ export function PurchaseOrderFormModal({
       {/* 미정산 외화라는 사실을 저장 전에 말한다 — `JobFormModal` 의 같은 자리 주석 참고. */}
       {!settled && effectiveRate !== null ? (
         <InfoNotice>
-          표시된 원화 환산 값은 현 시점의 환율이 적용된 값이며, 추후 환율에 따라 변동이 생길 수
+          표시된 원화 환산 값은 현 시점의 환율(지정 환율이 있으면 지정 환율)이 적용된 값이며, 추후 환율에 따라 변동이 생길 수
           있습니다. 금액을 고정하려면 <strong>원화로 환산</strong>을 누르세요.
         </InfoNotice>
       ) : null}

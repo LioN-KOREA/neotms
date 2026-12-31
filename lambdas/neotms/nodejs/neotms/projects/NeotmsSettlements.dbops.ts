@@ -114,7 +114,7 @@ export const LedgerOps: SqlOps<LedgerIn[]> = {
 
 export const FxCustomersOps = (cid: string | null = null): SqlOps<FxCustomer[]> => ({
   sql: `SELECT c.id, upper(c.cus_coin) AS coin,
-               (SELECT f.rate FROM fx_rate f WHERE f.currency_code = upper(c.cus_coin) ORDER BY f.effective_date DESC LIMIT 1) AS rate
+               (SELECT f.rate FROM fx_rate_latest f WHERE f.currency_code = upper(c.cus_coin)) AS rate
           FROM customer c WHERE ${FOREIGN} AND (:cid::bigint IS NULL OR c.id = :cid::bigint)`,
   parameters: [param("cid", cid, "id")],
   mapper: (rows) => rows.map((r) => ({ id: String(r["id"]), coin: String(r["coin"]), rate: numOrNull(r["rate"]) })),

@@ -6,6 +6,7 @@ import { may, readableNav } from '@/shared/permissions'
 import { RequireSheetKind } from '@/features/pmsheet/RequireSheetKind'
 import {
   NEOTMS_PERMISSION_BILLING_REQUEST_READ,
+  NEOTMS_PERMISSION_FX_RATE_ADMIN,
   NEOTMS_PERMISSION_CUSTOMER_READ,
   NEOTMS_PERMISSION_DASHBOARD_IMC_READ,
   NEOTMS_PERMISSION_DASHBOARD_MICE_READ,
@@ -44,6 +45,7 @@ import { ExternalInvoiceReviewView } from '@/features/payment/InvoicePaymentView
 import { PrepaymentsView } from '@/features/prepayments/PrepaymentsView'
 import { BillingRequestsView } from '@/features/payment/BillingRequestsView'
 import { SettlementsView } from '@/features/payment/SettlementsView'
+import { FxRatesView } from '@/features/payment/FxRatesView'
 import { PoPaymentView } from '@/features/payment/PoPaymentView'
 import { ProjectDetailView } from '@/features/projects/ProjectDetailView'
 import { ProjectsView } from '@/features/projects/ProjectsView'
@@ -381,6 +383,15 @@ export const neotmsRouter = createBrowserRouter([
         element: (
           <RequireMenu permission={NEOTMS_PERMISSION_SETTLEMENT_READ}>
             <SettlementsView />
+          </RequireMenu>
+        ),
+      },
+      {
+        /* 환율 설정 (팀장님 2026-12-31, db/006). */
+        path: 'payment/fx-rates',
+        element: (
+          <RequireMenu permission={NEOTMS_PERMISSION_FX_RATE_ADMIN}>
+            <FxRatesView />
           </RequireMenu>
         ),
       },
