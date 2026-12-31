@@ -331,12 +331,18 @@ export const JobsOps = (projectId: string, kind: SheetKind): SqlOps<ImcSheetJob[
       jobCode: readText(r, "job_code"),
       jobName: readText(r, "job_name"),
       subtasks: readSubtasks(r["job_subtasks"]),
+      // Both sheets get the money. The MICE estimate sheet solves its adjust row against it; the IMC
+      // sheet falls back to it for 총 예산 when nobody has typed a 액면 예산 yet, which is every job the
+      // ETL loads and every job converted out of LINGUISTICS -- job_subtasks is written only by an
+      // explicit job edit, so a converted job carries the column default and summing it gives 0. A
+      // project with no budget breakdown still has revenue, and a 총 예산 of 0 reported it as spent.
+      salesIncl: readMoney(r, "sales_incl"),
+      salesSupply: readMoney(r, "sales_supply"),
+      // The raw jsonb, which only the MICE estimate sheet reads. `subtasks` above is the same column
+      // parsed into the IMC shape, so handing this to the IMC sheet as well would be a second reading
+      // of one column under two meanings.
       ...(kind === "MICE"
-        ? {
-            miceSubtasks: Array.isArray(r["job_subtasks"]) ? (r["job_subtasks"] as unknown[]) : [],
-            salesIncl: readMoney(r, "sales_incl"),
-            salesSupply: readMoney(r, "sales_supply"),
-          }
+        ? { miceSubtasks: Array.isArray(r["job_subtasks"]) ? (r["job_subtasks"] as unknown[]) : [] }
         : {}),
     })),
 });

@@ -1347,7 +1347,12 @@ COMMENT ON COLUMN project.acceptance_status IS
   'reset is a CASE in ProjectUpdateOps and fires only when the id actually differs, so an edit that re-submits '
   'the same PM does not wipe an acceptance. Every non-zero value also has a row in project_acceptance; this '
   'column is the CURRENT answer, that table is the history. Existing rows were left at 0 by db/005 rather than '
-  'backfilled to 1 -- an acceptance nobody gave is not a fact worth inventing.';
+  'backfilled to 1 -- an acceptance nobody gave is not a fact worth inventing. The ETL is the one exception '
+  '(etl_lktms_02_transform.sql section 9): a MIGRATED project whose PM resolved to a staff row is set to 1 and '
+  'given its row, dated the project start date. That is not an invented acceptance -- the project was handed '
+  'over, worked and invoiced years ago -- and the alternative is 49,157 projects queueing on their PMs'' '
+  'unanswered lists on the first morning. Those rows carry created_by = ''lktms-etl''; a project with no '
+  'resolved PM is left at 0.';
 COMMENT ON COLUMN project.prj_prepay_short IS
   'Amount still to settle outside prepayments (shortfall of prepay-linked jobs + totals of unlinked jobs), last '
   'computed by neotms_prepay_sync_project. NULL when no live job of the project draws on a prepayment.';
@@ -1573,7 +1578,10 @@ COMMENT ON COLUMN job.job_group IS
 COMMENT ON COLUMN job.job_price_vat IS
   'VAT amount in KRW (supply amount = job_price_ksum; VAT-inclusive total = job_price_ksum + job_price_vat). '
   'NULL for foreign-currency jobs and for jobs exchanged from a foreign currency (zero-rated). Not revenue: '
-  'reports keep summing job_price_ksum.';
+  'reports keep summing job_price_ksum. MIGRATED jobs carry a COMPUTED figure, not a legacy one: PRJTB_JOB has '
+  'no tax column at all and every legacy amount is a supply amount, so the ETL writes round(job_price_ksum * '
+  '0.1) for KRW jobs and leaves every other currency NULL -- deliberately the same number '
+  'neotms_job_vat_effective() would otherwise impute, so the stored and derived figures cannot disagree.';
 COMMENT ON COLUMN job.prepay_id IS
   'The prepayment this job''s revenue is drawn from (선결제 소진). Set per job or job group, never per project.';
 COMMENT ON COLUMN job.prepay_linked_at IS

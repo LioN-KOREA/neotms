@@ -198,9 +198,34 @@ export function miceAfterCents(r: SpendRow): bigint | null {
   return r.kind === 'wht' || r.kind === 'etc' ? spendCents(r) : afterCents(r)
 }
 
-/** 오른쪽 요약 — 부·포 기준. */
+/**
+ * 액면 예산을 한 군데라도 적었는가 — 대분류·소분류만 적고 금액은 비워 둔 줄은 아직 예산이 아니다.
+ * 적힌 금액이 0 원이어도 적은 것으로 본다(일부러 0 을 넣은 줄).
+ */
+const hasFaceBudget = (jobs: readonly ImcSheetJob[]): boolean =>
+  jobs.some((j) => j.subtasks.some((s) => toCents(s.face) !== null))
+
+/** 작업 매출액 합계 (부가세 포함) — 총 예산이 기댈 곳. */
+const salesInclTotal = (jobs: readonly ImcSheetJob[]): bigint => {
+  let t = 0n
+  for (const j of jobs) t += toCents(j.salesIncl ?? null) ?? 0n
+  return t
+}
+
+/**
+ * 오른쪽 요약 — 부·포 기준.
+ *
+ * 총 예산은 액면 예산 합계다. 다만 **액면 예산을 아직 아무 데도 안 적었으면 작업 매출액 합계로 본다**
+ * (팀장님 2026-12-31). 세부작업이 없다고 해서 매출이 없는 게 아니다 — job_subtasks 는 작업을 직접 고쳐야만
+ * 쓰이는 칸이라, ETL 로 들여온 작업과 LINGUISTICS 에서 바꾼 작업은 전부 빈 채로 온다. 그걸 그대로 더하면
+ * 총 예산 0 · 잔여 금액 −(쓴 돈) 이 되어, 예산을 한 푼도 안 잡은 프로젝트가 초과 지출로 빨갛게 보였다.
+ * MICE 산출내역서는 맞춤 줄이 매출액을 기준으로 풀려서 처음부터 이렇게 동작한다 — IMC 만 달랐다.
+ *
+ * 한 줄이라도 적으면 바로 적은 값의 합으로 돌아간다. 예산을 잡기 시작한 뒤의 총 예산은 잡은 만큼이지,
+ * 매출액이 아니다 — 세부작업 편집창의 '매출액 − 액면 예산 합계 = 남는 금액' 이 그 차이를 보는 자리다.
+ */
 export function summary(jobs: readonly ImcSheetJob[], rows: readonly SpendRow[]): { budget: bigint; used: bigint; left: bigint } {
-  const budget = topTotals(topRows(jobs, true)).face
+  const budget = hasFaceBudget(jobs) ? topTotals(topRows(jobs, true)).face : salesInclTotal(jobs)
   let used = 0n
   for (const r of rows) used += spendCents(r) ?? 0n
   return { budget, used, left: budget - used }
