@@ -10,6 +10,7 @@ import { fitInView } from '@/shared/ui/fitInView'
 import { useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { useRowDeselect } from './useRowDeselect'
+import { useCellPick } from '@/shared/ui/useCellPick'
 import { useSheetUndo } from '@/shared/ui/useSheetUndo'
 import { revealCell, sheetScrollPad } from '@/shared/ui/sheetReveal'
 import type { JobSubtask } from '@/apis/neotms.types'
@@ -134,6 +135,11 @@ export function SubtaskEditor({ rows, onChange: applyRows, salesSupply, salesInc
   const setCell = (r: number, c: number, text: string) =>
     onChange(text === '' ? list.map((x, k) => (k === r ? clearCell(x, c) : x)) : pasteSubtasks(list, r, c, text, { face: faceIncl, real: realIncl }))
   const clearCell = (row: JobSubtask, c: number): JobSubtask => ({ ...row, [(['major', 'minor', 'face', 'real'] as const)[c]!]: '' })
+  /* Ctrl 로 떨어진 칸 고르고 Delete (팀장님 2026-12-31). */
+  const cellPick = useCellPick((cells) => {
+    const next = list.map((row, r) => cells.filter((x) => x.r === r && x.c < 4).reduce((acc, x) => clearCell(acc, x.c), row))
+    onChange(next)
+  }, disabled)
   /** 칸을 고른다(선택 상태) — 글 전체를 골라 두어 치면 통째로 바뀐다. */
   const selectCell = (r: number, c: number) => {
     setEditing(null)
@@ -450,7 +456,10 @@ export function SubtaskEditor({ rows, onChange: applyRows, salesSupply, salesInc
           ))}
         </span>
       </div>
-      <div className={css.sheet} data-fx-sheet="" style={sheetScrollPad(56, 34)} ref={sheetRef} onKeyDownCapture={undoer.onKeyDownCapture} onFocusCapture={(e) => revealCell(e.target)}>
+      <div className={css.sheet} data-fx-sheet="" style={sheetScrollPad(56, 34)} ref={sheetRef} {...cellPick.boxProps}
+            onKeyDownCapture={(e) => {
+              if (!cellPick.onKeyDown(e)) undoer.onKeyDownCapture(e)
+            }} onFocusCapture={(e) => revealCell(e.target)}>
         <table className={css.grid}>
           <colgroup>
             <col style={{ width: 36 }} />

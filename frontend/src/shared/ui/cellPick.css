@@ -1,0 +1,12 @@
+/* Ctrl 로 고른 칸 — 칸 위에 옅은 파랑을 덮는다(입력칸 누르기는 그대로 통과). */
+td[data-picked] {
+  position: relative;
+}
+td[data-picked]::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(26, 115, 232, 0.18);
+  box-shadow: inset 0 0 0 1px #1a73e8;
+  pointer-events: none;
+}

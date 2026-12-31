@@ -27,6 +27,7 @@ import { COL, dayShow, emptyCells, fillCells, fillTarget, normalizeDay, pasteInt
 import sh from './SettlementBulkModal.module.css'
 import sub from '@/features/imc/SubtaskEditor.module.css'
 import { useCopyMark } from '@/shared/ui/useCopyMark'
+import { useCellPick } from '@/shared/ui/useCellPick'
 import { useSheetUndo } from '@/shared/ui/useSheetUndo'
 import { revealCell, sheetScrollPad } from '@/shared/ui/sheetReveal'
 import { useSheetRowMenu } from '@/shared/ui/useSheetRowMenu'
@@ -186,6 +187,11 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
     },
   })
 
+  /* Ctrl 로 떨어진 칸 고르고 Delete (팀장님 2026-12-31). */
+  const pick = useCellPick((cells) => {
+    const out = new Set(cells.map((x) => `${String(x.r)}:${String(x.c)}`))
+    update(grid.map((row, r) => row.map((v, c) => (out.has(`${String(r)}:${String(c)}`) ? '' : v)) as Cells))
+  }, busy)
   /** 칸 복사·점선 테두리 (팀장님 2026-12-10). */
   const copy = useCopyMark()
   const onPaste = (row: number, col: number) => (e: ClipboardEvent<HTMLInputElement>) => {
@@ -372,7 +378,10 @@ export function SettlementBulkModal({ onClose, onDone }: { onClose: () => void; 
           <div
             className={sh.sheet}
             style={sheetScrollPad(44)}
-            onKeyDownCapture={undoer.onKeyDownCapture}
+            {...pick.boxProps}
+            onKeyDownCapture={(e) => {
+              if (!pick.onKeyDown(e)) undoer.onKeyDownCapture(e)
+            }}
             onFocusCapture={(e) => {
               undoer.breakGroup()
               revealCell(e.target)

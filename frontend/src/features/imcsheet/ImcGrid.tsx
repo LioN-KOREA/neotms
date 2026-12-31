@@ -78,7 +78,7 @@ import { EST_DEFAULT_WIDTH, EST_PREFIX, ROUND_UNITS, buildEstimateGrid, estimate
 import { useImeTyping } from '@/features/pmsheet/imeTyping'
 import { ImcCellHistoryModal } from './ImcCellHistoryModal'
 import { PoApprovalModal } from '@/features/purchaseorders/PoApprovalModal'
-import { buildSpendRows, EMPTY_EXT, isBlankExt, isBlankSpend, poLocked, readExt, type SpendExt, type SpendRow } from './imcSheetCalc'
+import { approvalPick, buildSpendRows, EMPTY_EXT, isBlankExt, isBlankSpend, poLocked, readExt, type SpendExt, type SpendRow } from './imcSheetCalc'
 import { colIndexToLetter, isFormula, remapFormulaColumns } from './imcFormula'
 import { DEFAULT_WIDTH, EXTRA_COL_WIDTH, buildGrid, fmtKey, isBaseCol, money, normalizeColOrder, spendFmtRow, type ColId, type EstField, type GridRowModel } from './imcGridModel'
 import {
@@ -3010,24 +3010,28 @@ function ImcSheetBody({ projectId }: { projectId: string }) {
                 : null}
               {!onMest && !onMcost && !onEst
                 ? (() => {
-                    // 품의 기안 (팀장님 2026-12-14, IMC 도 같이) — 고른 행·칸이 걸친 PO 줄 전부, 고른 곳 밖을 누르면 그 줄만.
+                    // 품의 진행 (팀장님 2026-12-14·12-31) — 고른 행·칸이 걸친 PO 줄 전부(Ctrl 로 떨어져 있어도) 품의서 1건, 고른 곳 밖을 누르면 그 줄만.
                     const picked = new Set(ranges.flatMap((r) => r.rowIds))
                     const inPick = picked.has(menu.rowId) || menu.inSel
-                    const ids = (inPick ? model.filter((r) => picked.has(r.id) || r.id === menu.rowId) : model.filter((r) => r.id === menu.rowId))
-                      .map((r) => r.spend?.po?.id)
-                      .filter((x): x is string => !!x)
-                    if (ids.length === 0) return null
+                    const { ids, done, noPo } = approvalPick(
+                      (inPick ? model.filter((r) => picked.has(r.id) || r.id === menu.rowId) : model.filter((r) => r.id === menu.rowId)).flatMap((r) => (r.spend ? [r.spend] : [])),
+                    )
+                    const skipped = [noPo > 0 ? `PO 없는 줄 ${String(noPo)}건` : '', done > 0 ? `이미 완료 ${String(done)}건` : ''].filter(Boolean)
+                    // 여러 줄을 골랐는데 올릴 것이 없으면 이유를 흐린 항목으로.
+                    if (ids.length === 0 && done + noPo < 2) return null
                     return (
                       <>
                         <button
                           type="button"
                           role="menuitem"
+                          disabled={ids.length === 0}
                           onClick={() => {
                             setMenu(null)
-                            setApprovalIds([...new Set(ids)])
+                            if (skipped.length > 0) setNotice(`품의에서 뺐습니다: ${skipped.join(' · ')}`)
+                            setApprovalIds(ids)
                           }}
                         >
-                          <MenuGlyph kind="reset">📝</MenuGlyph> 품의 기안{ids.length > 1 ? ` (PO ${String(new Set(ids).size)}건)` : ''}
+                          <MenuGlyph kind="reset">📝</MenuGlyph> 품의 진행{ids.length > 1 ? ` (PO ${String(ids.length)}건)` : ids.length === 0 ? ` (올릴 PO 없음 — ${skipped.join(' · ')})` : ''}
                         </button>
                         <div className={css.ctxSep} />
                       </>

@@ -254,7 +254,9 @@ export function InputSheet<R extends InputSheetRow>(props: {
     e.preventDefault()
     e.stopPropagation()
     const data = parseClipboard(text)
-    const start = ranges[0] ? { r: ranges[0].r0, c: ranges[0].c0 } : focus
+    // Ctrl 로 여러 곳을 골랐으면 마지막에 고른 곳에 붙인다 (팀장님 2026-12-31).
+    const last = ranges[ranges.length - 1]
+    const start = last ? { r: last.r0, c: last.c0 } : focus
     const edits: { r: number; c: number; text: string }[] = []
     data.forEach((cells, i) => cells.forEach((v, j) => edits.push({ r: start.r + i, c: start.c + j, text: v.trim() })))
     setCells(edits)

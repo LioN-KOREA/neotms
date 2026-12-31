@@ -9,7 +9,7 @@
  * 복사는 `text`(보이는 글자)가 나간다 — 엑셀·구글 시트에 붙였을 때 보던 그대로가 들어가도록.
  * 붙여넣기는 `update` 로 들어와 `text` 에 새 글자가 담긴다; 그 글자를 해석하는 것은 시트의 몫이다.
  */
-import type { CSSProperties } from 'react'
+import type { CSSProperties, PointerEvent as ReactPointerEvent } from 'react'
 import {
   getCharFromKey,
   isAlphaNumericKey,
@@ -188,6 +188,15 @@ function refocusGrid() {
   })
 }
 
+/**
+ * Ctrl(⌘)+누르기 = 떨어진 칸 더해 고르기 (팀장님 2026-12-31) — 그동안은 칸 안 단추·목록·링크가 눌리지 않고, 누름이 시트까지 간다.
+ * 칸 틀에 isFocusable 을 두면 ReactGrid 4.1.17 이 Ctrl+클릭을 통째로 무시하므로 두지 않는다 (없으면 모든 칸이 고를 수 있다).
+ */
+const picking = (e: { ctrlKey: boolean; metaKey: boolean }) => e.ctrlKey || e.metaKey
+const stopUnlessPicking = (e: ReactPointerEvent) => {
+  if (!picking(e)) e.stopPropagation()
+}
+
 export class SheetCellTemplate implements CellTemplate<SheetCell> {
   getCompatibleCell(uncertain: Uncertain<SheetCell>): Compatible<SheetCell> {
     const text = typeof uncertain.text === 'string' ? uncertain.text : ''
@@ -199,8 +208,6 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
     const text = typeof cellToMerge.text === 'string' ? cellToMerge.text : ''
     return this.getCompatibleCell({ ...cell, text, raw: text })
   }
-
-  isFocusable = () => true
 
   handleKeyDown(
     cell: Compatible<SheetCell>,
@@ -266,7 +273,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
                   type="button"
                   className={css.prepayChip}
                   title={`선결제 ${p.code} 장부 보기`}
-                  onPointerDown={(e) => e.stopPropagation()}
+                  onPointerDown={stopUnlessPicking}
                   onClick={(e) => {
                     e.preventDefault()
                     e.stopPropagation()
@@ -300,6 +307,11 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           className={`${css.cellInner} ${hasIcon ? css.hasCaret : ''} ${cell.step ? css.hasStep : ''}`}
           style={cell.inner}
           title={cell.tooltip}
+          onClickCapture={(e) => {
+            if (!picking(e)) return
+            e.preventDefault()
+            e.stopPropagation()
+          }}
           data-addr={cell.addr} data-a1={cell.addrA1} data-pos={cell.pos}
           data-addr-list={cell.addrList ? '' : undefined}
           onMouseEnter={cell.note ? (e) => showNoteHover(cell.note!, e.currentTarget.getBoundingClientRect()) : undefined}
@@ -327,13 +339,14 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           onMouseUp={(e) => {
             const at = linkDown
             linkDown = null
+            if (picking(e)) return
             // 링크 글자를 한 번 눌렀으면 카드 (바로 열지 않는다 — 구글 스프레드시트처럼).
             if (link && at && e.button === 0 && e.detail <= 1 && Math.abs(e.clientX - at.x) <= 4 && Math.abs(e.clientY - at.y) <= 4) {
               quickDown = null
               openCellLink(cell, link, e.currentTarget)
               return
             }
-            if (!quickPick) return
+            if (!quickPick || picking(e)) return
             const down = quickDown
             quickDown = null
             if (!down || e.button !== 0 || down.n > 1 || e.detail > 1) return
@@ -348,7 +361,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
               type="button"
               className={`${css.stepBtn} ${cell.step.faint ? css.stepFaint : ''} ${cell.stepShown ? css.stepOn : ''}`}
               title={cell.step.prevTitle ?? `${cell.step.title} 하루 앞으로`}
-              onPointerDown={(e) => e.stopPropagation()}
+              onPointerDown={stopUnlessPicking}
               onClick={(e) => {
                 e.stopPropagation()
                 cell.step?.onPrev()
@@ -365,7 +378,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
               title={cell.fold.open ? '접기' : '펼치기'}
               aria-label={cell.fold.open ? '접기' : '펼치기'}
               aria-expanded={cell.fold.open}
-              onPointerDown={(e) => e.stopPropagation()}
+              onPointerDown={stopUnlessPicking}
               onClick={(e) => {
                 e.stopPropagation()
                 cell.fold?.onToggle()
@@ -381,7 +394,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
               type="button"
               className={`${css.badgeBtn} ${cell.badge.hover ? css.badgeHover : ''} ${cell.badge.tone === 'tag' ? css.badgeTag : ''}`}
               title={cell.badge.title}
-              onPointerDown={(e) => e.stopPropagation()}
+              onPointerDown={stopUnlessPicking}
               onClick={(e) => {
                 e.stopPropagation()
                 cell.badge?.onClick?.(e.clientX, e.clientY)
@@ -395,7 +408,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
               type="button"
               className={`${css.stepBtn} ${css.stepNext} ${cell.step.faint ? css.stepFaint : ''} ${cell.stepShown ? css.stepOn : ''}`}
               title={cell.step.nextTitle ?? `${cell.step.title} 하루 뒤로`}
-              onPointerDown={(e) => e.stopPropagation()}
+              onPointerDown={stopUnlessPicking}
               onClick={(e) => {
                 e.stopPropagation()
                 cell.step?.onNext()
@@ -410,7 +423,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
               className={`${css.stepBtn} ${css.stepNext} ${css.copyBtn} ${cell.stepShown ? css.stepOn : ''}`}
               title="경로 복사"
               aria-label="경로 복사"
-              onPointerDown={(e) => e.stopPropagation()}
+              onPointerDown={stopUnlessPicking}
               onClick={(e) => {
                 e.stopPropagation()
                 cell.onCopyText?.()
@@ -427,7 +440,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
               type="button"
               className={cell.openTone ? `${css.pickBtn} ${css[`tone_${cell.openTone}`] ?? ''}` : cell.openApproved ? `${css.pickBtn} ${css.pickBtnApproved}` : cell.openMuted ? `${css.pickBtn} ${css.pickBtnMuted}` : css.pickBtn}
               title={cell.openApproved ? '승인된 PO' : cell.buttonOnly ? cell.tooltip : undefined}
-              onPointerDown={(e) => e.stopPropagation()}
+              onPointerDown={stopUnlessPicking}
               onClick={(e) => {
                 e.stopPropagation()
                 cell.onOpen?.()
@@ -441,7 +454,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
               key={b.label}
               type="button"
               className={b.tone ? `${css.pickBtn} ${css[`tone_${b.tone}`] ?? ''}` : css.pickBtn}
-              onPointerDown={(e) => e.stopPropagation()}
+              onPointerDown={stopUnlessPicking}
               onClick={(e) => {
                 e.stopPropagation()
                 b.onClick()
@@ -456,7 +469,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
               className={css.caretBtn}
               title="달력"
               aria-label="달력"
-              onPointerDown={(e) => e.stopPropagation()}
+              onPointerDown={stopUnlessPicking}
               onClick={(e) => {
                 e.stopPropagation()
                 cell.onCalendar?.(e.currentTarget)
@@ -471,7 +484,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
               className={cell.caretEdge ? `${css.caretBtn} ${css.caretEdge}` : css.caretBtn}
               title="목록에서 고르기"
               aria-label="진행 상태 목록"
-              onPointerDown={(e) => e.stopPropagation()}
+              onPointerDown={stopUnlessPicking}
               onClick={(e) => {
                 e.stopPropagation()
                 const r = e.currentTarget.closest(`.${css.cellInner}`)?.getBoundingClientRect() ?? e.currentTarget.getBoundingClientRect()
@@ -527,7 +540,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           className={css.cellSelect}
           autoFocus
           defaultValue={initial}
-          onPointerDown={(e) => e.stopPropagation()}
+          onPointerDown={stopUnlessPicking}
           onKeyDown={(e) => {
             if (isNavigationKey(e.keyCode) || e.keyCode === keyCodes.ENTER) e.stopPropagation()
             if (e.keyCode === keyCodes.ESCAPE) onCellChanged(cell, false)
@@ -571,7 +584,7 @@ export class SheetCellTemplate implements CellTemplate<SheetCell> {
           onCopy={(e) => e.stopPropagation()}
           onCut={(e) => e.stopPropagation()}
           onPaste={(e) => e.stopPropagation()}
-          onPointerDown={(e) => e.stopPropagation()}
+          onPointerDown={stopUnlessPicking}
           onCompositionEnd={(e) => {
             if (!pendingEnter) return
             const { shift } = pendingEnter
@@ -651,7 +664,7 @@ export function GapArrow({ side, onOpen }: { side: keyof typeof GAP_MARK; onOpen
       type="button"
       className={`${css.gapArrow} ${css[`gap${side}`]}`}
       title={side === 'Top' || side === 'Bottom' ? '숨긴 행 펼치기' : '숨긴 열 펼치기'}
-      onPointerDown={(e) => e.stopPropagation()}
+      onPointerDown={stopUnlessPicking}
       onClick={(e) => {
         e.stopPropagation()
         onOpen()
@@ -689,9 +702,7 @@ export class SheetHeaderTemplate implements CellTemplate<SheetHeaderCell> {
   /**
    * 머리글도 포커스를 받는다 (팀장님 2026-11-30): ReactGrid 는 Shift+클릭 열 선택의 시작점을 '포커스가 있는 칸의 열'
    * 로 잡는데, 머리글이 포커스를 못 받으면 B 열을 눌러도 시작점이 예전 칸(C 등)에 남아 B→D 가 C~D 만 골라졌다.
-   */
-  isFocusable = () => true
-  render(cell: Compatible<SheetHeaderCell>) {
+   */  render(cell: Compatible<SheetHeaderCell>) {
     return (
       <div
         className={css.headerCell}
@@ -716,7 +727,7 @@ export class SheetHeaderTemplate implements CellTemplate<SheetHeaderCell> {
             type="button"
             className={css.hdrBtn}
             title="진행 상태 설정 (목록·색·연동, 나만 적용)"
-            onPointerDown={(e) => e.stopPropagation()}
+            onPointerDown={stopUnlessPicking}
             onClick={(e) => {
               e.stopPropagation()
               cell.onSettings?.()
@@ -731,7 +742,7 @@ export class SheetHeaderTemplate implements CellTemplate<SheetHeaderCell> {
             type="button"
             className={`${css.hdrBtn} ${css.hdrOn}`}
             title={cell.direction === 'asc' ? '오름차순 정렬 중 — 눌러서 메뉴' : '내림차순 정렬 중 — 눌러서 메뉴'}
-            onPointerDown={(e) => e.stopPropagation()}
+            onPointerDown={stopUnlessPicking}
             onClick={(e) => {
               e.stopPropagation()
               const r = (e.currentTarget as HTMLElement).getBoundingClientRect()
@@ -746,7 +757,7 @@ export class SheetHeaderTemplate implements CellTemplate<SheetHeaderCell> {
             type="button"
             className={`${css.hdrBtn} ${css.hdrOn}`}
             title="필터 걸림 — 눌러서 메뉴"
-            onPointerDown={(e) => e.stopPropagation()}
+            onPointerDown={stopUnlessPicking}
             onClick={(e) => {
               e.stopPropagation()
               const r = (e.currentTarget as HTMLElement).getBoundingClientRect()

@@ -245,3 +245,15 @@ export const isBlankSpend = (r: SpendRow): boolean =>
 /** 승인됐거나 정산이 진행된 PO — 시트에서 고치거나 지울 수 없다 (팀장님 2026-12-08). */
 export const poLocked = (po: Pick<ImcSheetPo, 'approved' | 'moneyState'>) =>
   po.approved || ((po.moneyState ?? '') !== '' && po.moneyState !== MONEY_STATE_UNPAID)
+
+/**
+ * 우클릭 [품의 진행] 에 올릴 줄 고르기 (팀장님 2026-12-31) — 여러 줄을 고르면 PO 없는 줄·이미 '완료' 인 줄은 빼고 몇 줄인지 알린다.
+ * 한 줄만이면 '완료' 여도 다시 올릴 수 있다. 빈 줄은 세지 않는다.
+ */
+export function approvalPick(rows: readonly SpendRow[]): { ids: string[]; done: number; noPo: number } {
+  const used = rows.filter((r) => !isBlankSpend(r))
+  const isDone = (r: SpendRow) => (r.ext?.approval ?? '').replace(/\s/g, '') === '완료'
+  const many = used.length > 1
+  const ids = used.filter((r) => r.po && !(many && isDone(r))).map((r) => r.po!.id)
+  return { ids: [...new Set(ids)], done: many ? used.filter(isDone).length : 0, noPo: used.filter((r) => !r.po && !isDone(r)).length }
+}

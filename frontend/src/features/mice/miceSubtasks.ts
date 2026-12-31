@@ -238,3 +238,20 @@ export function toggleQty2(rows: readonly JobSubtask[], on: boolean): JobSubtask
 
 /** 저장된 줄에 둘째 수량·단위가 있으면 처음부터 그 열을 보인다. */
 export const hasQty2 = (rows: readonly JobSubtask[]) => rows.some((r) => miceText(r, 'qty2') !== '' || miceText(r, 'unit2').trim() !== '')
+
+/** Ctrl 로 고른 칸 비우기 — 직접 지운 것과 같게 금액을 다시 센다(setMiceCell). 금액 자동 줄(autoAt)은 글자 칸만. */
+export function clearMiceCells(
+  rows: readonly JobSubtask[],
+  cells: readonly { r: number; c: number }[],
+  keys: readonly MiceKey[],
+  autoAt: number,
+  withQty2: boolean,
+  vatIncl: boolean,
+): JobSubtask[] {
+  return cells.reduce<JobSubtask[]>((acc, { r, c }) => {
+    const k = keys[c]
+    if (k === undefined || !acc[r]) return acc
+    if (r === autoAt) return MICE_NUMERIC.has(k) ? acc : acc.map((row, i) => (i === r ? { ...row, [k]: '' } : row))
+    return setMiceCell(acc, r, k, '', withQty2, vatIncl)
+  }, [...rows])
+}

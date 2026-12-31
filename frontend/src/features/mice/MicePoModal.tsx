@@ -27,6 +27,7 @@ import { todayKst } from '@/shared/utils/format'
 import { normalizeAmount, parseClipboard } from '@/features/payment/settlePaste'
 import css from '@/features/payment/SettlementBulkModal.module.css'
 import sub from '@/features/imc/SubtaskEditor.module.css'
+import { useCellPick } from '@/shared/ui/useCellPick'
 import { useSheetUndo } from '@/shared/ui/useSheetUndo'
 import { revealCell, sheetScrollPad } from '@/shared/ui/sheetReveal'
 import { useSheetRowMenu } from '@/shared/ui/useSheetRowMenu'
@@ -141,6 +142,25 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
       lines.map((l, i) => (i === r ? { ...l, ...p } : l)),
       `${String(r)}:${Object.keys(p).join(',')}`,
     )
+  /* Ctrl 로 떨어진 칸 고르고 Delete (팀장님 2026-12-31) — 공제 분류는 비우지 않는다. */
+  const pick = useCellPick((cells) => {
+    edit(
+      lines.map((l, r) => {
+        const cols = new Set(cells.filter((x) => x.r === r).map((x) => x.c))
+        return {
+          ...l,
+          ...(cols.has(0) ? { major: '' } : {}),
+          ...(cols.has(1) ? { minor: '' } : {}),
+          ...(cols.has(2) ? { day: '', iso: undefined } : {}),
+          ...(cols.has(3) ? { vendor: '' } : {}),
+          ...(cols.has(4) ? { memo: '' } : {}),
+          ...(cols.has(5) ? { amount: '' } : {}),
+          ...(cols.has(8) ? { pay: '', payCustom: false } : {}),
+          ...(cols.has(9) ? { spender: '' } : {}),
+        }
+      }),
+    )
+  }, pending)
   const rowMenu = useSheetRowMenu({
     disabled: pending || !!po,
     onInsert: (at, n) => edit([...lines.slice(0, at), ...Array.from({ length: n }, () => blankAt(at)), ...lines.slice(at)]),
@@ -499,7 +519,10 @@ export function MicePoModal({ purchaseOrder: po, fixedJob, jobScopeProjectId, on
             className={sub.sheet}
             data-fx-sheet=""
             style={sheetScrollPad(56, 34)}
-            onKeyDownCapture={undoer.onKeyDownCapture}
+            {...pick.boxProps}
+            onKeyDownCapture={(e) => {
+              if (!pick.onKeyDown(e)) undoer.onKeyDownCapture(e)
+            }}
             onFocusCapture={(e) => {
               undoer.breakGroup()
               revealCell(e.target)

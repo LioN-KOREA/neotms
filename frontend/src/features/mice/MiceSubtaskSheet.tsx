@@ -18,12 +18,13 @@ import css from '@/features/imc/SubtaskEditor.module.css'
 import mc from './MiceSubtaskSheet.module.css'
 import ui from '@/shared/ui/ui.module.css'
 import { useCopyMark } from '@/shared/ui/useCopyMark'
+import { useCellPick } from '@/shared/ui/useCellPick'
 import { useSheetUndo } from '@/shared/ui/useSheetUndo'
 import { revealCell, sheetScrollPad } from '@/shared/ui/sheetReveal'
 import { useSheetRowMenu } from '@/shared/ui/useSheetRowMenu'
 import { formatMoney } from '@/shared/utils/money'
 import { groupDigits } from '@/shared/utils/format'
-import { autoFillBlanks, readMiceNumber, blankMiceRow, hasQty2, MICE_NUMERIC, miceKeys, miceText, pasteMice, setMiceCell, toggleQty2, type MiceKey } from './miceSubtasks'
+import { autoFillBlanks, readMiceNumber, blankMiceRow, hasQty2, MICE_NUMERIC, miceKeys, miceText, pasteMice, setMiceCell, toggleQty2, clearMiceCells, type MiceKey } from './miceSubtasks'
 import { autoUnitPrice, computeMiceTotals, joinMiceRows, miceCalcLabels, splitMiceRows, type CutUnit, type MiceCalcSettings } from './miceCalc'
 
 const LETTERS = 'ABCDEFGHIJ'
@@ -190,6 +191,10 @@ export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, 
     setTimeout(() => focusCell(r, c))
   }
 
+  /* Ctrl 로 떨어진 칸 고르고 Delete (팀장님 2026-12-31) — 금액 자동 줄은 글자 칸만. */
+  const pick = useCellPick((cells) => {
+    setShown(clearMiceCells(shown, cells, keys, autoAt, withQty2, vatIncl))
+  }, disabled)
   const priceCols = withQty2 ? 5 : 3
   const amountCol = keys.indexOf('amount')
   /** 아래 계산 칸 한 줄 — 이름은 행 번호 칸부터 금액 앞 열까지 합친 칸. */
@@ -249,7 +254,10 @@ export function MiceSubtaskSheet({ rows, onChange: applyRows, salesIncl = null, 
           ))}
         </span>
       </div>
-      <div className={css.sheet} data-fx-sheet="" style={sheetScrollPad(78)} ref={sheetRef} onKeyDownCapture={undoer.onKeyDownCapture} onFocusCapture={(e) => {
+      <div className={css.sheet} data-fx-sheet="" style={sheetScrollPad(78)} ref={sheetRef} {...pick.boxProps}
+            onKeyDownCapture={(e) => {
+              if (!pick.onKeyDown(e)) undoer.onKeyDownCapture(e)
+            }} onFocusCapture={(e) => {
           undoer.breakGroup()
           revealCell(e.target)
         }}>

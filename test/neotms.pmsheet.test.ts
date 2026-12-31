@@ -352,7 +352,9 @@ describe("sheet: free-row styles, custom column header, rename, band, shift-clic
     expect(sheet()).toContain("if (ci === columns.length - 1 && freeLive.has(entry.pos)) {");
   });
   test("header cells take focus so Shift+click extends from the clicked column", () => {
-    expect(cells()).toMatch(/getClassName = \(\) => 'rg-header-cell'[\s\S]{0,400}isFocusable = \(\) => true/);
+    // 머리 칸은 고를 수 있어야 한다 — isFocusable 을 두지 않으면 기본이 '고를 수 있음'. 두면 ReactGrid 가 Ctrl+클릭을 무시한다 (2026-12-31).
+    expect(cells()).toContain("getClassName = () => 'rg-header-cell'");
+    expect(cells()).not.toMatch(/^\s*isFocusable =/m);
     expect(sheet()).toContain("if (jobId === HEADER || jobId === LETTERS) {");
   });
 });

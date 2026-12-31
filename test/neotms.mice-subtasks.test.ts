@@ -127,7 +127,8 @@ describe("MICE 세부작업 시트", () => {
 describe("모든 입력 시트 실행취소", () => {
   it("손으로 만든 시트들이 useSheetUndo 를 쓴다", () => {
     for (const f of ["features/imc/SubtaskEditor.tsx", "features/imc/ImcPoModal.tsx", "features/payment/SettlementBulkModal.tsx", "features/mice/MiceSubtaskSheet.tsx"]) {
-      expect(src(f)).toContain("onKeyDownCapture={undoer.onKeyDownCapture}");
+      // Ctrl 칸 고르기의 Delete 를 먼저 보고 나머지는 실행취소 단축키로 (2026-12-31).
+      expect(src(f)).toMatch(/if \(!(cellPick|pick)\.onKeyDown\(e\)\) undoer\.onKeyDownCapture\(e\)/);
     }
     expect(src("shared/ui/InputSheet.tsx")).toContain("else undo()");
   });

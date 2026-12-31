@@ -32,6 +32,7 @@ import { normalizeAmount, normalizeDay, parseClipboard } from '@/features/paymen
 import css from '@/features/payment/SettlementBulkModal.module.css'
 // 표 모양은 세부작업 표와 같게 (팀장님 2026-12-08 — '세부작업 입력창을 준용')
 import sub from './SubtaskEditor.module.css'
+import { useCellPick } from '@/shared/ui/useCellPick'
 import { useSheetUndo } from '@/shared/ui/useSheetUndo'
 import { revealCell, sheetScrollPad } from '@/shared/ui/sheetReveal'
 import { useCopyMark } from '@/shared/ui/useCopyMark'
@@ -176,6 +177,15 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
       `${String(r)}:${Object.keys(p).join(',')}`,
     )
 
+  /* Ctrl 로 떨어진 칸 고르고 Delete (팀장님 2026-12-31) — 작업·공제 분류 드롭다운은 비우지 않는다. */
+  const pick = useCellPick((cells) => {
+    edit(
+      lines.map((l, r) => {
+        const cols = new Set(cells.filter((x) => x.r === r).map((x) => x.c))
+        return { ...l, ...(cols.has(1) ? { subtask: '' } : {}), ...(cols.has(2) ? { day: '', iso: undefined } : {}), ...(cols.has(3) ? { memo: '' } : {}), ...(cols.has(4) ? { amount: '' } : {}) }
+      }),
+    )
+  }, pending)
   /** 줄의 금액(센트)과 공제 결과. */
   const calc = (l: Line) => {
     const a = toCents(normalizeAmount(l.amount) ?? '')
@@ -596,7 +606,10 @@ export function ImcPoModal({ purchaseOrder: po, bulkPos = null, fixedJob, jobSco
             className={sub.sheet}
             data-fx-sheet=""
             style={sheetScrollPad(56, 34)}
-            onKeyDownCapture={undoer.onKeyDownCapture}
+            {...pick.boxProps}
+            onKeyDownCapture={(e) => {
+              if (!pick.onKeyDown(e)) undoer.onKeyDownCapture(e)
+            }}
             onFocusCapture={(e) => {
               undoer.breakGroup()
               revealCell(e.target)
