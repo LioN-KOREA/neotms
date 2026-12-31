@@ -124,10 +124,11 @@ export function StaffEditModal({ staff, onClose, onSaved }: Props) {
             value={f.team}
             lists={teams}
             sameLabel={staff.roleName ? `'${staff.roleName}' 역할의 팀` : '같은 역할의 팀'}
-            placeholder="예: PM1팀, IMC 2팀"
+            placeholder="예: PM1팀 · 여러 팀은 쉼표로"
             disabled={pending}
             onChange={(t) => set('team', t)}
           />
+          <span className={ui.hint}>여러 팀은 쉼표로 — 예: MICE 1팀, MICE 2팀</span>
         </div>
         <div className={ui.field}>
           <label className={ui.label} htmlFor="staff-edit-position">

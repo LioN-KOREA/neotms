@@ -36,6 +36,7 @@ import {
 import { param, readBool, readId, readText, type SqlOps, type SqlRow } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import type { FieldSpec } from "../NeotmsWrite.js";
 import type { StaffAdminUpdate } from "../neotms.schemas.js";
+import { joinTeams, splitTeams } from "../neotms.schemas.js";
 
 /** `text[]` from `array_agg`, as a string array. node-postgres hands these over already parsed. */
 const readTextArray = (row: SqlRow, column: string): string[] => {
@@ -275,7 +276,13 @@ const STAFF_ADMIN_FIELDS: readonly FieldSpec<StaffAdminUpdate>[] = [
   { column: "role_id", kind: "id", read: (i) => i.roleId },
   { column: "active", kind: "bool", read: (i) => i.active },
   // 팀·직위 (db/033, 팀장님 2026-12-08) — 직위가 IMC 시트의 '팀장 이상' 권한을 정하므로 관리자 쪽에 둔다.
-  { column: "mgr_team", kind: "text", read: (i) => (i.team === undefined ? undefined : i.team || null) },
+  /*
+   * 팀 is stored normalised rather than as typed: splitTeams/joinTeams trims each name, drops the
+   * empties and the repeats, and writes them back as 'A, B'. Without it 'MICE 1팀 ,MICE 2팀' and
+   * 'MICE 1팀, MICE 2팀' would be two different values of one fact, and TeamsOps would offer the
+   * administrator a picker with both in it.
+   */
+  { column: "mgr_team", kind: "text", read: (i) => (i.team === undefined ? undefined : joinTeams(splitTeams(i.team))) },
   { column: "mgr_position", kind: "text", read: (i) => i.position },
   // 이름·영문 이름·이메일·전화 (팀장님 2026-12-09) — 시스템관리자만 (NeotmsStaffAdminManager 가 막음).
   { column: "mgr_name", kind: "text", read: (i) => i.name },

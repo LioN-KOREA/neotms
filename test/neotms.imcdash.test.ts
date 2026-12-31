@@ -152,16 +152,28 @@ describe("대시보드(IMC) 날짜 글", () => {
 });
 
 describe("대시보드(IMC) 팀·권한 (서버)", () => {
-  it("팀 고르기 — 관리자만 다른 팀", () => {
-    expect(pickTeam({ admin: false, ownTeam: "IMC 2팀" }, "IMC 1팀")).toBe("IMC 2팀");
-    expect(pickTeam({ admin: true, ownTeam: null }, "IMC 1팀")).toBe("IMC 1팀");
-    expect(pickTeam({ admin: true, ownTeam: "A" }, "")).toBe("A");
-    expect(pickTeam({ admin: false, ownTeam: null }, null)).toBeNull();
+  it("팀 고르기 — 관리자만 남의 팀", () => {
+    expect(pickTeam({ admin: false, ownTeams: ["IMC 2팀"] }, "IMC 1팀")).toBe("IMC 2팀");
+    expect(pickTeam({ admin: true, ownTeams: [] }, "IMC 1팀")).toBe("IMC 1팀");
+    expect(pickTeam({ admin: true, ownTeams: ["A"] }, "")).toBe("A");
+    expect(pickTeam({ admin: false, ownTeams: [] }, null)).toBeNull();
+  });
+  // 국장 (팀장님 2026-12-31) — staff.mgr_team 에 'MICE 1팀, MICE 2팀' 처럼 쉼표로 적혀 있다.
+  it("여러 팀에 걸쳐 있으면 그 중에서 고른다 — 첫 팀이 기본", () => {
+    const kukjang = { admin: false, ownTeams: ["MICE 1팀", "MICE 2팀"] };
+    expect(pickTeam(kukjang, null)).toBe("MICE 1팀");
+    expect(pickTeam(kukjang, "MICE 2팀")).toBe("MICE 2팀");
+    expect(pickTeam(kukjang, " MICE 2팀 ")).toBe("MICE 2팀");
+    // 내 팀이 아니면 무시하고 첫 팀 — 주소에 남은 예전 ?team= 이 거절로 보이면 안 된다.
+    expect(pickTeam(kukjang, "IMC 1팀")).toBe("MICE 1팀");
   });
   it("고치기 — 그 팀 사람과 관리자", () => {
-    expect(mayEditImcDash({ admin: false, ownTeam: "A" }, "A")).toBe(true);
-    expect(mayEditImcDash({ admin: false, ownTeam: "A" }, "B")).toBe(false);
-    expect(mayEditImcDash({ admin: true, ownTeam: null }, "B")).toBe(true);
+    expect(mayEditImcDash({ admin: false, ownTeams: ["A"] }, "A")).toBe(true);
+    expect(mayEditImcDash({ admin: false, ownTeams: ["A"] }, "B")).toBe(false);
+    expect(mayEditImcDash({ admin: true, ownTeams: [] }, "B")).toBe(true);
+    // 여러 팀이면 그 팀들의 문서를 모두 고칠 수 있다.
+    expect(mayEditImcDash({ admin: false, ownTeams: ["MICE 1팀", "MICE 2팀"] }, "MICE 2팀")).toBe(true);
+    expect(mayEditImcDash({ admin: false, ownTeams: ["MICE 1팀", "MICE 2팀"] }, "IMC 1팀")).toBe(false);
   });
   it("팀 문서 읽기 — 모양이 어긋난 값은 버림", () => {
     const f = readDashFormat({ cells: { "m:0:A": { v: "메모" } }, cols: { A: 60, B: "x" }, extraRows: [{ id: "ex:1", after: "psum" }, { id: 3 }], estimate: {} });

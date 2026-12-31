@@ -114,11 +114,54 @@ export const PROJECT_PAY_METHODS = ["세금계산서", "카드결제", "나라�
 
 const settable = <S extends v.GenericSchema>(schema: S) => v.optional(v.nullable(schema));
 
-/** 직위 — 낮은 것부터 (팀장님 2026-12-08). 순서가 곧 서열이다 (staffRank). */
+/**
+ * Staff ranks (직위), lowest first - the order IS the seniority, which is what staffRank reads.
+ * 국장 was inserted between 팀장 and 이사 on 2026-12-31, the morning it was announced.
+ *
+ * PLANNED, NOT YET DONE - replace these Korean literals with codes L1..L6 (L1 매니저, L2 파트장,
+ * L3 팀장, L4 국장, L5 이사, L6 대표). Business logic keyed on a job title breaks the moment the
+ * title is renamed, and a rename is exactly what just happened. Two things already brace for it:
+ * REPORT_POSITIONS in auth/NeotmsAuthorities.ts accepts both spellings, and every seniority test
+ * goes through staffRank rather than comparing to a literal. So the migration is: add the L* values
+ * to this list, backfill staff.mgr_position, drop the Korean entries. Nothing outside this file and
+ * REPORT_POSITIONS compares a position to a literal - keep it that way.
+ */
 export const STAFF_POSITIONS = ["매니저", "파트장", "팀장", "국장", "이사", "대표"] as const;
-/** 직위 서열 — 목록 밖의 옛 값('PM' 등)·빈 값은 -1. */
+/** Seniority of a 직위 - a value outside the list (a legacy 'PM') or an empty one is -1. */
 export const staffRank = (position: string | null | undefined): number =>
   STAFF_POSITIONS.indexOf((position ?? "").trim() as (typeof STAFF_POSITIONS)[number]);
+
+/**
+ * staff.mgr_team holds ONE OR MORE team names separated by commas - "MICE 1팀, MICE 2팀"
+ * (팀장님 2026-12-31). A 국장 oversees several teams, so "one team per person" stopped being true
+ * the morning that rank was created, and a comma list was the change that could ship the same day.
+ * It is deliberately a makeshift, and it is not a model:
+ *
+ *   - the names are free text, so '1팀' and '1 팀' are two teams and nothing notices;
+ *   - there is no team row anywhere, so renaming a team means editing every person in it;
+ *   - no index can serve the membership test (inTeam() in NeotmsImcDashboard.dbops.ts), which has
+ *     to unnest the column once per staff row.
+ *
+ * PLANNED, NOT YET DONE - normalise it: team -> department (국) -> division (사업부) as real tables
+ * with a membership join, so one person sitting in several teams is a fact rather than a string.
+ * What the levels are called and who sits where was still being decided when this shipped (the
+ * reorganisation was announced on the morning of 2026-12-31), which is why this is a makeshift and
+ * not a half-guessed schema. When that lands, these two functions and inTeam() are the whole of the
+ * read path to replace.
+ *
+ * Splitting lives here so the screen, the API and the SQL agree on what a comma means.
+ */
+export const splitTeams = (raw: string | null | undefined): string[] => [
+  ...new Set(
+    (raw ?? "")
+      .split(",")
+      .map((t) => t.trim())
+      .filter((t) => t.length > 0),
+  ),
+];
+
+/** The stored spelling of a team list. No teams is null, which is what "team not set" already was. */
+export const joinTeams = (teams: readonly string[]): string | null => (teams.length > 0 ? teams.join(", ") : null);
 
 /* -------------------------------------------------------------------------- */
 /* Customer                                                                   */
@@ -1112,11 +1155,19 @@ export const StaffAdminUpdateSchema = v.partial(
      */
     /** False removes the sign-in without deleting the history attributed to this `mgr_id`. */
     active: v.boolean(),
-    /** 팀 (db/033, 팀장님 2026-12-08) — 직접 입력. 빈 값 = 지움. */
-    team: settable(text(50)),
     /**
-     * 직위 (팀장님 2026-12-08) — 매니저·파트장·팀장·이사·대표 중 하나. 이제 IMC 업무 워크시트의 '팀장 이상' 권한을
-     * 정하므로 관리자만 바꾼다(본인 정보 화면에는 없다).
+     * 팀 (db/033, 팀장님 2026-12-08) - typed in by hand, and an empty value clears it.
+     *
+     * ONE OR MORE teams, comma separated since 2026-12-31 (see splitTeams above). The ceiling went
+     * from 50 to 200 characters with that change: 50 held one team name and little more, so a 국장
+     * over three teams would have been turned away by validation rather than by anything real. The
+     * column itself is unbounded text.
+     */
+    team: settable(text(200)),
+    /**
+     * 직위 (팀장님 2026-12-08) - one of STAFF_POSITIONS (매니저 · 파트장 · 팀장 · 국장 · 이사 ·
+     * 대표). It decides who may edit another person's IMC 업무 워크시트 ('팀장 이상'), so only an
+     * administrator sets it - it is not on the 본인 정보 screen.
      */
     position: settable(v.picklist(STAFF_POSITIONS)),
     /*

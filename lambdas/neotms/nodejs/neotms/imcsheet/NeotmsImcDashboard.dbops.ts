@@ -7,6 +7,7 @@ import type { ImcDashHistoryEntry } from "./NeotmsImcDashboard.js";
 import { PROJECT_STATE_DONE, PROJECT_STATE_HOLD, PROJECT_STATE_IMC_DONE, PROJECT_STATE_IMC_ENDED, PROJECT_STATES_CLOSED } from "../NeotmsProjectStates.js";
 import { type SqlOps, type SqlRow, param, readId, readMoney, readText } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
 import { PO_KRW, PO_KRW_JOIN } from "../NeotmsMoney.js";
+import { splitTeams } from "../neotms.schemas.js";
 import { type ImcSheetFormat } from "./NeotmsImcSheet.dbops.js";
 import { PROJECT_STATE_CANCELLED } from "../NeotmsProjectStates.js";
 
@@ -76,6 +77,24 @@ export function readDashFormat(raw: unknown): ImcSheetFormat {
   };
 }
 
+/**
+ * Does this staff row belong to :team?
+ *
+ * staff.mgr_team holds a comma-separated list of team names since 2026-12-31 (splitTeams in
+ * neotms.schemas.ts), because a 국장 oversees several teams. An equality test would have quietly
+ * stopped matching the day anyone was given a second team - not thrown, just returned nothing - so
+ * it became a membership test. btrim() on each part is what the single-team form already did and is
+ * still needed: the legacy column arrives with padding around the name.
+ *
+ * This is the ONE place the comma rule is written in SQL rather than taken from splitTeams, and the
+ * two have to keep agreeing. No index is lost by unnesting: mgr_team has none and btrim(mgr_team)
+ * could not use one either, so this was always a sequential scan of a few hundred staff rows.
+ *
+ * PLANNED, NOT YET DONE - a real staff_team membership table makes this an ordinary join.
+ */
+export const inTeam = (alias: string): string =>
+  `EXISTS (SELECT 1 FROM unnest(string_to_array(COALESCE(${alias}.mgr_team, ''), ',')) AS mt(name) WHERE btrim(mt.name) = :team)`;
+
 /** 그 팀 사람이 PM 인 IMC 프로젝트 (보류·취소 빼고) — WHERE 조건. 해를 고르지 않으면 모든 해. */
 export const TEAM_WHERE = `
        p.deleted = false
@@ -83,7 +102,7 @@ export const TEAM_WHERE = `
    AND COALESCE(p.prj_state, '') NOT IN (${IMC_DASH_HIDDEN_STATES.map((s) => `'${s}'`).join(", ")})
    AND EXISTS (
      SELECT 1 FROM staff t
-      WHERE t.deleted = false AND btrim(t.mgr_team) = :team
+      WHERE t.deleted = false AND ${inTeam("t")}
         AND (t.id = p.prj_pm_id OR t.id = ANY (p.prj_pm_extra)
              OR EXISTS (SELECT 1 FROM job j WHERE j.project_id = p.id AND j.deleted = false
                           AND (j.job_pm_id = t.id OR t.id = ANY (j.job_pm_extra))))
@@ -118,12 +137,25 @@ export const toProject = (r: SqlRow): ImcDashProject => {
   };
 };
 
-export const CallerTeamOps = (staffId: string): SqlOps<string | null> => ({
-  sql: `SELECT NULLIF(btrim(mgr_team), '') AS team FROM staff WHERE id = :id AND deleted = false`,
+/**
+ * The teams this person belongs to, in the order they are written on their row.
+ *
+ * The FIRST one is their default view: a 국장 carrying 'MICE 1팀, MICE 2팀' opens on MICE 1팀, so the
+ * screen behaves as it always did for everybody with one team and the rest are a dropdown away.
+ * Splitting happens in TypeScript rather than in SQL so that what the caller is allowed to see
+ * cannot drift from splitTeams, which is what the rest of the application means by a comma.
+ */
+export const CallerTeamsOps = (staffId: string): SqlOps<string[]> => ({
+  sql: `SELECT mgr_team FROM staff WHERE id = :id AND deleted = false`,
   parameters: [param("id", staffId, "id")],
-  mapper: (rows) => (rows[0] ? readText(rows[0], "team") : null),
+  mapper: (rows) => (rows[0] ? splitTeams(readText(rows[0], "mgr_team")) : []),
 });
 
+/**
+ * Every team in use, for the administrator's team picker. One row per team, not per spelling: a
+ * person carrying 'MICE 1팀, MICE 2팀' contributes both, and contributes neither a second time if a
+ * colleague carries the same pair.
+ */
 export const TeamsOps = (): SqlOps<string[]> => ({
   sql: `
     SELECT DISTINCT btrim(s.mgr_team) AS team
@@ -132,14 +164,14 @@ export const TeamsOps = (): SqlOps<string[]> => ({
      ORDER BY 1
   `,
   parameters: [],
-  mapper: (rows) => rows.map((r) => readText(r, "team") ?? "").filter((t) => t.length > 0),
+  mapper: (rows) => [...new Set(rows.flatMap((r) => splitTeams(readText(r, "team"))))].sort((a, b) => a.localeCompare(b, "ko")),
 });
 
 export const MembersOps = (team: string): SqlOps<ImcDashMember[]> => ({
   sql: `
     SELECT s.id, s.mgr_name, s.mgr_position
       FROM staff s
-     WHERE s.deleted = false AND s.active = true AND btrim(s.mgr_team) = :team
+     WHERE s.deleted = false AND s.active = true AND ${inTeam("s")}
      ORDER BY s.mgr_name NULLS LAST, s.id
   `,
   parameters: [param("team", team, "text")],

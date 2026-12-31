@@ -5,9 +5,12 @@
  *   **Tab** 을 누르면 그 팀으로 완성된다(그리고 다음 칸으로).
  * - ▾ 단추(또는 Alt+↓ / ↓)는 드롭다운 목록 — 같은 역할의 사람들이 쓰는 팀이 먼저, 그 아래
  *   '다른 역할에서 쓰는 팀'. 목록에 없는 새 팀은 그냥 쳐서 저장하면 된다.
+ * - 여러 팀은 쉼표로 이어 적는다 — 'MICE 1팀, MICE 2팀' (국장, 팀장님 2026-12-31).
+ *   추천·완성·목록 고르기는 모두 **마지막 쉼표 뒤** 조각에만 걸리고, 앞에 적은 팀은 건드리지 않는다.
+ *   이미 적은 팀은 목록에서 표시된다(여러 개여도 전부).
  */
 import { useRef, useState } from 'react'
-import { bestTeam, type TeamLists } from './teamSuggest'
+import { bestTeam, completeTeam, splitTeams, typingTeam, type TeamLists } from './teamSuggest'
 import ui from '@/shared/ui/ui.module.css'
 
 export function TeamCombo(props: {
@@ -25,15 +28,19 @@ export function TeamCombo(props: {
   const [active, setActive] = useState(0)
   /** Tab 으로 완성한 팀 — 한글 조합 중에 Tab 을 누르면 조합 글자가 뒤늦게 들어와 덮어쓰므로 지킨다. */
   const accepted = useRef<string | null>(null)
-  const guess = open ? null : bestTeam(value, lists)
+  /** 지금 치고 있는 조각(마지막 쉼표 뒤) — 추천도 완성도 이것에만 건다. */
+  const typed = typingTeam(value)
+  /** 이미 칸에 적은 팀들 — 목록에서 표시할 것들. */
+  const picked = new Set(splitTeams(value))
+  const guess = open ? null : bestTeam(typed, lists)
   const rows = [...lists.sameRole, ...lists.others]
 
   const choose = (t: string) => {
-    onChange(t)
+    onChange(completeTeam(value, t))
     setOpen(false)
   }
   const openList = () => {
-    const i = rows.indexOf(value.trim())
+    const i = rows.indexOf(typed.trim())
     setActive(i >= 0 ? i : 0)
     setOpen(true)
   }
@@ -42,8 +49,8 @@ export function TeamCombo(props: {
     <div
       key={`${i}-${t}`}
       role="option"
-      aria-selected={t === value.trim()}
-      className={`${ui.comboItem} ${i === active ? ui.comboActive : ''} ${t === value.trim() ? ui.comboCurrent : ''}`}
+      aria-selected={picked.has(t)}
+      className={`${ui.comboItem} ${i === active ? ui.comboActive : ''} ${picked.has(t) ? ui.comboCurrent : ''}`}
       onMouseDown={(e) => {
         e.preventDefault()
         choose(t)
@@ -92,8 +99,9 @@ export function TeamCombo(props: {
           }}
           onKeyDown={(e) => {
             if (e.key === 'Tab' && !e.shiftKey && !open && guess) {
-              accepted.current = guess.team
-              onChange(guess.team) // 기본 동작(다음 칸으로)은 그대로 — 완성하고 넘어간다.
+              // 앞에 적은 팀을 살린 채 마지막 조각만 바꾼다 — 지키는 값도 칸 전체여야 한다(한글 조합 덮어쓰기 막기).
+              accepted.current = completeTeam(value, guess.team)
+              onChange(accepted.current) // 기본 동작(다음 칸으로)은 그대로 — 완성하고 넘어간다.
               return
             }
             if (e.nativeEvent.isComposing) return

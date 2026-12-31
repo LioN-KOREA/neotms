@@ -304,9 +304,9 @@ export interface StaffRow {
   nameEng: string | null
   email: string | null
   phone: string | null
-  /** 직위 — 매니저·파트장·팀장·이사·대표 (팀장님 2026-12-08). 옛 값('PM' 등)이 남아 있을 수 있다. */
+  /** 직위 — 매니저·파트장·팀장·국장·이사·대표 (국장은 팀장님 2026-12-31). 옛 값('PM' 등)이 남아 있을 수 있다. */
   position: string | null
-  /** 팀 (db/033). */
+  /** 팀 (db/033) — 여러 팀이면 쉼표로 이어 적는다('MICE 1팀, MICE 2팀'). 국장이 여러 팀을 본다. */
   team?: string | null
   /** null 이면 역할 미배정 — 가입 요청 상태다. 로그인은 되지만 아무것도 할 수 없다. */
   roleId: string | null
@@ -689,7 +689,7 @@ export interface StaffUpdateInput {
    * 서버 스키마에서도 빠졌고, 보내면 400 이다 — 조용히 무시되는 것보다 낫다.
    */
   active?: boolean
-  /** 팀 (db/033, 팀장님 2026-12-08). 빈 값 = 지움. */
+  /** 팀 (db/033, 팀장님 2026-12-08). 빈 값 = 지움. 여러 팀은 쉼표로 — 'MICE 1팀, MICE 2팀' (팀장님 2026-12-31). */
   team?: string | null
   /** 직위 — STAFF_POSITIONS 중 하나. IMC 시트의 '팀장 이상' 권한을 정하므로 관리자만 바꾼다. */
   position?: string | null
@@ -700,8 +700,15 @@ export interface StaffUpdateInput {
   phone?: string | null
 }
 
-/** 직위 — 낮은 것부터 (팀장님 2026-12-08). 서버 neotms.schemas.ts 의 STAFF_POSITIONS 와 같다. */
-export const STAFF_POSITIONS = ['매니저', '파트장', '팀장', '이사', '대표'] as const
+/**
+ * 직위 — 낮은 것부터 (팀장님 2026-12-08). 서버 neotms.schemas.ts 의 STAFF_POSITIONS 와 같다 — 둘은 같은 순서여야 한다.
+ * 국장은 팀장과 이사 사이에 들어갔다 (팀장님 2026-12-31, 그날 아침 생긴 직위).
+ *
+ * 예정 — 이 한글 이름을 L1..L6 코드로 바꿀 것이다 (L1 매니저, L2 파트장, L3 팀장, L4 국장, L5 이사, L6 대표).
+ * 직위 이름이 그대로 로직에 박혀 있으면 이름만 바뀔 때도 코드를 고쳐야 한다 — 이번이 바로 그런 경우였다.
+ * 이 화면은 목록을 그대로 뿌리기만 하므로, 그때 여기에 L* 값을 넣고 서버가 직위를 바꾸면 끝난다.
+ */
+export const STAFF_POSITIONS = ['매니저', '파트장', '팀장', '국장', '이사', '대표'] as const
 
 /* -------------------------------------------------------------------------- */
 /* 고객사                                                                      */

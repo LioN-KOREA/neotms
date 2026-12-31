@@ -193,13 +193,13 @@ export function StaffRoleModal({ staff, isSelf, onClose, onSaved }: Props) {
             value={team}
             lists={teams}
             sameLabel={roleName ? `'${roleName}' 역할의 팀` : '같은 역할의 팀'}
-            placeholder="예: PM1팀, 마케팅팀"
+            placeholder="예: PM1팀 · 여러 팀은 쉼표로"
             onChange={(t) => {
               setDirty(true)
               setTeam(t)
             }}
           />
-          <span className={ui.hint}>회색 글씨가 보이면 Tab 으로 완성 · ▾ 로 팀 목록</span>
+          <span className={ui.hint}>회색 글씨가 보이면 Tab 으로 완성 · ▾ 로 팀 목록 · 여러 팀은 쉼표로(예: MICE 1팀, MICE 2팀)</span>
         </div>
 
         <div className={ui.field}>

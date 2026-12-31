@@ -855,8 +855,12 @@ COMMENT ON COLUMN staff.mgr_name_eng IS
   'Romanised/English name, used on English-language POs and invoices.';
 COMMENT ON COLUMN staff.mgr_position IS
   'Job title (직위). Printed on outgoing documents. Since db/033 the 사용자 관리 screen writes one of 매니저 / 파트장 / 팀장 / '
-  '이사 / 대표 (in rank order); older free-text values stay until an administrator changes them. The rank decides '
-  'who may edit another person''s IMC work sheet (팀장 and above).';
+  '국장 / 이사 / 대표 (in rank order); older free-text values stay until an administrator changes them. 국장 was '
+  'added on 2026-12-31, between 팀장 and 이사. The rank decides who may edit another person''s IMC work sheet '
+  '(팀장 and above) and, for MICE roles, who sees the company report (팀장 and above). '
+  'PLANNED: these Korean titles become codes L1..L6 (L1 매니저 .. L6 대표) so that renaming a title stops being a '
+  'change to application logic. The application already compares ranks rather than literals '
+  '(staffRank, neotms.schemas.ts), so the migration is a backfill of this column.';
 COMMENT ON COLUMN staff.role_id IS
   'Legacy MGR_AUTH_CODE (which held SY_ROLE.ROLE_ID), now an FK to sys_role. LOAD-BEARING SECURITY COLUMN: menu '
   'and action permissions are resolved server-side from this column only. In the legacy system the role was '
@@ -898,8 +902,17 @@ COMMENT ON COLUMN staff.job_group_letter IS
   'Letter of the job-group codes this person mints (J6000). Only sales managers get one; reserved by name: 조선미 '
   'J, 유나경 N, 조수현 H, 이하경 L; others get the first unused letter on first use.';
 COMMENT ON COLUMN staff.mgr_team IS
-  '팀 (db/033, 2026-12-08) - e.g. PM1팀, 마케팅팀. Free text set on the 사용자 관리 screen; the screen suggests the names '
-  'already in use. Gates nothing.';
+  '팀 (db/033, 2026-12-08) - free text set on the 사용자 관리 screen, which suggests the names already in use. '
+  'ONE OR MORE TEAMS, SEPARATED BY COMMAS since 2026-12-31: a single team reads ''PM1팀'', and somebody who '
+  'spans several reads ''MICE 1팀, MICE 2팀''. That is what a 국장 needs - the rank was created the same day and '
+  'oversees more than one team. The screen stores the list normalised (each name trimmed, blanks and '
+  'repeats dropped, rejoined as ''A, B''); splitTeams/joinTeams in neotms.schemas.ts are the only definition '
+  'of what a comma means here, and inTeam() in NeotmsImcDashboard.dbops.ts is its one restatement in SQL. '
+  'NOT INERT: 대시보드(IMC) selects both the projects it shows and who may edit the team document from this '
+  'column (the older claim that it gates nothing has not been true since db/037). '
+  'PLANNED: normalise into team -> department (국) -> division (사업부) tables with a membership join. The comma '
+  'list is a makeshift, shipped the morning the reorganisation was announced and before the levels were '
+  'settled; it cannot tell ''1팀'' from ''1 팀'' and it cannot be indexed.';
 
 -- ---------------------------------------------------------------------
 -- staff_attribute

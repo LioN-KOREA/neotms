@@ -49,6 +49,11 @@ export function ImcDashboardView() {
           <h2 style={{ margin: 0 }}>대시보드(IMC)</h2>
           <span className={ui.hint}>{data?.team ? `${data.team} — 팀 IMC 프로젝트 (보류·취소 제외)` : '팀 IMC 프로젝트'}</span>
           <span style={{ flex: 1 }} />
+          {/*
+            팀 고르기 — 서버가 고를 수 있는 팀만 내려준다. 시스템관리자는 전부, 여러 팀에 걸쳐 있는
+            사람(국장 — staff.mgr_team 에 'MICE 1팀, MICE 2팀' 처럼 쉼표로 적혀 있다, 팀장님 2026-12-31)은
+            자기 팀들. 한 팀뿐인 사람은 빈 목록을 받아 고를 것이 없으므로 이 칸 자체가 안 보인다.
+          */}
           {data && data.teams.length > 0 ? (
             <label className={ui.hint} style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
               팀

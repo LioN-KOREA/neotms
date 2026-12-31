@@ -222,7 +222,13 @@ export function l10nMailSubject(f: Pick<L10nMailFacts, 'customer' | 'dueDay' | '
  *   2. VAT 포함 유무: 영세율이면 '미포함', 그 외 '포함' / 영세율·공급가액 입력이면 '공급가액', 부가세 포함 입력이면 '부가세 포함' 금액.
  */
 export function l10nMailBody(f: L10nMailFacts, signature = ''): string {
-  const team = f.team?.trim() || ''
+  /*
+   * 한 팀만 쓴다. staff.mgr_team 은 여러 팀을 쉼표로 담을 수 있는데('MICE 1팀, MICE 2팀', 팀장님
+   * 2026-12-31, 국장), 고객에게 나가는 메일에 '... 1팀, ... 2팀 홍길동입니다' 라고 적힐 수는 없다.
+   * 첫 칸이 주 소속이다. 이 파일은 일부러 가져오는 것이 없어서(맨 위 주석) 여기서 직접 자른다
+   * — 규칙 자체는 staff/teamSuggest 의 splitTeams 와 같다.
+   */
+  const team = (f.team ?? '').split(',')[0].trim()
   const name = f.name?.trim() || ''
   const zero = f.basis === 'zero'
   const shown = f.basis === 'incl' ? f.amount + f.amountVat : f.amount

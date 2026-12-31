@@ -4,6 +4,8 @@
  * - 한 번 쓰인 팀은 같은 역할의 다른 사람을 설정할 때 드롭다운 목록에 나온다 (같은 역할 팀이 먼저,
  *   다른 역할에서 쓰인 팀은 그 아래 따로).
  * - 칠 때는 목록을 띄우지 않고, 가장 비슷한 팀 하나를 칸 안에 회색으로 미리 보인다 → Tab 으로 완성.
+ * - 한 사람이 여러 팀에 걸쳐 있을 수 있다 — 쉼표로 이어 적는다('MICE 1팀, MICE 2팀', 팀장님 2026-12-31).
+ *   추천·완성은 지금 치고 있는 조각(마지막 쉼표 뒤)에만 건다 — 앞에 적은 팀은 그대로 두고 마지막 조각만 바꾼다.
  *   비슷함 순서: 앞이 같음 > 띄어쓰기·대소문자 무시하고 앞이 같음 > 한글 자모까지 앞이 같음(조합 중 '티' → '팀')
  *   > 중간에 들어 있음. 같은 단계면 같은 역할 팀 → 짧은 이름 → 가나다.
  */
@@ -22,14 +24,37 @@ export interface TeamLists {
 
 const byKo = (a: string, b: string) => a.localeCompare(b, 'ko')
 
+/**
+ * 쉼표로 나눈 팀 이름들 — 서버 neotms.schemas.ts 의 splitTeams 와 같은 규칙(양 끝 공백 떼고, 빈 것·중복 뺀다).
+ * 둘이 갈라지면 화면이 보여 주는 팀과 서버가 찾는 팀이 달라진다.
+ */
+export const splitTeams = (raw: string | null | undefined): string[] => [
+  ...new Set(
+    (raw ?? '')
+      .split(',')
+      .map((t) => t.trim())
+      .filter((t) => t.length > 0),
+  ),
+]
+
+/** 지금 치고 있는 조각 — 마지막 쉼표 뒤. 추천·완성은 여기에만 건다. */
+export const typingTeam = (value: string): string => value.slice(value.lastIndexOf(',') + 1)
+
+/** 마지막 조각만 team 으로 바꿔 돌려준다 — 앞에 적은 팀은 그대로. */
+export function completeTeam(value: string, team: string): string {
+  const cut = value.lastIndexOf(',')
+  return cut < 0 ? team : `${value.slice(0, cut + 1)} ${team}`
+}
+
 export function teamLists(rows: readonly TeamStaffLike[], roleId: string | null | undefined): TeamLists {
   const same = new Set<string>()
   const all = new Set<string>()
   for (const r of rows) {
-    const t = (r.team ?? '').trim()
-    if (!t) continue
-    all.add(t)
-    if (roleId && r.roleId === roleId) same.add(t)
+    // 한 칸에 여러 팀이 들어 있을 수 있다 — 목록에는 한 팀씩 올린다('MICE 1팀, MICE 2팀' 은 두 줄).
+    for (const t of splitTeams(r.team)) {
+      all.add(t)
+      if (roleId && r.roleId === roleId) same.add(t)
+    }
   }
   return {
     sameRole: [...same].sort(byKo),

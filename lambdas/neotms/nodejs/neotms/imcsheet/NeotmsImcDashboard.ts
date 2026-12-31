@@ -18,6 +18,11 @@
 // 누가:
 //   보기 = IMC 속성(직무 IMC)이 있는 사람과 관리자. 팀은 자기 팀 — 관리자는 팀을 골라 볼 수 있다.
 //   고치기 = 그 팀 사람과 관리자.
+//
+// Teams: staff.mgr_team holds a comma-separated list since 2026-12-31 (splitTeams in
+// neotms.schemas.ts), because a 국장 oversees several teams. Somebody who spans more than one gets
+// a team picker of their own - an administrator's, narrowed to their teams - and may edit each of
+// those teams' documents. Everybody with a single team sees exactly what they saw before.
 
 import * as v from "valibot";
 import { pgExecuteCount, pgQuery } from "../../../../common/layers/nodejs/utils/PostgresUtils.js";
@@ -28,7 +33,7 @@ import { isSheetAdmin } from "../pmsheet/NeotmsSheetAccess.js";
 import { type ImcSheetFormatPatch, splitPatch } from "./NeotmsImcSheet.js";
 import { type ImcSheetFormat } from "./NeotmsImcSheet.dbops.js";
 import {
-  CallerTeamOps,
+  CallerTeamsOps,
   FormatOps,
   ImcDashFormatSaveOps,
   ImcDashHistoryInsertOps,
@@ -77,27 +82,47 @@ export type ImcDashView = {
 const TEAM_TEXT = /^.{1,100}$/su;
 
 /**
- * 볼 팀 — 관리자는 ?team= 으로 고를 수 있고, 아니면 자기 팀. 순수 함수(시험용).
- * 결과 null = 팀이 없음(자기 팀이 비었고 관리자가 고르지도 않음).
+ * Which team to show. A person sees one of their own; an administrator may ask for any team.
+ * null = nothing to show (no team of their own, and no administrator's choice). Pure, so it is
+ * tested without a database.
+ *
+ * `ownTeams` is a LIST because staff.mgr_team is a comma-separated one since 2026-12-31 (splitTeams
+ * in neotms.schemas.ts) - a 국장 oversees several teams. The first is the default, so somebody with
+ * one team lands exactly where they landed before. A team asked for that is not theirs is ignored
+ * rather than refused, which is what the single-team form did too: the screen keeps a stale ?team=
+ * in the address long after an administrator moves somebody.
  */
-export function pickTeam(who: { admin: boolean; ownTeam: string | null }, asked: string | null): string | null {
+export function pickTeam(who: { admin: boolean; ownTeams: readonly string[] }, asked: string | null): string | null {
   const want = (asked ?? "").trim();
-  if (who.admin && want && TEAM_TEXT.test(want)) return want;
-  return who.ownTeam;
+  if (want && TEAM_TEXT.test(want) && (who.admin || who.ownTeams.includes(want))) return want;
+  return who.ownTeams[0] ?? null;
 }
 
-/** 이 팀 문서를 고칠 수 있는가 — 그 팀 사람이나 관리자. 순수 함수(시험용). */
-export const mayEditImcDash = (who: { admin: boolean; ownTeam: string | null }, team: string): boolean => who.admin || (!!who.ownTeam && who.ownTeam === team);
+/** May this person edit that team's document - a member of it, or an administrator. Pure (tested). */
+export const mayEditImcDash = (who: { admin: boolean; ownTeams: readonly string[] }, team: string): boolean => who.admin || who.ownTeams.includes(team);
 
-/** 시트 문서를 고르는 방법 — IMC 는 팀, MICE 대시보드(NeotmsMiceDashboard)는 MICE 전체 문서 한 장. */
-export type DashResolver = (caller: NeotmsCaller, request: RequestData) => Promise<{ team: string; admin: boolean; mayEdit: boolean } | null>;
+/**
+ * How a sheet document is chosen - IMC by team, and one document for everybody on the MICE
+ * dashboard (NeotmsMiceDashboard), the PM 카카오톡 sheet and 영업일일현황 (which keys on a person).
+ *
+ * `teams` - what the team picker may offer - is OPTIONAL because only the IMC dashboard has a
+ * picker: the other three address one fixed document, so there is nothing to choose and absent is
+ * the honest answer rather than an empty list each of them has to remember to write.
+ */
+export type DashResolver = (caller: NeotmsCaller, request: RequestData) => Promise<{ team: string; admin: boolean; mayEdit: boolean; teams?: string[] } | null>;
 
-async function resolve(caller: NeotmsCaller, request: RequestData): Promise<{ team: string; admin: boolean; mayEdit: boolean } | null> {
+async function resolve(caller: NeotmsCaller, request: RequestData): Promise<{ team: string; admin: boolean; mayEdit: boolean; teams: string[] } | null> {
   const admin = isSheetAdmin(caller);
-  const ownTeam = (await pgQuery(CallerTeamOps(caller.staffId))).data;
-  const team = pickTeam({ admin, ownTeam }, request.queryParams["team"] ?? null);
+  const ownTeams = (await pgQuery(CallerTeamsOps(caller.staffId))).data;
+  const team = pickTeam({ admin, ownTeams }, request.queryParams["team"] ?? null);
   if (!team) return null;
-  return { team, admin, mayEdit: mayEditImcDash({ admin, ownTeam }, team) };
+  /*
+   * What the team picker offers. An administrator gets every team; somebody who spans several (a
+   * 국장) gets their own. One team means there is nothing to pick, so the list stays empty and the
+   * screen draws no dropdown - which is why this is not simply `ownTeams`.
+   */
+  const teams = admin ? (await pgQuery(TeamsOps())).data : ownTeams.length > 1 ? [...ownTeams] : [];
+  return { team, admin, mayEdit: mayEditImcDash({ admin, ownTeams }, team), teams };
 }
 
 /* -------------------------------------------------------------------------- */
@@ -117,8 +142,7 @@ export async function readImcDashboard(caller: NeotmsCaller, request: RequestDat
       const teams = isSheetAdmin(caller) ? (await pgQuery(TeamsOps())).data : [];
       return ok({ team: "", teams, year, years: [year], mayEdit: false, projects: [], members: [], format: { cells: {}, cols: {} }, updatedAt: null, updatedByName: null });
     }
-    const [teams, years, projects, members, format] = await Promise.all([
-      who.admin ? pgQuery(TeamsOps()) : Promise.resolve({ data: [] as string[] }),
+    const [years, projects, members, format] = await Promise.all([
       pgQuery(YearsOps(who.team)),
       pgQuery(ProjectsOps(who.team, year)),
       pgQuery(MembersOps(who.team)),
@@ -127,7 +151,7 @@ export async function readImcDashboard(caller: NeotmsCaller, request: RequestDat
     const yearList = [...new Set([thisYear, year, ...years.data])].sort((a, b) => b - a);
     return ok({
       team: who.team,
-      teams: teams.data,
+      teams: who.teams ?? [],
       year,
       years: yearList,
       mayEdit: who.mayEdit,

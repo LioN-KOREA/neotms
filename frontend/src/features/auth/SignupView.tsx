@@ -319,7 +319,7 @@ export function SignupView({
             <label className={ui.label} htmlFor="signup-position">
               직위
             </label>
-            {/* 매니저·파트장·팀장·이사·대표 중에서 (팀장님 2026-12-08). 관리자가 승인할 때 다시 확인한다. */}
+            {/* 매니저·파트장·팀장·국장·이사·대표 중에서 (팀장님 2026-12-08, 국장은 2026-12-31). 관리자가 승인할 때 다시 확인한다. */}
             <select id="signup-position" className={ui.select} value={form.position} onChange={set('position')}>
               <option value="">(고르지 않음)</option>
               {STAFF_POSITIONS.map((p) => (

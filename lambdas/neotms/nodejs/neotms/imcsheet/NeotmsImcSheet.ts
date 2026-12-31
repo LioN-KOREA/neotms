@@ -54,8 +54,13 @@ import {
   StaffFactsOps,
 } from "./NeotmsImcSheet.dbops.js";
 
-/** 직위 서열에서 '팀장' 의 자리 (매니저 0 · 파트장 1 · 팀장 2 · 이사 3 · 대표 4). */
-const TEAM_LEADER_RANK = 2;
+/**
+ * Where 팀장 sits in the rank order. Derived, not written as a number: 국장 was inserted above it on
+ * 2026-12-31 and the planned move to L1..L6 codes will renumber the list again (see
+ * STAFF_POSITIONS), either of which would have left a literal 2 pointing at the wrong rank while
+ * still compiling and still passing an equality test.
+ */
+const TEAM_LEADER_RANK = staffRank("팀장");
 
 /* -------------------------------------------------------------------------- */
 /* 권한 — 순수 함수라 데이터베이스 없이 시험한다                                  */
