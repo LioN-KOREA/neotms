@@ -523,3 +523,26 @@ Accepted in advance (팀장님 2026-12-21), and each one is counted by stage 3 r
 | `etl_lktms_01_staging.sql` | **stage 1.** Lands all seven dumps in the `lktms_stg` schema verbatim, every column `text`, and defines the value converters. Contains `\copy`, so it needs `psql` and will not run in the Supabase SQL editor |
 | `etl_lktms_02_transform.sql` | **stage 2.** Maps staging onto `customer` / `customer_contact` / `translator` / `translator_cat_tool` / `translator_rate`, then `project` / `job` / `job_detail_linguistic` / `purchase_order` / `po_detail_linguistic` / `invoice_po`. One transaction, re-runnable, writes a reject log |
 | `etl_lktms_03_finalise.sql` | **stage 3.** Rebuilds whatever stage 0 parked, then advances the eight code sequences past the loaded codes — the MANDATORY ETL STEP from `001`'s sequence banner — then prints the reconciliation report |
+
+## Raising the sequence numbers to the levels that are high enough to not cause conflict
+
+SELECT setval('seq_customer_code', 351000);
+SELECT setval('seq_invoice_tran_code', 351000);
+SELECT setval('seq_job_code', 351000);
+SELECT setval('seq_po_code', 351000);
+SELECT setval('seq_prepay_code', 351000);
+SELECT setval('seq_project_code', 351000);
+SELECT setval('seq_project_code_bpj', 351000);
+SELECT setval('seq_project_code_jpj', 351000);
+SELECT setval('seq_project_code_lpj', 351000);
+SELECT setval('seq_project_code_trj', 351000);
+SELECT setval('seq_project_code_wpj', 351000);
+SELECT setval('seq_translator_code', 351000);
+
+ALTER TABLE staff ALTER COLUMN id RESTART WITH 500;
+ALTER TABLE staff_attribute ALTER COLUMN id RESTART WITH 500;
+
+With the ETL, tens of thousands of POs / JOBS / Projects will be filled in.
+However, we have created sequences that still remain @ 0 : this means a conflict.
+Therefore, raise the #s to the levels that are high enough, so that they won't cause code conflicts.
+(This will also allow us to easily distinguish btwn prj's that were created before 2027 and 2026 - the ones that begin with 351xxx are neoTMS-native.)
