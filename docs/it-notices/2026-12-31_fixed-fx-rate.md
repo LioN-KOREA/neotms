@@ -21,5 +21,5 @@
 - 정산 확인의 해외 업체 예비 환율도 `fx_rate_latest` 를 봅니다.
 
 ## 배포
-- `supabaseProjectRef=ygaiuvxcaoorhkcryjby` 로 배포합니다.
+- `supabaseProjectRef=ygaiuvxcaoorhkcryjby` 로 **dev 배포 완료** (2026-12-31 18:15 경). api·mailsend·fxrate 세 함수 모두 새 프로젝트를 봅니다. 시크릿 비밀번호(17:44 갱신)는 배포 뒤에도 그대로입니다.
 - 참고: `test/neotms.droppedtables.test.ts` 는 `db/repair_drop_obsolete_tables.sql` 이 저장소에 없어 계속 실패합니다. 파일 확인 부탁드립니다.
